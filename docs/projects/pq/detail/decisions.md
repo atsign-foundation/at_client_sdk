@@ -15922,7 +15922,7 @@ advertised, or fail pq sealing (and perhaps fall back to legacy) if Bob has adve
    at the recipient's level when the writer holds no key covering it, except at a level below
    the client's own namespace, where the share went without the writer's copy (gkc: "keep
    142.2"). **Amended 2026-11-28** by [164](#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28): a writer that may not write a
-   content-key record at the recipient's level files the content key, and her copy, at her own
+   content-key record at the recipient's level files the content key, and its copy, at its own
    level.
 8. **`ns` on a shared value** is its own namespace, widened by a namespace the writer holds that
    covers it, as for a write to the writer's own atSign. **Amended 2026-11-02**, after the live
