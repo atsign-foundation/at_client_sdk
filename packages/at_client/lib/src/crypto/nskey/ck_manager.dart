@@ -149,7 +149,9 @@ class CkManager {
   /// the enrollment holds a grant on, may write at, and the name ends with.
   /// That read waits at most [StartUpSeeding.wait]; when it does not answer in
   /// time, or fails, the content key is filed at the recipient's level, with a
-  /// warning.
+  /// warning. A recipient on at_client 4.1.0-rc.1 or earlier cannot open a
+  /// value whose content key is filed beneath the level of its own key, and
+  /// drops it.
   /// [sealToNamespace] is refused for a write to this client's own atSign, and
   /// for a namespace [valueKey]'s name does not end with after a dot.
   ///

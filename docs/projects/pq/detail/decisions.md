@@ -16166,8 +16166,11 @@ share failed, and a device could not share with a service whose key sits above i
    advertisement, which an upgraded reader does not republish, a read-only enrollment cannot
    write, and a recipient whose enrollments run mixed builds cannot answer truthfully; and a
    warning on the writer, once per content key, that it filed at its own level and that such a
-   reader cannot open the value, how this was first built (gkc, 2026-11-28; gkc, 2026-11-29: "I
-   don't think we need the warning log", then "Remove it, then push").
+   reader cannot open the value, how this was first built (gkc, 2026-11-28). It helps only while
+   an app is being developed and is waste in production, so `CkManager.ensureCurrent`'s dartdoc
+   says it instead (gkc, 2026-11-29: "the warning is useful only during development and is
+   waste in production. Dartdoc is much better in this sort of case", after "Remove it, then
+   push").
 8. **The read of the grants is bounded, and its failure does not itself refuse the share.** It waits inside the 30 seconds an
    own write already waits (`StartUpSeeding.wait`). When that passes, or the read fails, the
    share files at the recipient's level with a warning naming why, and the narrow case is
