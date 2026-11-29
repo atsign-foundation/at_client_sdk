@@ -716,14 +716,20 @@ provider never touches asymmetric crypto:
      it is sealed at. They are the same level, the one the recipient's key was found at,
      unless the writer may not write a content-key record there, as when a device enrollment
      holding `pump.dev.x.atsc:rw` shares with a recipient whose key is at `dev.x.atsc`. Then
-     `ckNs` is the most specific level of the value's full name, beneath that one, at which it
-     may write one, and the record is still sealed to the recipient's key, its `ns` naming the
-     recipient's level. Whether it may write is decided from the grants its start-up read
-     (`StartUpSeeding`), as the atServer decides it (`grantCovering` on the record's name,
-     folded), never with a round trip; the Atsign's own credential and a `*:rw` enrollment may
-     write anywhere. A cut filed this way logs a warning, since a recipient on at_client
-     4.1.0-rc.1 or earlier cannot open the value. A share no grant lets the writer file at any
-     of those levels is refused with `UnAuthorizedException` before a CK is cut, so the legacy
+     `ckNs` is the most specific namespace, beneath that one, that the writer holds a grant on
+     and may write in, as start-up decides what it seeds a key at, that the value's full name
+     ends with, and where it may write a content-key record: a grant's namespace, never a
+     reserved one, and never a level of the name beneath it. So
+     `report.17.pump.dev.x.atsc` and `report.item-7.pump.dev.x.atsc` both file at
+     `pump.dev.x.atsc`: the writer keeps one CK per recipient per grant, and its sibling copy is
+     sealed at exactly the level it is filed at. The record is still sealed to the recipient's
+     key, its `ns` naming the recipient's level. Whether it may write is decided from the
+     grants its start-up read (`StartUpSeeding`), as the atServer decides it (`grantCovering`
+     on the record's name, folded), never with a round trip; the Atsign's own credential and a
+     `*:rw` enrollment may write anywhere. A cut filed this way logs a warning, since a
+     recipient on at_client 4.1.0-rc.1 or earlier cannot open the value. A share no grant lets
+     the writer file at any of those levels is refused with `UnAuthorizedException` before a CK
+     is cut, so the legacy
      fallback never takes it. An enrollment whose keyfile recorded no grants waits for start-up's
      read of them, within `StartUpSeeding.wait`, and the share is refused with
      `AtEncryptionException` naming what it waited for if that passes. A client whose start-up

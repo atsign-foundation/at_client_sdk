@@ -16067,7 +16067,9 @@ Scenarios: `features/at_client/envelope_signer_atsign.feature` and
 after an independent second opinion and one rebuttal round, with a client whose start-up seeds
 nothing left as it was; and the scenarios agreed the same day ("Agree all 14"). Item 3, the one
 he asked to have probed again (his D7), was read, not run, when he ruled; a live probe has since
-run it.
+run it. Where item 1 files a value with labels beneath the writer's grant was decided by gkc on
+2026-11-29 ("Grant namespace (Recommended)"), after an independent second opinion that picked
+the same.
 
 Under [161](#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02) a share's content key is filed at the level the recipient's key was
 found at, `@<recipient>:<ckKid>.__ck.<level>@<writer>`. A device enrollment holding
@@ -16077,14 +16079,23 @@ share failed, and a device could not share with a service whose key sits above i
 
 1. **The record moves only when the writer may not write it where it is.** The filing level is
    the level the recipient's key was found at, unless this enrollment may not write
-   `<ckKid>.__ck.<level>@<writer>` there; then it is the most specific level of the value's full
-   name, beneath that one, at which it may. A writer that may write at the recipient's level
-   files there as before, so nothing that worked before changes for a reader without this
-   ruling. Rejected: moving the record whenever the writer's own level is more specific, which
-   moves it for writers that can write at the recipient's level (a `*` enrollment sharing into
-   `todos.demos` with a recipient whose key is at `demos`) and breaks exchanges that work today
-   with older readers; and always filing at the writer's level, which also strands existing
-   writers' pointers and keys.
+   `<ckKid>.__ck.<level>@<writer>` there; then it is the most specific namespace beneath that
+   one that this enrollment holds a grant on and may write in, as start-up decides what it seeds
+   a key at, that the value's full name ends with, and where it may write the record, never a
+   reserved one. A writer that may write at the recipient's level files there
+   as before, so nothing that worked before changes for a reader without this ruling. A value
+   with labels beneath the grant, a session id in its key (`response.<sid>.pump.dev.x.atsc`) or
+   an item in its namespace (`report.item-7.pump.dev.x.atsc`), files at the grant's namespace,
+   `pump.dev.x.atsc`: the writer keeps one content key per recipient per grant, and its own copy
+   (item 4) is sealed at exactly the level it is filed at. Rejected: moving the record whenever
+   the writer's own level is more specific, which moves it for writers that can write at the
+   recipient's level (a `*` enrollment sharing into `todos.demos` with a recipient whose key is
+   at `demos`) and breaks exchanges that work today with older readers; always filing at the
+   writer's level, which also strands existing writers' pointers and keys; and the most specific
+   level of the value's name the writer may write at, which is how this was first built, and
+   which cuts a fresh content key, with its recipient's record, its writer's copy and its
+   pointer, for every session id or item label (gkc, 2026-11-29: "Grant namespace
+   (Recommended)").
 2. **Whether the writer may write comes from the grants start-up already reads**: the grants
    the keyfile recorded, then the seeding step's own read of them, asked as the atServer asks
    (`grantCovering` on the record's name, folded: a grant on the name's last label, else the
