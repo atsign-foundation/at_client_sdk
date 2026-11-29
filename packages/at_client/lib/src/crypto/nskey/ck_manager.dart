@@ -106,9 +106,8 @@ class CkManager {
   Future<bool> Function(String namespace)? rotateOwnNamespaceKeyIfAsked;
 
   /// The client's start-up seeding, which a write that finds no namespace key
-  /// waits on while it is still to come, and which holds the grants that
-  /// decide where a share's content key is filed. Null waits for nothing, and
-  /// files every share's content key at the level of the recipient's key.
+  /// waits on while it is still to come. Null waits for nothing, and files
+  /// every share's content key at the level of the recipient's key.
   StartUpSeeding? startUpSeeding;
 
   CkManager(
@@ -144,11 +143,13 @@ class CkManager {
   /// ([NskeyResolver.resolveShare]), or with [sealToNamespace] at that
   /// namespace alone; what this client holds does not enter into it, and that
   /// choice does not wait for start-up. The share's content key is filed at
-  /// that level, unless the grants start-up read say this enrollment may not
-  /// write it there, when it is filed at the most specific namespace beneath
-  /// it that the enrollment holds a grant on, may write at, and the name ends
-  /// with. While start-up has yet to read grants its keyfile did not record,
-  /// that choice waits for them, at most [StartUpSeeding.wait].
+  /// that level, unless this enrollment's grants, as
+  /// `LocalSecondary.getEnrollmentDetails` reads them, say it may not write
+  /// it there, when it is filed at the most specific namespace beneath it that
+  /// the enrollment holds a grant on, may write at, and the name ends with.
+  /// That read waits at most [StartUpSeeding.wait]; when it does not answer in
+  /// time, or fails, the content key is filed at the recipient's level, with a
+  /// warning.
   /// [sealToNamespace] is refused for a write to this client's own atSign, and
   /// for a namespace [valueKey]'s name does not end with after a dot.
   ///
@@ -295,9 +296,7 @@ class CkManager {
   /// forward secrecy never reports success.
   ///
   /// Throws [UnAuthorizedException] for a share no grant lets this enrollment
-  /// file, before anything is deleted or cut, and [AtEncryptionException]
-  /// when start-up has not read grants its keyfile did not record within
-  /// [StartUpSeeding.wait], as [ensureCurrent] does.
+  /// file, before anything is deleted or cut, as [ensureCurrent] does.
   ///
   /// Returns the CK new writes now use.
   Future<ContentKey> rotateContentKey(
@@ -789,37 +788,24 @@ class CkManager {
   /// filed at; a value with an item or session label beneath the grant files
   /// there too.
   ///
-  /// Decided from the grants [startUpSeeding] holds, named as the atServer
-  /// holds them, and for the record, whose name is folded, as the atServer
-  /// decides a write, by the first grant the record's name ends with; it asks
-  /// the atServer nothing. A reserved namespace is never one. So it needs
-  /// start-up seeding (`AtClientPreference.seedNamespaceKeys`): with none,
-  /// this is [sealNs], where the atServer refuses a narrow share's record. It
-  /// is [sealNs] too for the primary enrollment (`*:rw`), and when start-up
-  /// could not read the grants. While start-up has yet to read grants its
-  /// keyfile did not record, it waits for them until [until].
+  /// Decided from this enrollment's grants as [_ownGrants] reads them, named
+  /// as the atServer holds them, and for the record, whose name is folded, as
+  /// the atServer decides a write, by the first grant the record's name ends
+  /// with. A reserved namespace is never one. It needs start-up seeding
+  /// (`AtClientPreference.seedNamespaceKeys`): with none, this is [sealNs],
+  /// where the atServer refuses a narrow share's record. It is [sealNs] too
+  /// for the primary enrollment (`*:rw`), and, with a warning, when the
+  /// grants cannot be read by [until].
   ///
   /// Throws [UnAuthorizedException] when no such namespace lets this
-  /// enrollment write the record, before any content key is cut, and
-  /// [AtEncryptionException], saying how long the share waited, when [until]
-  /// passes before start-up reads its grants.
+  /// enrollment write the record, before any content key is cut.
   Future<String> _filingLevel(
       CryptoContext context, AtKey valueKey, String owner, String sealNs,
       {required DateTime until}) async {
-    final seeding = startUpSeeding;
-    if (seeding == null) return sealNs;
+    if (startUpSeeding == null) return sealNs;
     final holder = context.atClient.getCurrentAtSign();
     final name = '${valueKey.key}.${valueKey.namespace}';
-    final waitedFrom = DateTime.now();
-    final grants = await seeding.grantsFor(until: until).onError(
-        (TimeoutException e, _) => throw AtEncryptionException(
-            '$holder\'s start-up has not yet read the grants of enrollment '
-            '${context.atClient.enrollmentId}: the share of $name with $owner '
-            'waited ${DateTime.now().difference(waitedFrom).inMilliseconds} ms '
-            'for them, of the ${until.difference(waitedFrom).inMilliseconds} '
-            'ms its bound had left when it began waiting, so where its '
-            'content key may be filed is not known; a later share succeeds '
-            'once they are read'));
+    final grants = await _ownGrants(context, name, owner, sealNs, until);
     if (grants == null) return sealNs;
     bool mayWriteAt(String level) =>
         grantCovering(
@@ -849,6 +835,38 @@ class CkManager {
         '$name, shared with $owner, at $sealNs or at a namespace beneath it '
         'that the name ends with, so the share is refused before a content '
         'key is cut');
+  }
+
+  /// This enrollment's grants as `LocalSecondary.getEnrollmentDetails` reads
+  /// them, the read the client's own write check shares, each named as the
+  /// atServer holds it; null for the primary enrollment (`*:rw`) and for a
+  /// record that names none. When the read fails, or has not answered by
+  /// [until], this logs a warning and answers null, so the share of [name]
+  /// with [owner] files its content key at [sealNs]. A stop is not caught.
+  Future<Map<String, String>?> _ownGrants(CryptoContext context, String name,
+      String owner, String sealNs, DateTime until) async {
+    final local = context.atClient.getLocalSecondary();
+    if (local == null) return null;
+    final Map<String, dynamic>? grants;
+    try {
+      grants = (await local
+              .getEnrollmentDetails()
+              .timeout(until.difference(DateTime.now())))
+          ?.namespace;
+    } on StoppedException {
+      rethrow;
+    } on Exception catch (e) {
+      _logger.warning('${context.atClient.getCurrentAtSign()} files the '
+          'content key for $name, shared with $owner, at $sealNs, because '
+          'the grants of enrollment ${context.atClient.enrollmentId} could '
+          'not be read: $e');
+      return null;
+    }
+    if (grants == null || grants.isEmpty) return null;
+    return {
+      for (final MapEntry(key: grant, value: access) in grants.entries)
+        grant: '$access'
+    };
   }
 
   /// The key a write of [valueKey] to this client's own atSign [owner] is

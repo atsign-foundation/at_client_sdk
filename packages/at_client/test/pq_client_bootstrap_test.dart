@@ -1090,39 +1090,6 @@ void main() {
       });
 
       test(
-          'when its keyfile records grants, then a share is told them as '
-          'recorded, before start-up reads them from the atServer', () async {
-        enrolled();
-        final bootstrap = await parked(
-            keys: AtKeys()
-              ..recordEnrollmentSnapshot('e-1',
-                  namespaces: {'Todos.Demos': 'rw'}));
-
-        expect(
-            await bootstrap.startUpSeeding.grantsFor(
-                until: DateTime.now().add(const Duration(seconds: 1))),
-            {'Todos.Demos': 'rw'});
-        held.complete();
-        await bootstrap.startupComplete;
-      });
-
-      test(
-          'when its keyfile records no grants, then a share is told the '
-          'grants start-up reads', () async {
-        enrolled();
-        final bootstrap = await parked();
-        final asked = bootstrap.startUpSeeding
-            .grantsFor(until: DateTime.now().add(const Duration(seconds: 5)));
-        expect(await pending(asked), isTrue,
-            reason: 'nothing recorded, so it waits for the read');
-
-        held.complete();
-
-        expect(await asked, {'todos.demos': 'rw'});
-        await bootstrap.startupComplete;
-      });
-
-      test(
           'when its keyfile records no grants and a write finds only demos, '
           'then the write does not wait', () async {
         enrolled();

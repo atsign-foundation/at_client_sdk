@@ -1208,10 +1208,10 @@ void main() {
       await publish(c.ring, _bob, 'demos');
       final alicesKid = await hold(c.ring, _alice, 'todos.demos');
       c.manager.startUpSeeding = StartUpSeeding()
-        ..announcing()
-        ..granted({'todos.demos': 'rw'})
-        ..announced({'todos.demos'})
+        ..seeding({'todos.demos'})
         ..finish();
+      stubEnrollment(
+          atClient, () async => enrollmentHolding({'todos.demos': 'rw'}));
       configure(c);
       wire(c);
       final key = AtKey.fromString('$_bob:x.todos.demos$_alice');

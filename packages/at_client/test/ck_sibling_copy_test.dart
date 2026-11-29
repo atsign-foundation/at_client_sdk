@@ -222,10 +222,9 @@ void main() {
           as SymmetricAesGcmProvider;
       if (grants != null) {
         data.ckManager!.startUpSeeding = StartUpSeeding()
-          ..announcing()
-          ..granted(grants)
-          ..announced(grants.keys.toSet())
+          ..seeding(grants.keys.toSet())
           ..finish();
+        stubEnrollment(client, () async => enrollmentHolding(grants));
       }
       return (
         manager: data.ckManager!,

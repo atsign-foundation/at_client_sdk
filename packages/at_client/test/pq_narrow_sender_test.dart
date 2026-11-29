@@ -40,6 +40,13 @@ class _Server {
 }
 
 /// One client's post-quantum providers over its own key ring and storage.
+/// A client's start-up seeding, and the enrollment record its grants are
+/// read from.
+typedef _Started = ({
+  StartUpSeeding seeding,
+  Future<Enrollment?> Function() enrollment
+});
+
 class _Client {
   final String atSign;
   final MockAtClient client;
@@ -112,20 +119,29 @@ void main() {
 
   tearDown(() => StartUpSeeding.wait = const Duration(seconds: 30));
 
-  /// A started client's seeding: it said what it holds from [grants] and
-  /// what it seeds, and has finished.
-  StartUpSeeding started(Map<String, String> grants) => StartUpSeeding()
-    ..announcing()
-    ..granted(grants)
-    ..announced(grants.keys.toSet())
-    ..finish();
+  /// A started client: its start-up seeds under [grants] and has finished,
+  /// unless [seeding] is given, and its enrollment record holds [grants], or
+  /// is none, for the primary enrollment, when [grants] is null; [enrollment]
+  /// answers instead when given.
+  _Started started(Map<String, String>? grants,
+          {StartUpSeeding? seeding,
+          Future<Enrollment?> Function()? enrollment}) =>
+      (
+        seeding: seeding ??
+            (StartUpSeeding()
+              ..seeding(grants?.keys.toSet() ?? const {})
+              ..finish()),
+        enrollment: enrollment ??
+            () async => grants == null ? null : enrollmentHolding(grants),
+      );
 
   /// A client of [atSign] on [enrollmentId], over a ring [keyed] fills, whose
-  /// writes and reads go to [server] and to its own local storage, and whose
-  /// manager waits on [seeding].
+  /// writes and reads go to [server] and to its own local storage, whose
+  /// manager waits on [seeding]'s start-up and reads its grants from
+  /// [seeding]'s enrollment record.
   _Client clientOf(String atSign,
       {String? enrollmentId,
-      StartUpSeeding? seeding,
+      _Started? seeding,
       PqPosture posture = PqPosture.pqActive,
       required void Function(InMemoryNskeyKeyRing ring) keyed,
       CryptoConfig Function(InMemoryNskeyKeyRing ring)? config}) {
@@ -197,7 +213,8 @@ void main() {
     });
     final data = crypto.lookup(symmetricAesGcmCryptoProviderId)
         as SymmetricAesGcmProvider;
-    data.ckManager?.startUpSeeding = seeding;
+    data.ckManager?.startUpSeeding = seeding?.seeding;
+    if (seeding != null) stubEnrollment(c, seeding.enrollment);
     return _Client(atSign, c, ring, data);
   }
 
@@ -218,18 +235,24 @@ void main() {
 
   /// pump's client: `pump.dev.x.atsc:rw` on @plant, holding its own key
   /// there unless [ownKey] is false, and seeing alice's key at dev.x.atsc.
+  /// When it [seeds] nothing, its enrollment record still holds that grant.
   _Client pump(
-          {StartUpSeeding? seeding,
-          bool ownKey = true,
-          String enrollmentId = 'pump-eid',
-          bool seeds = true}) =>
-      clientOf(_plant,
-          enrollmentId: enrollmentId,
-          seeding: seeds ? (seeding ?? started({_pump: 'rw'})) : null,
-          keyed: (ring) {
-        sees(ring, _alice, _dev, 'alice@dev');
-        if (ownKey) holds(ring, _plant, _pump, 'plant@pump');
-      });
+      {_Started? seeding,
+      bool ownKey = true,
+      String enrollmentId = 'pump-eid',
+      bool seeds = true}) {
+    final p = clientOf(_plant,
+        enrollmentId: enrollmentId,
+        seeding: seeds ? (seeding ?? started({_pump: 'rw'})) : null,
+        keyed: (ring) {
+      sees(ring, _alice, _dev, 'alice@dev');
+      if (ownKey) holds(ring, _plant, _pump, 'plant@pump');
+    });
+    if (!seeds) {
+      stubEnrollment(p.client, () async => enrollmentHolding({_pump: 'rw'}));
+    }
+    return p;
+  }
 
   /// policy's client: `dev.x.atsc:rw` on @alice, holding alice's key there.
   _Client policy({void Function(InMemoryNskeyKeyRing ring)? also}) =>
@@ -468,10 +491,7 @@ void main() {
 
   test('$n3: the primary enrollment (*:rw) files at dev.x.atsc', () async {
     final own = clientOf(_plant,
-        seeding: StartUpSeeding()
-          ..seeding({})
-          ..granted(null)
-          ..finish(),
+        seeding: started(null),
         keyed: (ring) => sees(ring, _alice, _dev, 'alice@dev'));
 
     final shared = await share(own, _alice, 'report', _pump, sealTo: _dev);
@@ -978,11 +998,9 @@ void main() {
   test(
       '$n12: it is sent without waiting, filed at pump.dev.x.atsc, which the '
       'grant alone allows, and policy opens it', () async {
-    final seeding = StartUpSeeding()
-      ..announcing()
-      ..granted({_pump: 'rw'})
-      ..announced({_pump});
-    final p = pump(seeding: seeding, ownKey: false);
+    final seeding = StartUpSeeding()..seeding({_pump});
+    final p = pump(
+        seeding: started({_pump: 'rw'}, seeding: seeding), ownKey: false);
 
     final shared =
         await atOnce(share(p, _alice, 'report', _pump, sealTo: _dev));
@@ -997,11 +1015,9 @@ void main() {
       '$n12: it goes without the writer\'s copy, with a warning, and the '
       'first share after the key is published cuts a fresh content key with '
       'one', () async {
-    final seeding = StartUpSeeding()
-      ..announcing()
-      ..granted({_pump: 'rw'})
-      ..announced({_pump});
-    final p = pump(seeding: seeding, ownKey: false);
+    final seeding = StartUpSeeding()..seeding({_pump});
+    final p = pump(
+        seeding: started({_pump: 'rw'}, seeding: seeding), ownKey: false);
     final before = await share(p, _alice, 'report', _pump, sealTo: _dev);
     expect(server.records.keys,
         isNot(contains('${ckKidOf(before)}.__ck.$_pump$_plant')));
@@ -1017,12 +1033,17 @@ void main() {
   });
 
   test(
-      '$n12: with no grants in its keyfile, the share waits for the grant '
-      'read start-up makes, then goes as above', () async {
-    final seeding = StartUpSeeding()
-      ..announcing()
-      ..announced(null);
-    final p = pump(seeding: seeding, ownKey: false);
+      '$n12: given pump\'s client has not yet read its enrollment\'s grants, '
+      'the share asks its atServer for them once, then goes as above',
+      () async {
+    final answer = Completer<Enrollment?>();
+    var asked = 0;
+    final p = pump(
+        seeding: started({_pump: 'rw'}, enrollment: () {
+          asked++;
+          return answer.future;
+        }),
+        ownKey: false);
     var done = false;
     final pending = share(p, _alice, 'report', _pump, sealTo: _dev)
         .whenComplete(() => done = true);
@@ -1030,69 +1051,60 @@ void main() {
     expect(done, isFalse, reason: 'it waits for the grants');
     expect(server.written, isEmpty);
 
-    seeding.granted({_pump: 'rw'});
+    answer.complete(enrollmentHolding({_pump: 'rw'}));
     final shared = await atOnce(pending);
 
     expect(stamped(shared)['ckNs'], _pump);
+    expect(asked, 1);
   });
 
   test(
-      '$n12: with no grants in its keyfile, a start-up that ends without '
-      'reading them lets the share go at dev.x.atsc', () async {
-    final seeding = StartUpSeeding()
-      ..announcing()
-      ..announced(null);
-    final p = pump(seeding: seeding, ownKey: false);
-    final pending = share(p, _alice, 'report', _pump, sealTo: _dev);
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+      '$n12: if no answer comes in time, the share is filed at dev.x.atsc, '
+      'with a warning', () async {
+    StartUpSeeding.wait = const Duration(milliseconds: 200);
+    final p = pump(
+        seeding: started({_pump: 'rw'},
+            enrollment: () => Completer<Enrollment?>().future));
 
-    seeding.finish();
-    final shared = await atOnce(pending);
+    final shared = await share(p, _alice, 'report', _pump, sealTo: _dev);
 
     expect(stamped(shared)['ckNs'], _dev);
+    expect(warningsAbout('could not be read'), hasLength(1));
   });
 
   test(
-      '$n12: with no grants in its keyfile and the bound passed, it is '
-      'refused, naming what it waited for', () async {
-    StartUpSeeding.wait = const Duration(milliseconds: 200);
-    final seeding = StartUpSeeding()
-      ..announcing()
-      ..announced(null);
-    final p = pump(seeding: seeding, ownKey: false);
+      '$n12: if reading the grants fails, the share is filed at dev.x.atsc, '
+      'with a warning', () async {
+    final p = pump(
+        seeding: started({_pump: 'rw'},
+            enrollment: () async =>
+                throw AtKeyNotFoundException('no enrollment record')));
 
-    await expectLater(
-        share(p, _alice, 'report', _pump, sealTo: _dev),
-        throwsA(isA<AtEncryptionException>()
-            .having((e) => e, 'type',
-                isNot(isA<NamespaceKeyUnavailableException>()))
-            .having(
-                (e) => e.message,
-                'message',
-                allOf(
-                    contains('has not yet read the grants of enrollment '
-                        'pump-eid'),
-                    contains('report.$_pump'),
-                    matches(RegExp(r'waited \d+ ms for them, of the '
-                        r'(1\d\d|200) ms its bound had left when it began '
-                        r'waiting'))))));
+    final shared = await share(p, _alice, 'report', _pump, sealTo: _dev);
+
+    expect(stamped(shared)['ckNs'], _dev);
+    expect(warningsAbout('could not be read'), hasLength(1));
+  });
+
+  test('$n12: a stop while the grants are read is not caught', () async {
+    final p = pump(
+        seeding: started({_pump: 'rw'},
+            enrollment: () async => throw StoppedException('pump stopped')));
+
+    await expectLater(share(p, _alice, 'report', _pump, sealTo: _dev),
+        throwsA(isA<StoppedException>()));
     expect(server.written, isEmpty);
   });
 
-  test(
-      '$n12: a grant read that finds no grants leaves the grants the keyfile '
-      'recorded', () async {
-    final seeding = StartUpSeeding()
-      ..announcing()
-      ..granted({_pump: 'rw'})
-      ..announced({_pump})
-      ..granted({})
-      ..finish();
+  test('$n12: an enrollment record naming no grants files at dev.x.atsc',
+      () async {
+    final p = pump(
+        seeding: started({_pump: 'rw'},
+            enrollment: () async => enrollmentHolding({})));
 
-    final shared = await share(pump(seeding: seeding), _alice, 'report', _pump,
-        sealTo: _dev);
+    final shared = await share(p, _alice, 'report', _pump, sealTo: _dev);
 
-    expect(stamped(shared)['ckNs'], _pump);
+    expect(stamped(shared)['ckNs'], _dev);
   });
 
   test(
@@ -1178,11 +1190,10 @@ void main() {
       'filed at dev.x.atsc, whatever its grants say', () async {
     final self = clientOf(_plant,
         enrollmentId: 'pump-eid',
-        seeding: StartUpSeeding()
-          ..announcing()
-          ..granted({_pump: 'rw'})
-          ..announced(const {})
-          ..finish(),
+        seeding: started({_pump: 'rw'},
+            seeding: StartUpSeeding()
+              ..seeding(const {})
+              ..finish()),
         keyed: (ring) => holds(ring, _plant, _dev, 'plant@dev'));
     final value = AtKey()
       ..key = 'report'
