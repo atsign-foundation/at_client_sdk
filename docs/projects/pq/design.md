@@ -724,18 +724,19 @@ provider never touches asymmetric crypto:
      `pump.dev.x.atsc`: the writer keeps one CK per recipient per grant, and its sibling copy is
      sealed at exactly the level it is filed at. The record is still sealed to the recipient's
      key, its `ns` naming the recipient's level. Whether it may write is decided from the
-     grants its start-up read (`StartUpSeeding`), named as spelt, as the atServer decides it
-     (`grantCovering` on the record's name, folded), never with a round trip; the primary
-     enrollment (`*:rw`) and any other `*:rw` enrollment may write anywhere. A cut filed this
-     way logs a warning, since a
-     recipient on at_client 4.1.0-rc.1 or earlier cannot open the value. A share no grant lets
-     the writer file at any of those levels is refused with `UnAuthorizedException` before a CK
-     is cut, so the legacy
-     fallback never takes it. An enrollment whose keyfile recorded no grants waits for start-up's
-     read of them, within `StartUpSeeding.wait`, and the share is refused with
-     `AtEncryptionException` naming what it waited for if that passes. A client whose start-up
-     seeds nothing (no `seedNamespaceKeys`) files at the recipient's level, where its atServer
-     refuses a narrow share's record. `pq_narrow_sender_test.dart`
+     enrollment's grants as `LocalSecondary.getEnrollmentDetails` reads them, the read the
+     client's own write check shares, named as spelt, as the atServer decides it
+     (`grantCovering` on the record's name, folded); the primary enrollment (`*:rw`) and any
+     other `*:rw` enrollment may write anywhere. Callers arriving while that read is in flight
+     share it, and an atServer's answer is kept and reused. A cut filed this way logs a
+     warning, since a recipient on at_client 4.1.0-rc.1 or earlier cannot open the value. A
+     share no grant lets the writer file at any of those levels is refused with
+     `UnAuthorizedException` before a CK is cut, so the legacy fallback never takes it. The
+     read waits at most the bound an own write already waits within (`StartUpSeeding.wait`);
+     when it fails, or has not answered by then, the share is filed at the recipient's level
+     with a warning naming why, and there the atServer refuses a narrow writer's record. A
+     stop is not caught. A client whose start-up seeds nothing (no `seedNamespaceKeys`) files
+     at the recipient's level without asking. `pq_narrow_sender_test.dart`
      proves it ([ruling 164](detail/decisions.md#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28)).
    For a share, the same CK is conveyed a second time, as the **sibling copy**:
    - **What it is.** `<ckKid>.__ck.<ckNs>@<sender>`, filed beside the recipient's record and
