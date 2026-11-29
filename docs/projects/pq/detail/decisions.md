@@ -15751,8 +15751,8 @@ ttl runs out. Asking the namespace's holders for that private on the exception i
   trip the write path must not make; an atSign's own credential has none; and they are stored as
   spelt, so `Todos.Demos` covered nothing. **Amended 2026-11-28** by [164](#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28): this
   still rules a write's start level. A share's filing level is now taken from the grants
-  start-up already reads, with no round trip, compared folded, and none for the atSign's own
-  credential.
+  start-up already reads, with no round trip, their names compared as spelt with the record's
+  folded name, as the atServer compares them, and none for the primary enrollment (`*:rw`).
 
 Supersedes nothing: it rules where the walk of [section 19](#19-nested-namespaces-the-nskey-is-resolved-by-walking-up-2026-08-03) starts.
 
@@ -16065,11 +16065,12 @@ Scenarios: `features/at_client/envelope_signer_atsign.feature` and
 
 **Decided by gkc on 2026-11-28**: eight design choices accepted ("Accept all, re-probe D7"),
 after an independent second opinion and one rebuttal round, with a client whose start-up seeds
-nothing left as it was; and the scenarios agreed the same day ("Agree all 14"). Item 3, the one
-he asked to have probed again (his D7), was read, not run, when he ruled; a live probe has since
-run it. Where item 1 files a value with labels beneath the writer's grant was decided by gkc on
-2026-11-29 ("Grant namespace (Recommended)"), after an independent second opinion that picked
-the same.
+nothing left as it was; and the scenarios agreed the same day ("Agree all 14"). The feature
+holds 13 of them as scenarios; the fourteenth, N14, how a reader on 4.1.0-rc.1 or earlier fares,
+is a fact in its description. Item 3, the one he asked to have probed again (his D7), was read,
+not run, when he ruled; a live probe has since run it. Where item 1 files a value with labels
+beneath the writer's grant was decided by gkc on 2026-11-29 ("Grant namespace (Recommended)"),
+after an independent second opinion that picked the same.
 
 Under [161](#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02) a share's content key is filed at the level the recipient's key was
 found at, `@<recipient>:<ckKid>.__ck.<level>@<writer>`. A device enrollment holding
@@ -16098,17 +16099,22 @@ share failed, and a device could not share with a service whose key sits above i
    (Recommended)").
 2. **Whether the writer may write comes from the grants start-up already reads**: the grants
    the keyfile recorded, then the seeding step's own read of them, asked as the atServer asks
-   (`grantCovering` on the record's name, folded: a grant on the name's last label, else the
-   first grant the name ends with after a dot, else `*`). No write makes a round trip for them.
-   The atSign's own credential, and a `*:rw` enrollment, may write anywhere and so never file at
-   a level of their own. A client whose start-up seeds nothing reads no grants and files at the
-   recipient's level, which its atServer refuses for a narrow share, as before. Rejected: the
-   keys the writer holds, which say where it holds a key, not whether it may write there, so
-   they cannot decide item 1 without the write rule anyway; and reading the enrollment from the
-   atServer on the write path, the round trip [159](#159-a-write-starts-its-walk-at-the-namespace-its-key-names-in-full-2026-11-01) refused, which a remote-only
-   notify would make on every send. This uses grants where 159 refused them, for a different
-   thing: 159 refused them as a write's start level, and this takes a share's filing level
-   from the same start-up read that [160](#160-a-write-made-before-start-up-has-seeded-waits-for-it-2026-11-01) item 3 already uses.
+   (`grantCovering`, the grants named as spelt, as the atServer holds and compares them, on the
+   record's name, folded: a grant on the name's last label, else the first grant the name ends
+   with after a dot, else `*`). No write makes a round trip for them. The primary enrollment
+   (`*:rw`), and any other `*:rw` enrollment, may write anywhere and so never file at a level of
+   their own. A client whose start-up seeds nothing reads no grants and files at the
+   recipient's level, which its atServer refuses for a narrow share. Rejected: the keys the
+   writer holds, which say where it holds a key, not whether it may write there, so they cannot
+   decide item 1 without the write rule anyway; and the mechanism that already reads and judges
+   this enrollment's grants, `LocalSecondary.getEnrollmentDetails` (memoised once the atServer
+   answers, so one `enroll:fetch` per client, with the keyfile's snapshot and the onboarding
+   record as fall-backs while offline) and `LocalSecondary.isEnrollmentAuthorizedForOperation`.
+   gkc's ruling on this item takes the grants from what start-up already reads and makes no read
+   on the write path; [159](#159-a-write-starts-its-walk-at-the-namespace-its-key-names-in-full-2026-11-01) rejected `enroll:fetch` on the write path; and a remote-only write, as
+   every notify is, never consults that check. This uses grants where 159 refused them, for a
+   different thing: 159 refused them as a write's start level, and this takes a share's filing
+   level from the same start-up read that [160](#160-a-write-made-before-start-up-has-seeded-waits-for-it-2026-11-01) item 3 already uses.
 3. **`ckNs` names the filing level**: the value's field, the scope the key is cached and reused
    under, the pointer's scope and both records' names. The recipient's record is sealed to the
    recipient's key at that key's level, and its `ns` names that level, as every record's `ns`
@@ -16117,10 +16123,11 @@ share failed, and a device could not share with a service whose key sits above i
    collection, resume) in two; and a reader that tries the writer's level and then `ckNs`, which
    makes every read of an ordinary value pay a failed lookup.
 4. **The narrow writer keeps its own copy at its own level**, `<ckKid>.__ck.<ckNs>@<writer>`,
-   sealed to its own key at exactly that level, so its other enrollments and a restart open what
-   it shared and it does not cut a key at every start. Rejected: no copy, which leaves a
-   restarted client unable to read its own shares; and a second seal inside the recipient's
-   record, a new envelope shape on a record the recipient's atServer caches.
+   sealed to its own key at exactly that level, whatever more specific key it also holds (a
+   console granted `dev.x.atsc` that holds pump's key too), so its other enrollments and a
+   restart open what it shared and it does not cut a key at every start. Rejected: no copy,
+   which leaves a restarted client unable to read its own shares; and a second seal inside the
+   recipient's record, a new envelope shape on a record the recipient's atServer caches.
 5. **A reader checks the level a value names.** Before any record is read, `ckNs` must have a
    namespace's shape and be a level the value's full name ends with after a dot, compared
    folded; the record found there must be sealed at `ckNs` or at a level `ckNs` ends with.

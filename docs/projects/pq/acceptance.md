@@ -1095,17 +1095,18 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
      published nskey** under the KEM *bob's* advertisement names — never alice's own
      configured one ([UC-A4.5](#55-uc-a45--a-sender-follows-the-recipients-advertised-algorithm-not-its-own-preference))
      — as a discrete CK-conveyance record stamping `ckKid` and the `nskeyKid` it was
-     sealed to. Seal it again to **alice's own** nskey at her own level, the most
+     sealed to. Seal it again to **alice's own** nskey as the **sibling copy**
+     `<ckKid>.__ck.<ckNs>@alice`, filed beside bob's record, which names bob in its
+     `appMetadata`. An alice that may write a content-key record at bob's level
+     files bob's record there and seals her copy at her own level, the most
      specific namespace she holds a key for that covers the value, never a
-     reserved one, as the
-     **sibling copy** `<ckKid>.__ck.<ckNs>@alice`, filed beside bob's record, which
-     names bob in its `appMetadata`. Nothing is minted for it: an alice holding no
-     key there yet shares without the copy, with a warning, and so does an alice
-     whose own level is beneath bob's level while she may write a content-key
-     record at bob's level, where both are then filed. An alice that may not write
-     at bob's level files bob's record and her copy at her own level, bob's still
-     sealed to his key, and the value's `ckNs` names that level
-     (`features/at_client/pq_narrow_sender.feature`).
+     reserved one; when that level is beneath bob's, she writes no copy and logs a
+     warning. An alice that may not write at bob's level files bob's record and
+     her copy at her own level, her grant's namespace, and seals the copy there;
+     bob's record is still sealed to his key, and the value's `ckNs` names that
+     level (`features/at_client/pq_narrow_sender.feature`). Nothing is minted for
+     the copy: an alice holding no key there yet shares without it, with a
+     warning.
   3. Write the **data** value (`at/symmetric/AES/GCM`, citing `ckKid`); sync (delivered to `@bob`).
 
   ⛔ **This `put` writes one value, and no copy of it for alice.** Alice's

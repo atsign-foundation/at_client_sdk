@@ -724,23 +724,26 @@ provider never touches asymmetric crypto:
      `pump.dev.x.atsc`: the writer keeps one CK per recipient per grant, and its sibling copy is
      sealed at exactly the level it is filed at. The record is still sealed to the recipient's
      key, its `ns` naming the recipient's level. Whether it may write is decided from the
-     grants its start-up read (`StartUpSeeding`), as the atServer decides it (`grantCovering`
-     on the record's name, folded), never with a round trip; the Atsign's own credential and a
-     `*:rw` enrollment may write anywhere. A cut filed this way logs a warning, since a
+     grants its start-up read (`StartUpSeeding`), named as spelt, as the atServer decides it
+     (`grantCovering` on the record's name, folded), never with a round trip; the primary
+     enrollment (`*:rw`) and any other `*:rw` enrollment may write anywhere. A cut filed this
+     way logs a warning, since a
      recipient on at_client 4.1.0-rc.1 or earlier cannot open the value. A share no grant lets
      the writer file at any of those levels is refused with `UnAuthorizedException` before a CK
      is cut, so the legacy
      fallback never takes it. An enrollment whose keyfile recorded no grants waits for start-up's
      read of them, within `StartUpSeeding.wait`, and the share is refused with
      `AtEncryptionException` naming what it waited for if that passes. A client whose start-up
-     seeds nothing files at the recipient's level, as before. `pq_narrow_sender_test.dart`
+     seeds nothing (no `seedNamespaceKeys`) files at the recipient's level, where its atServer
+     refuses a narrow share's record. `pq_narrow_sender_test.dart`
      proves it ([ruling 164](detail/decisions.md#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28)).
    For a share, the same CK is conveyed a second time, as the **sibling copy**:
    - **What it is.** `<ckKid>.__ck.<ckNs>@<sender>`, filed beside the recipient's record and
-     sealed to the sender's own key at the sender's own level (the most specific namespace the
-     sender holds a key for that covers the value), naming the recipient in its `appMetadata`.
-     It lets the sender's other enrollments, and the sender after a restart, open what it
-     shared.
+     sealed to the sender's own key at the sender's own level, naming the recipient in its
+     `appMetadata`. That level is the most specific namespace the sender holds a key for that
+     covers the value when the CK is filed at the recipient's level, and exactly `ckNs` when
+     the CK is filed beneath it, whatever more specific key the sender also holds. It lets the
+     sender's other enrollments, and the sender after a restart, open what it shared.
    - **Nothing is minted for it.** A sender with no key covering the value, one whose start-up
      has not yet published that key, or one whose own level is beneath the level the CK is
      filed at (a sender that may write at the recipient's broader level, and files there),
