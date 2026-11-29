@@ -1098,9 +1098,14 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
      sealed to. Seal it again to **alice's own** nskey at her own level, the most
      specific namespace she holds a key for that covers the value, never a
      reserved one, as the
-     **sibling copy** `<ckKid>.__ck.<ckNs>@alice`, which names bob in its
-     `appMetadata`. Nothing is minted for it: an alice holding no key there yet, or
-     whose level does not cover bob's, shares without the copy, with a warning.
+     **sibling copy** `<ckKid>.__ck.<ckNs>@alice`, filed beside bob's record, which
+     names bob in its `appMetadata`. Nothing is minted for it: an alice holding no
+     key there yet shares without the copy, with a warning, and so does an alice
+     whose own level is beneath bob's level while she may write a content-key
+     record at bob's level, where both are then filed. An alice that may not write
+     at bob's level files bob's record and her copy at her own level, bob's still
+     sealed to his key, and the value's `ckNs` names that level
+     (`features/at_client/pq_narrow_sender.feature`).
   3. Write the **data** value (`at/symmetric/AES/GCM`, citing `ckKid`); sync (delivered to `@bob`).
 
   ⛔ **This `put` writes one value, and no copy of it for alice.** Alice's

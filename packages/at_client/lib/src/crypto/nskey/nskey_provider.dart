@@ -166,12 +166,17 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
   /// it is filed under, since the pipeline that writes it cannot. One that also
   /// names `sealTo` is sealed to that generation of the sender's own key, whose
   /// private this client holds, instead of the one advertised.
+  ///
+  /// Any other record that arrives with `appMetadata` naming `ns` is sealed at
+  /// that level, which the level it is filed at must be or end with: a
+  /// recipient's record filed beneath the level of the recipient's key.
   @override
   Future<String> encrypt(
       CryptoContext context, AtKey atKey, String plaintext) async {
     final nskeyOwner = _nskeyOwnerOf(atKey);
     final sibling = _siblingCopyOf(atKey);
-    final namespace = sibling?.sealNs ?? _namespaceOf(atKey);
+    final namespace =
+        sibling?.sealNs ?? _sealedAboveOf(atKey) ?? _namespaceOf(atKey);
     final cutBy = context.atClient.enrollmentId;
 
     final ck = ContentKey.fromBase64(plaintext);
@@ -270,7 +275,7 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
     // conveyance never reaches storage leaves `CkManager.ensureCurrent`
     // skipping it forever. The manager promotes it once the write returns.
     cache.put(sibling?.destination ?? nskeyOwner,
-        sibling == null ? namespace : _namespaceOf(atKey), ck);
+        sibling == null ? _filedAtOf(atKey) : _namespaceOf(atKey), ck);
 
     return envelope;
   }
@@ -349,6 +354,23 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
       sealNs: additional?['ns'] as String? ?? _namespaceOf(atKey),
       sealTo: sealTo is String ? sealTo : null,
     );
+  }
+
+  /// The level a record that is not a sibling copy is to be sealed at when
+  /// its `appMetadata` names one as `ns`, or null when it names none.
+  ///
+  /// Throws [AtEncryptionException] when that level is not the level the
+  /// record is filed at, or one that level ends with after a dot.
+  static String? _sealedAboveOf(AtKey atKey) {
+    final sealNs = atKey.metadata.appMetadata?.additional?['ns'];
+    if (sealNs == null) return null;
+    final filed = _filedAtOf(atKey);
+    if (sealNs is! String || !_isAtOrBeneath(filed, sealNs)) {
+      throw AtEncryptionException('the record ${_fullNameOf(atKey)} is filed '
+          'at $filed, so it can be sealed only at a level $filed is or ends '
+          'with, not at $sealNs');
+    }
+    return sealNs;
   }
 
   /// Whose CK cache scope an opened conveyance belongs to: the recipient a

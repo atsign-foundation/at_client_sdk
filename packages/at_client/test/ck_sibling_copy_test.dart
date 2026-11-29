@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
+import 'package:at_client/src/crypto/nskey/start_up_seeding.dart';
 import 'package:at_client/src/transformer/request_transformer/put_request_transformer.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -161,6 +162,9 @@ void main() {
     /// [reach] answers `ensureReachable`, which a sender holding no key
     /// covering the namespace asks; it declines, as a client whose posture
     /// seeds nothing would, unless a test says otherwise.
+    ///
+    /// bob's key is at [bobLevel]. Given [grants], start-up has read them and
+    /// finished.
     ({
       CkManager manager,
       SymmetricAesGcmProvider data,
@@ -170,12 +174,14 @@ void main() {
       List<String> reachedFor,
     }) sender(
         {bool aliceHoldsKey = true,
+        String bobLevel = namespace,
+        Map<String, String>? grants,
         bool failSiblingWrite = false,
         Future<AtReachabilityResult> Function(
                 String namespace, InMemoryNskeyKeyRing ring)?
             reach}) {
       final ring = InMemoryNskeyKeyRing()
-        ..seedPublicOnly(bob, namespace, publicKey: bobNskey.publicKeyBytes);
+        ..seedPublicOnly(bob, bobLevel, publicKey: bobNskey.publicKeyBytes);
       if (aliceHoldsKey) {
         ring.seedKeypair(alice, namespace,
             publicKey: aliceNskey.publicKeyBytes,
@@ -214,6 +220,13 @@ void main() {
       });
       final data = config.lookup(symmetricAesGcmCryptoProviderId)
           as SymmetricAesGcmProvider;
+      if (grants != null) {
+        data.ckManager!.startUpSeeding = StartUpSeeding()
+          ..announcing()
+          ..granted(grants)
+          ..announced(grants.keys.toSet())
+          ..finish();
+      }
       return (
         manager: data.ckManager!,
         data: data,
@@ -307,6 +320,44 @@ void main() {
       final ckKid = s.cache.current(bob, namespace)!.ckKid;
       expect(logs.at('WARNING').where((m) => m.contains(ckKid)),
           [contains('No namespace key $alice holds covers')]);
+    });
+
+    test(
+        'A sender that may not write at the recipient\'s key level shares a '
+        'notification: holding no key at its own level, it files the share '
+        'there without a copy, and mints nothing', () async {
+      final s = sender(
+          aliceHoldsKey: false, bobLevel: 'my_apps', grants: {namespace: 'rw'});
+
+      await s.manager.ensureCurrent(s.context, value());
+
+      expect(s.reachedFor, isEmpty, reason: 'no key is minted for a copy');
+      final ckKid = s.cache.current(bob, namespace)!.ckKid;
+      expect(s.puts.map((p) => p.key.toString()),
+          ['@bob:$ckKid.__ck.app_1.my_apps@alice']);
+      expect(s.puts.single.key.metadata.appMetadata!.additional,
+          containsPair('ns', 'my_apps'));
+      expect(logs.at('WARNING').where((m) => m.contains(ckKid)),
+          contains(contains('No namespace key $alice holds covers')));
+    });
+
+    test(
+        'The narrow sender keeps its own copy, at its own level: beneath the '
+        'level of the recipient\'s key, the copy is sealed and filed at the '
+        'sender\'s own level', () async {
+      final s = sender(bobLevel: 'my_apps', grants: {namespace: 'rw'});
+
+      await s.manager.ensureCurrent(s.context, value());
+
+      final ckKid = s.cache.current(bob, namespace)!.ckKid;
+      expect(s.puts.map((p) => p.key.toString()), [
+        '@bob:$ckKid.__ck.app_1.my_apps@alice',
+        '$ckKid.__ck.app_1.my_apps@alice',
+      ]);
+      expect(
+          s.puts.last.key.metadata.appMetadata!.additional,
+          allOf(containsPair('ns', namespace), containsPair('ckNs', namespace),
+              containsPair('destination', bob)));
     });
 
     test('the copy of a share in an item namespace is sealed at her own level',

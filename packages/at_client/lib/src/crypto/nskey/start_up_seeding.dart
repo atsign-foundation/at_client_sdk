@@ -6,7 +6,7 @@ import 'package:meta/meta.dart' show visibleForTesting;
 /// What a write that finds no namespace key, or only one broader than start-up
 /// will seed, waits on while its client's start-up has still to seed one:
 /// which namespaces start-up seeds, once it knows, and when its seeding step
-/// has finished.
+/// has finished; and what a share asks of the grants start-up reads.
 ///
 /// A write never mints to find its own value's key. It only waits here, so
 /// writes waiting together share the one seeding start-up does. A write to the
@@ -40,6 +40,11 @@ class StartUpSeeding {
   final Completer<void> _stopped = Completer<void>();
   final Map<String, Object> _failures = {};
 
+  /// The grants start-up holds for this enrollment, folded, with null in the
+  /// record for the atSign's own credential; null until start-up says.
+  ({Map<String, String>? grants})? _held;
+  final Completer<void> _granted = Completer<void>();
+
   /// Why start-up could not seed any namespace, when it failed before it
   /// could say which it seeds.
   Object? _failedEverywhere;
@@ -63,6 +68,43 @@ class StartUpSeeding {
     if (recorded != null && !recorded.isCompleted) {
       recorded.complete(namespaces);
     }
+  }
+
+  /// Start-up holds [grants], this enrollment's as its keyfile recorded them
+  /// or as the atServer returns them, or null for the atSign's own
+  /// credential, which may write anywhere; a later report replaces an
+  /// earlier one.
+  ///
+  /// An empty map says nothing, since an approved enrollment holds at least
+  /// one grant.
+  void granted(Map<String, dynamic>? grants) {
+    if (grants != null && grants.isEmpty) return;
+    _held = (
+      grants: grants == null
+          ? null
+          : {
+              for (final MapEntry(key: grant, value: access) in grants.entries)
+                grant.toLowerCase(): '$access'
+            }
+    );
+    if (!_granted.isCompleted) _granted.complete();
+  }
+
+  /// The grants start-up holds for this enrollment, folded, for a write
+  /// asking whether it may write a record name; see [granted].
+  ///
+  /// At once once start-up has said. Null for the atSign's own credential,
+  /// and when start-up has said nothing and will not: it was never to say
+  /// what it seeds from this enrollment's grants, or its seeding step has
+  /// ended. While start-up is still to say, it waits until [until], and
+  /// throws [TimeoutException] when [until] passes first and
+  /// [StoppedException] when the client stops first.
+  Future<Map<String, String>?> grantsFor({required DateTime until}) async {
+    final held = _held;
+    if (held != null || _recorded == null || isFinished) return held?.grants;
+    await _until(Future.any([_granted.future, _finished.future]), until, null,
+        waitingFor: 'read its grants');
+    return _held?.grants;
   }
 
   /// Start-up could not seed [namespace], for [reason].
@@ -158,13 +200,14 @@ class StartUpSeeding {
     return covering;
   }
 
-  Future<T> _until<T>(Future<T> future, DateTime deadline, String? namespace) {
+  Future<T> _until<T>(Future<T> future, DateTime deadline, String? namespace,
+      {String waitingFor = 'publish a namespace key'}) {
     final left = deadline.difference(DateTime.now());
     return Future.any([
       future,
       _stopped.future.then<T>((_) => throw StoppedException(
           'the client stopped while a write waited for its start-up to '
-          'publish a namespace key')),
+          '$waitingFor')),
     ]).timeout(left.isNegative ? Duration.zero : left,
         onTimeout: () => throw TimeoutException(namespace, wait));
   }

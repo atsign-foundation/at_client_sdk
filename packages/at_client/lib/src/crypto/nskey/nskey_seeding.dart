@@ -121,8 +121,9 @@ class NskeySeeding {
   /// `chat.app` under a grant on `app`, is rotated where this client holds its
   /// key and a revocation is owed there, and is otherwise left alone.
   ///
-  /// [progress] is told which namespaces this start seeds as soon as they are
-  /// known, and why any of them could not be seeded.
+  /// [progress] is told the grants this start read and which namespaces it
+  /// seeds as soon as they are known, and why any of them could not be
+  /// seeded.
   Future<Set<String>> seed({StartUpSeeding? progress}) async {
     final owner = atClient.getCurrentAtSign();
     if (owner == null) return const {};
@@ -139,7 +140,9 @@ class NskeySeeding {
     }
     final namespaces =
         authorisedNamespacesIn(grants, ownNamespace: _ownNamespace);
-    progress?.seeding(seededUnder(grants));
+    progress
+      ?..granted(grants)
+      ..seeding(seededUnder(grants));
 
     final minted = <String>{};
     final readOnly = <String>{};
