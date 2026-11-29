@@ -731,7 +731,8 @@ provider never touches asymmetric crypto:
      share it, and an atServer's answer is kept and reused. A cut filed this way logs a
      warning, since a recipient on at_client 4.1.0-rc.1 or earlier cannot open the value. A
      share no grant lets the writer file at any of those levels is refused with
-     `UnAuthorizedException` before a CK is cut, so the legacy fallback never takes it. The
+     `ContentKeyFilingRefusedException` before a CK is cut, so the legacy fallback never takes
+     it. The
      read waits at most the bound an own write already waits within (`StartUpSeeding.wait`);
      when it fails, or has not answered by then, the share is filed at the recipient's level
      with a warning naming why, and there a narrow writer's record is refused where the

@@ -425,7 +425,7 @@ void main() {
     await expectLater(
         share(granted({_dev: 'r', 'x.atsc': 'rw'}), _alice, 'report', _pump,
             sealTo: _dev),
-        throwsA(isA<UnAuthorizedException>()));
+        throwsA(isA<ContentKeyFilingRefusedException>()));
     expect(server.written, isEmpty);
   });
 
@@ -805,7 +805,7 @@ void main() {
         '$title', () async {
       await expectLater(
           share(granted(grants), _alice, 'report', _pump, sealTo: _dev),
-          throwsA(isA<UnAuthorizedException>().having(
+          throwsA(isA<ContentKeyFilingRefusedException>().having(
               (e) => e.message, 'message', contains('holds no grant'))));
       expect(server.written, isEmpty, reason: 'no content key was cut');
     });
@@ -982,7 +982,7 @@ void main() {
 
       await expectLater(
           share(v, _alice, 'report', _pump),
-          throwsA(isA<UnAuthorizedException>()
+          throwsA(isA<ContentKeyFilingRefusedException>()
               .having((e) => e.message, 'message', contains('report.$_pump'))));
       expect(server.written, written);
     });
@@ -1153,7 +1153,7 @@ void main() {
                 value: 'pressure 4 bar',
                 cryptoProviderId: symmetricAesGcmCryptoProviderId,
                 sealToNamespace: _dev)),
-        throwsA(isA<UnAuthorizedException>()
+        throwsA(isA<ContentKeyFilingRefusedException>()
             .having((e) => e.message, 'message', contains('holds no grant'))));
     expect(server.written, isEmpty, reason: 'no content key was cut');
     expect(legacy.sealed, isEmpty, reason: 'nothing went under legacy');
@@ -1166,7 +1166,7 @@ void main() {
     await expectLater(
         share(granted({'ump.dev.x.atsc': 'rw'}), _alice, 'report', _pump,
             sealTo: _dev),
-        throwsA(isA<UnAuthorizedException>()
+        throwsA(isA<ContentKeyFilingRefusedException>()
             .having((e) => e.message, 'message', contains('holds no grant'))));
     expect(server.written, isEmpty, reason: 'no content key was cut');
   });
@@ -1179,7 +1179,7 @@ void main() {
     await expectLater(
         share(granted({'PUMP.Dev.x.atsc': 'rw'}), _alice, 'report', _pump,
             sealTo: _dev),
-        throwsA(isA<UnAuthorizedException>()
+        throwsA(isA<ContentKeyFilingRefusedException>()
             .having((e) => e.message, 'message', contains('holds no grant'))));
     expect(server.written, isEmpty, reason: 'no content key was cut');
   });

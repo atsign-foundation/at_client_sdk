@@ -190,7 +190,7 @@ as a device holding `pump.dev.x.atsc:rw` sharing with a service keyed at
 warning that a recipient on at_client 4.1.0-rc.1 or earlier cannot open
 the value. It needs `seedNamespaceKeys`, which `pqReady` and `pqActive`
 set. A share whose name no grant lets the enrollment file is refused the
-same way, with `UnAuthorizedException`, and never falls back to legacy
+same way, with `ContentKeyFilingRefusedException`, and never falls back to legacy
 encryption. The first such share may ask the atServer for the
 enrollment's grants, waiting up to 30 seconds; with no answer it files at
 the recipient's level, with a warning, where the write is refused.

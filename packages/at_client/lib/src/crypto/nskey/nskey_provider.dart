@@ -87,6 +87,27 @@ class NamespaceKeyUnavailableException extends AtEncryptionException {
                 'to'}.');
 }
 
+/// A share refused before any content key is cut: no grant of this enrollment
+/// lets it write the share's content-key record at the level of the
+/// recipient's key, nor at a namespace beneath that level which the value's
+/// name ends with.
+///
+/// Callers receive it as it is thrown: from `put`, from a notification's
+/// `NotificationResult.atClientException`, and as an `AtCollection` write's
+/// failure. No legacy fallback takes it, whatever
+/// `AtClientPreference.allowLegacyCryptoFallback` says.
+class ContentKeyFilingRefusedException extends AtClientException {
+  /// The Atsign the value is shared with.
+  final String recipient;
+
+  /// The level of the recipient's key, where the record would be filed.
+  final String namespace;
+
+  ContentKeyFilingRefusedException(
+      this.recipient, this.namespace, String message)
+      : super.message(message);
+}
+
 /// Layer 2 of the nskey data path: conveys a symmetric content key.
 ///
 /// A value routed here **is** a sealed CK — the `<ckKid>.__ck.<ns>@<owner>`

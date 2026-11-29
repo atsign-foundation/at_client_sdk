@@ -153,8 +153,9 @@ class CkManager {
   /// [sealToNamespace] is refused for a write to this client's own atSign, and
   /// for a namespace [valueKey]'s name does not end with after a dot.
   ///
-  /// Throws [UnAuthorizedException] for a share no grant lets this enrollment
-  /// file at that level or any such namespace, before a content key is cut.
+  /// Throws [ContentKeyFilingRefusedException] for a share no grant lets this
+  /// enrollment file at that level or any such namespace, before a content key
+  /// is cut.
   ///
   /// When a write to this client's own atSign finds no key published and
   /// [startUpSeeding] is still to seed a namespace covering [valueKey], it
@@ -295,8 +296,9 @@ class CkManager {
   /// first and a failed one throws, so a rotation that did not deliver its
   /// forward secrecy never reports success.
   ///
-  /// Throws [UnAuthorizedException] for a share no grant lets this enrollment
-  /// file, before anything is deleted or cut, as [ensureCurrent] does.
+  /// Throws [ContentKeyFilingRefusedException] for a share no grant lets this
+  /// enrollment file, before anything is deleted or cut, as [ensureCurrent]
+  /// does.
   ///
   /// Returns the CK new writes now use.
   Future<ContentKey> rotateContentKey(
@@ -797,7 +799,7 @@ class CkManager {
   /// for the primary enrollment (`*:rw`), and, with a warning, when the
   /// grants cannot be read by [until].
   ///
-  /// Throws [UnAuthorizedException] when no such namespace lets this
+  /// Throws [ContentKeyFilingRefusedException] when no such namespace lets this
   /// enrollment write the record, before any content key is cut.
   Future<String> _filingLevel(
       CryptoContext context, AtKey valueKey, String owner, String sealNs,
@@ -830,7 +832,10 @@ class CkManager {
       }
     }
     if (filing != null) return filing;
-    throw UnAuthorizedException('enrollment ${context.atClient.enrollmentId} '
+    throw ContentKeyFilingRefusedException(
+        owner,
+        sealNs,
+        'enrollment ${context.atClient.enrollmentId} '
         'of $holder holds no grant that lets it write the content key for '
         '$name, shared with $owner, at $sealNs or at a namespace beneath it '
         'that the name ends with, so the share is refused before a content '

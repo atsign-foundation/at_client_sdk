@@ -16150,9 +16150,14 @@ share failed, and a device could not share with a service whose key sits above i
    cause behind "not yet available" and would let a value point its reader at a record outside
    its own name.
 6. **A share no grant lets the writer file is refused before a content key is cut**, with
-   `UnAuthorizedException`, which the legacy fallback does not catch, so it never goes under
-   legacy encryption. Rejected: `NamespaceKeyUnavailableException`, which routes to legacy and
-   fails later, at the value.
+   `ContentKeyFilingRefusedException`, an `AtClientException` that is not an
+   `AtEncryptionException`, so no legacy fallback takes it (AtRpc answers under legacy on an
+   `AtEncryptionException` when the fallback is allowed) and `put` and `notify` hand it to their
+   callers as it is. Rejected: `NamespaceKeyUnavailableException`, which routes to legacy and
+   fails later, at the value; and `UnAuthorizedException`, how this was first built (gkc,
+   2026-11-28), which `put` and `notify` wrap in a plain `AtClientException`, so an app could
+   tell the refusal only by its message (gkc, 2026-11-29: "B: new typed exception
+   (Recommended)").
 7. **Readers first, and a warning on the writer.** A reader without this ruling reads the right
    record but caches its key under the record's `ns` and looks for it under the value's `ckNs`,
    so it cannot open a value filed this way: it drops such a notification, and a look-up of
