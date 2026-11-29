@@ -20,7 +20,7 @@ Feature: At pqActive, a sender that may not write at its recipient's key level f
   never from a round trip on the write path and never from a key the writer
   holds.
   When the writer may write the recipient's record at the recipient's key
-  level, everything is as before: the filing level is that key's level, and
+  level, the filing level is that key's level, and
   the two levels are the same. Only when it may not, as when a device
   enrollment holding pump.dev.x.atsc:rw shares with a service whose key is at
   dev.x.atsc, are both records filed at the writer's level, which is then
@@ -35,7 +35,7 @@ Feature: At pqActive, a sender that may not write at its recipient's key level f
   a value filed this way if it holds the key, and a reader whose cached copy
   of the record goes missing fetches it again from the filing level. Every
   comparison of a name or level is on folded forms.
-  A reader built before this change, handed a value filed at the writer's
+  A reader on 4.1.0-rc.1 or earlier, handed a value filed at the writer's
   level, cannot open it and drops it with a warning: it reads the right
   record but caches the content key under the record's ns and looks for it
   under the value's ckNs. Readers carry the change before any writer files
@@ -44,7 +44,7 @@ Feature: At pqActive, a sender that may not write at its recipient's key level f
   refused before, nothing that worked before changes for an old reader.
 
   Races: the recipient's record is written before the value that cites it,
-  with the value's own routing, as before; filing it elsewhere does not change
+  with the value's own routing; filing it elsewhere does not change
   the order. A restart between a cut and its pointer cuts a fresh key.
   Replay: nothing new to capture. A value's ciphertext is bound to its writer,
   recipient and full name, so a captured value re-filed under another
@@ -80,20 +80,20 @@ Feature: At pqActive, a sender that may not write at its recipient's key level f
     Then the notify succeeds
     And the recipient's record is @alice:<ckKid>.__ck.pump.dev.x.atsc@plant, sealed to the key @alice advertises at dev.x.atsc, with ns dev.x.atsc
     And nothing is written, or attempted, at <ckKid>.__ck.dev.x.atsc on @plant
-    And the value's metadata names ckNs pump.dev.x.atsc, and carries the same fields as any value before this change
+    And the value's metadata names ckNs pump.dev.x.atsc, and carries no field beyond those every value carries
     And policy is handed the value and opens it
-    And pump logs, at warning, that it filed at its own level and that a recipient built before this change cannot open the value
+    And pump logs, at warning, that it filed at its own level and that a recipient on 4.1.0-rc.1 or earlier cannot open the value
 
   Scenario: The same for a stored share, read by its recipient
     Given the background, and a policy client that holds no content key from @plant yet
     When pump puts @alice:device_info.pump.dev.x.atsc@plant, and policy looks it up
     Then policy opens it, reading the recipient's record from the filing level the value names
 
-  Scenario: A writer that may write at the recipient's level files there, as today
+  Scenario: A writer that may write at the recipient's level files there
     Given an enrollment console on @plant holding dev.x.atsc:rw, which therefore also holds pump's private at pump.dev.x.atsc
     When console shares @alice:report.pump.dev.x.atsc@plant
-    Then the recipient's record is @alice:<ckKid>.__ck.dev.x.atsc@plant, the value names ckNs dev.x.atsc, and a reader built before this change opens the value
-    And console gets no copy of its own, with a warning, as before this change; giving it one is not part of this change
+    Then the recipient's record is @alice:<ckKid>.__ck.dev.x.atsc@plant, the value names ckNs dev.x.atsc, and a reader on 4.1.0-rc.1 or earlier opens the value
+    And console gets no copy of its own, with a warning
 
   Scenario: The direction towards the narrow party is unchanged
     Given the background
@@ -157,7 +157,7 @@ Feature: At pqActive, a sender that may not write at its recipient's key level f
     Then it is sent without waiting for that key, policy opens it, and the recipient's record is filed at pump.dev.x.atsc, which the grant alone allows
     And it goes without the writer's copy, with a warning, and the first share after the key is published cuts a fresh content key with one
     And given pump's keyfile records no grants, the share waits, inside the 30 seconds an own write already waits, for the grant read start-up makes, then goes as above, and if the bound passes it is refused, naming what it waited for
-    And given a client whose start-up seeds nothing, nothing changes for it: its narrow share is refused by its atServer, as before this change
+    And given a client whose start-up seeds nothing, nothing changes for it: its narrow share is refused by its atServer
 
   Scenario: A name no grant of the writer covers is refused, never downgraded
     Given a client at pqReady with allowLegacyCryptoFallback, holding only valve.dev.x.atsc:rw
