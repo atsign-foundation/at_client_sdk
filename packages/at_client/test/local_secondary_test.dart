@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -1061,6 +1062,73 @@ void main() {
               .having((e) => e.message, 'message', contains('e-2'))
               .having((e) => e.message, 'message',
                   contains('the atServer said no'))));
+    });
+
+    String recordGranting(Map<String, String> grants) => 'data:${jsonEncode({
+          'appName': 'buzz',
+          'deviceName': 'pixel',
+          'namespace': grants,
+          'status': 'approved',
+        })}';
+
+    test('callers arriving before the fetch answers share that one fetch',
+        () async {
+      final c = await client(enrollmentId: 'e-3');
+      final answer = Completer<String?>();
+      when(() => remote.executeCommand(any(), auth: true))
+          .thenAnswer((_) => answer.future);
+      final local = c.getLocalSecondary()!;
+
+      final asked = [for (var i = 0; i < 3; i++) local.getEnrollmentDetails()];
+      answer.complete(recordGranting({'buzz': 'rw'}));
+      final records = await Future.wait(asked);
+
+      verify(() => remote.executeCommand(any(), auth: true)).called(1);
+      expect([for (final r in records) r!.namespace],
+          everyElement({'buzz': 'rw'}));
+    });
+
+    test('a failed fetch is not kept: the next caller asks the atServer again',
+        () async {
+      final c = await client(enrollmentId: 'e-4');
+      var calls = 0;
+      when(() => remote.executeCommand(any(), auth: true))
+          .thenAnswer((_) async {
+        if (++calls == 1) {
+          throw AtLookUpException('AT0014', 'the atServer said no');
+        }
+        return recordGranting({'buzz': 'rw'});
+      });
+      final local = c.getLocalSecondary()!;
+
+      await expectLater(
+          local.getEnrollmentDetails(), throwsA(isA<AtKeyNotFoundException>()));
+      expect((await local.getEnrollmentDetails())!.namespace, {'buzz': 'rw'});
+      expect(calls, 2);
+    });
+
+    test(
+        'a record local storage answers while the atServer is unreachable is '
+        'not kept: the next caller asks the atServer again', () async {
+      final c = await client(enrollmentId: 'e-5');
+      final local = c.getLocalSecondary()!;
+      await local.putValue('local:e-5$atSign',
+          jsonEncode({
+            'namespace': {'buzz': 'r'}
+          }));
+      var calls = 0;
+      when(() => remote.executeCommand(any(), auth: true))
+          .thenAnswer((_) async {
+        if (++calls == 1) {
+          throw SecondaryConnectException('atServer unreachable');
+        }
+        return recordGranting({'buzz': 'rw'});
+      });
+
+      expect((await local.getEnrollmentDetails())!.namespace, {'buzz': 'r'},
+          reason: 'the control: the offline answer came from local storage');
+      expect((await local.getEnrollmentDetails())!.namespace, {'buzz': 'rw'});
+      expect(calls, 2);
     });
   });
 }
