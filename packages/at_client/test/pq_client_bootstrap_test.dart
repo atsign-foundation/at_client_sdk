@@ -1090,8 +1090,8 @@ void main() {
       });
 
       test(
-          'when its keyfile records grants, then a share is told them, '
-          'folded, before start-up reads them from the atServer', () async {
+          'when its keyfile records grants, then a share is told them as '
+          'recorded, before start-up reads them from the atServer', () async {
         enrolled();
         final bootstrap = await parked(
             keys: AtKeys()
@@ -1101,7 +1101,7 @@ void main() {
         expect(
             await bootstrap.startUpSeeding.grantsFor(
                 until: DateTime.now().add(const Duration(seconds: 1))),
-            {'todos.demos': 'rw'});
+            {'Todos.Demos': 'rw'});
         held.complete();
         await bootstrap.startupComplete;
       });

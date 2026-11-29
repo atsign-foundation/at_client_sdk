@@ -40,8 +40,9 @@ class StartUpSeeding {
   final Completer<void> _stopped = Completer<void>();
   final Map<String, Object> _failures = {};
 
-  /// The grants start-up holds for this enrollment, folded, with null in the
-  /// record for the atSign's own credential; null until start-up says.
+  /// The grants start-up holds for this enrollment, named as the atServer
+  /// holds them, with null in the record for the primary enrollment
+  /// (`*:rw`); null until start-up says.
   ({Map<String, String>? grants})? _held;
   final Completer<void> _granted = Completer<void>();
 
@@ -71,12 +72,13 @@ class StartUpSeeding {
   }
 
   /// Start-up holds [grants], this enrollment's as its keyfile recorded them
-  /// or as the atServer returns them, or null for the atSign's own
-  /// credential, which may write anywhere; a later report replaces an
-  /// earlier one.
+  /// or as the atServer returns them, or null for the primary enrollment
+  /// (`*:rw`), which may write anywhere; a later report replaces an earlier
+  /// one.
   ///
-  /// An empty map says nothing, since an approved enrollment holds at least
-  /// one grant.
+  /// Each grant keeps its name as spelt, since the atServer compares a
+  /// grant's name as spelt with the name of the record written. An empty map
+  /// says nothing, since an approved enrollment holds at least one grant.
   void granted(Map<String, dynamic>? grants) {
     if (grants != null && grants.isEmpty) return;
     _held = (
@@ -84,16 +86,16 @@ class StartUpSeeding {
           ? null
           : {
               for (final MapEntry(key: grant, value: access) in grants.entries)
-                grant.toLowerCase(): '$access'
+                grant: '$access'
             }
     );
     if (!_granted.isCompleted) _granted.complete();
   }
 
-  /// The grants start-up holds for this enrollment, folded, for a write
-  /// asking whether it may write a record name; see [granted].
+  /// The grants start-up holds for this enrollment, for a write asking
+  /// whether it may write a record name; see [granted].
   ///
-  /// At once once start-up has said. Null for the atSign's own credential,
+  /// At once once start-up has said. Null for the primary enrollment,
   /// and when start-up has said nothing and will not: it was never to say
   /// what it seeds from this enrollment's grants, or its seeding step has
   /// ended. While start-up is still to say, it waits until [until], and

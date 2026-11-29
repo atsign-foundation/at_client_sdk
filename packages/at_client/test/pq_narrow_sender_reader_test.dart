@@ -86,9 +86,9 @@ void main() {
   /// What a sender holding pump.dev.x.atsc:rw writes for
   /// `@alice:report.pump.dev.x.atsc@plant`: a record sealed to alice's key at
   /// dev.x.atsc and filed at pump.dev.x.atsc, and a value citing it. Built
-  /// here with no writer of that shape, by sealing the record at dev.x.atsc
-  /// and filing it at pump.dev.x.atsc, since the seal binds the record's
-  /// owner and seal level, not its name.
+  /// by sealing the record at dev.x.atsc and filing it at pump.dev.x.atsc,
+  /// which needs no writer, since the seal binds the record's owner and seal
+  /// level, not its name.
   Future<_Narrow> narrowShare({String plaintext = 'pressure 4 bar'}) async {
     final ring = InMemoryNskeyKeyRing()
       ..seedPublicOnly(_alice, _recipientLevel,
@@ -179,7 +179,7 @@ void main() {
 
   /// A copy of [record] whose appMetadata names [ns] as its seal level.
   ({AtKey key, String value}) sealedAtClaim(
-      ({AtKey key, String value}) record, String ns) {
+      ({AtKey key, String value}) record, Object ns) {
     final claimed = record.key.metadata.appMetadata!;
     return (
       key: AtKey()
@@ -277,6 +277,29 @@ void main() {
     });
   }
 
+  test(
+      '$title: a record at pump.dev.x.atsc naming an ns that is not a string '
+      'is refused, naming it, and is not reported as not yet available',
+      () async {
+    final share = await narrowShare();
+    final reader = policy({share.recordName: sealedAtClaim(share.record, 7)});
+
+    await expectLater(
+        reader.data
+            .decrypt(reader.context, received(share.stamped), share.ciphertext),
+        throwsA(isA<AtDecryptionException>()
+            .having((e) => e, 'type',
+                isNot(isA<NskeyPrivateUnavailableException>()))
+            .having(
+                (e) => e, 'type', isNot(isA<ContentKeyUnavailableException>()))
+            .having(
+                (e) => e.message,
+                'message',
+                allOf(contains('names an ns that is not a string'),
+                    contains('.__ck.$_pumpLevel')))));
+    expect(reader.data.cache.get(_alice, _pumpLevel, share.ck.ckKid), isNull);
+  });
+
   /// [stamped] on the value `report.<namespace>`, its name split where its
   /// writer split it.
   AtKey writtenAs(String namespace, Map<String, dynamic> stamped) => AtKey()
@@ -288,8 +311,7 @@ void main() {
       ..appMetadata = AppMetadata(
           providerId: symmetricAesGcmCryptoProviderId, additional: stamped));
 
-  test('$title: a value naming no ckNs is read at its own namespace, as before',
-      () async {
+  test('$title: a value naming no ckNs is read at its own namespace', () async {
     final share = await narrowShare();
     final reader = policy(serving(share));
 

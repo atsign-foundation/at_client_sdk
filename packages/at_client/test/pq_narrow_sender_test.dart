@@ -92,6 +92,7 @@ void main() {
         'plant@pump',
         'plant@valve',
         'plant@dev',
+        'plant@dev.next',
         'plant@pump.dev.session.atsc',
         'plant@pump.dev.authz.atsc',
         'carol@atsc',
@@ -368,7 +369,8 @@ void main() {
 
   test(
       '$n1: pump warns, once per cut, that it filed at its own level and '
-      'that an older recipient cannot open the value', () async {
+      'that a recipient on 4.1.0-rc.1 or earlier cannot open the value',
+      () async {
     final p = pump();
 
     final first = await share(p, _alice, 'report', _pump, sealTo: _dev);
@@ -389,14 +391,6 @@ void main() {
       () async {
     final shared = await share(
         granted({_pump: 'rw', _dev: 'r'}), _alice, 'report', _pump,
-        sealTo: _dev);
-
-    expect(stamped(shared)['ckNs'], _pump);
-  });
-
-  test('$n1: a grant recorded in another case is the same grant', () async {
-    final shared = await share(
-        granted({'PUMP.Dev.x.atsc': 'rw'}), _alice, 'report', _pump,
         sealTo: _dev);
 
     expect(stamped(shared)['ckNs'], _pump);
@@ -427,9 +421,7 @@ void main() {
     expect(server.asked.where((n) => n.contains('.__ck.$_dev@')), isEmpty);
   });
 
-  const n3 =
-      'A writer that may write at the recipient\'s level files there, as '
-      'today';
+  const n3 = 'A writer that may write at the recipient\'s level files there';
 
   _Client console() => clientOf(_plant,
           enrollmentId: 'console-eid',
@@ -453,8 +445,7 @@ void main() {
     expect(warningsAbout('filed it at its own level'), isEmpty);
   });
 
-  test('$n3: console gets no copy of its own, with a warning, as before',
-      () async {
+  test('$n3: console gets no copy of its own, with a warning', () async {
     final shared = await share(console(), _alice, 'report', _pump);
 
     expect(server.written, [
@@ -475,7 +466,7 @@ void main() {
         server.written.first, '$_alice:${ckKidOf(shared)}.__ck.$_dev$_plant');
   });
 
-  test('$n3: the atSign\'s own credential files at dev.x.atsc', () async {
+  test('$n3: the primary enrollment (*:rw) files at dev.x.atsc', () async {
     final own = clientOf(_plant,
         seeding: StartUpSeeding()
           ..seeding({})
@@ -508,6 +499,19 @@ void main() {
             containsPair('nskeyKid', kidOf('plant@pump'))));
     expect(stamped(shared)['ckNs'], _pump);
     expect(warningsAbout('filed it at its own level'), isEmpty);
+    expect(await read(pump(), shared), 'pressure 4 bar');
+  });
+
+  test('$n4: a record naming no ns is opened at the namespace in its name',
+      () async {
+    final writer =
+        policy(also: (ring) => sees(ring, _plant, _pump, 'plant@pump'));
+    final shared =
+        await share(writer, _plant, 'success.r2', _pump, sealTo: _pump);
+    final record = '$_plant:${ckKidOf(shared)}.__ck.$_pump$_alice';
+    expect(recordAbout(record), containsPair('ns', _pump));
+    recordAbout(record)!.remove('ns');
+
     expect(await read(pump(), shared), 'pressure 4 bar');
   });
 
@@ -552,6 +556,57 @@ void main() {
     expect(server.written, written);
   });
 
+  /// console's client, `dev.x.atsc:rw` on @plant, holding its own keys at
+  /// dev.x.atsc and pump.dev.x.atsc and seeing carol's key at atsc.
+  _Client consoleToCarol() => clientOf(_plant,
+          enrollmentId: 'console-eid',
+          seeding: started({_dev: 'rw'}), keyed: (ring) {
+        sees(ring, _carol, 'atsc', 'carol@atsc');
+        holds(ring, _plant, _dev, 'plant@dev');
+        holds(ring, _plant, _pump, 'plant@pump');
+      });
+
+  test(
+      '$n5: a writer holding a key beneath the grant it files at, as console '
+      'holds pump\'s, keeps a copy sealed at the filing level, and its next '
+      'start resumes the same key', () async {
+    final before = await share(consoleToCarol(), _carol, 'report', _pump);
+    final copy = '${ckKidOf(before)}.__ck.$_dev$_plant';
+
+    expect(stamped(before)['ckNs'], _dev);
+    expect(server.records.keys, contains(copy),
+        reason: 'the writer\'s copy is filed at dev.x.atsc');
+    expect(
+        recordAbout(copy),
+        allOf(containsPair('ns', _dev), containsPair('ckNs', _dev),
+            containsPair('nskeyKid', kidOf('plant@dev'))));
+    expect(await openWith(copy, 'plant@dev', _plant, _dev), isNotNull);
+    final written = List.of(server.written);
+
+    final after = await share(consoleToCarol(), _carol, 'status', _pump);
+
+    expect(ckKidOf(after), ckKidOf(before));
+    expect(server.written, written,
+        reason: 'the restarted writer opens its copy, so writes nothing');
+  });
+
+  test(
+      '$n5: once its own key at the filing level is replaced, a writer that '
+      'also holds a more specific key cuts a fresh content key, its copy '
+      'sealed to the new key', () async {
+    final writer = consoleToCarol();
+    final before = await share(writer, _carol, 'report', _pump);
+    holds(writer.ring, _plant, _dev, 'plant@dev.next');
+
+    final after = await share(writer, _carol, 'status', _pump);
+
+    expect(ckKidOf(after), isNot(ckKidOf(before)));
+    final copy = '${ckKidOf(after)}.__ck.$_dev$_plant';
+    expect(server.records.keys, contains(copy));
+    expect(
+        recordAbout(copy), containsPair('nskeyKid', kidOf('plant@dev.next')));
+  });
+
   test(
       'Two daemons serving one device read each other\'s shares: the second '
       'opens the first\'s share from the writer\'s copy', () async {
@@ -563,6 +618,22 @@ void main() {
     expect(await read(second, shared), 'pressure 4 bar');
     expect(server.asked.first, '${ckKidOf(shared)}.__ck.$_pump$_plant');
     expect(server.asked.where((n) => n.startsWith('$_alice:')), isEmpty);
+  });
+
+  test(
+      'Two daemons serving one device read each other\'s shares: a value and '
+      'the writer\'s copy naming ckNs PUMP.dev.x.atsc are read at '
+      'pump.dev.x.atsc, folded', () async {
+    final shared = await share(pump(), _alice, 'device_info', _pump);
+    final copy = '${ckKidOf(shared)}.__ck.$_pump$_plant';
+    server.records[copy]!.key.metadata.appMetadata!.additional!['ckNs'] =
+        'PUMP.dev.x.atsc';
+    stamped(shared)['ckNs'] = 'PUMP.dev.x.atsc';
+    final second =
+        pump(enrollmentId: 'pump2-eid', seeding: started({_pump: 'rw'}));
+
+    expect(await read(second, shared), 'pressure 4 bar');
+    expect(second.data.cache.get(_alice, _pump, ckKidOf(shared)), isNotNull);
   });
 
   test('A content key is never used outside the level it was filed at',
@@ -967,7 +1038,7 @@ void main() {
 
   test(
       '$n12: with no grants in its keyfile, a start-up that ends without '
-      'reading them lets the share go at dev.x.atsc, as before', () async {
+      'reading them lets the share go at dev.x.atsc', () async {
     final seeding = StartUpSeeding()
       ..announcing()
       ..announced(null);
@@ -1001,7 +1072,10 @@ void main() {
                 allOf(
                     contains('has not yet read the grants of enrollment '
                         'pump-eid'),
-                    contains('report.$_pump')))));
+                    contains('report.$_pump'),
+                    matches(RegExp(r'waited \d+ ms for them, of the '
+                        r'(1\d\d|200) ms its bound had left when it began '
+                        r'waiting'))))));
     expect(server.written, isEmpty);
   });
 
@@ -1023,7 +1097,7 @@ void main() {
 
   test(
       '$n12: a client whose start-up seeds nothing writes the recipient\'s '
-      'record at dev.x.atsc, as before', () async {
+      'record at dev.x.atsc', () async {
     final p = pump(seeds: false);
 
     final shared = await share(p, _alice, 'report', _pump, sealTo: _dev);
@@ -1083,5 +1157,46 @@ void main() {
         throwsA(isA<UnAuthorizedException>()
             .having((e) => e.message, 'message', contains('holds no grant'))));
     expect(server.written, isEmpty, reason: 'no content key was cut');
+  });
+
+  test(
+      'A name no grant of the writer covers is refused, never downgraded: a '
+      'grant recorded as PUMP.Dev.x.atsc does not cover '
+      'report.pump.dev.x.atsc, since the atServer compares a grant\'s name '
+      'as spelt', () async {
+    await expectLater(
+        share(granted({'PUMP.Dev.x.atsc': 'rw'}), _alice, 'report', _pump,
+            sealTo: _dev),
+        throwsA(isA<UnAuthorizedException>()
+            .having((e) => e.message, 'message', contains('holds no grant'))));
+    expect(server.written, isEmpty, reason: 'no content key was cut');
+  });
+
+  test(
+      'A write to the writer\'s own Atsign takes no filing decision: pump\'s '
+      'own value in pump.dev.x.atsc, sealed to its key at dev.x.atsc, is '
+      'filed at dev.x.atsc, whatever its grants say', () async {
+    final self = clientOf(_plant,
+        enrollmentId: 'pump-eid',
+        seeding: StartUpSeeding()
+          ..announcing()
+          ..granted({_pump: 'rw'})
+          ..announced(const {})
+          ..finish(),
+        keyed: (ring) => holds(ring, _plant, _dev, 'plant@dev'));
+    final value = AtKey()
+      ..key = 'report'
+      ..namespace = _pump
+      ..sharedBy = _plant
+      ..metadata = Metadata();
+
+    await self.data
+        .prepareForWrite(self.context, value, useRemoteAtServer: true);
+    await self.data.encrypt(self.context, value, 'pressure 4 bar');
+
+    final about = value.metadata.appMetadata!.additional!;
+    expect(about['ckNs'], _dev);
+    expect(server.written.first, '${about['ckKid']}.__ck.$_dev$_plant');
+    expect(warningsAbout('filed it at its own level'), isEmpty);
   });
 }

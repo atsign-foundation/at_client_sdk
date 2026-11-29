@@ -288,8 +288,14 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
     // NOTE: the record states its own namespace, because a conveyance key
     // re-parsed from the wire mis-splits a multi-segment one — both the private
     // lookup and the HPKE binding would then be wrong.
+    final sealedAt = additional?['ns'];
+    if (sealedAt != null && sealedAt is! String) {
+      throw AtDecryptionException('the record ${_fullNameOf(atKey)} of '
+          '${atKey.sharedBy} names an ns that is not a string, so it names no '
+          'level it is sealed at, and no content key is taken from it');
+    }
     final namespace = requireRecordNamespace(
-        additional?['ns'] as String? ?? _namespaceOf(atKey), 'namespace');
+        sealedAt as String? ?? _namespaceOf(atKey), 'namespace');
     final filedUnder = _filingScopeOf(atKey, additional, nskeyOwner, namespace);
 
     final nskeyKid = additional?['nskeyKid'];
@@ -374,8 +380,9 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
   }
 
   /// Whose CK cache scope an opened conveyance belongs to: the recipient a
-  /// sibling copy names, else the nskey owner's own, at the level the record
-  /// is filed at, which is the level in its name.
+  /// sibling copy names, at the level its `ckNs` names, folded, as a value's
+  /// `ckNs` is read; else the nskey owner's own, at the level the record is
+  /// filed at, which is the level in its name.
   ///
   /// Throws [AtDecryptionException] naming both levels when a record that is
   /// not a sibling copy is filed at a level that is not [namespace], the one
@@ -405,7 +412,7 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
     }
     return (
       owner: requireRecordAtSign(destination, 'destination'),
-      namespace: requireRecordNamespace(ckNs, 'ckNs'),
+      namespace: requireRecordNamespace(ckNs, 'ckNs').toLowerCase(),
     );
   }
 

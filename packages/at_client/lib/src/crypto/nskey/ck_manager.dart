@@ -210,7 +210,7 @@ class CkManager {
       ckNs: ckNs,
     );
     final ownGeneration =
-        await _ownGenerationHeld(context, owner, ckNs, valueKey);
+        await _ownGenerationHeld(context, owner, ckNs, sealNs, valueKey);
     final current = cache.current(owner, ckNs);
     if (current != null &&
         cache.currentNskeyKid(owner, ckNs) == advertised.nskeyKid) {
@@ -293,6 +293,11 @@ class CkManager {
   /// the old CK keeps reading until it observes the deletion. The delete comes
   /// first and a failed one throws, so a rotation that did not deliver its
   /// forward secrecy never reports success.
+  ///
+  /// Throws [UnAuthorizedException] for a share no grant lets this enrollment
+  /// file, before anything is deleted or cut, and [AtEncryptionException]
+  /// when start-up has not read grants its keyfile did not record within
+  /// [StartUpSeeding.wait], as [ensureCurrent] does.
   ///
   /// Returns the CK new writes now use.
   Future<ContentKey> rotateContentKey(
@@ -436,7 +441,7 @@ class CkManager {
           'its own key cannot open the value, and drops it');
     }
     final ownNskeyKid = await _conveySiblingCopy(
-        context, valueKey, owner, ckNs, ck,
+        context, valueKey, owner, ckNs, sealNs, ck,
         useRemoteAtServer: useRemoteAtServer ?? false);
 
     // NOTE: promoted only once the record is durable — a failed conveyance left
@@ -784,18 +789,20 @@ class CkManager {
   /// filed at; a value with an item or session label beneath the grant files
   /// there too.
   ///
-  /// Decided from the grants [startUpSeeding] holds, folded, and for the
-  /// record as the atServer decides a write, by the first grant the record's
-  /// name ends with; it asks the atServer nothing. A reserved namespace is
-  /// never one. [sealNs] when start-up holds none that limit this enrollment:
-  /// with no start-up seeding, for the atSign's own credential, and when
-  /// start-up could not read them. While start-up has yet to read grants its
+  /// Decided from the grants [startUpSeeding] holds, named as the atServer
+  /// holds them, and for the record, whose name is folded, as the atServer
+  /// decides a write, by the first grant the record's name ends with; it asks
+  /// the atServer nothing. A reserved namespace is never one. So it needs
+  /// start-up seeding (`AtClientPreference.seedNamespaceKeys`): with none,
+  /// this is [sealNs], where the atServer refuses a narrow share's record. It
+  /// is [sealNs] too for the primary enrollment (`*:rw`), and when start-up
+  /// could not read the grants. While start-up has yet to read grants its
   /// keyfile did not record, it waits for them until [until].
   ///
   /// Throws [UnAuthorizedException] when no such namespace lets this
   /// enrollment write the record, before any content key is cut, and
-  /// [AtEncryptionException] when [until] passes before start-up reads its
-  /// grants.
+  /// [AtEncryptionException], saying how long the share waited, when [until]
+  /// passes before start-up reads its grants.
   Future<String> _filingLevel(
       CryptoContext context, AtKey valueKey, String owner, String sealNs,
       {required DateTime until}) async {
@@ -803,13 +810,16 @@ class CkManager {
     if (seeding == null) return sealNs;
     final holder = context.atClient.getCurrentAtSign();
     final name = '${valueKey.key}.${valueKey.namespace}';
+    final waitedFrom = DateTime.now();
     final grants = await seeding.grantsFor(until: until).onError(
         (TimeoutException e, _) => throw AtEncryptionException(
             '$holder\'s start-up has not yet read the grants of enrollment '
-            '${context.atClient.enrollmentId}, ${e.duration?.inSeconds} '
-            'seconds after the share of $name with $owner began waiting for '
-            'them, so where its content key may be filed is not known; a '
-            'later share succeeds once they are read'));
+            '${context.atClient.enrollmentId}: the share of $name with $owner '
+            'waited ${DateTime.now().difference(waitedFrom).inMilliseconds} ms '
+            'for them, of the ${until.difference(waitedFrom).inMilliseconds} '
+            'ms its bound had left when it began waiting, so where its '
+            'content key may be filed is not known; a later share succeeds '
+            'once they are read'));
     if (grants == null) return sealNs;
     bool mayWriteAt(String level) =>
         grantCovering(
@@ -951,25 +961,35 @@ class CkManager {
     return level;
   }
 
+  /// The level [sender]'s copy of a key it shares in [valueKey], filed at
+  /// [ckNs], is sealed at: exactly [ckNs] when [ckNs] is beneath [sealNs],
+  /// the level of the recipient's key, since this enrollment may not write
+  /// at [sealNs] and start-up seeds its own key at [ckNs]; else
+  /// [_ownLevel].
+  Future<String?> _copyLevel(
+          String sender, AtKey valueKey, String ckNs, String sealNs) async =>
+      ckNs == sealNs ? await _ownLevel(sender, valueKey) : ckNs;
+
   /// Whether a key at [level] covers [ckNs]: is it, or a namespace it ends
   /// with after a dot.
   static bool _covers(String level, String ckNs) =>
       ckNs == level || ckNs.endsWith('.$level');
 
-  /// The sender's own nskey generation at its own level for [valueKey] that a
-  /// CK shared with [destination] in [ckNs] should now rest on: the
-  /// advertised one, once this enrollment holds its private.
+  /// The sender's own nskey generation at the level its copy of a CK shared
+  /// with [destination], filed at [ckNs] and sealed to the recipient's key at
+  /// [sealNs], is sealed at ([_copyLevel]) that the CK should now rest on:
+  /// the advertised one, once this enrollment holds its private.
   ///
   /// Null for a CK that is not shared, when the sender holds no level covering
   /// both, and while the advertised generation's private has not reached this
   /// enrollment; a null never replaces a CK. Asking for the private is what
   /// pulls a generation this enrollment missed from its sibling enrollments.
   Future<String?> _ownGenerationHeld(CryptoContext context, String destination,
-      String ckNs, AtKey valueKey) async {
+      String ckNs, String sealNs, AtKey valueKey) async {
     final sender = context.atClient.getCurrentAtSign();
     if (sender == null || !_isShare(destination, sender)) return null;
     try {
-      final level = await _ownLevel(sender, valueKey);
+      final level = await _copyLevel(sender, valueKey, ckNs, sealNs);
       if (level == null || !_covers(level, ckNs)) return null;
       final own = await resolver.resolveAt(sender, level);
       if (own == null) return null;
@@ -987,29 +1007,30 @@ class CkManager {
   }
 
   /// Conveys [ck], shared with [destination], a second time — to this atSign's
-  /// own key at its own level for [valueKey] — so its other enrollments, and
+  /// own key at the level [_copyLevel] gives — so its other enrollments, and
   /// this one after a restart, can open it, and returns the own generation it
   /// was sealed to.
   ///
   /// Sealed here and written as it is, because the put pipeline replaces the
-  /// `appMetadata` that names the recipient; the record keeps the recipient's
-  /// level [ckNs] in its name, and its `ns` names the level it was sealed to.
-  /// Nothing is minted for it. The share goes without a copy, and this returns
-  /// null, while this client's start-up has yet to publish a key covering
-  /// [valueKey], when no namespace it holds covers [valueKey], and when the
-  /// recipient's level is broader than this client's own. While the
-  /// advertised generation's private has not reached this enrollment, the
-  /// copy is sealed to the generation its keys in [ckNs] already rest on, or
-  /// goes without one when none is recorded.
+  /// `appMetadata` that names the recipient; the record keeps [ckNs], the
+  /// level the CK is filed at, in its name, and its `ns` names the level it
+  /// was sealed to. [sealNs] is the level of the recipient's key. Nothing is
+  /// minted for it. The share goes without a copy, and this returns null,
+  /// while this client's start-up has yet to publish the key the copy is
+  /// sealed to, when no namespace it holds covers [valueKey], and, for a CK
+  /// filed at [sealNs], when [sealNs] is broader than this client's own
+  /// level. While the advertised generation's private has not reached this
+  /// enrollment, the copy is sealed to the generation its keys in [ckNs]
+  /// already rest on, or goes without one when none is recorded.
   Future<String?> _conveySiblingCopy(CryptoContext context, AtKey valueKey,
-      String destination, String ckNs, ContentKey ck,
+      String destination, String ckNs, String sealNs, ContentKey ck,
       {required bool useRemoteAtServer}) async {
     final sender = context.atClient.getCurrentAtSign();
     if (sender == null || !_isShare(destination, sender)) return null;
     final name = '${valueKey.key}.${valueKey.namespace}';
     final String? level;
     try {
-      level = await _ownLevel(sender, valueKey);
+      level = await _copyLevel(sender, valueKey, ckNs, sealNs);
     } on StoppedException {
       rethrow;
     } catch (e) {
@@ -1031,18 +1052,29 @@ class CkManager {
       return null;
     }
     if (!_covers(level, ckNs)) {
-      _logger.warning('$destination\'s key for $name is at $ckNs, broader '
-          'than $sender\'s own level $level, so the content key ${ck.ckKid} '
-          'shared with $destination has no sibling copy: no other enrollment '
-          'of $sender can open what it shares, and this one cuts a fresh key '
-          'after a restart');
+      _logger.warning('$destination\'s key for $name is at $sealNs, broader '
+          'than $sender\'s own level $level, and the content key ${ck.ckKid} '
+          'shared with $destination is filed at $ckNs, so it has no sibling '
+          'copy: no other enrollment of $sender can open what it shares, and '
+          'this one cuts a fresh key after a restart');
       return null;
     }
     final own = await resolver.resolveAt(sender, level);
     if (own == null) {
-      _logger.warning('$sender holds a namespace private for $level and '
-          'advertises no key there, so the content key ${ck.ckKid} shared with '
-          '$destination has no sibling copy');
+      _logger.warning(ckNs == sealNs
+          ? '$sender holds a namespace private for $level and advertises no '
+              'key there, so the content key ${ck.ckKid} shared with '
+              '$destination has no sibling copy'
+          : startUpSeeding?.isFinished == false
+              ? '$sender\'s start-up has not yet published its namespace key '
+                  'at $level, where the content key ${ck.ckKid} shared with '
+                  '$destination is filed, so it goes without a sibling copy; '
+                  'the first share after it has gets a fresh key with one'
+              : '$sender advertises no namespace key at $level, where the '
+                  'content key ${ck.ckKid} shared with $destination is filed, '
+                  'so it has no sibling copy: no other enrollment of $sender '
+                  'can open what it shares, and this one cuts a fresh key '
+                  'after a restart');
       return null;
     }
     var alg = own.alg;

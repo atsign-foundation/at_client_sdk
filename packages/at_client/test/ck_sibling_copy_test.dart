@@ -337,8 +337,10 @@ void main() {
           ['@bob:$ckKid.__ck.app_1.my_apps@alice']);
       expect(s.puts.single.key.metadata.appMetadata!.additional,
           containsPair('ns', 'my_apps'));
-      expect(logs.at('WARNING').where((m) => m.contains(ckKid)),
-          contains(contains('No namespace key $alice holds covers')));
+      expect(
+          logs.at('WARNING').where((m) => m.contains(ckKid)),
+          contains(
+              contains('$alice advertises no namespace key at $namespace')));
     });
 
     test(
