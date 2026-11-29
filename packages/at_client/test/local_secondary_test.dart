@@ -1131,6 +1131,31 @@ void main() {
       expect((await local.getEnrollmentDetails())!.namespace, {'buzz': 'rw'});
       expect(calls, 2);
     });
+
+    test(
+        'while the atServer is unreachable, the write check judges by the '
+        'grants local storage answers', () async {
+      final c = await client(enrollmentId: 'e-6');
+      final local = c.getLocalSecondary()!;
+      await local.putValue(
+          'local:e-6$atSign',
+          jsonEncode({
+            'namespace': {'buzz': 'rw'}
+          }));
+      when(() => remote.executeCommand(any(), auth: true))
+          .thenThrow(SecondaryConnectException('atServer unreachable'));
+
+      expect(
+          await local.isEnrollmentAuthorizedForOperation(
+              'x.buzz$atSign', UpdateVerbBuilder()),
+          isTrue,
+          reason: 'the control: a key the recorded grant covers');
+      expect(
+          await local.isEnrollmentAuthorizedForOperation(
+              'x.other$atSign', UpdateVerbBuilder()),
+          isFalse,
+          reason: 'a key no recorded grant covers is refused');
+    });
   });
 }
 

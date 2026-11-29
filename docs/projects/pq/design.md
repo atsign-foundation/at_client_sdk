@@ -734,8 +734,9 @@ provider never touches asymmetric crypto:
      `UnAuthorizedException` before a CK is cut, so the legacy fallback never takes it. The
      read waits at most the bound an own write already waits within (`StartUpSeeding.wait`);
      when it fails, or has not answered by then, the share is filed at the recipient's level
-     with a warning naming why, and there the atServer refuses a narrow writer's record. A
-     stop is not caught. A client whose start-up seeds nothing (no `seedNamespaceKeys`) files
+     with a warning naming why, and there a narrow writer's record is refused where the
+     write is judged: by the client's own write check for a stored share, by the atServer for
+     a notification. A stop is not caught. A client whose start-up seeds nothing (no `seedNamespaceKeys`) files
      at the recipient's level without asking. `pq_narrow_sender_test.dart`
      proves it ([ruling 164](detail/decisions.md#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28)).
    For a share, the same CK is conveyed a second time, as the **sibling copy**:

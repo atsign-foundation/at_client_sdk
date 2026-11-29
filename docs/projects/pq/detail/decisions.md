@@ -16161,7 +16161,7 @@ share failed, and a device could not share with a service whose key sits above i
    and that such a reader cannot open the value. Rejected: a capability flag in the key
    advertisement, which an upgraded reader does not republish, a read-only enrollment cannot
    write, and a recipient whose enrollments run mixed builds cannot answer truthfully.
-8. **The read of the grants is bounded and never refuses.** It waits inside the 30 seconds an
+8. **The read of the grants is bounded, and its failure does not itself refuse the share.** It waits inside the 30 seconds an
    own write already waits (`StartUpSeeding.wait`). When that passes, or the read fails, the
    share files at the recipient's level with a warning naming why, and the narrow case is
    refused where the write is judged, by the client's own write check for a stored share and by

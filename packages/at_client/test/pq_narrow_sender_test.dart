@@ -39,7 +39,6 @@ class _Server {
   Iterable<String> get touched => [...written, ...deleted, ...asked];
 }
 
-/// One client's post-quantum providers over its own key ring and storage.
 /// A client's start-up seeding, and the enrollment record its grants are
 /// read from.
 typedef _Started = ({
@@ -47,6 +46,7 @@ typedef _Started = ({
   Future<Enrollment?> Function() enrollment
 });
 
+/// One client's post-quantum providers over its own key ring and storage.
 class _Client {
   final String atSign;
   final MockAtClient client;
