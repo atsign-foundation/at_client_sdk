@@ -28,13 +28,14 @@ Feature: At pqActive, a sender that may not write at its recipient's key level f
   Shapes that stay as they are: the writer's level equal to the recipient's;
   the recipient's level more specific than the writer's; a write to the
   client's own atSign; a public or unencrypted value, or a notification with
-  no value; and the atSign's own credential, or an enrollment holding *:rw,
+  no value; and the primary enrollment, or any enrollment holding *:rw,
   which may write anywhere and so files at the recipient's level and never at
   a level of its own. A read-only grant at the recipient's level counts as
   may not write there. A reader holding only r at the recipient's level opens
   a value filed this way if it holds the key, and a reader whose cached copy
-  of the record goes missing fetches it again from the filing level. Every
-  comparison of a name or level is on folded forms.
+  of the record goes missing fetches it again from the filing level. Names
+  and levels are compared folded; a grant's name is compared as the atServer
+  stores it, as spelt, so a grant spelt in another case covers nothing.
   A reader on 4.1.0-rc.1 or earlier, handed a value filed at the writer's
   level, cannot open it and drops it with a warning: it reads the right
   record but caches the content key under the record's ns and looks for it
