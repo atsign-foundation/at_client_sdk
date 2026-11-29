@@ -726,13 +726,21 @@ separate self copy of the value, as AtCollection does, still writes one.
 
 **Read.** A conveyance is opened when a value that cites it is read:
 
-1. The data provider looks the CK up in the cache by `(nskey owner, ckNs, ckKid)`.
+1. The data provider looks the CK up in the cache by `(nskey owner, ckNs, ckKid)`. First it
+   checks the value's `ckNs`: it must have a namespace's shape and be a level the value's full
+   name ends with after a dot, compared folded. A value whose `ckNs` is not is refused with
+   `AtDecryptionException` naming the mismatch, before any record is read.
 2. **On a miss** it reads the conveyance (`SymmetricAesGcmProvider._resolveFromConveyance`).
    For a value shared with this client that means its own atServer's cached copy first, then
    the original; for a value this Atsign shared, its sibling copy. Each is read from local
    storage first, then from the atServer. Reading the conveyance runs `at/nskey/*`, which opens
    the CK with this client's own private for the `nskeyKid` the record names, never the record
-   owner's, and caches it.
+   owner's, and caches it under the level the record is filed at: the level in its name, which
+   is the value's `ckNs`. A record other than a sibling copy that is filed at a level that is
+   not, and does not end with, the level it is sealed at (its `ns`) is refused the same way,
+   and no other level is tried. A notification refused by either check is dropped with a
+   warning naming it and its sender, and is not parked. `pq_narrow_sender_reader_test.dart`
+   proves both checks.
 3. **A conveyance found nowhere** raises `ContentKeyUnavailableException`, which a caller can
    retry once sync has caught up. A CK deleted for forward secrecy stays unavailable, by design.
    A conveyance that is there but will not open raises `AtDecryptionException`.

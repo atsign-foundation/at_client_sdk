@@ -1,3 +1,10 @@
+## 4.1.0-rc.2
+
+- fix: at `pqActive`, a value opens when its sender filed the content key
+  at the sender's own level, beneath the recipient's key; a value naming
+  a level its own name does not end with is refused with
+  `AtDecryptionException`.
+
 ## 4.1.0-rc.1
 
 - fix: keys and enrollment messages, `AtNoCredentialException`'s and
