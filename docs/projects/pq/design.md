@@ -728,7 +728,7 @@ provider never touches asymmetric crypto:
      read of them, within `StartUpSeeding.wait`, and the share is refused with
      `AtEncryptionException` naming what it waited for if that passes. A client whose start-up
      seeds nothing files at the recipient's level, as before. `pq_narrow_sender_test.dart`
-     proves it.
+     proves it ([ruling 164](detail/decisions.md#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28)).
    For a share, the same CK is conveyed a second time, as the **sibling copy**:
    - **What it is.** `<ckKid>.__ck.<ckNs>@<sender>`, filed beside the recipient's record and
      sealed to the sender's own key at the sender's own level (the most specific namespace the
@@ -764,7 +764,7 @@ separate self copy of the value, as AtCollection does, still writes one.
    not, and does not end with, the level it is sealed at (its `ns`) is refused the same way,
    and no other level is tried. A notification refused by either check is dropped with a
    warning naming it and its sender, and is not parked. `pq_narrow_sender_reader_test.dart`
-   proves both checks.
+   proves both checks ([ruling 164](detail/decisions.md#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28)).
 3. **A conveyance found nowhere** raises `ContentKeyUnavailableException`, which a caller can
    retry once sync has caught up. A CK deleted for forward secrecy stays unavailable, by design.
    A conveyance that is there but will not open raises `AtDecryptionException`.
