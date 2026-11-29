@@ -15,10 +15,9 @@ Feature: At pqActive, a sender that may not write at its recipient's key level f
   atServer decides it (the first grant the record's name ends with). A value
   whose name has labels between its first label and that namespace, such as
   a session id, is filed at that namespace too, so a writer keeps one content
-  key per recipient per grant. The level comes from the grants start-up
-  already reads (the keyfile's record, refined by start-up's own grant read),
-  never from a round trip on the write path and never from a key the writer
-  holds.
+  key per recipient per grant. The level comes from the enrollment's grants
+  as the client's own write check reads them, one read per client that every
+  later share reuses, never from a key the writer holds.
   When the writer may write the recipient's record at the recipient's key
   level, the filing level is that key's level, and
   the two levels are the same. Only when it may not, as when a device
@@ -157,7 +156,7 @@ Feature: At pqActive, a sender that may not write at its recipient's key level f
     When pump notifies as in the first scenario
     Then it is sent without waiting for that key, policy opens it, and the recipient's record is filed at pump.dev.x.atsc, which the grant alone allows
     And it goes without the writer's copy, with a warning, and the first share after the key is published cuts a fresh content key with one
-    And given pump's keyfile records no grants, the share waits, inside the 30 seconds an own write already waits, for the grant read start-up makes, then goes as above, and if the bound passes it is refused, naming what it waited for
+    And given pump's client has not yet read its enrollment's grants, the share asks its atServer for them once, a read later shares reuse, inside the 30 seconds an own write already waits, then goes as above; if no answer comes in time, the share is filed at the recipient's level, with a warning
     And given a client whose start-up seeds nothing, nothing changes for it: its narrow share is refused by its atServer
 
   Scenario: A name no grant of the writer covers is refused, never downgraded
