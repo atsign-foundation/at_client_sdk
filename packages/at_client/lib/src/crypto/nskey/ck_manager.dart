@@ -434,12 +434,6 @@ class CkManager {
             ..shouldEncrypt = false
             ..alreadyEncrypted = true
             ..useRemoteAtServer = route);
-      _logger.warning('${context.atClient.getCurrentAtSign()} may not write '
-          'the content key ${ck.ckKid} it shares with $owner for '
-          '${valueKey.key}.${valueKey.namespace} at $sealNs, where $owner\'s '
-          'key is, so it filed it at its own level $ckNs: a recipient whose '
-          'at_client does not open a content key filed beneath the level of '
-          'its own key cannot open the value, and drops it');
     }
     final ownNskeyKid = await _conveySiblingCopy(
         context, valueKey, owner, ckNs, sealNs, ck,

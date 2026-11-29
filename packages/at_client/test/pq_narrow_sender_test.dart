@@ -390,23 +390,6 @@ void main() {
     expect(await read(policy(), shared), 'pressure 4 bar');
   });
 
-  test(
-      '$n1: pump warns, once per cut, that it filed at its own level and '
-      'that a recipient on 4.1.0-rc.1 or earlier cannot open the value',
-      () async {
-    final p = pump();
-
-    final first = await share(p, _alice, 'report', _pump, sealTo: _dev);
-    await share(p, _alice, 'status', _pump, sealTo: _dev);
-
-    final warned = warningsAbout('filed it at its own level $_pump');
-    expect(warned, hasLength(1), reason: 'one cut, two shares');
-    expect(
-        warned.single,
-        allOf(contains(ckKidOf(first)), contains('at $_dev'),
-            contains('cannot open the value')));
-  });
-
   /// pump's client, holding [grants] instead of `pump.dev.x.atsc:rw`.
   _Client granted(Map<String, String> grants) => pump(seeding: started(grants));
 
@@ -465,7 +448,6 @@ void main() {
     expect(stamped(shared)['ckNs'], _dev);
     expect(recordAbout(record)!['ns'], _dev);
     expect(await read(policy(), shared), 'pressure 4 bar');
-    expect(warningsAbout('filed it at its own level'), isEmpty);
   });
 
   test('$n3: console gets no copy of its own, with a warning', () async {
@@ -518,7 +500,6 @@ void main() {
         allOf(containsPair('ns', _pump),
             containsPair('nskeyKid', kidOf('plant@pump'))));
     expect(stamped(shared)['ckNs'], _pump);
-    expect(warningsAbout('filed it at its own level'), isEmpty);
     expect(await read(pump(), shared), 'pressure 4 bar');
   });
 
@@ -1117,7 +1098,6 @@ void main() {
     expect(stamped(shared)['ckNs'], _dev);
     expect(
         server.written.first, '$_alice:${ckKidOf(shared)}.__ck.$_dev$_plant');
-    expect(warningsAbout('filed it at its own level'), isEmpty);
   });
 
   test('A name no grant of the writer covers is refused, never downgraded',
@@ -1208,6 +1188,5 @@ void main() {
     final about = value.metadata.appMetadata!.additional!;
     expect(about['ckNs'], _dev);
     expect(server.written.first, '${about['ckKid']}.__ck.$_dev$_plant');
-    expect(warningsAbout('filed it at its own level'), isEmpty);
   });
 }

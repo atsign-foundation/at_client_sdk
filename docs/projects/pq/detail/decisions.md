@@ -16158,14 +16158,16 @@ share failed, and a device could not share with a service whose key sits above i
    2026-11-28), which `put` and `notify` wrap in a plain `AtClientException`, so an app could
    tell the refusal only by its message (gkc, 2026-11-29: "B: new typed exception
    (Recommended)").
-7. **Readers first, and a warning on the writer.** A reader without this ruling reads the right
+7. **Readers first.** A reader without this ruling reads the right
    record but caches its key under the record's `ns` and looks for it under the value's `ckNs`,
    so it cannot open a value filed this way: it drops such a notification, and a look-up of
    such a stored value fails as a key not yet available. Readers ship before any writer files
-   this way, and a writer logs a warning, once per content key, that it filed at its own level
-   and that such a reader cannot open the value. Rejected: a capability flag in the key
+   this way. Rejected: a capability flag in the key
    advertisement, which an upgraded reader does not republish, a read-only enrollment cannot
-   write, and a recipient whose enrollments run mixed builds cannot answer truthfully.
+   write, and a recipient whose enrollments run mixed builds cannot answer truthfully; and a
+   warning on the writer, once per content key, that it filed at its own level and that such a
+   reader cannot open the value, how this was first built (gkc, 2026-11-28; gkc, 2026-11-29: "I
+   don't think we need the warning log", then "Remove it, then push").
 8. **The read of the grants is bounded, and its failure does not itself refuse the share.** It waits inside the 30 seconds an
    own write already waits (`StartUpSeeding.wait`). When that passes, or the read fails, the
    share files at the recipient's level with a warning naming why, and the narrow case is

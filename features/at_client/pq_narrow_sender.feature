@@ -39,8 +39,7 @@ Feature: At pqActive, a sender that may not write at its recipient's key level f
   level, cannot open it and drops it with a warning: it reads the right
   record but caches the content key under the record's ns and looks for it
   under the value's ckNs. Readers carry the change before any writer files
-  this way, and the writer's warning is how its operator learns a silent drop
-  is possible. Because the new filing happens only where the send was
+  this way. Because the new filing happens only where the send was
   refused before, nothing that worked before changes for an old reader.
 
   Races: the recipient's record is written before the value that cites it,
@@ -82,7 +81,6 @@ Feature: At pqActive, a sender that may not write at its recipient's key level f
     And nothing is written, or attempted, at <ckKid>.__ck.dev.x.atsc on @plant
     And the value's metadata names ckNs pump.dev.x.atsc, and carries no field beyond those every value carries
     And policy is handed the value and opens it
-    And pump logs, at warning, that it filed at its own level and that a recipient on 4.1.0-rc.1 or earlier cannot open the value
 
   Scenario: The same for a stored share, read by its recipient
     Given the background, and a policy client that holds no content key from @plant yet

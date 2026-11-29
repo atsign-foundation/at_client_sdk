@@ -728,8 +728,8 @@ provider never touches asymmetric crypto:
      client's own write check shares, named as spelt, as the atServer decides it
      (`grantCovering` on the record's name, folded); the primary enrollment (`*:rw`) and any
      other `*:rw` enrollment may write anywhere. Callers arriving while that read is in flight
-     share it, and an atServer's answer is kept and reused. A cut filed this way logs a
-     warning, since a recipient on at_client 4.1.0-rc.1 or earlier cannot open the value. A
+     share it, and an atServer's answer is kept and reused. A recipient on at_client
+     4.1.0-rc.1 or earlier cannot open a value filed this way, so readers ship first. A
      share no grant lets the writer file at any of those levels is refused with
      `ContentKeyFilingRefusedException` before a CK is cut, so the legacy fallback never takes
      it. The
