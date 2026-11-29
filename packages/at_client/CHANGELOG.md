@@ -1,5 +1,8 @@
 ## 4.1.0-rc.2
 
+Upgrade readers first: a recipient on 4.1.0-rc.1 or earlier cannot open a
+value whose sender filed the content key beneath the recipient's key level.
+
 - fix: at `pqActive`, a value opens when its sender filed the content key
   at the sender's own level, beneath the recipient's key; a value naming
   a level its own name does not end with is refused with
@@ -7,8 +10,7 @@
 - feat: at `pqActive`, a client seeding namespace keys whose enrollment
   may not write at its recipient's key level, such as one holding
   `pump.dev.x.atsc:rw` sharing with a service keyed at `dev.x.atsc`, can
-  share: it files the content key at its own level, and a recipient on
-  4.1.0-rc.1 or earlier cannot open such a value. A share no
+  share: it files the content key at its own level. A share no
   grant lets it file throws `ContentKeyFilingRefusedException`. Without
   `seedNamespaceKeys` it files at the recipient's level as before, where
   the share is refused.
