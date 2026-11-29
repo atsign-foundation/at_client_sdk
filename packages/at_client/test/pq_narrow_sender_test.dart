@@ -600,16 +600,152 @@ void main() {
   });
 
   test(
-      'A content key is never used outside the level it was filed at: a '
-      'value in an item\'s own namespace beneath the grant is filed at the '
-      'item\'s level, the most specific one it may write at', () async {
-    final shared =
-        await share(pump(), _alice, 'report', 'item-7.$_pump', sealTo: _dev);
+      'A content key is never used outside the level it was filed at: values '
+      'with labels beneath the grant, a session id in the key and an item in '
+      'the namespace, are filed at pump.dev.x.atsc under one content key, '
+      'with the writer\'s copy sealed there', () async {
+    final p = pump();
 
-    expect(stamped(shared)['ckNs'], 'item-7.$_pump');
+    final session =
+        await share(p, _alice, 'response.s7f3e9', _pump, sealTo: _dev);
+    final item =
+        await share(p, _alice, 'report', 'item-7.$_pump', sealTo: _dev);
+
+    expect(stamped(session)['ckNs'], _pump);
+    expect(stamped(item)['ckNs'], _pump);
+    final ckKid = ckKidOf(session);
+    expect(ckKidOf(item), ckKid);
+    expect(server.records.keys.where((name) => name.contains('.__ck.')), [
+      '$_alice:$ckKid.__ck.$_pump$_plant',
+      '$ckKid.__ck.$_pump$_plant',
+    ]);
+    expect(
+        recordAbout('$ckKid.__ck.$_pump$_plant'),
+        allOf(containsPair('ns', _pump), containsPair('ckNs', _pump),
+            containsPair('nskeyKid', kidOf('plant@pump'))));
+    expect(await read(policy(), session), 'pressure 4 bar');
+    expect(await read(policy(), item), 'pressure 4 bar');
+  });
+
+  /// carol's client: `atsc:rw` on @carol, holding carol's key there.
+  _Client carol() => clientOf(_carol,
+      enrollmentId: 'carol-eid',
+      seeding: started({'atsc': 'rw'}),
+      keyed: (ring) => holds(ring, _carol, 'atsc', 'carol@atsc'));
+
+  for (final listed in [
+    [_pump, _dev],
+    [_dev, _pump]
+  ]) {
+    test(
+        'A content key is never used outside the level it was filed at: of '
+        'two write grants the name ends with, the more specific is where it '
+        'files, with ${listed.first} listed first', () async {
+      final writer = clientOf(_plant,
+          enrollmentId: 'pump-eid',
+          seeding: started({for (final grant in listed) grant: 'rw'}),
+          keyed: (ring) {
+        sees(ring, _carol, 'atsc', 'carol@atsc');
+        holds(ring, _plant, _pump, 'plant@pump');
+        holds(ring, _plant, _dev, 'plant@dev');
+      });
+
+      final shared = await share(writer, _carol, 'report', _pump);
+
+      expect(stamped(shared)['ckNs'], _pump);
+      expect(server.records.keys,
+          contains('$_carol:${ckKidOf(shared)}.__ck.$_pump$_plant'));
+      expect(await read(carol(), shared), 'pressure 4 bar');
+    });
+  }
+
+  test(
+      'A content key is never used outside the level it was filed at: a '
+      'read-only grant more specific than a write grant leaves it filed at '
+      'the write grant', () async {
+    final writer = clientOf(_plant,
+        enrollmentId: 'pump-eid',
+        seeding: started({_pump: 'r', _dev: 'rw'}), keyed: (ring) {
+      sees(ring, _carol, 'atsc', 'carol@atsc');
+      holds(ring, _plant, _dev, 'plant@dev');
+    });
+
+    final shared = await share(writer, _carol, 'report', _pump);
+
+    expect(stamped(shared)['ckNs'], _dev);
     expect(server.records.keys,
-        contains('$_alice:${ckKidOf(shared)}.__ck.item-7.$_pump$_plant'));
-    expect(await read(policy(), shared), 'pressure 4 bar');
+        contains('$_carol:${ckKidOf(shared)}.__ck.$_dev$_plant'));
+    expect(await read(carol(), shared), 'pressure 4 bar');
+  });
+
+  test(
+      'A content key is never used outside the level it was filed at: a '
+      'read-only grant listed after a write grant above it may be written '
+      'through that grant, as start-up and the atServer both read it, so it '
+      'files there', () async {
+    final writer = clientOf(_plant,
+        enrollmentId: 'pump-eid',
+        seeding: started({_dev: 'rw', _pump: 'r'}), keyed: (ring) {
+      sees(ring, _carol, 'atsc', 'carol@atsc');
+      holds(ring, _plant, _pump, 'plant@pump');
+      holds(ring, _plant, _dev, 'plant@dev');
+    });
+
+    final shared = await share(writer, _carol, 'report', _pump);
+
+    expect(stamped(shared)['ckNs'], _pump);
+    expect(await read(carol(), shared), 'pressure 4 bar');
+  });
+
+  for (final (title, grants) in [
+    (
+      'start-up may not write in pump.dev.x.atsc, though a grant on the '
+          'record\'s own name would let the atServer take it there',
+      {'__ck.$_pump': 'rw', _pump: 'r', _dev: 'r'}
+    ),
+    (
+      'a grant on the record\'s own name keeps the atServer from taking it at '
+          'pump.dev.x.atsc, though start-up may write in pump.dev.x.atsc',
+      {'__ck.$_pump': 'r', _pump: 'rw', _dev: 'r'}
+    ),
+  ]) {
+    test(
+        'A name no grant of the writer covers is refused, never downgraded: '
+        '$title', () async {
+      await expectLater(
+          share(granted(grants), _alice, 'report', _pump, sealTo: _dev),
+          throwsA(isA<UnAuthorizedException>().having(
+              (e) => e.message, 'message', contains('holds no grant'))));
+      expect(server.written, isEmpty, reason: 'no content key was cut');
+    });
+  }
+
+  test(
+      'A content key is never used outside the level it was filed at: a '
+      'grant on a reserved namespace the name ends with is never where it '
+      'files', () async {
+    final writer = clientOf(_plant,
+        enrollmentId: 'pump-eid',
+        seeding: started({'__rr.$_pump': 'rw', _pump: 'rw'}), keyed: (ring) {
+      sees(ring, _alice, _dev, 'alice@dev');
+      holds(ring, _plant, _pump, 'plant@pump');
+    });
+
+    final shared =
+        await share(writer, _alice, 'ack', '__rr.$_pump', sealTo: _dev);
+
+    expect(stamped(shared)['ckNs'], _pump);
+  });
+
+  test(
+      'A content key is never used outside the level it was filed at: a '
+      'grant on a label the key spells in another case is that namespace',
+      () async {
+    final shared = await share(granted({_pump: 'rw', 'item7.$_pump': 'rw'}),
+        _alice, 'report.Item7', _pump,
+        sealTo: _dev);
+
+    expect(stamped(shared)['ckNs'], 'item7.$_pump');
   });
 
   test(
@@ -935,5 +1071,17 @@ void main() {
             .having((e) => e.message, 'message', contains('holds no grant'))));
     expect(server.written, isEmpty, reason: 'no content key was cut');
     expect(legacy.sealed, isEmpty, reason: 'nothing went under legacy');
+  });
+
+  test(
+      'A name no grant of the writer covers is refused, never downgraded: a '
+      'grant on ump.dev.x.atsc does not cover report.pump.dev.x.atsc',
+      () async {
+    await expectLater(
+        share(granted({'ump.dev.x.atsc': 'rw'}), _alice, 'report', _pump,
+            sealTo: _dev),
+        throwsA(isA<UnAuthorizedException>()
+            .having((e) => e.message, 'message', contains('holds no grant'))));
+    expect(server.written, isEmpty, reason: 'no content key was cut');
   });
 }

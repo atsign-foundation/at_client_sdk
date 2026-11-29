@@ -360,6 +360,25 @@ void main() {
               containsPair('destination', bob)));
     });
 
+    test(
+        'The narrow sender keeps its own copy, at its own level: a value in an '
+        'item namespace beneath the grant is filed, with the copy, at the '
+        'grant namespace, the level the copy is sealed at', () async {
+      final s = sender(bobLevel: 'my_apps', grants: {namespace: 'rw'});
+
+      await s.manager.ensureCurrent(s.context, value(ns: 'item-7.$namespace'));
+
+      final ckKid = s.cache.current(bob, namespace)!.ckKid;
+      expect(s.puts.map((p) => p.key.toString()), [
+        '@bob:$ckKid.__ck.app_1.my_apps@alice',
+        '$ckKid.__ck.app_1.my_apps@alice',
+      ]);
+      expect(
+          s.puts.last.key.metadata.appMetadata!.additional,
+          allOf(
+              containsPair('ns', namespace), containsPair('ckNs', namespace)));
+    });
+
     test('the copy of a share in an item namespace is sealed at her own level',
         () async {
       final s = sender();

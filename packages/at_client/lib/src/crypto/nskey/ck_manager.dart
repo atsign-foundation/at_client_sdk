@@ -18,7 +18,7 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
         currentCkPointerRecordName,
         parseCkConveyanceKey;
 import 'package:at_client/src/enroll/authorised_namespaces.dart'
-    show grantCovering;
+    show grantCovering, mayWriteIn;
 import 'package:at_client/src/secret_sharing/algo_ids.dart';
 import 'package:at_client/src/secret_sharing/key_package.dart' show PackageKey;
 import 'package:at_commons/at_commons.dart';
@@ -145,15 +145,15 @@ class CkManager {
   /// namespace alone; what this client holds does not enter into it, and that
   /// choice does not wait for start-up. The share's content key is filed at
   /// that level, unless the grants start-up read say this enrollment may not
-  /// write it there, when it is filed at the most specific level of the name
-  /// beneath it at which it may. While start-up has yet to read grants its
-  /// keyfile did not record, that choice waits for them, at most
-  /// [StartUpSeeding.wait]. [sealToNamespace] is refused for a write to this
-  /// client's own atSign, and for a namespace [valueKey]'s name does not end
-  /// with after a dot.
+  /// write it there, when it is filed at the most specific namespace beneath
+  /// it that the enrollment holds a grant on, may write at, and the name ends
+  /// with. While start-up has yet to read grants its keyfile did not record,
+  /// that choice waits for them, at most [StartUpSeeding.wait].
+  /// [sealToNamespace] is refused for a write to this client's own atSign, and
+  /// for a namespace [valueKey]'s name does not end with after a dot.
   ///
   /// Throws [UnAuthorizedException] for a share no grant lets this enrollment
-  /// file at any of those levels, before a content key is cut.
+  /// file at that level or any such namespace, before a content key is cut.
   ///
   /// When a write to this client's own atSign finds no key published and
   /// [startUpSeeding] is still to seed a namespace covering [valueKey], it
@@ -773,19 +773,29 @@ class CkManager {
 
   /// The level a share of [valueKey] with [owner], sealed to [owner]'s key at
   /// [sealNs], files its content key at: [sealNs] when this enrollment may
-  /// write the recipient's record there, else the most specific level of
-  /// [valueKey]'s name beneath [sealNs] at which it may.
+  /// write the recipient's record there, else the most specific namespace
+  /// beneath [sealNs] that this enrollment holds a grant on and may write in,
+  /// as start-up decides what it seeds, that [valueKey]'s name ends with, and
+  /// at which it may write the record.
   ///
-  /// Decided from the grants [startUpSeeding] holds, as the atServer decides a
-  /// write, by the first grant the record's name ends with, folded; it asks
-  /// the atServer nothing. [sealNs] when start-up holds none that limit this
-  /// enrollment: with no start-up seeding, for the atSign's own credential,
-  /// and when start-up could not read them. While start-up has yet to read
-  /// grants its keyfile did not record, it waits for them until [until].
+  /// A grant's namespace, never a level of the name beneath it, so a writer
+  /// keeps one content key per recipient per grant, and the key start-up
+  /// seeded at that grant seals its own copy at exactly the level the copy is
+  /// filed at; a value with an item or session label beneath the grant files
+  /// there too.
   ///
-  /// Throws [UnAuthorizedException] when no level lets this enrollment write
-  /// the record, before any content key is cut, and [AtEncryptionException]
-  /// when [until] passes before start-up reads its grants.
+  /// Decided from the grants [startUpSeeding] holds, folded, and for the
+  /// record as the atServer decides a write, by the first grant the record's
+  /// name ends with; it asks the atServer nothing. A reserved namespace is
+  /// never one. [sealNs] when start-up holds none that limit this enrollment:
+  /// with no start-up seeding, for the atSign's own credential, and when
+  /// start-up could not read them. While start-up has yet to read grants its
+  /// keyfile did not record, it waits for them until [until].
+  ///
+  /// Throws [UnAuthorizedException] when no such namespace lets this
+  /// enrollment write the record, before any content key is cut, and
+  /// [AtEncryptionException] when [until] passes before start-up reads its
+  /// grants.
   Future<String> _filingLevel(
       CryptoContext context, AtKey valueKey, String owner, String sealNs,
       {required DateTime until}) async {
@@ -811,13 +821,24 @@ class CkManager {
             .contains('w') ??
         false;
     if (mayWriteAt(sealNs)) return sealNs;
-    for (final level in NskeyResolver.shareLevelsOf(valueKey)) {
-      if (level.endsWith('.$sealNs') && mayWriteAt(level)) return level;
+    final folded = name.toLowerCase();
+    String? filing;
+    for (final namespace in grants.keys) {
+      if (!NskeyResolver.isReserved(namespace) &&
+          namespace.endsWith('.$sealNs') &&
+          folded.endsWith('.$namespace') &&
+          (filing == null || namespace.length > filing.length) &&
+          mayWriteIn(grants, namespace) &&
+          mayWriteAt(namespace)) {
+        filing = namespace;
+      }
     }
+    if (filing != null) return filing;
     throw UnAuthorizedException('enrollment ${context.atClient.enrollmentId} '
         'of $holder holds no grant that lets it write the content key for '
-        '$name, shared with $owner, at $sealNs or at any level of the name '
-        'beneath it, so the share is refused before a content key is cut');
+        '$name, shared with $owner, at $sealNs or at a namespace beneath it '
+        'that the name ends with, so the share is refused before a content '
+        'key is cut');
   }
 
   /// The key a write of [valueKey] to this client's own atSign [owner] is
