@@ -93,7 +93,6 @@ void main() {
   late AtClient policyClient;
   late _Inbox policyInbox;
   late _Inbox valveInbox;
-  final ckKids = <String, String>{};
 
   Future<AtClient> ownerOf(String atSign) async {
     final loader = AtEncryptionKeysLoader.getInstance();
@@ -191,6 +190,29 @@ void main() {
         .toList();
   }
 
+  Future<void>? deviceInfo;
+
+  /// pump's stored share of `device_info` with alice, put remote-first once,
+  /// by whichever test needs it first.
+  Future<void> deviceInfoStored() => deviceInfo ??= pumpClient
+      .put(toAlice('device_info'), 'serial 7',
+          putRequestOptions: PutRequestOptions()..useRemoteAtServer = true)
+      .then((_) {});
+
+  Future<AtNotification>? report;
+
+  /// pump's first notification of `report` to alice, sealed at dev, as
+  /// policy received it; sent once, by whichever test needs it first.
+  Future<AtNotification> reportReceived() => report ??= () async {
+        final result =
+            await notifyAlice(pumpClient, toAlice('report'), sealTo: dev);
+        if (result.atClientException != null) throw result.atClientException!;
+        return policyInbox.first('report$runId');
+      }();
+
+  String ckKidOf(AtNotification received) =>
+      received.metadata!.appMetadata!.additional!['ckKid'] as String;
+
   setUpAll(() async {
     plant = ConfigUtil.getYaml()['atSign']['secondAtSign'];
     alice = ConfigUtil.getYaml()['atSign']['firstAtSign'];
@@ -217,16 +239,13 @@ void main() {
       'The same for a stored share, read by its recipient: policy opens it, '
       'reading the recipient\'s record from the filing level the value names',
       () async {
-    final key = toAlice('device_info');
-    await pumpClient.put(key, 'serial 7',
-        putRequestOptions: PutRequestOptions()..useRemoteAtServer = true);
+    await deviceInfoStored();
 
     final read = await policyClient.get(toAlice('device_info'));
 
     expect(read.value, 'serial 7');
     final stamped = read.metadata!.appMetadata!.additional!;
     expect(stamped['ckNs'], pump);
-    ckKids['device_info'] = stamped['ckKid'] as String;
     expect(await heldOnPlant('$alice:${stamped['ckKid']}.__ck.$pump$plant'),
         containsPair('ns', dev));
   });
@@ -235,19 +254,19 @@ void main() {
       'A sender that may not write at the recipient\'s key level shares a '
       'notification: @plant\'s atServer accepts it and stores the recipient\'s '
       'record at pump\'s level, sealed at dev, and policy opens it', () async {
-    final result =
-        await notifyAlice(pumpClient, toAlice('report'), sealTo: dev);
+    final received = await reportReceived();
 
-    expect(result.atClientException, isNull);
-    final received = await policyInbox.first('report$runId');
     expect(received.value, 'pressure 4 bar');
     final stamped = received.metadata!.appMetadata!.additional!;
     expect(stamped['ckNs'], pump);
-    final ckKid = ckKids['report'] = stamped['ckKid'] as String;
+    final ckKid = ckKidOf(received);
     expect(
         await heldOnPlant('$alice:$ckKid.__ck.$pump$plant'),
         allOf(containsPair('ns', dev),
             containsPair('providerId', startsWith('at/nskey'))));
+    expect(
+        await filedOnPlantAt(pump), contains('$alice:$ckKid.__ck.$pump$plant'),
+        reason: 'the control: the scan lists the record just stored');
     expect(await filedOnPlantAt(dev), isEmpty,
         reason: 'nothing is filed at the level of alice\'s key');
   });
@@ -257,12 +276,18 @@ void main() {
       'atServer holds it, a client of pump with empty storage opens the '
       'stored share, and after a restart the same content key is cited with '
       'no new record', () async {
-    final ckKid = ckKids['report']!;
+    await deviceInfoStored();
+    final ckKid = ckKidOf(await reportReceived());
     expect(
         await heldOnPlant('$ckKid.__ck.$pump$plant'),
         allOf(containsPair('destination', alice), containsPair('ckNs', pump),
             containsPair('ns', pump)));
     final filed = await filedOnPlantAt(pump);
+    expect(
+        filed,
+        containsAll(
+            ['$alice:$ckKid.__ck.$pump$plant', '$ckKid.__ck.$pump$plant']),
+        reason: 'the control: the scan lists both records of the key');
 
     await pumpClient.stop();
     pumpClient = await start(pumpEnrollment, label: 'restarted');
@@ -280,6 +305,8 @@ void main() {
   test(
       'Two daemons serving one device read each other\'s shares: the second '
       'opens the first\'s share from the writer\'s copy', () async {
+    await deviceInfoStored();
+
     expect((await pump2Client.get(toAlice('device_info'))).value, 'serial 7');
   });
 
@@ -337,7 +364,7 @@ void main() {
           ..operation = OperationEnum.update),
         throwsA(notAuthorised),
         reason: "@plant's atServer refuses the notification itself");
-    final ckKid = ckKids['report']!;
+    final ckKid = ckKidOf(await reportReceived());
     for (final name in [
       '$alice:$ckKid.__ck.$pump$plant',
       '$ckKid.__ck.$pump$plant'
@@ -360,7 +387,8 @@ void main() {
   test(
       'A narrow sender can share before its own key is published: a client '
       'whose start-up seeds nothing has its narrow share refused by its '
-      'atServer, as before', () async {
+      'atServer', () async {
+    final control = ckKidOf(await reportReceived());
     final result =
         await notifyAlice(seedlessClient, toAlice('seedless'), sealTo: dev);
 
@@ -368,6 +396,9 @@ void main() {
         allOf(contains('not authorized'), contains('.__ck.$dev')),
         reason: 'its atServer refuses the record at the level of the '
             "recipient's key");
+    expect(await filedOnPlantAt(pump),
+        contains('$alice:$control.__ck.$pump$plant'),
+        reason: 'the control: the scan lists a record pump stored');
     expect(await filedOnPlantAt(dev), isEmpty);
     await Future<void>.delayed(const Duration(seconds: 5));
     expect(policyInbox.holds('seedless$runId'), isFalse);
@@ -377,7 +408,7 @@ void main() {
       'Replacing a content key works for a narrow sender, and cleans up where '
       'it was filed: both records of the superseded key go from pump\'s '
       'level, and its successor is filed there', () async {
-    final superseded = ckKids['report']!;
+    final superseded = ckKidOf(await reportReceived());
     final manager = (CryptoConfig.forClient(pumpClient)
             .lookup(symmetricAesGcmCryptoProviderId) as SymmetricAesGcmProvider)
         .ckManager!;
@@ -392,6 +423,9 @@ void main() {
     expect(await heldOnPlant('$superseded.__ck.$pump$plant'), isNull);
     expect(await heldOnPlant('$alice:${successor.ckKid}.__ck.$pump$plant'),
         containsPair('ns', dev));
+    expect(await filedOnPlantAt(pump),
+        contains('$alice:${successor.ckKid}.__ck.$pump$plant'),
+        reason: 'the control: the scan lists the successor\'s record');
     expect(await filedOnPlantAt(dev), isEmpty);
   });
 }
