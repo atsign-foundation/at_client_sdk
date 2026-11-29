@@ -1065,11 +1065,11 @@ void main() {
     });
 
     String recordGranting(Map<String, String> grants) => 'data:${jsonEncode({
-          'appName': 'buzz',
-          'deviceName': 'pixel',
-          'namespace': grants,
-          'status': 'approved',
-        })}';
+              'appName': 'buzz',
+              'deviceName': 'pixel',
+              'namespace': grants,
+              'status': 'approved',
+            })}';
 
     test('callers arriving before the fetch answers share that one fetch',
         () async {
@@ -1112,7 +1112,8 @@ void main() {
         'not kept: the next caller asks the atServer again', () async {
       final c = await client(enrollmentId: 'e-5');
       final local = c.getLocalSecondary()!;
-      await local.putValue('local:e-5$atSign',
+      await local.putValue(
+          'local:e-5$atSign',
           jsonEncode({
             'namespace': {'buzz': 'r'}
           }));

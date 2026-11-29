@@ -999,8 +999,8 @@ void main() {
       '$n12: it is sent without waiting, filed at pump.dev.x.atsc, which the '
       'grant alone allows, and policy opens it', () async {
     final seeding = StartUpSeeding()..seeding({_pump});
-    final p = pump(
-        seeding: started({_pump: 'rw'}, seeding: seeding), ownKey: false);
+    final p =
+        pump(seeding: started({_pump: 'rw'}, seeding: seeding), ownKey: false);
 
     final shared =
         await atOnce(share(p, _alice, 'report', _pump, sealTo: _dev));
@@ -1016,8 +1016,8 @@ void main() {
       'first share after the key is published cuts a fresh content key with '
       'one', () async {
     final seeding = StartUpSeeding()..seeding({_pump});
-    final p = pump(
-        seeding: started({_pump: 'rw'}, seeding: seeding), ownKey: false);
+    final p =
+        pump(seeding: started({_pump: 'rw'}, seeding: seeding), ownKey: false);
     final before = await share(p, _alice, 'report', _pump, sealTo: _dev);
     expect(server.records.keys,
         isNot(contains('${ckKidOf(before)}.__ck.$_pump$_plant')));
