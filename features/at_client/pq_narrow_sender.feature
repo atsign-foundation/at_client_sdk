@@ -9,12 +9,16 @@ Feature: At pqActive, a sender that may not write at its recipient's key level f
   the recipient's record is, and the scope its content key is cached and
   reused under. The level the record is sealed to stays in the record's own
   ns field. No field is added to a value.
-  The writer's level is the most specific namespace the value's full name
-  ends with at which the writer may write a content-key record, decided as
-  the atServer decides it (the first grant the record's name ends with). It
-  comes from the grants start-up already reads (the keyfile's record, refined
-  by start-up's own grant read), never from a round trip on the write path
-  and never from a key the writer holds.
+  The writer's level is the most specific namespace the writer holds a write
+  grant on that the value's full name ends with, beneath the recipient's key
+  level; whether it may write a content-key record there is decided as the
+  atServer decides it (the first grant the record's name ends with). A value
+  whose name has labels between its first label and that namespace, such as
+  a session id, is filed at that namespace too, so a writer keeps one content
+  key per recipient per grant. The level comes from the grants start-up
+  already reads (the keyfile's record, refined by start-up's own grant read),
+  never from a round trip on the write path and never from a key the writer
+  holds.
   When the writer may write the recipient's record at the recipient's key
   level, everything is as before: the filing level is that key's level, and
   the two levels are the same. Only when it may not, as when a device
