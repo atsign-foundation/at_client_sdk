@@ -8,7 +8,11 @@ import 'package:at_client/src/crypto/crypto.dart';
 import 'package:at_client/src/crypto/nskey/nskey_key_ring.dart'
     show heldOwnAfterStartUpAsk;
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
-    show requireRecordAtSign, requireRecordKid, requireRecordNamespace;
+    show
+        ckConveyanceMarker,
+        requireRecordAtSign,
+        requireRecordKid,
+        requireRecordNamespace;
 import 'package:at_client/src/crypto/nskey/start_up_seeding.dart'
     show StartUpSeeding;
 import 'package:at_client/src/secret_sharing/algo_ids.dart'
@@ -16,6 +20,7 @@ import 'package:at_client/src/secret_sharing/algo_ids.dart'
 import 'package:at_client/src/secret_sharing/pq_envelope.dart'
     show pqOpenFromBase64, pqSealToBase64;
 import 'package:at_client/src/secret_sharing/key_package.dart' show PackageKey;
+import 'package:at_client/src/signing/envelope_signature.dart' show quotedClaim;
 import 'package:at_commons/at_commons.dart';
 
 /// The provider id that conveys a content key sealed to a [keyAlgo] nskey, or
@@ -80,6 +85,27 @@ class NamespaceKeyUnavailableException extends AtEncryptionException {
             '${because ?? 'that namespace has not been used or authorised '
                 'there, so there is no post-quantum key to seal a content key '
                 'to'}.');
+}
+
+/// A share refused before any content key is cut: no grant of this enrollment
+/// lets it write the share's content-key record at the level of the
+/// recipient's key, nor at a namespace beneath that level which the value's
+/// name ends with.
+///
+/// Callers receive it as it is thrown: from `put`, from a notification's
+/// `NotificationResult.atClientException`, and as an `AtCollection` write's
+/// failure. No legacy fallback takes it, whatever
+/// `AtClientPreference.allowLegacyCryptoFallback` says.
+class ContentKeyFilingRefusedException extends AtClientException {
+  /// The Atsign the value is shared with.
+  final String recipient;
+
+  /// The level of the recipient's key, where the record would be filed.
+  final String namespace;
+
+  ContentKeyFilingRefusedException(
+      this.recipient, this.namespace, String message)
+      : super.message(message);
 }
 
 /// Layer 2 of the nskey data path: conveys a symmetric content key.
@@ -161,12 +187,17 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
   /// it is filed under, since the pipeline that writes it cannot. One that also
   /// names `sealTo` is sealed to that generation of the sender's own key, whose
   /// private this client holds, instead of the one advertised.
+  ///
+  /// Any other record that arrives with `appMetadata` naming `ns` is sealed at
+  /// that level, which the level it is filed at must be or end with: a
+  /// recipient's record filed beneath the level of the recipient's key.
   @override
   Future<String> encrypt(
       CryptoContext context, AtKey atKey, String plaintext) async {
     final nskeyOwner = _nskeyOwnerOf(atKey);
     final sibling = _siblingCopyOf(atKey);
-    final namespace = sibling?.sealNs ?? _namespaceOf(atKey);
+    final namespace =
+        sibling?.sealNs ?? _sealedAboveOf(atKey) ?? _namespaceOf(atKey);
     final cutBy = context.atClient.enrollmentId;
 
     final ck = ContentKey.fromBase64(plaintext);
@@ -265,7 +296,7 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
     // conveyance never reaches storage leaves `CkManager.ensureCurrent`
     // skipping it forever. The manager promotes it once the write returns.
     cache.put(sibling?.destination ?? nskeyOwner,
-        sibling == null ? namespace : _namespaceOf(atKey), ck);
+        sibling == null ? _filedAtOf(atKey) : _namespaceOf(atKey), ck);
 
     return envelope;
   }
@@ -278,8 +309,14 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
     // NOTE: the record states its own namespace, because a conveyance key
     // re-parsed from the wire mis-splits a multi-segment one — both the private
     // lookup and the HPKE binding would then be wrong.
+    final sealedAt = additional?['ns'];
+    if (sealedAt != null && sealedAt is! String) {
+      throw AtDecryptionException('the record ${_fullNameOf(atKey)} of '
+          '${atKey.sharedBy} names an ns that is not a string, so it names no '
+          'level it is sealed at, and no content key is taken from it');
+    }
     final namespace = requireRecordNamespace(
-        additional?['ns'] as String? ?? _namespaceOf(atKey), 'namespace');
+        sealedAt as String? ?? _namespaceOf(atKey), 'namespace');
     final filedUnder = _filingScopeOf(atKey, additional, nskeyOwner, namespace);
 
     final nskeyKid = additional?['nskeyKid'];
@@ -346,12 +383,44 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
     );
   }
 
+  /// The level a record that is not a sibling copy is to be sealed at when
+  /// its `appMetadata` names one as `ns`, or null when it names none.
+  ///
+  /// Throws [AtEncryptionException] when that level is not the level the
+  /// record is filed at, or one that level ends with after a dot.
+  static String? _sealedAboveOf(AtKey atKey) {
+    final sealNs = atKey.metadata.appMetadata?.additional?['ns'];
+    if (sealNs == null) return null;
+    final filed = _filedAtOf(atKey);
+    if (sealNs is! String || !_isAtOrBeneath(filed, sealNs)) {
+      throw AtEncryptionException('the record ${_fullNameOf(atKey)} is filed '
+          'at $filed, so it can be sealed only at a level $filed is or ends '
+          'with, not at $sealNs');
+    }
+    return sealNs;
+  }
+
   /// Whose CK cache scope an opened conveyance belongs to: the recipient a
-  /// sibling copy names, else the nskey owner's own.
+  /// sibling copy names, at the level its `ckNs` names, folded, as a value's
+  /// `ckNs` is read; else the nskey owner's own, at the level the record is
+  /// filed at, which is the level in its name.
+  ///
+  /// Throws [AtDecryptionException] naming both levels when a record that is
+  /// not a sibling copy is filed at a level that is not [namespace], the one
+  /// it is sealed at, and does not end with it after a dot.
   static ({String owner, String namespace}) _filingScopeOf(AtKey atKey,
       Map<String, dynamic>? additional, String nskeyOwner, String namespace) {
     final destination = additional?['destination'];
-    if (destination == null) return (owner: nskeyOwner, namespace: namespace);
+    if (destination == null) {
+      final filed = _filedAtOf(atKey);
+      if (!_isAtOrBeneath(filed, namespace)) {
+        throw AtDecryptionException('the record ${_fullNameOf(atKey)} of '
+            '${atKey.sharedBy} is filed at $filed and sealed at '
+            '${quotedClaim(namespace)}, which $filed does not end with, so '
+            'no content key is taken from it');
+      }
+      return (owner: nskeyOwner, namespace: filed);
+    }
     final ckNs = additional?['ckNs'];
     if (_hasRecipient(atKey)) {
       throw AtDecryptionException('only a sender\'s own record can name the '
@@ -364,7 +433,7 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
     }
     return (
       owner: requireRecordAtSign(destination, 'destination'),
-      namespace: requireRecordNamespace(ckNs, 'ckNs'),
+      namespace: requireRecordNamespace(ckNs, 'ckNs').toLowerCase(),
     );
   }
 
@@ -397,5 +466,28 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
       throw AtKeyException('an at/nskey record must carry a namespace');
     }
     return namespace;
+  }
+
+  /// `<key>.<namespace>` of [atKey], wherever the two were split.
+  static String _fullNameOf(AtKey atKey) =>
+      '${atKey.key}.${_namespaceOf(atKey)}';
+
+  /// The level [atKey], a conveyance record, is filed at, folded: what
+  /// follows `.__ck.` in its name, which a key re-parsed from the wire splits
+  /// at its last dot instead, or its namespace for a name without one.
+  static String _filedAtOf(AtKey atKey) {
+    final name = _fullNameOf(atKey);
+    final marker = name.indexOf(ckConveyanceMarker);
+    return (marker > 0
+            ? name.substring(marker + ckConveyanceMarker.length)
+            : _namespaceOf(atKey))
+        .toLowerCase();
+  }
+
+  /// Whether [filed] is [sealed], or a level that ends with it after a dot,
+  /// folded.
+  static bool _isAtOrBeneath(String filed, String sealed) {
+    final level = sealed.toLowerCase();
+    return filed == level || filed.endsWith('.$level');
   }
 }

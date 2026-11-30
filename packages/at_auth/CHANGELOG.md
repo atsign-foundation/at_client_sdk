@@ -1,5 +1,11 @@
 ## 4.1.0-rc.2
 
+- fix: a self-enrollment files the new enrollment's keys on a fresh read of
+  the AtKeys store, so a key another writer adds while it waits on the
+  atServer is kept. A keyfile or keychain entry removed meanwhile is no
+  longer written again: the self-enrollment fails and revokes the enrollment
+  it created. Keys that hold no authentication keypair are now refused before
+  the request is sent.
 - refactor: `AtKeysFormatException.isJson` is renamed `parsed`.
 
 ## 4.1.0-rc.1
