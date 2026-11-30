@@ -303,7 +303,7 @@ AtCollection.registerFactory<Todo>(Todo.fromJson, typeTag: 'Todo');
 - `typeTag` must be a string literal — never `T.toString()` (breaks in release
   builds)
 - Primitives (`String`, `Map<String,dynamic>`, `List`, `Uint8List`) need no
-  registration; use `typeTag: 'binary'` for `Uint8List`
+  registration and no `typeTag`; `Uint8List` is tagged `binary` automatically
 
 <!-- pyml disable-next-line md013-->
 Read [references/08-domain-object-patterns.md](references/08-domain-object-patterns.md)
@@ -414,7 +414,7 @@ service lifecycles, enrollment approval and the shutdown checklist.
 | --- | --- | --- |
 | **Data shape** | Typed records, discrete items | High-frequency events / telemetry |
 | **Persistence** | Synced via atServer | Local-only, from notifications |
-| **Volume** | Low-medium (hundreds-thousands) | High (per-second metrics, logs) |
+| **Volume** | Large collections fine; low-medium write rate | High sustained write rate (per-second metrics, logs) |
 | **Example** | Todos, notes, contacts | Live dashboard, analytics |
 
 ```dart

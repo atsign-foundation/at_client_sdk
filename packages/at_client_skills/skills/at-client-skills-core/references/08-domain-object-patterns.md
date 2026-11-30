@@ -223,17 +223,14 @@ For raw binary data (images, files, encrypted blobs), use `Uint8List`:
 ```dart
 import 'dart:typed_data';
 
-final images = await atClient.collection<Uint8List>(
-  'photos.my_app', ttl,
-  typeTag: 'binary',  // ← required for Uint8List
-);
+final images = await atClient.collection<Uint8List>('photos.my_app', ttl);
 
 final bytes = await File('photo.jpg').readAsBytes();
 await images.create(obj: bytes);
 ```
 
-`typeTag: 'binary'` is the reserved tag for `Uint8List` — use it exactly as
-shown.
+A `Uint8List` is tagged `binary` automatically: pass no `typeTag`. A `typeTag`
+without `fromJson` throws `ArgumentError`.
 
 ---
 

@@ -221,8 +221,8 @@ runs on its own from the moment the client is built:
   `localCommitId`, `serverCommitId`, `keyInfoList`).
 
 Set `AtClientPreference.syncRegex` to your namespace ([11-sync.md](11-sync.md)).
-Reads are local; writes apply locally at once and push in the background, and
-a write made offline pushes when the atServer is reached.
+Reads are local by default; writes apply locally at once and push in the
+background, and a write made offline pushes when the atServer is reached.
 
 `AtClientManager.getInstance().syncService` is gone in 4.0: the service is
 the client's.

@@ -34,7 +34,7 @@ with `AtCollection<T>`, and move old code with the table below.
 | `AtCollectionModel.registerFactories([...])` | `AtCollection.registerFactory<T>(T.fromJson, typeTag: 'T')` |
 | `await model.save()` | `await collection.create(obj: model)` or `collection.upsert(id: id, obj: model)` |
 | `await model.share(sharedWith: ['@bob'])` | `sharedWith` param on `create`/`upsert`, or `updateSharedWith` |
-| `await model.unshare(sharedWith: ['@bob'])` | `updateSharedWith(item, item.sharedWith..remove('@bob'.toAtsign()))` |
+| `await model.unshare(sharedWith: ['@bob'])` | `updateSharedWith(item, {...item.sharedWith}..remove('@bob'.toAtsign()))` |
 | `await model.delete()` | `await collection.delete(item)` |
 | `await MyModel.getModel(id, namespace, sharedBy)` | `await collection.get(id, owner)` |
 | `await MyModel.getModelsByCollectionName(ns)` | `await collection.getItems()` |

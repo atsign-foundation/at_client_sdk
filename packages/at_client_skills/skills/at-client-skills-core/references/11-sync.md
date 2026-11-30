@@ -1,6 +1,6 @@
 # Sync & Sync Lifecycle
 
-`AtCollection<T>` reads are **local-only**; every write and every cross-atsign
+`AtCollection<T>` reads are **local by default**; every write and every cross-atsign
 delivery (shares, updates, read receipts, `watch()` re-emits) depends on
 `SyncService`. Two things a real app must get right: **scope sync to your
 namespace**, and understand the **asynchronous lifecycle**.
@@ -45,9 +45,10 @@ or decryption — it only excludes other apps' unrelated keys.
 
 ## 2. The lifecycle
 
-- **Reads are local-only.** A collection read hits the synced Hive cache, never
-  the network. A stale or empty read means sync hasn't caught up yet — not that
-  the data is missing.
+- **Reads are local by default.** A collection read hits the synced local
+  store, not the network, unless the client's `remoteLocalPref` is
+  `remoteOnly`. A stale or empty local read means sync hasn't caught up yet —
+  not that the data is missing.
 - **Writes apply locally immediately, then sync in the background.** The write
   returns as soon as it's in the local store and queued for sync;
   `SyncService` pushes it to the atServer afterward.
