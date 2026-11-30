@@ -56,6 +56,23 @@ void main() {
       expect(ReportsReadiness, isA<Type>());
     });
 
+    test(
+        'a share no grant lets the enrollment file reaches put and notify '
+        'callers as its own type, and no legacy fallback takes it', () {
+      final e = ContentKeyFilingRefusedException(
+          '@bob', 'dev.x.atsc', 'holds no grant');
+      expect(e.recipient, '@bob');
+      expect(e.namespace, 'dev.x.atsc');
+      expect(identical(AtExceptionManager.createException(e), e), isTrue,
+          reason: 'put and notify hand a failure on through createException, '
+              'which wraps any type that is not an AtClientException');
+      expect(e, isNot(isA<AtEncryptionException>()),
+          reason: 'AtRpc answers under legacy encryption on an '
+              'AtEncryptionException when the fallback is allowed');
+      expect(e, isNot(isA<NamespaceKeyUnavailableException>()),
+          reason: 'the legacy fallback catches that type');
+    });
+
     test('the rollout posture and its key-exchange axis are nameable', () {
       // Both the posture and EnrollmentKeyExchangeMode (an at_auth type,
       // show-narrowed onto this barrel) must be reachable, or the posture's

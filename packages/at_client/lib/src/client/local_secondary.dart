@@ -996,13 +996,27 @@ class LocalSecondary implements Secondary {
   ///
   /// Shared rather than re-fetched: two readers of one record are two chances
   /// to describe it differently, so a second caller reuses this memo instead
-  /// of issuing its own `enroll:fetch`. A record read from the keyfile while
-  /// the atServer was unreachable is not the memo: the next caller asks the
-  /// atServer again, so a grant that changed while offline is noticed as soon
-  /// as the network is back.
-  Future<Enrollment?> getEnrollmentDetails() async {
-    if (enrollment != null && !_enrollmentIsFromKeyfile) return enrollment;
-    return enrollment = await _getEnrollmentDetails();
+  /// of issuing its own `enroll:fetch`, and callers arriving while a fetch is
+  /// still to answer share that fetch. A record read from the keyfile while
+  /// the atServer was unreachable is not the memo, and neither is a failed
+  /// fetch: the next caller asks the atServer again, so a grant that changed
+  /// while offline is noticed as soon as the network is back.
+  Future<Enrollment?> getEnrollmentDetails() {
+    if (enrollment != null && !_enrollmentIsFromKeyfile) {
+      return Future.value(enrollment);
+    }
+    return _fetching ??= _fetchEnrollment();
+  }
+
+  /// The fetch [getEnrollmentDetails] callers share until it ends.
+  Future<Enrollment?>? _fetching;
+
+  Future<Enrollment?> _fetchEnrollment() async {
+    try {
+      return enrollment = await _getEnrollmentDetails();
+    } finally {
+      _fetching = null;
+    }
   }
 
   /// Whether [enrollment] was read from the keyfile's snapshot rather than

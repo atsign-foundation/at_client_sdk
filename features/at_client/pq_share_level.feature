@@ -332,7 +332,7 @@ Feature: At pqActive, a share is sealed to the most specific namespace key the r
     Then she has no copy, nothing is minted, and a warning names the value
 
   Scenario: Bob's key at a level broader than hers leaves the share without her copy, with a warning
-    Given bob advertising demos only, and alice holding a key for todos.demos
+    Given bob advertising demos only, and alice holding a key for todos.demos and a grant that lets her write the content key at demos
     When alice shares x.todos.demos with bob
     Then it is sealed under bob's demos key, she has no copy, nothing is minted, and a warning names both levels
 
