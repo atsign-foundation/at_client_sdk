@@ -552,7 +552,8 @@ in the key name.
     never will be, one of them.
   - `nskeyKid` names the key the CK was sealed to, so a reader holding several generations
     indexes straight to the right private.
-  - `ns` is the level the CK was sealed at, which the HPKE `info` binds.
+  - `ns` is the level the CK was sealed at, which the HPKE `info` binds. The level in the
+    record's name, where it is filed, is `ns` or a level beneath it.
   - `cutBy` and `cutAt` name the enrollment that cut the CK and when. Only that enrollment
     collects the key, and its grace counts from `cutAt`
     ([section 1.7](#17-forward-secrecy--rotation-levers-ck-rotation-vs-nskey-keypair-rotation)).
@@ -570,9 +571,12 @@ in the key name.
   - The AAD is `at/symmetric/AES/GCM:<sharedBy>:<sharedWith>:<key>.<namespace>`, binding the
     value's whole name, so two values under different sub-collections cannot have their
     ciphertexts swapped.
-  - `ns` is the level the write's walk started at, and `ckNs` the namespace the CK and its
-    conveyance live at. They differ whenever resolution walked up, and neither is derivable
-    from the other.
+  - `ns` is the level the write's walk started at, and `ckNs` the filing level: where the CK's
+    conveyance and sibling copy are, and the scope the CK is cached and reused under. `ckNs` is
+    the level of the nskey the CK was sealed to, except for a share whose writer may not write
+    a content-key record there, where it is a level beneath it
+    ([section 1.6](#16-the-uniform-data-flow--cold-start--resolutionordering)). They differ
+    whenever resolution walked up, and neither is derivable from the other.
 
 **`ckKid`** is the first 16 hex characters of the SHA-256 of the CK, so identical keys
 deduplicate (`ContentKey`). It is unique within `(owner, ckNs)` and keys the CK cache with
@@ -603,7 +607,8 @@ differently.
   ([ruling 161](detail/decisions.md#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02)).
   - **One batch.** The levels are asked about in one `batch:` of lookups, and the share is
     sealed at the most specific level the recipient advertises a key at. What the writer holds
-    does not enter into it, and a share does not wait for start-up.
+    does not enter into it, and the walk does not wait for start-up; deciding where the CK is
+    then filed can, as **Where a share's is filed**, under the conveyance below, says.
   - **What it remembers.** A level found missing decides without a lookup for
     `shareMissMemory` (30 seconds).
   - **Requiring a namespace.** `PutRequestOptions.sealToNamespace`, and `sealToNamespace` on
@@ -706,16 +711,47 @@ provider never touches asymmetric crypto:
    explicit `rotateContentKey` always cuts.
 2. **Convey the CK once** (`at/nskey/*`), sealed to the destination's nskey and written as
    `<ckKid>.__ck.<ckNs>@<owner>` stamping `nskeyKid`. The conveyance travels the same route as
-   the write that cites it; a notification's is written remote-first. For a share, the same CK
-   is conveyed a second time, as the **sibling copy**:
-   - **What it is.** `<ckKid>.__ck.<ckNs>@<sender>`, sealed to the sender's own key at the
-     sender's own level (the most specific namespace the sender holds a key for that covers the
-     value) and naming the recipient in its `appMetadata`. It lets the sender's other
-     enrollments, and the sender after a restart, open what it shared.
+   the write that cites it; a notification's is written remote-first.
+   - **Where a share's is filed.** `ckNs` is the filing level, and the record's `ns` the level
+     it is sealed at. They are the same level, the one the recipient's key was found at,
+     unless the writer may not write a content-key record there, as when a device enrollment
+     holding `pump.dev.x.atsc:rw` shares with a recipient whose key is at `dev.x.atsc`. Then
+     `ckNs` is the most specific namespace, beneath that one, that the writer holds a grant on
+     and may write in, as start-up decides what it seeds a key at, that the value's full name
+     ends with, and where it may write a content-key record: a grant's namespace, never a
+     reserved one, and never a level of the name beneath it. So
+     `report.17.pump.dev.x.atsc` and `report.item-7.pump.dev.x.atsc` both file at
+     `pump.dev.x.atsc`: the writer keeps one CK per recipient per grant, and its sibling copy is
+     sealed at exactly the level it is filed at. The record is still sealed to the recipient's
+     key, its `ns` naming the recipient's level. Whether it may write is decided from the
+     enrollment's grants as `LocalSecondary.getEnrollmentDetails` reads them, the read the
+     client's own write check shares, named as spelt, as the atServer decides it
+     (`grantCovering` on the record's name, folded); the primary enrollment (`*:rw`) and any
+     other `*:rw` enrollment may write anywhere. Callers arriving while that read is in flight
+     share it, and an atServer's answer is kept and reused. A recipient on at_client
+     4.1.0-rc.1 or earlier cannot open a value filed this way, so readers ship first. A
+     share no grant lets the writer file at any of those levels is refused with
+     `ContentKeyFilingRefusedException` before a CK is cut, so the legacy fallback never takes
+     it. The
+     read waits at most the bound an own write already waits within (`StartUpSeeding.wait`);
+     when it fails, or has not answered by then, the share is filed at the recipient's level
+     with a warning naming why, and there a narrow writer's record is refused where the
+     write is judged: by the client's own write check for a stored share, by the atServer for
+     a notification. A stop is not caught. A client whose start-up seeds nothing (no `seedNamespaceKeys`) files
+     at the recipient's level without asking. `pq_narrow_sender_test.dart`
+     proves it ([ruling 164](detail/decisions.md#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28)).
+   For a share, the same CK is conveyed a second time, as the **sibling copy**:
+   - **What it is.** `<ckKid>.__ck.<ckNs>@<sender>`, filed beside the recipient's record and
+     sealed to the sender's own key at the sender's own level, naming the recipient in its
+     `appMetadata`. That level is the most specific namespace the sender holds a key for that
+     covers the value when the CK is filed at the recipient's level, and exactly `ckNs` when
+     the CK is filed beneath it, whatever more specific key the sender also holds. It lets the
+     sender's other enrollments, and the sender after a restart, open what it shared.
    - **Nothing is minted for it.** A sender with no key covering the value, one whose start-up
-     has not yet published that key, or one whose level is broader than the recipient's, shares
-     without the copy and logs a warning. The first share after it holds a key cuts a fresh CK
-     with its copy
+     has not yet published that key, or one whose own level is beneath the level the CK is
+     filed at (a sender that may write at the recipient's broader level, and files there),
+     shares without the copy and logs a warning. The first share after it holds a key cuts a
+     fresh CK with its copy
      ([ruling 161](detail/decisions.md#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02),
      item 7).
 3. **Write the data** (`at/symmetric/AES/GCM`): AES-256-GCM under a key derived from the CK and
@@ -726,13 +762,21 @@ separate self copy of the value, as AtCollection does, still writes one.
 
 **Read.** A conveyance is opened when a value that cites it is read:
 
-1. The data provider looks the CK up in the cache by `(nskey owner, ckNs, ckKid)`.
+1. The data provider looks the CK up in the cache by `(nskey owner, ckNs, ckKid)`. First it
+   checks the value's `ckNs`: it must have a namespace's shape and be a level the value's full
+   name ends with after a dot, compared folded. A value whose `ckNs` is not is refused with
+   `AtDecryptionException` naming the mismatch, before any record is read.
 2. **On a miss** it reads the conveyance (`SymmetricAesGcmProvider._resolveFromConveyance`).
    For a value shared with this client that means its own atServer's cached copy first, then
    the original; for a value this Atsign shared, its sibling copy. Each is read from local
    storage first, then from the atServer. Reading the conveyance runs `at/nskey/*`, which opens
    the CK with this client's own private for the `nskeyKid` the record names, never the record
-   owner's, and caches it.
+   owner's, and caches it under the level the record is filed at: the level in its name, which
+   is the value's `ckNs`. A record other than a sibling copy that is filed at a level that is
+   not, and does not end with, the level it is sealed at (its `ns`) is refused the same way,
+   and no other level is tried. A notification refused by either check is dropped with a
+   warning naming it and its sender, and is not parked. `pq_narrow_sender_reader_test.dart`
+   proves both checks ([ruling 164](detail/decisions.md#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28)).
 3. **A conveyance found nowhere** raises `ContentKeyUnavailableException`, which a caller can
    retry once sync has caught up. A CK deleted for forward secrecy stays unavailable, by design.
    A conveyance that is there but will not open raises `AtDecryptionException`.
@@ -3217,6 +3261,8 @@ of these records, that only matters if some other writer gives one a `ttr`
   `update:ttr:-1:ccd:true:`, and a self conveyance carries neither.
 - `packages/at_client/test/ck_sibling_copy_test.dart`: the sibling copy's command shape,
   with no `ttl` or `ttr`.
+- `packages/at_client/test/pq_narrow_sender_test.dart`: a share's conveyance filed beneath
+  the recipient's level, sealed before the put, still starts `update:ttr:-1:ccd:true:`.
 - `packages/at_client/test/current_ck_pointer_test.dart`: the pointer command, raw.
 - `packages/at_client/test/pq_signing_chain_test.dart`: an `_apsk` republish sends no
   `ttl` and no `ttr`.
@@ -3324,7 +3370,9 @@ What is still to change in the design, and why. Owed fixes and chores are not he
   [at_server#2683](https://github.com/atsign-foundation/at_server/pull/2683), and the published
   record's name and shape are settled there.
 - **A sibling copy at a broader recipient level.** A share whose recipient's level is broader
-  than the sender's own goes without the sender's sibling copy today. A 4.0.x step adds a value
+  than the sender's own, from a sender that may write a content-key record at the recipient's
+  level, is filed there and goes without the sender's sibling copy today. (A sender that may
+  not write there files the CK, and its copy, at its own level.) A 4.0.x step adds a value
   field naming the copy's level, and a content key per recipient, scope and own level, so that
   case gets its copy
   ([ruling 161](detail/decisions.md#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02),

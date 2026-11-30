@@ -199,7 +199,7 @@ first, `enroll:updateMetadata`, and they still resolve.
 | [139] | A provider id names the role, and the algorithm only where the value cannot                 | 2026-09-09 | LIVE               |
 | [140] | #2161's deferral note stays as written: the fix went into at_auth                            | 2026-09-01 | LIVE               |
 | [141] | A typed keyfile carries an empty top-level `keys` array                                      | 2026-09-14 | LIVE               |
-| [142] | Content keys: recipients cache shared conveyances, siblings open every key, unused keys go   | 2026-09-30 | AMENDED 2026-11-02 |
+| [142] | Content keys: recipients cache shared conveyances, siblings open every key, unused keys go   | 2026-09-30 | AMENDED 2026-11-28 |
 | [143] | Namespace-key advertisements: no ttr, a not-found is final, own ones refresh                 | 2026-09-30 | AMENDED 2026-09-30 |
 | [144] | The _apsk record: a fixed verifier cache, and refusals that say why                         | 2026-09-30 | PARTLY SUPERSEDED by [157] |
 | [145] | A reader's atServer caches no public record without a ttr                                    | 2026-09-30 | AMENDED 2026-10-10 |
@@ -216,11 +216,12 @@ first, `enroll:updateMetadata`, and they still resolve.
 | [156] | The e2e pack's enrollments expire on their own, and nothing tears them down                  | 2026-10-13 | LIVE               |
 | [157] | A link vouches for one key, and the atServer writes it                                       | 2026-10-16 | AMENDED 2026-10-18 |
 | [158] | A key package reconcile advertises the package the client holds                              | 2026-10-29 | LIVE               |
-| [159] | A write starts its walk at the namespace its key names in full                               | 2026-11-01 | AMENDED 2026-11-02 |
-| [160] | A write made before start-up has seeded waits for it                                         | 2026-11-01 | AMENDED 2026-11-02 |
-| [161] | A share is sealed to the most specific key its recipient advertises                          | 2026-11-02 | AMENDED 2026-11-02 |
+| [159] | A write starts its walk at the namespace its key names in full                               | 2026-11-01 | AMENDED 2026-11-28 |
+| [160] | A write made before start-up has seeded waits for it                                         | 2026-11-01 | AMENDED 2026-11-28 |
+| [161] | A share is sealed to the most specific key its recipient advertises                          | 2026-11-02 | AMENDED 2026-11-28 |
 | [162] | The 2026-11-07 plan review settles nine open questions                                       | 2026-11-07 | AMENDED 2026-11-09 |
 | [163] | An envelope names its signer's Atsign, and verifies offline                                  | 2026-11-07 | LIVE               |
+| [164] | A narrow sender files its content key at its own level                                       | 2026-11-28 | LIVE               |
 
 [1]: detail/decisions.md#1-adr-0001--d1-as-two-tiers-superseded
 [2]: detail/decisions.md#2-adr-0002--d1-is-single-tier-nskey-atpqmls-is-d2-accepted
@@ -386,3 +387,4 @@ first, `enroll:updateMetadata`, and they still resolve.
 [161]: detail/decisions.md#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02
 [162]: detail/decisions.md#162-the-2026-11-07-plan-review-settles-nine-open-questions-2026-11-07
 [163]: detail/decisions.md#163-an-envelope-names-its-signers-atsign-and-verifies-offline-2026-11-07
+[164]: detail/decisions.md#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28

@@ -15,6 +15,7 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
         ckSiblingCopyKey,
         requireRecordKid,
         requireRecordNamespace;
+import 'package:at_client/src/signing/envelope_signature.dart' show quotedClaim;
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/util/swallowed_error.dart';
 import 'package:at_utils/at_logger.dart' show AtSignLogger;
@@ -175,7 +176,7 @@ class SymmetricAesGcmProvider
     final owner = _nskeyOwnerOf(atKey);
     final additional = atKey.metadata.appMetadata?.additional ?? const {};
 
-    final namespace = additional['ckNs'] as String? ?? _namespaceOf(atKey);
+    final namespace = _filedAtOf(atKey, additional['ckNs']);
 
     final ckKid = additional['ckKid'];
     final ivB64 = additional['iv'];
@@ -206,6 +207,29 @@ class SymmetricAesGcmProvider
       aad: _aad(atKey),
     );
     return _fromBytes(atKey, plain);
+  }
+
+  /// The level [value]'s content key is filed at: [ckNs], the field it names,
+  /// folded, or its own namespace when it names none.
+  ///
+  /// Throws [AtDecryptionException] naming the mismatch when [ckNs] is not a
+  /// string with a namespace's shape, or is not a level [value]'s full name
+  /// ends with after a dot, so no record is read for it.
+  static String _filedAtOf(AtKey value, Object? ckNs) {
+    if (ckNs == null) return _namespaceOf(value);
+    final name = fullNameOf(value);
+    if (ckNs is! String) {
+      throw AtDecryptionException('${value.sharedBy} sent $name naming a ckNs '
+          'that is not a string, so it names no level its content key is '
+          'filed at');
+    }
+    final level = requireRecordNamespace(ckNs, 'ckNs').toLowerCase();
+    if (!name.toLowerCase().endsWith('.$level')) {
+      throw AtDecryptionException('${value.sharedBy} sent $name naming ckNs '
+          '${quotedClaim(ckNs)}, which its name does not end with, so its '
+          'content key cannot be filed there');
+    }
+    return level;
   }
 
   /// How many bytes of fresh randomness each value's key is derived with.
