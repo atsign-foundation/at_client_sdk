@@ -1095,12 +1095,18 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
      published nskey** under the KEM *bob's* advertisement names — never alice's own
      configured one ([UC-A4.5](#55-uc-a45--a-sender-follows-the-recipients-advertised-algorithm-not-its-own-preference))
      — as a discrete CK-conveyance record stamping `ckKid` and the `nskeyKid` it was
-     sealed to. Seal it again to **alice's own** nskey at her own level, the most
+     sealed to. Seal it again to **alice's own** nskey as the **sibling copy**
+     `<ckKid>.__ck.<ckNs>@alice`, filed beside bob's record, which names bob in its
+     `appMetadata`. An alice that may write a content-key record at bob's level
+     files bob's record there and seals her copy at her own level, the most
      specific namespace she holds a key for that covers the value, never a
-     reserved one, as the
-     **sibling copy** `<ckKid>.__ck.<ckNs>@alice`, which names bob in its
-     `appMetadata`. Nothing is minted for it: an alice holding no key there yet, or
-     whose level does not cover bob's, shares without the copy, with a warning.
+     reserved one; when that level is beneath bob's, she writes no copy and logs a
+     warning. An alice that may not write at bob's level files bob's record and
+     her copy at her own level, her grant's namespace, and seals the copy there;
+     bob's record is still sealed to his key, and the value's `ckNs` names that
+     level (`features/at_client/pq_narrow_sender.feature`). Nothing is minted for
+     the copy: an alice holding no key there yet shares without it, with a
+     warning.
   3. Write the **data** value (`at/symmetric/AES/GCM`, citing `ckKid`); sync (delivered to `@bob`).
 
   ⛔ **This `put` writes one value, and no copy of it for alice.** Alice's
@@ -2425,6 +2431,7 @@ one over every file a `provenIn` citation names.
 | `tests/at_functional_test/test/nskey_rollout_ladder_live_test.dart` | rollout 1 one install at a time, with both directions working throughout. Cited by UC-G2.11. |
 | `tests/at_end2end_test/test/pq/pq_cold_start_recovery_test.dart` | with the fallback opted in, a write to a recipient with no key goes legacy, and the next write goes post-quantum once the recipient publishes. Cited by UC-B4.1 and UC-B4.4. |
 | `tests/at_functional_test/test/pq_matrix_reader_compiles_test.dart` | compiles the released arm's reader against this tree, so a change that breaks it fails to load rather than going unnoticed. |
+| `tests/at_functional_test/test/pq_narrow_sender_live_test.dart` | a device enrollment that may not write at the level of its recipient's key shares through its own level: its atServer stores both content-key records there and refuses a sibling enrollment's use of them, and the recipient, a second client and a second enrollment of the device open the share. Proves the live Thens of `features/at_client/pq_narrow_sender.feature`. |
 | `tests/at_functional_test/test/pq_native_app_enrollment_test.dart` | an app that enrols post-quantum from birth does not retrofit: its enrollment id does not change. |
 | `tests/at_functional_test/test/pq_native_onboard_live_test.dart` | a CRAM activation is post-quantum native and still reachable by a legacy peer. Cited by UC-A1.1. |
 | `packages/at_auth/test/pq_native_onboard_test.dart` | a post-quantum native onboard writes the private half to the keyfile under the enrollment id. Cited by UC-G3.1. `tests/at_client_cli_functional_tests/test/pq_native_onboard_test.dart` drives the same onboard through the CLI. |

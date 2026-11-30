@@ -14611,9 +14611,12 @@ should be able to see what was written by their siblings."
 - Nothing is minted for a sibling copy. The copy is sealed to the sender's key at
   its own level: the most specific namespace it holds a key for that covers the
   shared value. A share whose sender holds none there yet, whose value no such
-  namespace covers, or whose recipient's level is broader than the sender's own,
-  goes without the copy, with a warning; the first share after the sender holds
-  that key cuts a fresh content key with its copy. **Amended 2026-11-02** (gkc:
+  namespace covers, or whose recipient's level is broader than the sender's own
+  while the sender may write a content-key record at the recipient's level, goes
+  without the copy, with a warning; the first share after the sender holds that
+  key cuts a fresh content key with its copy. **Amended 2026-11-28** by
+  [164](#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28): a sender that may not write at the recipient's level files
+  the content key, and its copy, at its own level. **Amended 2026-11-02** (gkc:
   "Agree, no on-demand mint (Rec.)"). It used to say: a sender holding no
   namespace key of its own where it is sharing mints one on demand, at the level
   where the recipient's key was found, never at the value's own namespace; an
@@ -15747,7 +15750,12 @@ ttl runs out. Asking the namespace's holders for that private on the exception i
   refused where the recipient publishes only the narrower one.
 - Taking the namespaces from the enrollment's grants. Grants come from `enroll:fetch`, a round
   trip the write path must not make; an atSign's own credential has none; and they are stored as
-  spelt, so `Todos.Demos` covered nothing.
+  spelt, so `Todos.Demos` covered nothing. **Amended 2026-11-28** by [164](#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28): this
+  still rules a write's start level. A share's filing level is now taken from the enrollment's
+  grants as `LocalSecondary.getEnrollmentDetails` reads them, the read the client's own write
+  check already makes, one `enroll:fetch` per client and bounded, their names compared as spelt
+  with the record's folded name, as the atServer compares them, and none for the primary
+  enrollment (`*:rw`).
 
 Supersedes nothing: it rules where the walk of [section 19](#19-nested-namespaces-the-nskey-is-resolved-by-walking-up-2026-08-03) starts.
 
@@ -15801,6 +15809,10 @@ found no key, and failed.
 6. **A share waits only for the writer's own start-up.** A recipient that has published nothing is
    refused at once. **Amended 2026-11-02** by [161](#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02): a share does not wait at all; its
    level comes from what its recipient advertises, not from what the writer's start-up seeds.
+   **Amended 2026-11-28** by [164](#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28): a share still waits for nothing at
+   start-up, but deciding where its content key is filed can wait, within
+   `StartUpSeeding.wait`, for the enrollment's grants as `LocalSecondary.getEnrollmentDetails`
+   reads them, and files at the recipient's level if they have not come.
 
 **Built** in at_client. Proven in-process by `pq_write_waits_for_seeding_test.dart` and the
 start-up group of `pq_client_bootstrap_test.dart`, and live by
@@ -15841,7 +15853,10 @@ advertised, or fail pq sealing (and perhaps fall back to legacy) if Bob has adve
    used to count, which walked `<reqId>.<domain>.__rpcs.<base>` on every RPC message. It is sealed to the recipient's key at the most specific
    level the recipient advertises one at. What the writer holds does not enter into it, and a
    share does not wait for the writer's start-up. A write to the client's own atSign is
-   unchanged.
+   unchanged. **Amended 2026-11-28** by [164](#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28): where the share's content key is then
+   filed can wait, within `StartUpSeeding.wait`, for the enrollment's grants as
+   `LocalSecondary.getEnrollmentDetails` reads them, and is the recipient's level if they have
+   not come.
 2. **A program can require one namespace.** `PutRequestOptions.sealToNamespace`, and
    `sealToNamespace` on `NotificationParams.forUpdate`, `NotificationService.send` and
    `AtClientBindings.notify`, seal to
@@ -15900,13 +15915,16 @@ advertised, or fail pq sealing (and perhaps fall back to legacy) if Bob has adve
    `<ckKid>.__ck.<ckNs>@<writer>`, its `ns` naming that level. Nothing is minted for it. Before
    her start-up has published that key the share goes out at once without her copy, with a
    warning, and the first share after it has cuts a fresh content key with one; a value no
-   namespace she holds covers, or a recipient's level broader than hers, also leaves the share
-   without her copy, with a warning (gkc, 2026-11-02: "Agree, no on-demand mint (Rec.)"; the
+   namespace she holds covers, or a recipient's level broader than hers where she may write a
+   content-key record at the recipient's level, also leaves the share without her copy, with a
+   warning (gkc, 2026-11-02: "Agree, no on-demand mint (Rec.)"; the
    broader-level case waits for a 4.0.x step: a value field naming the copy's level, and a
    content key per recipient, scope and own level). It used to say: as 142.2 has it, minted
    at the recipient's level when the writer holds no key covering it, except at a level below
    the client's own namespace, where the share went without the writer's copy (gkc: "keep
-   142.2").
+   142.2"). **Amended 2026-11-28** by [164](#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28): a writer that may not write a
+   content-key record at the recipient's level files the content key, and its copy, at its own
+   level.
 8. **`ns` on a shared value** is its own namespace, widened by a namespace the writer holds that
    covers it, as for a write to the writer's own atSign. **Amended 2026-11-02**, after the live
    e2e pack found a share stamping part of a key's name: it used to say the most specific level
@@ -16046,3 +16064,136 @@ an `AtClient` and the network.
 
 Scenarios: `features/at_client/envelope_signer_atsign.feature` and
 `features/at_client/envelope_verification.feature`.
+
+## 164. A narrow sender files its content key at its own level (2026-11-28)
+
+**Decided by gkc on 2026-11-28**: eight design choices accepted ("Accept all, re-probe D7"),
+after an independent second opinion and one rebuttal round, with a client whose start-up seeds
+nothing left as it was; and the scenarios agreed the same day ("Agree all 14"). The feature
+holds 13 of them as scenarios; the fourteenth, N14, how a reader on 4.1.0-rc.1 or earlier fares,
+is a fact in its description. Item 3, the one he asked to have probed again (his D7), was read,
+not run, when he ruled; a live probe has since run it. Where item 1 files a value with labels
+beneath the writer's grant was decided by gkc on 2026-11-29 ("Grant namespace (Recommended)"),
+after an independent second opinion that picked the same. Where items 2 and 8 take the grants
+from, and what a share does when they do not come, he decided again on 2026-11-29 ("Accept all
+(Recommended)"), after two independent second opinions each picked the same after a rebuttal
+round; a client whose start-up seeds nothing is still left as it was.
+
+Under [161](#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02) a share's content key is filed at the level the recipient's key was
+found at, `@<recipient>:<ckKid>.__ck.<level>@<writer>`. A device enrollment holding
+`pump.dev.x.atsc:rw` that shares with a service whose key is at `dev.x.atsc` cannot write that
+record: its atServer refuses any name that does not end with `pump.dev.x.atsc`. So every such
+share failed, and a device could not share with a service whose key sits above its own grant.
+
+1. **The record moves only when the writer may not write it where it is.** The filing level is
+   the level the recipient's key was found at, unless this enrollment may not write
+   `<ckKid>.__ck.<level>@<writer>` there; then it is the most specific namespace beneath that
+   one that this enrollment holds a grant on and may write in, as start-up decides what it seeds
+   a key at, that the value's full name ends with, and where it may write the record, never a
+   reserved one. A writer that may write at the recipient's level files there
+   as before, so nothing that worked before changes for a reader without this ruling. A value
+   with labels beneath the grant, a session id in its key (`response.<sid>.pump.dev.x.atsc`) or
+   an item in its namespace (`report.item-7.pump.dev.x.atsc`), files at the grant's namespace,
+   `pump.dev.x.atsc`: the writer keeps one content key per recipient per grant, and its own copy
+   (item 4) is sealed at exactly the level it is filed at. Rejected: moving the record whenever
+   the writer's own level is more specific, which moves it for writers that can write at the
+   recipient's level (a `*` enrollment sharing into `todos.demos` with a recipient whose key is
+   at `demos`) and breaks exchanges that work today with older readers; always filing at the
+   writer's level, which also strands existing writers' pointers and keys; and the most specific
+   level of the value's name the writer may write at, which is how this was first built, and
+   which cuts a fresh content key, with its recipient's record, its writer's copy and its
+   pointer, for every session id or item label (gkc, 2026-11-29: "Grant namespace
+   (Recommended)").
+2. **Whether the writer may write comes from the enrollment's grants as
+   `LocalSecondary.getEnrollmentDetails` reads them**, the read the client's own write check
+   (`isEnrollmentAuthorizedForOperation`) already makes, asked as the atServer asks
+   (`grantCovering`, the grants named as spelt, as the atServer holds and compares them, on the
+   record's name, folded: a grant on the name's last label, else the first grant the name ends
+   with after a dot, else `*`). Callers arriving while the read is in flight share one
+   `enroll:fetch`, and the atServer's answer is kept, so a client asks once; offline, the
+   keyfile's snapshot and then the onboarding record stand in, and the next share asks again.
+   The read waits at most the bound an own write waits within (item 8). The primary enrollment
+   (`*:rw`), and any other `*:rw` enrollment, may write anywhere and so never file at a level of
+   their own. A client whose start-up seeds nothing files at the recipient's level without
+   asking, which its atServer refuses for a narrow share: it publishes no key of its own, so it
+   could not keep its own copy (item 4). Rejected: the keys the writer holds, which say where it
+   holds a key, not whether it may write there, so they cannot decide item 1 without the write
+   rule anyway; and the grants start-up reads (the keyfile's record, then the seeding step's
+   read of them), how this was first built (gkc, 2026-11-28). That made every share by an
+   enrollment whose keyfile recorded no grants wait for start-up's read, narrow or not, and kept
+   a second copy of the grants beside the write check's, so the two could disagree, and a share
+   filed at the recipient's level by one was refused by the other after its content key was
+   cut. Its premise, that no write makes a round trip, did not hold either: a stored share
+   already reads `getEnrollmentDetails` in the write check when its record is put, so only a
+   notification sent before the read has answered makes a fetch it would not have made (gkc,
+   2026-11-29: "Accept all (Recommended)"). This uses grants where [159](#159-a-write-starts-its-walk-at-the-namespace-its-key-names-in-full-2026-11-01) refused them, for a
+   different thing: 159 refused them as a write's start level.
+3. **`ckNs` names the filing level**: the value's field, the scope the key is cached and reused
+   under, the pointer's scope and both records' names. The recipient's record is sealed to the
+   recipient's key at that key's level, and its `ns` names that level, as every record's `ns`
+   names the level it is sealed at. No field is added to a value. Rejected: a second value field
+   beside `ckNs` naming where the record is, which splits every scope (cache, pointer, eviction,
+   collection, resume) in two; and a reader that tries the writer's level and then `ckNs`, which
+   makes every read of an ordinary value pay a failed lookup.
+4. **The narrow writer keeps its own copy at its own level**, `<ckKid>.__ck.<ckNs>@<writer>`,
+   sealed to its own key at exactly that level, whatever more specific key it also holds (a
+   console granted `dev.x.atsc` that holds pump's key too), so its other enrollments and a
+   restart open what it shared and it does not cut a key at every start. Rejected: no copy,
+   which leaves a restarted client unable to read its own shares; and a second seal inside the
+   recipient's record, a new envelope shape on a record the recipient's atServer caches.
+5. **A reader checks the level a value names.** Before any record is read, `ckNs` must have a
+   namespace's shape and be a level the value's full name ends with after a dot, compared
+   folded; the record found there must be sealed at `ckNs` or at a level `ckNs` ends with.
+   Otherwise the read is refused with `AtDecryptionException` naming the mismatch, and no other
+   level is tried. A notification refused this way is dropped with a warning naming it and its
+   sender, and is not parked. An opened key is cached under the level its record is filed at.
+   Rejected: falling back to the record's `ns`, or to the value's own namespace, which hides the
+   cause behind "not yet available" and would let a value point its reader at a record outside
+   its own name.
+6. **A share no grant lets the writer file is refused before a content key is cut**, with
+   `ContentKeyFilingRefusedException`, an `AtClientException` that is not an
+   `AtEncryptionException`, so no legacy fallback takes it (AtRpc answers under legacy on an
+   `AtEncryptionException` when the fallback is allowed) and `put` and `notify` hand it to their
+   callers as it is. Rejected: `NamespaceKeyUnavailableException`, which routes to legacy and
+   fails later, at the value; and `UnAuthorizedException`, how this was first built (gkc,
+   2026-11-28), which `put` and `notify` wrap in a plain `AtClientException`, so an app could
+   tell the refusal only by its message (gkc, 2026-11-29: "B: new typed exception
+   (Recommended)").
+7. **Readers first.** A reader without this ruling reads the right
+   record but caches its key under the record's `ns` and looks for it under the value's `ckNs`,
+   so it cannot open a value filed this way: it drops such a notification, and a look-up of
+   such a stored value fails as a key not yet available. Readers ship before any writer files
+   this way. Rejected: a capability flag in the key
+   advertisement, which an upgraded reader does not republish, a read-only enrollment cannot
+   write, and a recipient whose enrollments run mixed builds cannot answer truthfully; and a
+   warning on the writer, once per content key, that it filed at its own level and that such a
+   reader cannot open the value, how this was first built (gkc, 2026-11-28). It helps only while
+   an app is being developed and is waste in production, so `CkManager.ensureCurrent`'s dartdoc
+   says it instead (gkc, 2026-11-29: "the warning is useful only during development and is
+   waste in production. Dartdoc is much better in this sort of case", after "Remove it, then
+   push").
+8. **The read of the grants is bounded, and its failure does not itself refuse the share.** It waits inside the 30 seconds an
+   own write already waits (`StartUpSeeding.wait`). When that passes, or the read fails, the
+   share files at the recipient's level with a warning naming why, and the narrow case is
+   refused where the write is judged, by the client's own write check for a stored share and by
+   the atServer for a notification. A stop is not caught. Rejected: refusing the share with
+   `AtEncryptionException` naming what it waited for, how this was first built while a share
+   waited on start-up (gkc, 2026-11-28); a share now waits on no start-up step, so there is
+   nothing to name (gkc, 2026-11-29: "Accept all (Recommended)").
+
+**What it leaves.** A writer that may write at the recipient's broader level, but whose own key
+is beneath it, still files there and goes without its copy, with a warning: the 4.0.x step of
+[161](#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02) item 7. Nothing proves to the reader which enrollment of the writer's atSign
+wrote a record: an enrollment whose grant covers another device's name (`dev.x.atsc:rw`, or `*`
+on the same atSign) can send as that device. The reader's check keeps one thing: whoever wrote
+the recipient's record was allowed, on the writer's atSign, to write at a level the value's own
+name ends with.
+
+**Built** in at_client. Proven in-process by `pq_narrow_sender_test.dart` and
+`pq_narrow_sender_reader_test.dart`, and live by `pq_narrow_sender_live_test.dart` in the
+functional pack. The scenarios are in `features/at_client/pq_narrow_sender.feature`.
+
+Amends [142.2](#1422-each-enrollment-keeps-its-own-key-and-its-siblings-can-open-it) and [161](#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02) item 7, for a writer that may not write at
+the recipient's level; [159](#159-a-write-starts-its-walk-at-the-namespace-its-key-names-in-full-2026-11-01)'s rejected list; and [160](#160-a-write-made-before-start-up-has-seeded-waits-for-it-2026-11-01) item 6 and 161
+item 1, since where a share's content key is filed can wait, within `StartUpSeeding.wait`, for
+the enrollment's grants.

@@ -182,6 +182,11 @@
   `AtAuthErrorReplyException` (at_client 4.1.0) carrying the reply's code as
   `errorCode`, and a refusal code gives the refused cause (`SKILL.md`;
   `references/15`).
+- At `pqActive`, an enrollment granted only a namespace beneath its
+  recipient's key, such as a device sharing with a service one level up,
+  can share; a share no grant lets it file throws
+  `ContentKeyFilingRefusedException`
+  (at_client 4.1.0) (`SKILL.md`; `references/02`).
 
 ## 1.3.0 — 2026-07-31
 
