@@ -257,6 +257,49 @@ void main() {
   });
 
   test(
+      'keys holding no authentication keypair are refused before anything is '
+      'sent', () async {
+    final keysIo = InMemoryAtKeysIo();
+    await keysIo.write(
+        atSign,
+        AtKeys()
+          ..defaultEncryptionPublicKey = AtBytes.fromString(b64('enc-public'))
+          ..defaultEncryptionPrivateKey = AtBytes.fromString(b64('enc-private'))
+          ..defaultSelfEncryptionKey = AtBytes.fromString(selfKey)
+          ..enrollmentId = 'legacy-1');
+    final session = AtAuthSession(
+        atSign: atSign,
+        rootDomain: AtRootDomain.atsignDomain,
+        atKeysIo: keysIo,
+        enrollmentId: 'legacy-1');
+    final sent = <String>[];
+    final mock = MockAtLookUp();
+    when(() => mock.executeCommand(any(), auth: any(named: 'auth')))
+        .thenAnswer((invocation) async {
+      sent.add(invocation.positionalArguments.first as String);
+      return approvedResponse;
+    });
+
+    Object? thrown;
+    try {
+      await AtEnrollmentImpl().submit(requestFor(session), mock);
+    } catch (e) {
+      thrown = e;
+    }
+
+    expect(sent, isEmpty,
+        reason: 'keys with no authentication keypair cannot take the new '
+            "enrollment's keys, so the atServer is asked for nothing and no "
+            'approved enrollment is left behind');
+    expect(
+        thrown,
+        isA<AtEnrollmentException>().having((e) => e.message, 'message',
+            contains('hold no authentication keypair')),
+        reason: 'refused for the missing keypair, not for a keyfile that '
+            'cannot be written');
+  });
+
+  test(
       'a non-approved response is an error, nothing is persisted, and the '
       'pending enrollment it created is denied', () async {
     final (keysIo, session) = await sessionWithLegacyKeyfile();

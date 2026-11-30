@@ -465,10 +465,11 @@ class EnrollmentSubmitter {
   /// Idempotent per keyfile: when the keyfile already holds an active
   /// ML-DSA-65 signing material under some enrollment id, that enrollment is
   /// returned and nothing is minted or submitted. Otherwise the keyfile is
-  /// written back unchanged first, and one that cannot be written is refused
-  /// before anything is sent; one that refuses the filing after approval has
-  /// the new enrollment revoked, best effort. A crash after the request
-  /// lands but before the keyfile is written leaves an orphan approved
+  /// written back unchanged first, and one that cannot be written, or holds no
+  /// authentication keypair, is refused before anything is sent; one that
+  /// refuses the filing after approval has the new enrollment revoked, best
+  /// effort. A crash after the request lands but before the keyfile is
+  /// written leaves an orphan approved
   /// enrollment server-side whose private nobody holds — unusable and
   /// revocable, and a rerun spawns a fresh enrollment.
   Future<AtEnrollmentResponse> _handleSelfEnrollmentRequest(
@@ -564,6 +565,15 @@ class EnrollmentSubmitter {
             'not be written ($e), so no self-enrollment was requested');
       }
 
+      // NOTE: the filing below needs this read's authentication keypair, so it
+      // is resolved before anything is minted or sent.
+      final readKeyPair = _authenticationKeyPairOf(existing);
+      if (readKeyPair == null) {
+        throw AtEnrollmentException('the keys for ${request.atSign} hold no '
+            'authentication keypair to authenticate as, so no '
+            'self-enrollment was requested');
+      }
+
       // Fresh either way: a new enrollment never reuses the legacy key
       // object, which is what keeps one-enrollment-one-keypair and the PKAM
       // binding unambiguous.
@@ -654,7 +664,6 @@ class EnrollmentSubmitter {
       }
 
       final signing = request.advertisedSigningKey;
-      final readKeyPair = _authenticationKeyPairOf(existing);
       AtKeys? filed;
       try {
         await keysIo.update(request.atSign.toAtsign(), (keys) {
@@ -663,7 +672,7 @@ class EnrollmentSubmitter {
           // NOTE: the keys filed into must hold the authentication keypair
           // the first read held.
           final keyPair = _authenticationKeyPairOf(keys);
-          if (readKeyPair == null || keyPair != readKeyPair) {
+          if (keyPair != readKeyPair) {
             throw StateError('the keys for ${request.atSign} no longer hold '
                 'the authentication keypair they held before the request');
           }
