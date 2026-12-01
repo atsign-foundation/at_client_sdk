@@ -1473,8 +1473,9 @@ void main() {
         hasLength(1));
   });
 
-  test('$r7: a request under the role namespace itself is refused the same way',
-      () async {
+  test(
+      '$r7: a request under the role namespace itself, which the subscription '
+      'leaves out, is refused the same way when handed to it', () async {
     await answerer(policy)
         .handleRequestNotification(requestTo(17, under: _role));
 
