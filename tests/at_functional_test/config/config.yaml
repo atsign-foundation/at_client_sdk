@@ -35,5 +35,8 @@ atSign:
   # every enrollment listed for its namespace, so the roster must hold only
   # the enrollments that file creates.
   rotationAtSign: '@murali🛠'
+  # A third Atsign for rpc_narrow_asker_live_test.dart, whose enrollment asks
+  # from the same namespace as one of secondAtSign's.
+  rpcThirdAtSign: '@sitaram🛠'
 
 

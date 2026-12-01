@@ -6,6 +6,11 @@
   keys it cannot read or that record another Atsign, and refuses a keyfile it
   cannot create, before anything is sent; a request it sent but could not
   file throws `AtEnrollmentException` naming it (`references/15`).
+- `AtRpc` for askers that each hold a namespace one label beneath the
+  service's, such as device enrollments: `serveAskersBeneath`,
+  `answererNameSpace` and `AtRpcReq.arrivedUnder`, both halves on one
+  Atsign, and the pair of halves not to run together (`SKILL.md`;
+  `references/13`).
 - An approval whose keys cannot be collected throws whatever collecting them
   threw, mostly not an `AtEnrollmentException`, so a final `catch` waits
   again rather than cancelling (`references/15`).
