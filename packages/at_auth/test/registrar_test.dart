@@ -1526,6 +1526,153 @@ void main() {
     }
   });
 
+  group('RegistrarAdminService.resetAtsign', () {
+    test(
+        'A reset sends the Atsign without its @ to reset-atsign over https with the super API key',
+        () async {
+      late http.Request captured;
+      final client = MockClient((req) async {
+        captured = req;
+        return http.Response(jsonEncode({'status': 'success'}), 200);
+      });
+      await _makeAdminService(client).resetAtsign(atsign: '@alice'.toAtsign());
+
+      expect(captured.method, equals('POST'));
+      expect(captured.url.scheme, equals('https'));
+      expect(captured.url.host, equals(_registrarUrl));
+      expect(captured.url.path, equals('/api/app/v4/reset-atsign/'));
+      expect(jsonDecode(captured.body), equals({'atSign': 'alice'}));
+      expect(captured.headers['Authorization'], equals(_apiKey));
+    });
+
+    test('A reset the registrar reports as a success completes', () async {
+      final service = _makeAdminService(_mockResponse({
+        'status': 'success',
+        'message': 'Updated  Successfully',
+        'data': {},
+      }));
+      await expectLater(
+        service.resetAtsign(atsign: '@alice'.toAtsign()),
+        completes,
+      );
+    });
+
+    test('A reset the registrar reports as an error throws a registrar error',
+        () async {
+      final service = _makeAdminService(_mockResponse({
+        'status': 'error',
+        'message': 'Oops, atSign is required.',
+      }));
+      await expectLater(
+        service.resetAtsign(atsign: '@alice'.toAtsign()),
+        throwsA(isA<RegistrarException>()
+            .having((e) => e.reason, 'reason', RegistrarFailure.registrarError)
+            .having((e) => e.toString().contains('Oops, atSign is required.'),
+                'leaks the server message', isFalse)),
+      );
+    });
+
+    test(
+        'A reset answered with a body that is not JSON throws a malformed response',
+        () async {
+      final client = MockClient((_) async => http.Response('not json', 200));
+      final service = _makeAdminService(client);
+      await expectLater(
+        service.resetAtsign(atsign: '@alice'.toAtsign()),
+        throwsA(isA<RegistrarException>().having(
+            (e) => e.reason, 'reason', RegistrarFailure.malformedResponse)),
+      );
+    });
+
+    test(
+        'A reset answered with a status other than success or error throws a malformed response',
+        () async {
+      final service = _makeAdminService(_mockResponse({'status': 'pending'}));
+      await expectLater(
+        service.resetAtsign(atsign: '@alice'.toAtsign()),
+        throwsA(isA<RegistrarException>().having(
+            (e) => e.reason, 'reason', RegistrarFailure.malformedResponse)),
+      );
+    });
+
+    test('A reset answered with a non-200 status throws an unexpected status',
+        () async {
+      final service = _makeAdminService(_mockResponse({}, status: 500));
+      await expectLater(
+        service.resetAtsign(atsign: '@alice'.toAtsign()),
+        throwsA(isA<RegistrarException>()
+            .having(
+                (e) => e.reason, 'reason', RegistrarFailure.unexpectedStatus)
+            .having((e) => e.statusCode, 'statusCode', 500)),
+      );
+    });
+
+    test(
+        'A reset with a refused super API key throws an authentication failure',
+        () async {
+      final service = _makeAdminService(_mockResponse({}, status: 401));
+      await expectLater(
+        service.resetAtsign(atsign: '@alice'.toAtsign()),
+        throwsA(isA<RegistrarException>()
+            .having((e) => e.reason, 'reason', RegistrarFailure.authentication)
+            .having((e) => e.toString().contains(_apiKey), 'leaks the key',
+                isFalse)),
+      );
+    });
+
+    test('A reset answered with a redirect does not follow it', () async {
+      late final List<Uri> requestedUrls = [];
+      final client = MockClient((req) async {
+        requestedUrls.add(req.url);
+        return http.Response(
+          '',
+          302,
+          headers: {'location': 'https://attacker.example/reset-atsign/'},
+        );
+      });
+      final service = _makeAdminService(client);
+      await expectLater(
+        service.resetAtsign(atsign: '@alice'.toAtsign()),
+        throwsA(isA<RegistrarException>().having(
+            (e) => e.reason, 'reason', RegistrarFailure.unexpectedStatus)),
+      );
+      expect(requestedUrls, hasLength(1));
+      expect(requestedUrls.single.host, equals(_registrarUrl));
+    });
+
+    test(
+        'A reset the registrar does not answer within requestTimeout throws a timeout',
+        () async {
+      final neverResponds = Completer<http.StreamedResponse>();
+      final client = MockClient.streaming((request, bodyStream) async {
+        return await neverResponds.future;
+      });
+      final service = RegistrarAdminService(
+        registrarUrl: _registrarUrl,
+        superApiKey: _apiKey,
+        requestTimeout: const Duration(milliseconds: 50),
+        httpClient: client,
+      );
+      await expectLater(
+        service.resetAtsign(atsign: '@alice'.toAtsign()),
+        throwsA(isA<RegistrarException>()
+            .having((e) => e.reason, 'reason', RegistrarFailure.timeout)),
+      );
+    });
+
+    test('A reset answered with a body over 64 KiB throws a response too large',
+        () async {
+      final oversized = 'x' * (70 * 1024);
+      final client = MockClient((_) async => http.Response(oversized, 200));
+      final service = _makeAdminService(client);
+      await expectLater(
+        service.resetAtsign(atsign: '@alice'.toAtsign()),
+        throwsA(isA<RegistrarException>().having(
+            (e) => e.reason, 'reason', RegistrarFailure.responseTooLarge)),
+      );
+    });
+  });
+
   group('generateAtSignDeleteToken', () {
     test('returns token and atSigns when all are valid', () async {
       final service = _makeAdminService(_mockResponse({

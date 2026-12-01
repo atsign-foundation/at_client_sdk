@@ -122,3 +122,43 @@ Consequences:
 - The 4.0.0 inputs refused that could have worked are a `registrarUrl` with
   user info and a super API key holding a tab or DEL; the CHANGELOG records
   both.
+
+## 2026-11-24: `RegistrarAdminService.resetAtsign` wraps the registrar's v4 reset
+
+Context: the Control Center's Reset (atsign_control_center #222, its
+2026-11-23 Reset entry) needs the registrar's `POST /api/app/v4/reset-atsign/`
+(at_activate_web `docs/at_activate_web/api_v4_spec.md`), which deletes an
+Atsign's data on its atServer, keys included, leaving it to be activated
+again. at_auth 4.1.0-rc.1 wraps only registration and the delete flow, so the
+Control Center makes that call itself, outside at_auth's guards.
+
+Decision (human):
+- `RegistrarAdminService.resetAtsign({required Atsign atsign})` returns
+  `Future<void>` and ships in the at_auth 4.1.0 release, first in
+  4.1.0-rc.3: its CHANGELOG entry goes under a new `## 4.1.0-rc.3` heading
+  and the pubspec version becomes `4.1.0-rc.3`. (Trunk had already released
+  4.1.0-rc.2 for an unrelated fix by the time this landed, so this entry
+  bumps one rc further than the original decision text; the rest of the
+  decision is unchanged.)
+- It sends `{"atSign": atsign.withoutAt()}` through the service's shared
+  request path, so https only, no redirects, `requestTimeout` and the 64 KiB
+  cap apply as they do to the other calls.
+- `RegistrarApiEndpoint` gains `resetAtsign('/reset-atsign/', HttpMethod.post)`.
+- A 200 with `status: "success"` returns. `status: "error"` throws
+  `RegistrarFailure.registrarError`; a body that is not a JSON object, or any
+  other `status`, throws `RegistrarFailure.malformedResponse`. `message` and
+  `data` are not read, and the registrar's text is not put in the exception.
+- It is not added to `RegistrarService`, which ships in client apps.
+
+Consequences:
+- The Control Center replaces its direct call with `resetAtsign` once it
+  depends on an at_auth release that carries it.
+- A failure other than `authentication` or `registrarError` may still have
+  reset the Atsign; the doc comment says so, as `registerAtsign`'s does.
+- A new `RegistrarApiEndpoint` value breaks a caller that switches over the
+  enum exhaustively. No caller in this repository does.
+- Spec: `features/at_auth/registrar_reset_atsign.feature`.
+
+Open:
+- What the registrar answers for an Atsign the key did not create, or one
+  that does not exist, has not been tried against a live registrar.

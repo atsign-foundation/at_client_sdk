@@ -1,3 +1,9 @@
+## 4.1.0-rc.3
+
+- feat: `RegistrarAdminService.resetAtsign` asks the registrar to reset an
+  Atsign with the super API key, deleting its data on its atServer, keys
+  included, so it can be activated again.
+
 ## 4.1.0-rc.2
 
 - fix: a self-enrollment files the new enrollment's keys on a fresh read of

@@ -424,6 +424,64 @@ class RegistrarAdminService {
     );
   }
 
+  /// Resets [atsign] with the super API key: the registrar deletes its data
+  /// on its atServer, keys included, and it must be activated again.
+  ///
+  /// Not idempotent: a failure other than [RegistrarFailure.authentication]
+  /// or [RegistrarFailure.registrarError] may still have reset [atsign], as
+  /// with [registerAtsign].
+  ///
+  /// ```dart
+  /// final admin = RegistrarAdminService(
+  ///   registrarUrl: 'my.registrar.example',
+  ///   superApiKey: superApiKey,
+  /// );
+  /// await admin.resetAtsign(atsign: '@alice'.toAtsign());
+  /// ```
+  Future<void> resetAtsign({required Atsign atsign}) async {
+    final endpointPath = RegistrarApiEndpoint.resetAtsign.path;
+    final res = await _adminRequest(
+      RegistrarApiEndpoint.resetAtsign,
+      {'atSign': atsign.withoutAt()},
+    );
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(res.body);
+    } on FormatException {
+      throw RegistrarException(
+        'Failed to reset an Atsign: response body is not valid JSON.',
+        endpoint: endpointPath,
+        statusCode: res.statusCode,
+        reason: RegistrarFailure.malformedResponse,
+      );
+    }
+    if (decoded is! Map) {
+      throw RegistrarException(
+        'Failed to reset an Atsign: unexpected response shape.',
+        endpoint: endpointPath,
+        statusCode: res.statusCode,
+        reason: RegistrarFailure.malformedResponse,
+      );
+    }
+    final status = decoded['status'];
+    if (status == 'error') {
+      throw RegistrarException(
+        'Failed to reset an Atsign: the registrar reported an error.',
+        endpoint: endpointPath,
+        statusCode: res.statusCode,
+        reason: RegistrarFailure.registrarError,
+      );
+    }
+    if (status != 'success') {
+      throw RegistrarException(
+        'Failed to reset an Atsign: unexpected response shape.',
+        endpoint: endpointPath,
+        statusCode: res.statusCode,
+        reason: RegistrarFailure.malformedResponse,
+      );
+    }
+  }
+
   /// Generates a one-time delete token for [atSigns].
   Future<DeleteTokenResult> generateAtSignDeleteToken(
       List<String> atSigns) async {

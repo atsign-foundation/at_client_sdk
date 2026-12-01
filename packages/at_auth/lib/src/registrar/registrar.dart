@@ -9,7 +9,10 @@ enum RegistrarApiEndpoint {
   registerAtsign('/register-atsign/', HttpMethod.post),
 
   // AtSign deletion (Super API key)
-  manageAtsigns('/manage-atsigns/', HttpMethod.post);
+  manageAtsigns('/manage-atsigns/', HttpMethod.post),
+
+  // AtSign reset (Super API key)
+  resetAtsign('/reset-atsign/', HttpMethod.post);
 
   final String path;
   final HttpMethod method;
