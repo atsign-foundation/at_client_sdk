@@ -1,10 +1,16 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/server_mutex.dart';
 import 'package:at_client/src/crypto/crypto.dart'
-    show CryptoConfig, legacyCryptoProviderId;
+    show
+        ContentKeyFilingRefusedException,
+        CryptoConfig,
+        LegacyEncryptionRefusedException,
+        NamespaceKeyUnavailableException,
+        legacyCryptoProviderId;
 import 'package:at_client/src/crypto/crypto_runtime.dart' show CryptoRuntime;
 import 'package:at_client/src/response/at_notification.dart';
 import 'package:at_client/src/rpc/at_rpc_types.dart';
@@ -13,6 +19,7 @@ import 'package:at_client/src/rpc/rpc_logging_handler.dart'
 import 'package:at_client/src/service/notification_service.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_utils/at_utils.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:meta/meta.dart';
 
 /// The callbacks which the creator of the [AtRpc] object needs to provide
@@ -43,12 +50,17 @@ class AtRpcClient implements AtRpcCallbacks {
 
   Map<int, Completer<Map<String, dynamic>>> completerMap = {};
 
+  /// A client asking [serverAtsign] under [baseNameSpace].
+  ///
+  /// With [answererNameSpace], it asks an answering half built with
+  /// `serveAskersBeneath`, as [AtRpc.answererNameSpace] describes.
   AtRpcClient({
     required String serverAtsign,
     required AtClient atClient,
     required String baseNameSpace, // e.g. my_app
     String rpcsNameSpace = '__rpcs',
     required String domainNameSpace, // e.g. math_evaluator
+    String? answererNameSpace,
   }) {
     this.serverAtsign = AtUtils.fixAtSign(serverAtsign);
     rpc = AtRpc(
@@ -61,6 +73,7 @@ class AtRpcClient implements AtRpcCallbacks {
       allowAll: false,
       isClient: true,
       isServer: false,
+      answererNameSpace: answererNameSpace,
     );
     rpc.start();
     unawaited(rpc.responsesEnded.then((_) {
@@ -77,10 +90,16 @@ class AtRpcClient implements AtRpcCallbacks {
 
   /// Sends [payload] to the server atSign and completes with its response,
   /// sealing the request under [cryptoProviderId], or this client's default
-  /// when it is null.
+  /// when it is null; built with `answererNameSpace`, a request to another
+  /// Atsign with none named goes under the namespace-key provider at
+  /// `PqPosture.pqReady` and above, and one naming the legacy crypto provider
+  /// is refused there, as [AtRpc.answererNameSpace] describes.
   ///
   /// Throws [StoppedException] when the client is stopped, or stops before the
-  /// response arrives.
+  /// response arrives. Built with `answererNameSpace`, it throws the error
+  /// notify gave when notify refuses the request for a reason
+  /// [AtRpc.serveAskersBeneath] lists, and otherwise what the last attempt
+  /// to send it met when no attempt succeeded, as [AtRpc.sendRequest] says.
   Future<Map<String, dynamic>> call(Map<String, dynamic> payload,
       {String? cryptoProviderId}) async {
     if (rpc.atClient.isStopped) {
@@ -151,6 +170,26 @@ class AtRpcClient implements AtRpcCallbacks {
 /// request.&lt;requestId&gt;.[domainNameSpace].[rpcsNameSpace].[baseNameSpace]
 /// - 'responses' are sent as notifications with a 'key' like:
 /// &lt;ack|nack|success|error&gt;.&lt;requestId&gt;.[domainNameSpace].[rpcsNameSpace].[baseNameSpace]
+///
+/// An answering half can instead serve askers that each hold a namespace one
+/// label beneath its role namespace, as a device enrollment holding only
+/// `pump.dev.x.atsc` does beneath a service's `dev.x.atsc`. It is built with
+/// [serveAskersBeneath] and the role namespace as [baseNameSpace]; each asker
+/// is built with its own namespace as [baseNameSpace] and the role namespace
+/// as [answererNameSpace]. A request is then named under the asker's
+/// namespace, `request.<id>.[domainNameSpace].[rpcsNameSpace].pump.dev.x.atsc`,
+/// and answered under the namespace it arrived under. Built without these, an
+/// [AtRpc] names its requests under [baseNameSpace], takes only requests named
+/// there, matches an answer by its request id alone, and takes its request
+/// mutex on the request id.
+///
+/// An answering half built without these at an asker's namespace, such as
+/// `pump.dev.x.atsc`, takes the same requests as one built with
+/// [serveAskersBeneath] at the role namespace above it, `dev.x.atsc`, and the
+/// two take different request mutex keys, so both answer each request: do not
+/// run that pair. Two answering halves of different kinds at one role
+/// namespace take different requests, since one takes only requests named at
+/// the role and the other only those one label beneath it.
 ///
 /// Sample usage:
 /// - Requester:
@@ -239,8 +278,109 @@ class AtRpc {
   /// so a responder with this on handles no requests. If taking it fails after
   /// the atServer stored it, such as on a timeout, no responder handles that
   /// request and none sends a nack; the requester's own timeout ends it.
+  ///
+  /// The mutex is the self key
+  /// `<requestId>.session_mutexes.[domainNameSpace].[rpcsNameSpace].[baseNameSpace]`.
+  /// With [serveAskersBeneath], its first label is instead the first 32
+  /// hexadecimal characters of the SHA-256 digest of the UTF-8 text
+  /// `<n>:<asker><n>:<namespace><n>:<id>`, where `<asker>` is the asker's
+  /// canonical Atsign, `<namespace>` the namespace the request arrived under,
+  /// folded, `<id>` the request id in decimal, and each `<n>` the length of
+  /// the field after it in UTF-16 code units, so one asker's id never blocks
+  /// another's request. A request whose mutex key would be longer than 248
+  /// characters is refused on receipt, with a warning.
   final bool enableRequestMutex;
 
+  /// Whether this answering half serves askers one label beneath
+  /// [baseNameSpace], its role namespace, rather than askers in
+  /// [baseNameSpace] itself.
+  ///
+  /// It takes a request only when exactly one label lies between
+  /// [rpcsNameSpace] and [baseNameSpace] in its key, as `pump` does in
+  /// `request.17.auth_check.__rpcs.pump.dev.x.atsc` and its request id is
+  /// at most 16 digits and at most 2^53 - 1, as [AtRpcReq.create] draws them.
+  /// It refuses any other, one from a sender that is not an Atsign, and one
+  /// whose answer's key would be too long to send or would fail the key
+  /// validation the notification service applies, as a label holding a
+  /// space, a colon or a character outside the key format does, with a
+  /// warning naming it and its sender and without answering.
+  ///
+  /// It answers under the namespace the request arrived under, folded. An
+  /// answer to a legacy request names the legacy crypto provider and no
+  /// `sealToNamespace`; an answer to any other names the crypto provider the
+  /// request arrived under and, when the asker is another Atsign,
+  /// `sealToNamespace` set to that namespace. It asks nothing about keys
+  /// itself: notify encrypts the answer as this client's posture allows, and
+  /// refuses one it cannot encrypt as asked; where the client allows the
+  /// legacy fallback, notify instead sends a pinned answer to an asker with
+  /// no key there with legacy encryption. An answer notify refuses because
+  /// it cannot take the pin, the posture refuses legacy, the crypto provider
+  /// is not registered, the namespace it seals to has no key, or this
+  /// enrollment may not file the content key is logged once at warning and
+  /// not sent again. Any other failure is retried as any failed send is, a
+  /// refusal for want of a key algorithm both sides support among them. The
+  /// handler reads that namespace from [AtRpcReq.arrivedUnder], and is called
+  /// whether or not the ack was sent, as in an [AtRpc] built without it.
+  ///
+  /// Refused at construction unless [isServer] is true and [isClient] false.
+  final bool serveAskersBeneath;
+
+  /// For an asking half, the namespace of the answerer's key its requests are
+  /// sealed to, such as an answering half's role namespace when it is built
+  /// with [serveAskersBeneath].
+  ///
+  /// With it, an answer reaches [AtRpcCallbacks.handleResponse] only when it
+  /// comes from the Atsign its request went to, under [baseNameSpace], and
+  /// names a request id of at most 16 digits and at most 2^53 - 1; any other
+  /// is dropped with a warning. This half forgets a request once it takes a
+  /// success, error or nack for it, so a repeat of that answer is dropped the
+  /// same way. It keeps at most 1000 unanswered requests, dropping the
+  /// oldest first, so a later answer to a dropped request is not handed on,
+  /// and an [AtRpcClient] call waiting for it does not complete.
+  ///
+  /// When the answerer is this client's own Atsign, neither the request nor
+  /// the answer is pinned: each is written as data the Atsign writes to
+  /// itself, and notify encrypts it as it does any notification sent with no
+  /// pin, as this client's posture says. Where that seals it with a namespace
+  /// key, at [baseNameSpace], the answering enrollment opens a request only
+  /// once it holds this enrollment's private for [baseNameSpace]. That private
+  /// reaches it when this enrollment mints the key, if the answering
+  /// enrollment has started by then, or otherwise from its approver, if that
+  /// holds it. Until then a request waits for at most six minutes and is then
+  /// dropped with a warning on the answering side, and an [AtRpcClient] call
+  /// waiting for it does not complete. A request this client's posture writes
+  /// legacy, as `PqPosture.pqReady`'s does, is answered legacy, which an
+  /// answering enrollment whose posture refuses legacy, as `PqPosture.pqActive`
+  /// does, does not send. Built with [isServer] left true, as this constructor
+  /// defaults, this instance also answers the requests it sends to this
+  /// client's own Atsign; build an asking half with `isServer: false`.
+  ///
+  /// A request to another Atsign carries `sealToNamespace` set to it unless
+  /// this client's posture configures no post-quantum provider, as
+  /// `PqPosture.legacy` does. So, naming no crypto provider, it goes with
+  /// legacy encryption at legacy, and otherwise under the namespace-key
+  /// provider, sealed to the answerer's key at this namespace. Naming the
+  /// legacy crypto provider, or any other that seals to no namespace key, it
+  /// is refused at `PqPosture.pqReady` and above: notify takes no
+  /// `sealToNamespace` with such a crypto provider, and `PqPosture.pqActive`
+  /// refuses legacy encryption besides. A client that must reach an answerer
+  /// with no key at this namespace sets
+  /// `AtClientPreference.allowLegacyCryptoFallback`, at a posture that allows
+  /// legacy, and names no crypto provider. Its answer is
+  /// then pinned to this client's key at [baseNameSpace], which
+  /// `PqPosture.pqReady` and above publish at start-up, so ask once start-up
+  /// has published it; where none is published there, the answering half's
+  /// notify refuses the answer, and an [AtRpcClient] call waiting for it does
+  /// not complete. A request notify refuses for a reason [serveAskersBeneath]
+  /// lists makes [sendRequest] throw at once, and any other failure makes it
+  /// throw once its attempts run out, so an [AtRpcClient] call completes with
+  /// that error. Refused at construction unless [isClient] is true and
+  /// [baseNameSpace], compared folded, equals it or lies one label beneath it.
+  final String? answererNameSpace;
+
+  /// An answer-only [AtRpc] that hands each request to [requestHandler].
+  ///
+  /// [serveAskersBeneath] is as [AtRpc.serveAskersBeneath] describes.
   factory AtRpc.server({
     required AtClient atClient,
     required String baseNameSpace,
@@ -250,6 +390,7 @@ class AtRpc {
     Set<Atsign>? allowList,
     required bool allowAll,
     required bool enableRequestMutex,
+    bool serveAskersBeneath = false,
   }) {
     return AtRpc(
       atClient: atClient,
@@ -262,9 +403,18 @@ class AtRpc {
       isClient: false,
       isServer: true,
       enableRequestMutex: enableRequestMutex,
+      serveAskersBeneath: serveAskersBeneath,
     );
   }
 
+  /// An [AtRpc] in [baseNameSpace] that asks when [isClient] and answers when
+  /// [isServer].
+  ///
+  /// Throws [IllegalArgumentException] when neither is true, when
+  /// [serveAskersBeneath] is given to anything but an answer-only instance,
+  /// when [answererNameSpace] is given to an instance that does not ask, and
+  /// when [answererNameSpace] is neither [baseNameSpace] nor the namespace one
+  /// label above it.
   AtRpc({
     required this.atClient,
     required this.baseNameSpace,
@@ -276,9 +426,32 @@ class AtRpc {
     this.isClient = true,
     this.isServer = true,
     this.enableRequestMutex = false,
+    this.serveAskersBeneath = false,
+    this.answererNameSpace,
   }) {
     if (!isClient && !isServer) {
       throw IllegalArgumentException('isClient or isServer must be true');
+    }
+    if (serveAskersBeneath && isClient) {
+      throw IllegalArgumentException('serveAskersBeneath needs an answer-only '
+          'AtRpc: isServer true and isClient false');
+    }
+    final answerer = answererNameSpace?.toLowerCase();
+    if (answerer != null) {
+      if (!isClient) {
+        throw IllegalArgumentException('answererNameSpace needs an asking '
+            'AtRpc: isClient true');
+      }
+      final base = baseNameSpace.toLowerCase();
+      final label = base.endsWith('.$answerer')
+          ? base.substring(0, base.length - answerer.length - 1)
+          : null;
+      if (answerer.isEmpty ||
+          !(base == answerer ||
+              (label != null && label.isNotEmpty && !label.contains('.')))) {
+        throw IllegalArgumentException('answererNameSpace "$answerer" must be '
+            'baseNameSpace "$base" or the namespace one label above it');
+      }
     }
     if (isClient && isServer) {
       logger.warning('isClient and isServer both true.'
@@ -294,8 +467,11 @@ class AtRpc {
 
     // If we're a server, listen for request notifications
     if (isServer) {
-      final String requestsRegex =
-          'request.\\d+.$domainNameSpace.$rpcsNameSpace.$baseNameSpace@';
+      final String requestsRegex = serveAskersBeneath
+          ? '${_caseless('request')}\\.\\d{1,16}\\.${_caseless(domainNameSpace)}\\.'
+              '${_caseless(rpcsNameSpace)}\\.(?:[^.@]+\\.)+'
+              '${_caseless(baseNameSpace)}@'
+          : 'request.\\d+.$domainNameSpace.$rpcsNameSpace.$baseNameSpace@';
       logger.info('Subscribing to $requestsRegex');
 
       _requestStream = atClient.notificationService
@@ -308,8 +484,11 @@ class AtRpc {
 
     // If we're a client, listen for response notifications
     if (isClient) {
-      final String responsesRegex =
-          '(success|error|ack|nack).\\d+.$domainNameSpace.$rpcsNameSpace.$baseNameSpace@';
+      final String responsesRegex = answererNameSpace != null
+          ? '(?:${AtRpcRespType.values.map((t) => _caseless(t.name)).join('|')})'
+              '\\.\\d{1,16}\\.${_caseless(domainNameSpace)}\\.'
+              '${_caseless(rpcsNameSpace)}\\.${_caseless(baseNameSpace)}@'
+          : '(success|error|ack|nack).\\d+.$domainNameSpace.$rpcsNameSpace.$baseNameSpace@';
       logger.info('Subscribing to $responsesRegex');
 
       _responseStream = atClient.notificationService
@@ -390,13 +569,33 @@ class AtRpc {
   /// to [toAtSign]
   ///
   /// Waits for [ready] first when [isClient], so the response cannot arrive
-  /// before there is anything subscribed to receive it. The request is sealed
-  /// under [cryptoProviderId], or this client's default when it is null; the
-  /// server answers in the same scheme.
+  /// before there is anything subscribed to receive it. The request names
+  /// [cryptoProviderId], or no crypto provider when it is null, and notify
+  /// encrypts it as this client's posture says. With [answererNameSpace], a
+  /// request to another Atsign also carries `sealToNamespace` set to it,
+  /// unless this client's posture configures no post-quantum provider; a
+  /// request to this client's own Atsign carries none, as [answererNameSpace]
+  /// describes.
+  ///
+  /// With [answererNameSpace], a request whose id lies outside 0 to 2^53 - 1,
+  /// which an answering half built with [serveAskersBeneath] does not take,
+  /// is refused with [ArgumentError] before anything is sent; a notification
+  /// whose result carries an exception counts as a failed attempt, as one
+  /// that throws does; a refusal [serveAskersBeneath] lists is rethrown at
+  /// once, and any other failure once the attempts run out. Its warnings
+  /// show the failure quoted, escaped and clipped.
   Future<void> sendRequest(
       {required String toAtSign,
       required AtRpcReq request,
       String? cryptoProviderId}) async {
+    if (answererNameSpace != null &&
+        (request.reqId < 0 || request.reqId > _maxRequestId)) {
+      throw ArgumentError.value(
+          request.reqId,
+          'request',
+          'has an id outside 0 to $_maxRequestId, which an answering half '
+              'built with serveAskersBeneath does not take');
+    }
     if (isClient) {
       await ready();
     }
@@ -412,7 +611,15 @@ class AtRpc {
 
     // Need to be able to receive responses from the atSigns we're sending requests to
     allowList.add(toAtSign);
+    if (answererNameSpace != null) {
+      _rememberRequest(request.reqId, toAtSign);
+    }
 
+    final sealTo = answererNameSpace == null ||
+            _isOwnAtsign(toAtSign) ||
+            atClient.getPreferences()?.posture.configuresPqProviders != true
+        ? null
+        : answererNameSpace;
     var requestJson = jsonEncode(request.toJson());
     bool sent = false;
     int delayMillis = 200;
@@ -423,13 +630,16 @@ class AtRpc {
         logger.info('Sending notification ${requestRecordID.toString()}');
         logger.finest(
             'Notification ${requestRecordID.toString()} payload: $requestJson');
-        await atClient.notificationService.notify(
+        final result = await atClient.notificationService.notify(
             NotificationParams.forUpdate(requestRecordID,
                 value: requestJson,
                 notificationExpiry: defaultNotificationExpiry,
-                cryptoProviderId: cryptoProviderId),
+                cryptoProviderId: cryptoProviderId,
+                sealToNamespace: sealTo),
             checkForFinalDeliveryStatus: false,
             waitForFinalDeliveryStatus: false);
+        final failure = result.atClientException;
+        if (answererNameSpace != null && failure != null) throw failure;
         sent = true;
         logger.info('Notification ${requestRecordID.toString()} sent');
       } catch (e) {
@@ -440,12 +650,21 @@ class AtRpc {
               '${atClient.getCurrentAtSign()} stopped before request '
               '${request.reqId} was sent');
         }
+        // NOTE: with answererNameSpace, the failure's text can carry key
+        // algorithm names the answerer published.
+        final shown = answererNameSpace == null ? '$e' : _quoted('$e');
+        if (answererNameSpace != null && _isRefusal(e)) {
+          logger.warning('Not sending request ${request.reqId} to $toAtSign: '
+              'notify refused it, so it is not sent again: $shown');
+          rethrow;
+        }
         if (attemptNumber < maxSendAttempts) {
           logger.warning(
-              'Exception $e sending request ${request.reqId} on attempt $attemptNumber - will retry in $delayMillis ms');
+              'Exception $shown sending request ${request.reqId} on attempt $attemptNumber - will retry in $delayMillis ms');
         } else {
           logger.severe(
-              'Exception $e sending request ${request.reqId} on attempt $attemptNumber - giving up');
+              'Exception $shown sending request ${request.reqId} on attempt $attemptNumber - giving up');
+          if (answererNameSpace != null) rethrow;
         }
         await Future.delayed(Duration(milliseconds: delayMillis));
         if (delayMillis < 5000) {
@@ -469,7 +688,8 @@ class AtRpc {
   /// Not part of API, but visibleForTesting.
   /// Receives 'request' notifications, and
   /// - ignores a request from a sender not on [allowList], unless [allowAll]
-  /// - ignores one whose key carries no request id
+  /// - ignores one whose key carries no request id, and with
+  ///   [serveAskersBeneath] one it does not take, as that describes
   /// - sends an [AtRpcRespType.nack] response when the payload cannot be
   ///   parsed, or names a different request id
   /// - with [enableRequestMutex], takes the request's mutex, and leaves the
@@ -480,54 +700,75 @@ class AtRpc {
   @visibleForTesting
   Future<void> handleRequestNotification(AtNotification notification) async {
     if (!allowList.contains(notification.from)) {
+      final key =
+          serveAskersBeneath ? _quoted(notification.key) : notification.key;
+      final from =
+          serveAskersBeneath ? _quoted(notification.from) : notification.from;
+      final detail = serveAskersBeneath
+          ? 'Request notification $key value: ${notification.value}'
+          : 'Request notification $key: $notification';
       if (allowAll) {
-        logger.warning('Will handle request from atSign ${notification.from}'
+        logger.warning('Will handle request from atSign $from'
             ' which is not on allowList (but allowAll is true)'
-            ' : ${notification.key}');
-        logger
-            .finest('Request notification ${notification.key}: $notification');
+            ' : $key');
+        logger.finest(detail);
       } else {
-        logger.shout('Ignoring request from atSign ${notification.from}'
+        logger.shout('Ignoring request from atSign $from'
             ' which is not on the allowList (and allowAll is false)'
-            ' : ${notification.key}');
-        logger
-            .finest('Request notification ${notification.key}: $notification');
+            ' : $key');
+        logger.finest(detail);
         return;
       }
     }
 
-    // request key should be like:
-    // @toAtSign:request.<id>.<domainNameSpace>.<rpcsNameSpace>.<baseNameSpace>@fromAtSign
-    // strip off the prefix `@toAtSign:request.`
-    String requestKey =
-        notification.key.replaceFirst('${notification.to}:request.', '');
-    // We should now have something like:
-    // <id>.<domainNameSpace>.<rpcsNameSpace>.<baseNameSpace>@fromAtSign
-    // We want to keep just the <id> and discard the rest
-    requestKey = requestKey.replaceAll(
-        '.$domainNameSpace.$rpcsNameSpace.$baseNameSpace${notification.from}',
-        '');
-
     int requestId = -1;
-    try {
-      requestId = int.parse(requestKey);
-    } catch (e) {
-      logger.warning('Failed to get request ID from ${notification.key} - $e');
-      return;
+    String? arrival;
+    if (serveAskersBeneath) {
+      final taken = _takenBeneath(notification);
+      if (taken == null) return;
+      (requestId, arrival) = taken;
+    } else {
+      // request key should be like:
+      // @toAtSign:request.<id>.<domainNameSpace>.<rpcsNameSpace>.<baseNameSpace>@fromAtSign
+      // strip off the prefix `@toAtSign:request.`
+      String requestKey =
+          notification.key.replaceFirst('${notification.to}:request.', '');
+      // We should now have something like:
+      // <id>.<domainNameSpace>.<rpcsNameSpace>.<baseNameSpace>@fromAtSign
+      // We want to keep just the <id> and discard the rest
+      requestKey = requestKey.replaceAll(
+          '.$domainNameSpace.$rpcsNameSpace.$baseNameSpace${notification.from}',
+          '');
+
+      try {
+        requestId = int.parse(requestKey);
+      } catch (e) {
+        logger
+            .warning('Failed to get request ID from ${notification.key} - $e');
+        return;
+      }
     }
 
     // print('Received request with id ${notification.key} and value ${chalk.brightGreen.bold(notification.value)}');
     final AtRpcReq request;
 
     try {
-      request = AtRpcReq.fromJson(jsonDecode(notification.value!));
+      final parsed = AtRpcReq.fromJson(jsonDecode(notification.value!));
+      request = arrival == null
+          ? parsed
+          : AtRpcReq(
+              reqId: parsed.reqId,
+              payload: parsed.payload,
+              arrivedUnder: arrival);
     } catch (e, st) {
+      final key = _shown(notification.key, arrival);
       logger.warning('Failed to deserialize AtRpcReq from '
-          '${notification.key}: ${_withoutSource(e)}');
-      logger.finest('Request notification ${notification.key} value: '
+          '$key: ${_withoutSource(e)}');
+      logger.finest('Request notification $key value: '
           '${notification.value}');
       logger.warning(st);
-      final unparsed = AtRpcReq(reqId: requestId, payload: {});
+      final unparsed =
+          AtRpcReq(reqId: requestId, payload: {}, arrivedUnder: arrival);
       await sendResponse(
           notification,
           unparsed,
@@ -542,14 +783,26 @@ class AtRpc {
           'Ignoring request: requestID from the notification key $requestId'
           ' does not match requestID from notification payload ${request.reqId}';
       logger.warning(message);
+      // NOTE: with an arrival, the nack goes under the key's id, the one
+      // _takenBeneath checked; the payload's id is the asker's and unchecked.
+      final nacked = arrival == null
+          ? request
+          : AtRpcReq(
+              reqId: requestId,
+              payload: request.payload,
+              arrivedUnder: arrival);
       // send NACK
-      await sendResponse(notification, request,
-          AtRpcResp.nack(request: request, message: message));
+      await sendResponse(notification, nacked,
+          AtRpcResp.nack(request: nacked, message: message));
       return;
     }
 
     bool mutexAcquired = enableRequestMutex &&
-        await _tryAcquireSessionMutex(requestId, notification.to);
+        await _tryAcquireSessionMutex(
+            arrival == null
+                ? '$requestId'
+                : _askerDigest(notification.from, arrival, requestId),
+            notification.to);
     if (enableRequestMutex && !mutexAcquired) {
       return;
     }
@@ -580,13 +833,162 @@ class AtRpc {
     }
   }
 
+  /// The request id and the namespace [notification] arrived under, folded,
+  /// for a request this answering half takes; otherwise null, after a warning
+  /// naming the request and its sender.
+  (int, String)? _takenBeneath(AtNotification notification) {
+    final Atsign from;
+    try {
+      from = notification.from.toAtsign();
+    } on InvalidAtSignException {
+      _refuseRequest(notification, 'its sender is not an Atsign');
+      return null;
+    }
+    final name = _nameFrom(notification, from);
+    final match = name != null && name.startsWith('request.')
+        ? _requestBeneath.firstMatch(name.substring('request.'.length))
+        : null;
+    final role = baseNameSpace.toLowerCase();
+    if (match == null) {
+      _refuseRequest(
+          notification, 'it is not named exactly one label beneath $role');
+      return null;
+    }
+    final requestId = _boundedId(match.group(1)!);
+    if (requestId == null) {
+      _refuseRequest(notification, _idRefusal(match.group(1)!));
+      return null;
+    }
+    final arrival = '${match.group(2)}.$role';
+    if (!_answerFits(notification, requestId, arrival)) {
+      _refuseRequest(
+          notification,
+          'an answer to it would have a key longer than '
+          '${KeyLengthValidation.maxKeyLengthWithoutCached} characters, which '
+          'cannot be sent');
+      return null;
+    }
+    if (!_answerValid(notification, requestId, arrival)) {
+      _refuseRequest(
+          notification,
+          'an answer to it would have a key the notification service refuses '
+          'as malformed, which cannot be sent');
+      return null;
+    }
+    if (enableRequestMutex &&
+        !KeyLengthValidation(_mutexKeyName(
+                _askerDigest(from, arrival, requestId), notification.to))
+            .doValidate()
+            .isValid) {
+      _refuseRequest(
+          notification,
+          'its request mutex would have a key longer than '
+          '${KeyLengthValidation.maxKeyLengthWithoutCached} characters, which '
+          'cannot be taken');
+      return null;
+    }
+    return (requestId, arrival);
+  }
+
+  /// The largest request id the new construction takes: the largest
+  /// [AtRpcReq.create] draws, 2^53 - 1.
+  static const int _maxRequestId = 9007199254740991;
+
+  /// The request id [digits] name, or null when they are more than 16 digits
+  /// or name more than [_maxRequestId].
+  static int? _boundedId(String digits) {
+    final id = digits.length <= 16 ? int.tryParse(digits) : null;
+    return id != null && id <= _maxRequestId ? id : null;
+  }
+
+  /// Why a request or answer naming request id [digits] is refused.
+  static String _idRefusal(String digits) =>
+      'its request id ${_quoted(digits)} is longer than 16 digits or larger '
+      'than $_maxRequestId';
+
+  /// The name [notification]'s key gives between `<recipient>:` and
+  /// `@<sender>`, folded, when the key names [notification]'s recipient and
+  /// [sender], each compared in canonical form; otherwise null.
+  static String? _nameFrom(AtNotification notification, Atsign sender) {
+    final key = notification.key;
+    final colon = key.indexOf(':');
+    final at = key.lastIndexOf('@');
+    if (colon < 0 || at <= colon) return null;
+    try {
+      if (key.substring(0, colon).toAtsign() != notification.to.toAtsign() ||
+          key.substring(at).toAtsign() != sender) {
+        return null;
+      }
+    } on InvalidAtSignException {
+      return null;
+    }
+    return key.substring(colon + 1, at).toLowerCase();
+  }
+
+  /// A request's name after `request.`, folded, as an answering half built
+  /// with [serveAskersBeneath] takes it: the id, then the one label between
+  /// [rpcsNameSpace] and [baseNameSpace].
+  late final RegExp _requestBeneath = RegExp('^(\\d+)\\.'
+      '${RegExp.escape(domainNameSpace.toLowerCase())}\\.'
+      '${RegExp.escape(rpcsNameSpace.toLowerCase())}\\.([^.@]+)\\.'
+      '${RegExp.escape(baseNameSpace.toLowerCase())}\$');
+
+  void _refuseRequest(AtNotification notification, String why) =>
+      logger.warning('Not handling request ${_quoted(notification.key)} from '
+          '${_quoted(notification.from)}: $why');
+
+  /// Whether every answer to request [requestId] from [notification]'s sender
+  /// under [arrival] has a key the notification service will send, by the
+  /// length check it applies to a notification's key.
+  bool _answerFits(AtNotification notification, int requestId, String arrival) {
+    for (final type in AtRpcRespType.values) {
+      final key = _answerKey(type, requestId, notification.from, arrival);
+      if (!KeyLengthValidation(key.toString()).doValidate().isValid) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Whether every answer to request [requestId] from [notification]'s sender
+  /// under [arrival] has a key that passes the key validation the
+  /// notification service applies to a notification's key.
+  bool _answerValid(
+      AtNotification notification, int requestId, String arrival) {
+    for (final type in AtRpcRespType.values) {
+      final key = _answerKey(type, requestId, notification.from, arrival);
+      final result = AtKeyValidators.get().validate(
+          key.toString(),
+          ValidationContext()
+            ..atSign = key.sharedBy
+            ..validateOwnership = true);
+      if (!result.isValid) return false;
+    }
+    return true;
+  }
+
+  /// The first label of the request mutex for request [requestId] from
+  /// [asker] under [arrival], already folded: the first 32 hexadecimal
+  /// characters of the SHA-256 digest of the three, the Atsign folded, each
+  /// prefixed with its length.
+  static String _askerDigest(String asker, String arrival, int requestId) {
+    final fields = [asker.toAtsign(), arrival, '$requestId'];
+    final input = [for (final field in fields) '${field.length}:$field'].join();
+    return sha256.convert(utf8.encode(input)).toString().substring(0, 32);
+  }
+
   /// How long a request mutex is held, which is also how long its request id
   /// stays claimed.
   static const Duration _requestMutexTtl = Duration(seconds: 30);
 
-  Future<bool> _tryAcquireSessionMutex(int requestId, String atsign) async {
-    var mutexKey = AtKey.fromString('$requestId.session_mutexes.'
-        '$domainNameSpace.$rpcsNameSpace.$baseNameSpace$atsign');
+  /// The name of the request mutex whose first label is [label], on
+  /// [atsign].
+  String _mutexKeyName(String label, String atsign) =>
+      '$label.session_mutexes.$domainNameSpace.$rpcsNameSpace.$baseNameSpace'
+      '$atsign';
+
+  Future<bool> _tryAcquireSessionMutex(String label, String atsign) async {
+    var mutexKey = AtKey.fromString(_mutexKeyName(label, atsign));
 
     try {
       final lease =
@@ -612,7 +1014,8 @@ class AtRpc {
 
   /// Not part of API, but visibleForTesting.
   /// Receives 'response' notifications, and
-  /// - parses and validates
+  /// - parses and validates, and with [answererNameSpace] drops an answer
+  ///   that does not come from the Atsign its request went to
   /// - logs warnings if deserialization or validation fails
   /// - calls [AtRpcCallbacks.handleResponse] otherwise
   @visibleForTesting
@@ -634,25 +1037,32 @@ class AtRpc {
       }
     }
 
-    // response key should be like:
-    // @toAtSign:<ack|nack|success|error>.<id>.<domainNameSpace>.<rpcsNameSpace>.<baseNameSpace>@fromAtSign
-    // strip off the prefix `@toAtSign:<ack|nack|success|error>.`
-    String requestKey = notification.key
-        .replaceFirst('${notification.to}:', '')
-        .replaceFirst(RegExp(r'(success|error|ack|nack)\.'), '');
-    // We should now have something like:
-    // <id>.<domainNameSpace>.<rpcsNameSpace>.<baseNameSpace>@fromAtSign
-    // We want to keep just the <id> and discard the rest
-    requestKey = requestKey.replaceAll(
-        '.$domainNameSpace.$rpcsNameSpace.$baseNameSpace${notification.from}',
-        '');
-
     int requestId = -1;
-    try {
-      requestId = int.parse(requestKey);
-    } catch (e) {
-      logger.warning('Failed to get request ID from ${notification.key} - $e');
-      return;
+    if (answererNameSpace != null) {
+      final asked = _askedRequestOf(notification);
+      if (asked == null) return;
+      requestId = asked;
+    } else {
+      // response key should be like:
+      // @toAtSign:<ack|nack|success|error>.<id>.<domainNameSpace>.<rpcsNameSpace>.<baseNameSpace>@fromAtSign
+      // strip off the prefix `@toAtSign:<ack|nack|success|error>.`
+      String requestKey = notification.key
+          .replaceFirst('${notification.to}:', '')
+          .replaceFirst(RegExp(r'(success|error|ack|nack)\.'), '');
+      // We should now have something like:
+      // <id>.<domainNameSpace>.<rpcsNameSpace>.<baseNameSpace>@fromAtSign
+      // We want to keep just the <id> and discard the rest
+      requestKey = requestKey.replaceAll(
+          '.$domainNameSpace.$rpcsNameSpace.$baseNameSpace${notification.from}',
+          '');
+
+      try {
+        requestId = int.parse(requestKey);
+      } catch (e) {
+        logger
+            .warning('Failed to get request ID from ${notification.key} - $e');
+        return;
+      }
     }
 
     late AtRpcResp response;
@@ -676,6 +1086,12 @@ class AtRpc {
       return;
     }
 
+    // NOTE: a request is forgotten once answered, so _maxAskedRequests caps
+    // the requests still waiting, not the requests sent; an ack ends nothing.
+    if (answererNameSpace != null && response.respType != AtRpcRespType.ack) {
+      _asked.remove((requestId, notification.from.toAtsign()));
+    }
+
     try {
       await callbacks.handleResponse(response);
     } catch (e, st) {
@@ -690,23 +1106,107 @@ class AtRpc {
     }
   }
 
+  /// The most unanswered requests whose Atsign an asking half built with
+  /// [answererNameSpace] remembers; the oldest is forgotten first.
+  static const int _maxAskedRequests = 1000;
+
+  /// Each request id an asking half built with [answererNameSpace] has sent
+  /// and has had no success, error or nack for, with the Atsign it went to,
+  /// oldest first.
+  final LinkedHashSet<(int, String)> _asked = LinkedHashSet();
+
+  /// Remembers that request [requestId] went to [toAtSign], given canonical.
+  void _rememberRequest(int requestId, String toAtSign) {
+    final asked = (requestId, toAtSign);
+    _asked
+      ..remove(asked)
+      ..add(asked);
+    while (_asked.length > _maxAskedRequests) {
+      _asked.remove(_asked.first);
+    }
+  }
+
+  /// The id of the request [notification] answers, when it comes from the
+  /// Atsign that request went to, under [baseNameSpace]; otherwise null, after
+  /// a warning naming the answer and its sender.
+  int? _askedRequestOf(AtNotification notification) {
+    final Atsign from;
+    try {
+      from = notification.from.toAtsign();
+    } on InvalidAtSignException {
+      _refuseAnswer(notification, 'its sender is not an Atsign');
+      return null;
+    }
+    final name = _nameFrom(notification, from);
+    final match = name == null ? null : _answerUnderBase.firstMatch(name);
+    if (match == null) {
+      _refuseAnswer(notification,
+          'it is not an answer under ${baseNameSpace.toLowerCase()}');
+      return null;
+    }
+    final requestId = _boundedId(match.group(1)!);
+    if (requestId == null) {
+      _refuseAnswer(notification, _idRefusal(match.group(1)!));
+      return null;
+    }
+    if (!_asked.contains((requestId, from))) {
+      _refuseAnswer(notification,
+          'no request $requestId this client remembers went to $from');
+      return null;
+    }
+    return requestId;
+  }
+
+  /// An answer's name between `<to>:` and `@<from>`, folded, as an asking
+  /// half built with [answererNameSpace] reads it: the answer type, then the
+  /// request id, under [baseNameSpace].
+  late final RegExp _answerUnderBase = RegExp(
+      '^(?:${AtRpcRespType.values.map((t) => t.name).join('|')})\\.(\\d+)\\.'
+      '${RegExp.escape(domainNameSpace.toLowerCase())}\\.'
+      '${RegExp.escape(rpcsNameSpace.toLowerCase())}\\.'
+      '${RegExp.escape(baseNameSpace.toLowerCase())}\$');
+
+  void _refuseAnswer(AtNotification notification, String why) =>
+      logger.warning('Ignoring the answer ${_quoted(notification.key)} from '
+          '${_quoted(notification.from)}: $why');
+
   /// Not part of API, but visibleForTesting.
   /// Sends a response. Note that this is marked as `@visibleForTesting` as it
   /// is only called by [handleRequestNotification] and is not intended to be
   /// used directly by [AtRpc] users.
   ///
-  /// The response goes out in the scheme [notification] arrived in, when this
-  /// client can seal it to the requester with it, and under this client's
-  /// default otherwise. A response the notification service could not seal
+  /// Built without [serveAskersBeneath], the response goes out under the
+  /// crypto provider [notification] arrived under, when this client can seal
+  /// it to the requester with it, and under this client's default otherwise.
+  /// A response the
+  /// notification service could not seal
   /// counts as an attempt that failed, and is retried like one the atServer
   /// refused; where the failure was in sealing it and the client's preference
   /// allows a legacy fallback, the retry goes out under the default. That
   /// flag is the one place a client says reaching a peer outranks keeping the
-  /// scheme, so it gates this downgrade as it gates every other write's.
+  /// crypto provider, so it gates this downgrade as it gates every other
+  /// write's.
+  ///
+  /// With [serveAskersBeneath], the response goes under [request]'s
+  /// [AtRpcReq.arrivedUnder], and throws [ArgumentError] when it has none. It
+  /// names the crypto provider and `sealToNamespace` that
+  /// [serveAskersBeneath] describes, and notify encrypts it as the client's
+  /// posture allows. A send notify refuses for a reason
+  /// [serveAskersBeneath] lists is logged once at warning and not sent
+  /// again; any other failed send is retried.
   @visibleForTesting
   Future<void> sendResponse(
       AtNotification notification, AtRpcReq request, AtRpcResp response) async {
+    final String? arrival = serveAskersBeneath
+        ? request.arrivedUnder ??
+            (throw ArgumentError.value(
+                request, 'request', 'names no arrivedUnder to answer under'))
+        : null;
+    final whom = arrival == null
+        ? ''
+        : ' to ${_quoted(notification.from)} under ${_quoted(arrival)}';
     String? cryptoProviderId;
+    String? sealTo;
     var schemeChosen = false;
     bool sent = false;
     int delayMillis = 200;
@@ -715,27 +1215,24 @@ class AtRpc {
         attemptNumber++) {
       try {
         if (!schemeChosen) {
-          cryptoProviderId = await _answerUnder(notification);
+          (cryptoProviderId, sealTo) =
+              await _answerUnder(notification, arrival);
           schemeChosen = true;
         }
-        String responseAtID =
-            '${response.respType.name}.${request.reqId}.$domainNameSpace.$rpcsNameSpace';
-        var responseAtKey = AtKey()
-          ..key = responseAtID
-          ..sharedBy = atClient.getCurrentAtSign()
-          ..sharedWith = notification.from
-          ..namespace = baseNameSpace
-          ..metadata = _newMetaData();
+        var responseAtKey = _answerKey(response.respType, request.reqId,
+            notification.from, arrival ?? baseNameSpace);
 
         var responseJson = jsonEncode(response.toJson());
 
-        logger.info('Sending notification $responseAtKey');
-        logger.finest('Notification $responseAtKey payload: $responseJson');
+        final shownKey = _shown('$responseAtKey', arrival);
+        logger.info('Sending notification $shownKey');
+        logger.finest('Notification $shownKey payload: $responseJson');
         final result = await atClient.notificationService.notify(
             NotificationParams.forUpdate(responseAtKey,
                 value: responseJson,
                 notificationExpiry: defaultNotificationExpiry,
-                cryptoProviderId: cryptoProviderId),
+                cryptoProviderId: cryptoProviderId,
+                sealToNamespace: sealTo),
             checkForFinalDeliveryStatus: false,
             waitForFinalDeliveryStatus: false);
         // NOTE: notify() reports a failure to seal or send in its result, not
@@ -744,7 +1241,8 @@ class AtRpc {
         if (failure != null) {
           // NOTE: only a failure to seal says the scheme is the problem; a
           // timeout or a refusal from the atServer is retried as it is.
-          if (cryptoProviderId != null &&
+          if (arrival == null &&
+              cryptoProviderId != null &&
               failure is AtEncryptionException &&
               CryptoRuntime.mayFallBackToLegacy(atClient.getPreferences())) {
             logger.warning('Could not seal the ${response.respType.name} '
@@ -762,12 +1260,21 @@ class AtRpc {
               'for request ${response.reqId}: the client stopped');
           return;
         }
+        // NOTE: with an arrival, the failure's text can carry a crypto
+        // provider id the asker chose.
+        final shownFailure = arrival == null ? '$e' : _quoted('$e');
+        if (arrival != null && _isRefusal(e)) {
+          logger.warning('Not sending the ${response.respType.name} response '
+              'for request ${response.reqId}$whom: notify refused it, so it is '
+              'not sent again: $shownFailure');
+          return;
+        }
         if (attemptNumber < maxSendAttempts) {
           logger.warning(
-              'Exception $e sending the ${response.respType.name} response for request ${response.reqId} on attempt $attemptNumber - will retry in $delayMillis ms');
+              'Exception $shownFailure sending the ${response.respType.name} response for request ${response.reqId}$whom on attempt $attemptNumber - will retry in $delayMillis ms');
         } else {
           logger.severe(
-              'Exception $e sending the ${response.respType.name} response for request ${response.reqId} on attempt $attemptNumber - giving up');
+              'Exception $shownFailure sending the ${response.respType.name} response for request ${response.reqId}$whom on attempt $attemptNumber - giving up');
         }
         await Future.delayed(Duration(milliseconds: delayMillis));
         if (delayMillis < 5000) {
@@ -777,30 +1284,102 @@ class AtRpc {
     }
   }
 
-  /// The provider [request] arrived under, or null when this client cannot
-  /// answer with it: legacy under a posture that refuses legacy, a provider
-  /// this client has not configured, or one that cannot seal to the requester
-  /// in [baseNameSpace], as a post-quantum provider cannot when the requester
-  /// has published no key there.
+  /// The key of a [type] answer to request [requestId], shared with [to]
+  /// under [namespace].
+  AtKey _answerKey(
+          AtRpcRespType type, int requestId, String to, String namespace) =>
+      AtKey()
+        ..key = '${type.name}.$requestId.$domainNameSpace.$rpcsNameSpace'
+        ..sharedBy = atClient.getCurrentAtSign()
+        ..sharedWith = to
+        ..namespace = namespace
+        ..metadata = _newMetaData();
+
+  /// The provider to answer [request] under, and the namespace to pin the
+  /// answer to, or null for either when there is none.
   ///
-  /// Throws when the requester's readiness cannot be established, as the
-  /// provider does; the caller's retry covers that.
-  Future<String?> _answerUnder(AtNotification request) async {
+  /// With [arrival], as built with [serveAskersBeneath]: for a legacy request,
+  /// the legacy crypto provider and no pin; for any other, the crypto provider
+  /// the request arrived under, pinned to [arrival] when the requester is
+  /// another Atsign. Both are hints: notify encrypts the answer as the
+  /// client's posture allows, and refuses what conflicts with it.
+  ///
+  /// Without it: the provider the request arrived under, or null when this
+  /// client cannot answer with it: legacy under a posture that refuses legacy,
+  /// a provider this client has not configured, or one that cannot seal to the
+  /// requester in [baseNameSpace], as a post-quantum provider cannot when the
+  /// requester has published no key there; never pinned. Throws when the
+  /// requester's readiness cannot be established, as the provider does; the
+  /// caller's retry covers that.
+  Future<(String?, String?)> _answerUnder(
+      AtNotification request, String? arrival) async {
     final scheme = request.receivedUnder;
-    if (scheme == legacyCryptoProviderId) {
-      return atClient.getPreferences()?.disallowLegacyEncryption == true
-          ? null
-          : scheme;
+    if (arrival != null) {
+      final pinned =
+          scheme != legacyCryptoProviderId && !_isOwnAtsign(request.from);
+      return (scheme, pinned ? arrival : null);
     }
-    if (CryptoConfig.forClient(atClient).lookup(scheme) == null) return null;
+    if (scheme == legacyCryptoProviderId) {
+      return (
+        atClient.getPreferences()?.disallowLegacyEncryption == true
+            ? null
+            : scheme,
+        null
+      );
+    }
+    if (CryptoConfig.forClient(atClient).lookup(scheme) == null) {
+      return (null, null);
+    }
     if (!await CryptoRuntime(atClient)
         .isReadyUnder(scheme, request.from, baseNameSpace)) {
       logger.warning('Answering ${request.from} under this client\'s default '
           'rather than $scheme, the scheme its request arrived in: it has '
           'published no key for $baseNameSpace to seal the response to');
-      return null;
+      return (null, null);
     }
-    return scheme;
+    return (scheme, null);
+  }
+
+  /// Whether [failure], met sending a notification, is one of notify's
+  /// refusals this construction does not retry: a pin or other argument it
+  /// refuses, a legacy send the posture refuses, a crypto provider the
+  /// client does not register, no key at the namespace it seals to, or a
+  /// content key it may not file. Any other failure is retried, a public key
+  /// the asker's atServer did not return among them.
+  static bool _isRefusal(Object failure) =>
+      failure is ArgumentError ||
+      failure is LegacyEncryptionRefusedException ||
+      failure is CryptoProviderNotRegistered ||
+      failure is NamespaceKeyUnavailableException ||
+      failure is ContentKeyFilingRefusedException;
+
+  /// Whether [atSign], an Atsign, is this client's own, both compared
+  /// canonical.
+  bool _isOwnAtsign(String atSign) =>
+      atSign.toAtsign() == atClient.getCurrentAtSign()!.toAtsign();
+
+  /// [text] as a log line shows it: quoted, escaped and clipped when it holds
+  /// a label from a request's key name, which [arrival] being given says, and
+  /// as it is otherwise.
+  static String _shown(String text, String? arrival) =>
+      arrival == null ? text : _quoted(text);
+
+  /// [text] quoted for a one-line log message, escaped and clipped.
+  static String _quoted(String text) =>
+      '"${clipForMessage(text, maxLength: 260, quote: '"')}"';
+
+  /// [literal] as a regex matching it in any case: each character, escaped,
+  /// or any of its forms as written, lower case and upper case.
+  static String _caseless(String literal) {
+    final out = <String>[];
+    for (final rune in literal.runes) {
+      final char = String.fromCharCode(rune);
+      final forms = {char, char.toLowerCase(), char.toUpperCase()};
+      out.add(forms.length == 1
+          ? RegExp.escape(char)
+          : '(?:${forms.map(RegExp.escape).join('|')})');
+    }
+    return out.join();
   }
 }
 
