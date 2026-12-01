@@ -3,9 +3,9 @@
 Upgrade readers first: a recipient on 4.1.0-rc.1 or earlier cannot open a
 value whose sender filed the content key beneath the recipient's key level.
 
-- fix: at `pqActive`, a value opens when its sender filed the content key
-  at the sender's own level, beneath the recipient's key; a value naming
-  a level its own name does not end with is refused with
+- fix: at `pqReady` and `pqActive`, a value opens when its sender filed the
+  content key at the sender's own level, beneath the recipient's key; a
+  value naming a level its own name does not end with is refused with
   `AtDecryptionException`.
 - feat: at `pqActive`, a client seeding namespace keys whose enrollment
   may not write at its recipient's key level, such as one holding
@@ -26,23 +26,21 @@ value whose sender filed the content key beneath the recipient's key level.
   it cannot encrypt as asked, such as one pinned to an asker with no key
   there (sent with legacy encryption instead where the client allows the
   legacy fallback), or a legacy one where the service's posture refuses
-  legacy. An
-  asker at
-  `PqPosture.legacy` sends with legacy encryption.
+  legacy. An asker at `PqPosture.legacy` sends with legacy encryption.
   Do not also run, on the service's Atsign, an `AtRpc` built without them
   at `pump.dev.x.atsc`: it would answer the same requests.
 - feat: when an `AtRpc` asker built with `answererNameSpace` cannot send its
   request, `AtRpcClient.call` completes with the error: at once when notify
   refuses it for a reason `AtRpc.serveAskersBeneath`'s dartdoc lists, such
   as no key at that namespace, and otherwise once the attempts run out.
-  Where the
-  client allows the legacy fallback (not at `pqActive`), a request to a
-  service with no key at that namespace goes with legacy encryption
-  instead. At `pqReady` and above, a call to another Atsign that names
-  the legacy crypto provider is refused; to the asker's own Atsign, only
-  at `pqActive`.
+  Where the client allows the legacy fallback (not at `pqActive`), a
+  request to a service with no key at that namespace goes with legacy
+  encryption instead. At `pqReady` and above, a call to another Atsign
+  that names the legacy crypto provider is refused; to the asker's own
+  Atsign, only at `pqActive`.
   Such an asker refuses a request id outside 0 to 2^53 - 1 with
   `ArgumentError` before anything is sent.
+- chore: requires at_auth 4.1.0-rc.2.
 
 ## 4.1.0-rc.1
 
