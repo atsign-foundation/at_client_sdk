@@ -44,8 +44,8 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
   pqActive notify seals at the asker's namespace.
   Races: nothing new; answerers sharing a role serialise on each request
   through the request mutex, as in the existing construction.
-  Replay: nothing new to capture; a repeat of the right answer is
-  recognised as a repeat, as in the existing construction.
+  Replay: nothing new to capture; an answered request is forgotten, so a
+  repeat of the right answer is not handed on, and a warning names it.
   DoS: an answer pinned to an asker's namespace has notify look for the
   asker's key there once for each request being answered while it finds none,
   then at most once in 30 seconds, as a share does. Each answering

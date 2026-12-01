@@ -183,7 +183,8 @@ final answer = await client.call({'device': 'pump'});
   another Atsign that names the legacy crypto provider is refused. It takes
   an answer only from
   the Atsign it asked, under its own namespace, and remembers its last 1000
-  requests.
+  unanswered requests; it forgets one once it takes a success, error or
+  nack for it.
 - **Both halves on one Atsign** work too: a device enrollment holding
   `pump.dev.x.atsc` can ask a service enrollment of its own Atsign holding
   `dev.x.atsc`, with that Atsign on the service's `allowList`. Neither the

@@ -1176,7 +1176,8 @@ void main() {
   });
 
   test(
-      '$r5: an asking half remembers where its last 1000 requests went, so an '
+      '$r5: an asking half remembers where its last 1000 unanswered requests '
+      'went, so an '
       'answerer that never replies cannot grow what it holds', () async {
     final rpc = await askedAliceAndCarol();
     for (var id = 100; id < 1099; id++) {
