@@ -2,6 +2,10 @@
 
 ## 1.4.0 — 2026-09-13
 
+- `Atsign.enroll` now throws `AtKeysUnusableException`, as `open` does, for
+  keys it cannot read or that record another Atsign, and refuses a keyfile it
+  cannot create, before anything is sent; a request it sent but could not
+  file throws `AtEnrollmentException` naming it (`references/15`).
 - `AtRpc` for askers that each hold a namespace one label beneath the
   service's, such as device enrollments: `serveAskersBeneath`,
   `answererNameSpace` and `AtRpcReq.arrivedUnder`, both halves on one
