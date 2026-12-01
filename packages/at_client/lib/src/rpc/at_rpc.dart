@@ -332,9 +332,11 @@ class AtRpc {
   /// With it, an answer reaches [AtRpcCallbacks.handleResponse] only when it
   /// comes from the Atsign its request went to, under [baseNameSpace], and
   /// names a request id of at most 16 digits and at most 2^53 - 1; any other
-  /// is dropped with a warning. This half keeps at most 1000 requests,
-  /// dropping the oldest first, so a later answer to a dropped request is not
-  /// handed on, and an [AtRpcClient] call waiting for it does not complete.
+  /// is dropped with a warning. This half forgets a request once it takes a
+  /// success, error or nack for it, so a repeat of that answer is dropped the
+  /// same way. It keeps at most 1000 unanswered requests, dropping the
+  /// oldest first, so a later answer to a dropped request is not handed on,
+  /// and an [AtRpcClient] call waiting for it does not complete.
   ///
   /// When the answerer is this client's own Atsign, neither the request nor
   /// the answer is pinned: each is written as data the Atsign writes to
@@ -467,7 +469,7 @@ class AtRpc {
     if (isServer) {
       final String requestsRegex = serveAskersBeneath
           ? '${_caseless('request')}\\.\\d{1,16}\\.${_caseless(domainNameSpace)}\\.'
-              '${_caseless(rpcsNameSpace)}\\.(?:[^.@]+\\.)*'
+              '${_caseless(rpcsNameSpace)}\\.(?:[^.@]+\\.)+'
               '${_caseless(baseNameSpace)}@'
           : 'request.\\d+.$domainNameSpace.$rpcsNameSpace.$baseNameSpace@';
       logger.info('Subscribing to $requestsRegex');
@@ -781,9 +783,17 @@ class AtRpc {
           'Ignoring request: requestID from the notification key $requestId'
           ' does not match requestID from notification payload ${request.reqId}';
       logger.warning(message);
+      // NOTE: with an arrival, the nack goes under the key's id, the one
+      // _takenBeneath checked; the payload's id is the asker's and unchecked.
+      final nacked = arrival == null
+          ? request
+          : AtRpcReq(
+              reqId: requestId,
+              payload: request.payload,
+              arrivedUnder: arrival);
       // send NACK
-      await sendResponse(notification, request,
-          AtRpcResp.nack(request: request, message: message));
+      await sendResponse(notification, nacked,
+          AtRpcResp.nack(request: nacked, message: message));
       return;
     }
 
@@ -1076,6 +1086,12 @@ class AtRpc {
       return;
     }
 
+    // NOTE: a request is forgotten once answered, so _maxAskedRequests caps
+    // the requests still waiting, not the requests sent; an ack ends nothing.
+    if (answererNameSpace != null && response.respType != AtRpcRespType.ack) {
+      _asked.remove((requestId, notification.from.toAtsign()));
+    }
+
     try {
       await callbacks.handleResponse(response);
     } catch (e, st) {
@@ -1090,12 +1106,13 @@ class AtRpc {
     }
   }
 
-  /// The most requests whose Atsign an asking half built with
+  /// The most unanswered requests whose Atsign an asking half built with
   /// [answererNameSpace] remembers; the oldest is forgotten first.
   static const int _maxAskedRequests = 1000;
 
-  /// Each request id an asking half built with [answererNameSpace] has sent,
-  /// with the Atsign it went to, oldest first.
+  /// Each request id an asking half built with [answererNameSpace] has sent
+  /// and has had no success, error or nack for, with the Atsign it went to,
+  /// oldest first.
   final LinkedHashSet<(int, String)> _asked = LinkedHashSet();
 
   /// Remembers that request [requestId] went to [toAtSign], given canonical.
