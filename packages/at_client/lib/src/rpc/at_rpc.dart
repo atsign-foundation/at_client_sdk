@@ -791,7 +791,7 @@ class AtRpc {
           ' does not match requestID from notification payload ${request.reqId}';
       logger.warning(message);
       // NOTE: with an arrival, the nack goes under the key's id, the one
-      // _takenBeneath checked; the payload's id is the asker's and unchecked.
+      // _takenBeneath checked, never the payload's.
       final nacked = arrival == null
           ? request
           : AtRpcReq(
@@ -1093,8 +1093,6 @@ class AtRpc {
       return;
     }
 
-    // NOTE: a request is forgotten once answered, so _maxAskedRequests caps
-    // the requests still waiting, not the requests sent; an ack ends nothing.
     if (answererNameSpace != null && response.respType != AtRpcRespType.ack) {
       _asked.remove((requestId, notification.from.toAtsign()));
     }
