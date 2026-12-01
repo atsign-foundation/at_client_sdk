@@ -700,7 +700,7 @@ void main() {
   });
 
   test(
-      '$r1: the answering half subscribes to requests under every label '
+      '$r1: the answering half subscribes to requests under one or more labels '
       'beneath its role, in any case', () {
     answerer(policy).start();
     final regex = RegExp(policy.subscribed.single);
@@ -709,8 +709,9 @@ void main() {
     expect(arrives('request.17.auth_check.__rpcs.pump.dev.x.atsc'), isTrue);
     expect(arrives('request.17.auth_check.__rpcs.x.pump.dev.x.atsc'), isTrue,
         reason: 'so it can be refused with a warning');
-    expect(arrives('request.17.auth_check.__rpcs.dev.x.atsc'), isTrue,
-        reason: 'so it can be refused with a warning');
+    expect(arrives('request.17.auth_check.__rpcs.dev.x.atsc'), isFalse,
+        reason: 'a request at the role is for an answering half built '
+            'without serveAskersBeneath there, so this one is not told of it');
     expect(arrives('REQUEST.17.Auth_Check.__RPCS.Pump.DEV.x.atsc'), isTrue);
     expect(arrives('request.17.auth_check.__rpcs.pumpdev.x.atsc'), isFalse);
     expect(arrives('request.17.auth_check.__rpcs.pump.dev_x.atsc'), isFalse,
@@ -1212,8 +1213,8 @@ void main() {
   });
 
   test(
-      '$r5: when @alice sends the same right answer twice, the second is '
-      'recognised as a repeat', () async {
+      '$r5: when @alice sends the same right answer twice, the second is not '
+      'handed on, and a warning names it', () async {
     final client = AtRpcClient(
         serverAtsign: _alice,
         atClient: plant.client,
@@ -1230,8 +1231,33 @@ void main() {
     expect(plant.sent.single.sealToNamespace, _role);
     expect(await call.timeout(Duration(seconds: 5)), {'allowed': true});
     expect(
-        warningsNaming('Ignoring the success response for request $id: no '
-            'completer found'),
+        warningsNaming('no request $id this client remembers went to @alice'),
+        hasLength(1),
+        reason: 'answered, the request is forgotten');
+    expect(warningsNaming('no completer found'), isEmpty);
+  });
+
+  test(
+      '$r5: an answered request no longer counts against the 1000 it '
+      'remembers, so one still waiting outlasts 1000 later requests that '
+      'were answered', () async {
+    final rpc = await askedAliceAndCarol();
+    for (var id = 100; id < 1100; id++) {
+      await rpc.sendRequest(
+          toAtSign: _alice, request: AtRpcReq(reqId: id, payload: {}));
+      await rpc.handleResponseNotification(
+          answerTo(id, type: id.isEven ? 'success' : 'nack'));
+    }
+
+    await rpc.handleResponseNotification(answerTo(17, type: 'ack'));
+    await rpc.handleResponseNotification(answerTo(17));
+    await rpc.handleResponseNotification(answerTo(17));
+
+    expect(handler.responses.skip(1000).map((r) => (r.reqId, r.respType)),
+        [(17, AtRpcRespType.ack), (17, AtRpcRespType.success)],
+        reason: 'an ack leaves it waiting; the success ends it, so the '
+            'repeat is dropped');
+    expect(warningsNaming('no request 17 this client remembers went to @alice'),
         hasLength(1));
   });
 
@@ -1360,6 +1386,25 @@ void main() {
         warningsNaming('Not handling request '
             '"@alice:request.17.auth_check.__rpcs.x.pump.dev.x.atsc@plant" '
             'from "@plant"'),
+        hasLength(1));
+  });
+
+  test(
+      "$r7: a request whose payload names another id than its key is nacked "
+      "under the key's id, not the payload's, and not handled", () async {
+    const payloadId = 4611686018427387904;
+    await answerer(policy).handleRequestNotification(
+        requestTo(17, value: '{"reqId":$payloadId,"payload":{}}'));
+
+    expect(handler.told, isEmpty);
+    expect(policy.sent.map((p) => p.atKey.toString()),
+        ['@plant:nack.17.auth_check.__rpcs.pump.dev.x.atsc@alice']);
+    final nack = AtRpcResp.fromJson(jsonDecode(policy.sent.single.value!));
+    expect((nack.reqId, nack.respType), (17, AtRpcRespType.nack));
+    expect(policy.sent.single.sealToNamespace, _pump);
+    expect(
+        warningsNaming('requestID from the notification key 17 does not match '
+            'requestID from notification payload $payloadId'),
         hasLength(1));
   });
 

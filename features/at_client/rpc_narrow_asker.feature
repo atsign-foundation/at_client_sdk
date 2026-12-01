@@ -116,7 +116,7 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
     When @alice sends success.17 under a namespace other than the one request 17 went out under
     Then request 17 is not completed by it
     When @alice sends the same right answer twice
-    Then the second is recognised as a repeat, as in the existing construction
+    Then the second is not handed on, and a warning names it, since an answered request is forgotten
 
   Scenario: AtRpc built without the new parameters is unchanged
     Given both halves constructed without the new parameters, with baseNameSpace, domainNameSpace and the default __rpcs, and a handler written for AtRpc built that way
@@ -128,6 +128,8 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
     Then it is not handled: the handler is not called, nothing is answered, and a warning names the request and its sender
     When a request arrives whose answer's name could not be sent, being too long or holding a character a key may not hold
     Then it is refused the same way on receipt, without the answer's retry loop
+    When pump sends a request whose payload names another request id than its key
+    Then it is not handled, and the nack goes under the key's id, which was checked, not the payload's
 
   Scenario: An asking half built the new way is told when its request cannot be sent
     Given pump's asking half, built the new way, whose request to @alice notify refuses for one of the reasons the description names, as when @alice has no key at dev.x.atsc
