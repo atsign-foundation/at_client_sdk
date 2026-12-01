@@ -10,7 +10,21 @@ class AtRpcReq {
   /// The app-specific payload of the request
   final Map<String, dynamic> payload;
 
-  AtRpcReq({required this.reqId, required this.payload});
+  /// The namespace this request arrived under, folded, such as
+  /// `pump.dev.x.atsc`, for a request an `AtRpc` built with
+  /// `serveAskersBeneath` received: a namespace beneath its role namespace.
+  /// Compare it, or the part of it beneath the role namespace, whole, never
+  /// by one of its labels alone.
+  ///
+  /// Null on every other request, this client's own among them. It is taken
+  /// from the request's key name, never from its payload: [fromJson] does not
+  /// read it and [toJson] does not write it.
+  ///
+  /// The sender chooses the label, so authorise on the sender's Atsign
+  /// together with this namespace, never on the namespace alone.
+  final String? arrivedUnder;
+
+  AtRpcReq({required this.reqId, required this.payload, this.arrivedUnder});
 
   /// A request carrying [payload] under a random id.
   ///

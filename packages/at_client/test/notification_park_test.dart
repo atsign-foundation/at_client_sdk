@@ -37,14 +37,20 @@ class _WaitingProvider extends CryptoProvider {
   final String id = 'waiting-provider';
   bool filed = false;
 
+  /// The namespace of the generation a value waits for.
+  String namespace = _namespace;
+
+  /// What a value opens to once [filed] is set.
+  String Function(String value) opens = (value) => 'opened:$value';
+
   @override
   Future<String> decrypt(
       CryptoContext context, AtKey atKey, String value) async {
     if (!filed) {
       throw NskeyPrivateUnavailableException(
-          _owner, _namespace, _kid, 'not yet received that generation');
+          _owner, namespace, _kid, 'not yet received that generation');
     }
-    return 'opened:$value';
+    return opens(value);
   }
 
   @override
@@ -86,13 +92,14 @@ class _SignallingRing extends InMemoryNskeyKeyRing
   Future<void> dispose() => _controller.close();
 }
 
-String _frame(String key, String providerId) => 'notification: ${jsonEncode({
+String _frame(String key, String providerId, {String value = 'sealed'}) =>
+    'notification: ${jsonEncode({
           'id': 'n-${key.hashCode}',
           'key': key,
           'from': _owner,
           'to': _owner,
           'epochMillis': DateTime.now().millisecondsSinceEpoch,
-          'value': 'sealed',
+          'value': value,
           'operation': 'update',
           'messageType': MessageTypeEnum.key.toString(),
           AtConstants.isEncrypted: true,
@@ -101,6 +108,44 @@ String _frame(String key, String providerId) => 'notification: ${jsonEncode({
                 Metadata.encodeAppMetadata(AppMetadata(providerId: providerId)),
           },
         })}\n';
+
+/// An answering half that records the requests its handler takes and sends
+/// nothing back.
+class _RecordingAnswerer extends AtRpc {
+  _RecordingAnswerer(AtClient atClient, AtRpcCallbacks callbacks)
+      : super(
+            atClient: atClient,
+            baseNameSpace: 'dev.x.atsc',
+            domainNameSpace: 'auth_check',
+            callbacks: callbacks,
+            allowList: {_owner},
+            isClient: false,
+            isServer: true,
+            serveAskersBeneath: true);
+
+  @override
+  Future<void> sendResponse(AtNotification notification, AtRpcReq request,
+      AtRpcResp response) async {}
+}
+
+/// The request handler of an answering half, recording what it is told.
+class _Told implements AtRpcCallbacks {
+  final List<({int id, String from, String? arrivedUnder})> told = [];
+
+  @override
+  Future<AtRpcResp> handleRequest(AtRpcReq request, String fromAtSign) async {
+    told.add((
+      id: request.reqId,
+      from: fromAtSign,
+      arrivedUnder: request.arrivedUnder
+    ));
+    return AtRpcResp(
+        reqId: request.reqId, respType: AtRpcRespType.success, payload: {});
+  }
+
+  @override
+  Future<void> handleResponse(AtRpcResp response) async {}
+}
 
 void main() {
   late MockAtClientImpl atClient;
@@ -283,5 +328,37 @@ void main() {
     expect(dropped, hasLength(1));
     expect(dropped.single.key, isEmpty,
         reason: 'nothing names a key in a frame that could not be parsed');
+  });
+
+  test(
+      "A request on one Atsign arrives before the answerer holds the asker's "
+      'private: policy handles request 17 once, once the private reaches it',
+      () async {
+    when(() => atClient.notificationService).thenReturn(service);
+    when(() => atClient.isStopped).thenReturn(false);
+    waiting.opens = (value) => value;
+    waiting.namespace = 'pump.dev.x.atsc';
+    final handler = _Told();
+    _RecordingAnswerer(atClient, handler).start();
+    const request = '@alice:request.17.auth_check.__rpcs.pump.dev.x.atsc@alice';
+
+    await service.handleNotificationReceipt(_frame(request, waiting.id,
+        value: '{"reqId":17,"payload":{"device":"pump"}}'));
+    await Future<void>.delayed(Duration.zero);
+    expect(handler.told, isEmpty, reason: 'precondition: it parked');
+    expect(service.parkedCount, 1);
+
+    waiting.filed = true;
+    ring.announce();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(handler.told, isEmpty,
+        reason: "the control: a filing at another namespace is not pump's");
+
+    ring.announce(namespace: 'pump.dev.x.atsc');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    expect(handler.told,
+        [(id: 17, from: _owner, arrivedUnder: 'pump.dev.x.atsc')]);
+    expect(service.parkedCount, 0);
   });
 }
