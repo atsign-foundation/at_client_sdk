@@ -1262,6 +1262,70 @@ void main() {
         hasLength(1));
   });
 
+  for (final type in ['nack', 'error']) {
+    test(
+        '$r5: when @alice sends the same $type twice, the second is not '
+        'handed on, since $type, like success, ends the request', () async {
+      final rpc = await askedAliceAndCarol();
+
+      await rpc.handleResponseNotification(answerTo(17, type: type));
+      await rpc.handleResponseNotification(answerTo(17, type: type));
+
+      expect(handler.responses.map((r) => (r.reqId, r.respType.name)),
+          [(17, type)],
+          reason: 'the first $type is taken and the repeat is dropped');
+      expect(
+          warningsNaming('no request 17 this client remembers went to @alice'),
+          hasLength(1));
+    });
+  }
+
+  test(
+      '$r5: an answer that cannot be read, or whose payload names another id '
+      'than its key, does not end the request its key names', () async {
+    final rpc = await askedAliceAndCarol();
+
+    await rpc.handleResponseNotification(answerTo(17)..value = 'not json');
+    await rpc.handleResponseNotification(answerTo(17)
+      ..value = '{"reqId":18,"respType":"success","payload":{},'
+          '"message":null}');
+    await rpc.handleResponseNotification(answerTo(17));
+
+    expect(warningsNaming('Failed to deserialize AtRpcResp'), hasLength(1));
+    expect(
+        warningsNaming('requestID from the notification key 17 does not match '
+            'requestID from the response notification payload 18'),
+        hasLength(1));
+    expect(handler.responses.map((r) => r.reqId), [17],
+        reason: 'refused, neither ends request 17, so the right answer is '
+            'still taken');
+  });
+
+  test(
+      '$r5: an answer from the Atsign asked, spelt otherwise, ends its '
+      'request under the folded Atsign, so a repeat is not handed on',
+      () async {
+    final rpc = AtRpc(
+        atClient: plant.client,
+        baseNameSpace: _pump,
+        domainNameSpace: _domain,
+        callbacks: handler,
+        allowList: {},
+        allowAll: true,
+        isServer: false,
+        answererNameSpace: _role);
+    await rpc.sendRequest(
+        toAtSign: _alice, request: AtRpcReq(reqId: 17, payload: {}));
+
+    await rpc.handleResponseNotification(answerTo(17, from: '@Al.ice'));
+    await rpc.handleResponseNotification(answerTo(17));
+
+    expect(handler.responses.map((r) => r.reqId), [17],
+        reason: 'the first is taken and the repeat is dropped');
+    expect(warningsNaming('no request 17 this client remembers went to @alice'),
+        hasLength(1));
+  });
+
   test(
       '$r6: an answerer built without them looks for the asker\'s key from '
       'baseNameSpace upward, and pins no seal', () async {
