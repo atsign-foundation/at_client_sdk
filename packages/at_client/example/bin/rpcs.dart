@@ -8,7 +8,7 @@ const String rpcName = 'some_method.some_interface';
 
 void main(List<String> args) async {
   stdout.writeln('Messaging');
-  ExampleContext c = await getExampleContext(args);
+  ExampleContext c = await getExampleContext(args, startsListeningItself: true);
   switch (c.role) {
     case ExampleRole.sender:
       await sender(c.atClient, c.otherAtSigns);
@@ -30,6 +30,7 @@ Future<void> sender(AtClient atClient, Set<Atsign>? otherAtSigns) async {
     baseNameSpace: applicationNamespace,
     domainNameSpace: rpcName,
   );
+  atClient.notificationService.startListening();
 
   Map<String, dynamic> responseBody;
 
@@ -76,6 +77,7 @@ Future<void> receiver(AtClient atClient, Set<Atsign>? otherAtSigns) async {
     allowAll: otherAtSigns == null,
     enableRequestMutex: true,
   ).start();
+  atClient.notificationService.startListening();
 }
 
 Future<AtRpcResp> requestHandler(AtRpcReq request, String fromAtSign) async {

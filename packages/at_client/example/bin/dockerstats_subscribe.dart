@@ -61,14 +61,11 @@ void main(List<String> args) async {
     preference:
         AtClientPreference()
           ..notificationReplay = const NotificationReplay.connect()
+          ..monitorAutoStart = false
           ..atClientParticulars = exampleParticulars(),
   );
   final atClient = cliBase.atClient;
   stdout.writeln('Connected as ${atClient.atSign}');
-
-  // Force the notification listener up front so the first event
-  // doesn't race the lazy startup inside subscribe().
-  atClient.notificationService.startListening();
 
   // The publisher's notification key shape is:
   //   <recipient>:sample.<sanitised-container>.<sanitised-host>.dockerstats.demos<publisher>
@@ -152,6 +149,7 @@ void main(List<String> args) async {
         },
       );
 
+  atClient.notificationService.startListening();
   stdout.writeln('${DateTime.now()} | listening for stats matching $regex');
 
   if (expectCount != null) {

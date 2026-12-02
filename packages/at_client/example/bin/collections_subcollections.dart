@@ -44,7 +44,7 @@ class BlogComment {
 
 void main(List<String> args) async {
   stdout.writeln('Collections - sub-collections (blog + comments)');
-  final c = await getExampleContext(args);
+  final c = await getExampleContext(args, startsListeningItself: true);
   c.progressController.stream.listen(
     (s) => stdout.writeln('${DateTime.now()} | $s'),
   );
@@ -57,6 +57,8 @@ void main(List<String> args) async {
     fromJson: BlogPost.fromJson,
     typeTag: 'BlogPost',
   );
+
+  c.atClient.notificationService.startListening();
 
   switch (c.role) {
     case ExampleRole.sender:
