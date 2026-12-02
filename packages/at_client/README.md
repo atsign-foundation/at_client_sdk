@@ -856,6 +856,19 @@ final preference = AtClientPreference(
   **Rotation** above), so a peer on the default settings goes on sealing to
   X-Wing until then. A rotation mints only the rotating client's list, and
   keeps the earlier generation's private halves.
+- To stop offering X-Wing before a namespace key's year is up, rotate it
+  from a client with these lists, once every enrollment of the Atsign has
+  started with them, since a namespace key's private reaches none whose key
+  package offers only X-Wing:
+
+  ```dart
+  await NskeyRotation.forClient(atClient).rotateNamespaceKey('todos');
+  ```
+
+  It throws `StateError` while the namespace key's lock is held. Peers
+  learn of the new generation when they next fetch the advertisement;
+  `rotateNamespaceKey`'s dartdoc says how long they can go on sealing to
+  the old one.
 - Every client of the Atsign needs the same lists: one that still lists
   X-Wing adds an X-Wing key back to a namespace key at its next start.
 
