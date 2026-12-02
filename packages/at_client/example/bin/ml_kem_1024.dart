@@ -4,31 +4,30 @@ import 'package:at_client_cli/at_client_cli.dart';
 import 'package:at_client_examples/init_example_context.dart'
     show applicationNamespace;
 
-/// How long to wait for start-up to add a key to a namespace key that already
-/// exists: longer than the lock such an add holds, so by then it has
-/// published or given up.
+/// How long to wait for start-up to add keys to a namespace key that already
+/// exists. An add's lock lasts two minutes plus two seconds for each
+/// enrollment and key it conveys, so with fewer than 30 of those the add has
+/// published or given up by then.
 const Duration addWait = Duration(minutes: 3);
 
-/// Offers ML-KEM-1024 beside X-Wing, and prefers ML-KEM-1024 when sealing.
+/// Offers ML-KEM-1024 beside X-Wing, and seals as the defaults do.
 ///
 /// Each sender chooses by its own list, so a peer on the default settings
-/// still seals to this Atsign under X-Wing.
+/// still seals to this Atsign under X-Wing, and one that lists ML-KEM-1024
+/// first seals under ML-KEM-1024.
 AtClientPreference offerBoth() => AtClientPreference(
   posture: PqPosture.pqActive,
   keyEstablishmentAlgorithms: [
-    SecretSharingAlgos.mlKem1024,
     SecretSharingAlgos.xWing,
-  ],
-  sealsToKeyAlgorithms: [
     SecretSharingAlgos.mlKem1024,
-    SecretSharingAlgos.xWing,
   ],
 );
 
 /// Offers and seals under ML-KEM-1024 alone.
 ///
-/// A peer that seals only to X-Wing cannot reach this Atsign, and this client
-/// reaches no key that offers only X-Wing.
+/// Once this Atsign's key package and namespace keys offer only ML-KEM-1024, a
+/// peer that seals only to X-Wing cannot reach it; this client reaches no key
+/// that offers only X-Wing.
 AtClientPreference mlKem1024Only() => AtClientPreference(
   posture: PqPosture.pqActive,
   keyEstablishmentAlgorithms: [SecretSharingAlgos.mlKem1024],
@@ -67,7 +66,9 @@ Future<void> main(List<String> args) async {
     exit(1);
   }
   final atSign = atClient.getCurrentAtSign()!;
-  final namespace = atClient.getPreferences()!.namespace!;
+  final preference = atClient.getPreferences()!;
+  final namespace = preference.namespace!;
+  final wanted = preference.keyEstablishmentAlgorithms;
 
   final reachable = await atClient.ensureReachable(namespace);
   if (!reachable.isReachable) {
@@ -84,12 +85,7 @@ Future<void> main(List<String> args) async {
 
   final NskeyAdvertisement? advertisement;
   try {
-    advertisement = await _awaitOffered(
-      atClient,
-      atSign,
-      namespace,
-      SecretSharingAlgos.mlKem1024,
-    );
+    advertisement = await _awaitOffered(atClient, atSign, namespace, wanted);
   } catch (e) {
     stderr.writeln('Could not read $atSign\'s $namespace key: $e');
     exit(1);
@@ -100,21 +96,26 @@ Future<void> main(List<String> args) async {
     final status = key.offeredForNewOperations ? 'offered' : 'not offered';
     stdout.writeln('  ${key.alg}  $status  (${key.kid})');
   }
-  final offersMlKem = _offers(advertisement, SecretSharingAlgos.mlKem1024);
+  final missing = [
+    for (final algorithm in wanted)
+      if (!_offers(advertisement, algorithm)) algorithm,
+  ];
   final offersXWing = _offers(advertisement, SecretSharingAlgos.xWing);
-  if (!offersMlKem) {
+  if (missing.isNotEmpty) {
     stdout.writeln(
-      'No ML-KEM-1024 key after ${addWait.inMinutes} minutes. Start-up adds '
-      'none while another client\'s lock on this namespace key is held, for '
-      'two minutes or more after it minted or changed the key; run this '
-      'again then. Run with -v to see why start-up added none.',
+      'No ${missing.join(' or ')} key after ${addWait.inMinutes} minutes. '
+      'Start-up adds one only for an enrollment with a key package of its own '
+      'that may write in $namespace, and not while the lock on this namespace '
+      'key is held, by any client of $atSign, an earlier run of this one '
+      'included, for two minutes or more after it minted or changed the key. '
+      'Run this again then, with -v to see why start-up added none.',
     );
   } else if (offersXWing && mlKemOnly) {
     stdout.writeln(
       'The X-Wing key is still offered, so a peer on the default settings '
-      'still seals to it. It stops being offered when this namespace key '
-      'rotates, as long as no client of $atSign still lists X-Wing in '
-      'keyEstablishmentAlgorithms.',
+      'still seals to it. It stops being offered once a client whose '
+      'keyEstablishmentAlgorithms omits X-Wing rotates this namespace key, '
+      'and stays dropped while no client of $atSign lists X-Wing.',
     );
   } else if (offersXWing) {
     stdout.writeln(
@@ -122,7 +123,7 @@ Future<void> main(List<String> args) async {
       'that lists ML-KEM-1024 first seals under ML-KEM-1024.',
     );
   }
-  exit(offersMlKem ? 0 : 1);
+  exit(missing.isEmpty ? 0 : 1);
 }
 
 /// Whether [advertisement] offers a key under [algorithm] for new sealing.
@@ -133,16 +134,16 @@ bool _offers(NskeyAdvertisement? advertisement, String algorithm) =>
     false;
 
 /// [atSign]'s published, verified advertisement for [namespace], read once it
-/// offers a key under [algorithm] or once [addWait] has passed; null when none
-/// is published.
+/// offers a key under each of [algorithms] or once [addWait] has passed; null
+/// when none is published.
 ///
 /// On an Atsign that already has a namespace key, start-up adds the missing
-/// key after `open` returns, so it can land a little later.
+/// keys after `open` returns, so they can land a little later.
 Future<NskeyAdvertisement?> _awaitOffered(
   AtClient atClient,
   String atSign,
   String namespace,
-  String algorithm,
+  List<String> algorithms,
 ) async {
   final verifier = ApkamSignedAdvertisedKeys(atClient);
   final waited = Stopwatch()..start();
@@ -154,13 +155,17 @@ Future<NskeyAdvertisement?> _awaitOffered(
       atSign,
       namespace,
     );
-    if (_offers(advertisement, algorithm) || waited.elapsed >= addWait) {
+    final missing = [
+      for (final algorithm in algorithms)
+        if (!_offers(advertisement, algorithm)) algorithm,
+    ];
+    if (missing.isEmpty || waited.elapsed >= addWait) {
       return advertisement;
     }
     if (!told) {
       stdout.writeln(
-        'Waiting up to ${addWait.inMinutes} minutes for start-up to add an '
-        'ML-KEM-1024 key to $atSign\'s $namespace key.',
+        'Waiting up to ${addWait.inMinutes} minutes for start-up to add '
+        '${missing.join(' and ')} to $atSign\'s $namespace key.',
       );
       told = true;
     }
@@ -187,6 +192,9 @@ Future<NskeyAdvertisement?> _published(
     );
   } on AtKeyNotFoundException {
     return null;
+  } on KeyNotFoundException {
+    return null;
   }
-  return verifier.verify(atSign, value.value as String);
+  final text = value.value;
+  return text is String ? verifier.verify(atSign, text) : null;
 }

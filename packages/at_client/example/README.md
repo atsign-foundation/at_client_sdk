@@ -189,10 +189,15 @@ can wait for its next start.
 dart run bin/ml_kem_1024.dart -a @alice
 dart run bin/ml_kem_1024.dart -a @alice --ml-kem-only
 ```
-The examples that take `--role` share `examples.demos` and run at the
-X-Wing default. Run one of them with the same keys file afterwards and its
-client's key package retires ML-KEM-1024 again; where `--ml-kem-only` minted
-the `examples.demos` namespace key, it also adds an X-Wing key back to it.
+The program mints keys and files their private halves in the keys file it
+runs against, and `--ml-kem-only` changes that enrollment's key package for
+every namespace, not only `examples.demos`, so run it with a keys file you
+can spare, or back the file up first. The collections, notifications and
+RPC examples share `examples.demos` and run at `PqPosture.pqActive` with
+the X-Wing default. Run one of them with the same keys file afterwards and
+its client's key package goes back to X-Wing alone; where `--ml-kem-only`
+minted the `examples.demos` namespace key, it also adds an X-Wing key back
+to it.
 
 ## Key concepts
 

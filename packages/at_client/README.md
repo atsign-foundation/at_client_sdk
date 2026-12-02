@@ -779,7 +779,13 @@ preference choose between them:
   advertises. The default list is X-Wing, then ML-KEM-1024.
 
 Both are deployment choices rather than rollout stages, so they go on the
-preference beside whichever posture the app runs.
+preference beside the posture. Neither changes anything at
+`PqPosture.legacy`, where the post-quantum start-up does not run, unless
+the client's keys hold post-quantum material: that raises it to a
+post-quantum posture, and the lists apply there. The
+examples here run at `PqPosture.pqActive`, where new writes seal to
+namespace keys and so meet the refusals described below; at `pqReady`,
+writes stay on the legacy provider by default.
 
 **Offer both, and let each sender choose.**
 
@@ -787,9 +793,19 @@ preference beside whichever posture the app runs.
 final preference = AtClientPreference(
   posture: PqPosture.pqActive,
   keyEstablishmentAlgorithms: [
-    SecretSharingAlgos.mlKem1024,
     SecretSharingAlgos.xWing,
+    SecretSharingAlgos.mlKem1024,
   ],
+)..namespace = 'todos';
+```
+
+The Atsign then offers both. A peer on the default settings goes on sealing
+to it under X-Wing, and this client goes on sealing as the defaults do. A
+sender that prefers ML-KEM-1024 lists it first:
+
+```dart
+final preference = AtClientPreference(
+  posture: PqPosture.pqActive,
   sealsToKeyAlgorithms: [
     SecretSharingAlgos.mlKem1024,
     SecretSharingAlgos.xWing,
@@ -797,12 +813,20 @@ final preference = AtClientPreference(
 )..namespace = 'todos';
 ```
 
-The Atsign then offers both. A peer on the default settings goes on sealing
-to it under X-Wing, and a peer that lists ML-KEM-1024 first seals under
-ML-KEM-1024. This client seals under ML-KEM-1024 wherever the recipient
-offers it, and under X-Wing to a recipient that offers only X-Wing. On an
-Atsign that already has X-Wing keys nothing is retired: the client's next
-start adds an ML-KEM-1024 key beside the X-Wing one.
+That sender seals under ML-KEM-1024 wherever the recipient offers it, its
+own namespace included, giving up X-Wing's hedge there, and under X-Wing to
+a recipient that offers only X-Wing.
+
+- On an Atsign that already has X-Wing keys nothing is retired: the
+  client's next start adds an ML-KEM-1024 key beside the X-Wing one.
+- A device enrolled under these lists starts with only the first listed
+  algorithm in its key package, and its first start adds the rest. Listing
+  X-Wing first keeps that device reachable by every sender on the defaults
+  meanwhile.
+- Every client of the Atsign needs the same `keyEstablishmentAlgorithms`.
+  One left on the defaults offers only X-Wing in its own key package, and a
+  namespace key rotation it runs mints X-Wing alone, until a start of a
+  client listing both adds ML-KEM-1024 back.
 
 **ML-KEM-1024 only, the stricter option.**
 
@@ -828,20 +852,22 @@ final preference = AtClientPreference(
   the X-Wing key in its key package. A retired key stays listed, so nothing
   new is sealed to it, and its private half is kept, so what was sealed to it
   still opens. The namespace keys it seeds gain an ML-KEM-1024 key but keep
-  offering X-Wing until each rotates (see **Rotation** above), so a peer on
-  the default settings goes on sealing to X-Wing until then. A rotation
-  mints only the rotating client's list, and keeps the earlier generation's
-  private halves.
+  offering X-Wing until a client whose list omits X-Wing rotates each (see
+  **Rotation** above), so a peer on the default settings goes on sealing to
+  X-Wing until then. A rotation mints only the rotating client's list, and
+  keeps the earlier generation's private halves.
 - Every client of the Atsign needs the same lists: one that still lists
   X-Wing adds an X-Wing key back to a namespace key at its next start.
 
 What a start changes needs a client with a key package of its own that may
 write in the namespace (see **Who mints a namespace key** above), and that
 runs until its start-up is done: start-up goes on after `open` returns, and
-a process that exits first leaves the rest to its next start. A start while
-another client's lock on that namespace key is held, for two minutes or more
-after it minted or changed the key, adds nothing there, and the next start
-does. [`example/bin/ml_kem_1024.dart`](example/bin/ml_kem_1024.dart)
+a process that exits first leaves the rest to its next start. A start that
+finds the namespace key's lock held, by any client of the Atsign, its own
+earlier start included, adds nothing there. The lock lasts two minutes or
+more from when it was taken, longer with more enrollments, and the next
+start after that adds the key.
+[`example/bin/ml_kem_1024.dart`](example/bin/ml_kem_1024.dart)
 starts a client either way and prints the keys its Atsign advertises.
 
 ## Known traps in sync
