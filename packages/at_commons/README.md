@@ -93,6 +93,12 @@ All exceptions extend `AtException`. The main sub-hierarchies are:
   `AtTimeoutException`, `InvalidAtSignException`, `AtSigningException`,
   `AtIOException`, and others.
 
+`clipForMessage(text)` fits text from outside the process into one line of an
+exception message or log: it escapes each backslash, each control, format,
+line or paragraph separator character and each lone surrogate, and keeps at
+most `maxMessageTextLength` (180) characters, escapes included, adding `...`
+when it cuts; never pass it key material or a secret.
+
 ## Verb builders
 
 Each builder constructs an Atsign Protocol wire command via `buildCommand()`.
