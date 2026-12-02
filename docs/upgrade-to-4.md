@@ -582,6 +582,12 @@ drops `atClient` and takes only the client in `notificationService` and
 `syncService`. A class that implements `WrittenAtKeysIo`, rather than
 extending it, adds `describeSource` and `checkWritable`.
 
+From at_client 4.1.0, `AtClient.getMeta` takes a named
+`GetRequestOptions? getRequestOptions`, and `AtClient.collection` and
+`AtCollection.subCollection` take a named `String? writeTypeTag`. A class
+implementing `AtClient` or `AtCollection` adds the parameter to each of these
+it overrides.
+
 ### Changes the analyzer won't show
 
 These compile and then fail when the code runs, usually first in a test:
