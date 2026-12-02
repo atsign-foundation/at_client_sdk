@@ -102,6 +102,18 @@ void main() {
       AtLookUpException('AT0401', 'x'),
       'pkam_refused'
     ),
+    'NotifyFailedException send failed': (
+      NotifyFailedException(NotifyFailure.sendFailed),
+      'notify_failed'
+    ),
+    'NotifyFailedException offline': (
+      NotifyFailedException(NotifyFailure.offline),
+      'offline'
+    ),
+    'NotifyFailedException timeout': (
+      NotifyFailedException(NotifyFailure.timeout),
+      'timeout'
+    ),
     'JsCollectionsError carries its own code': (
       JsCollectionsError(CollectionFailure.notFound),
       'COLLECTION_ITEM_NOT_FOUND'
@@ -186,6 +198,7 @@ void main() {
       'unsupported',
       'bad_key',
       'already_open',
+      'notify_failed',
       'internal',
     };
     final produced = cases.values.map((c) => c.$2).toSet();
@@ -413,6 +426,28 @@ void main() {
           text(InvalidKeyException.field(
               InvalidArgumentException('key', expected: 'a string'))),
           'key must be a string');
+    });
+
+    test('a notify failure is worded from its kind, never from at_client text',
+        () {
+      const expected = {
+        NotifyFailure.sendFailed: (
+          'notify_failed',
+          'sending the notification failed'
+        ),
+        NotifyFailure.offline: ('offline', 'the atServer could not be reached'),
+        NotifyFailure.timeout: (
+          'timeout',
+          'the atServer did not answer in time'
+        ),
+      };
+      expect(expected.keys.toSet(), NotifyFailure.values.toSet());
+      for (final MapEntry(key: kind, value: (code, message))
+          in expected.entries) {
+        final error = NotifyFailedException(kind);
+        expect(errorCodeOf(error), code, reason: kind.name);
+        expect(atErrorMessage(error), message, reason: kind.name);
+      }
     });
 
     test('an unsupported operation is worded by the bridge, not by its error',

@@ -40,6 +40,11 @@ import '../log_text.dart';
 String errorCodeOf(Object error) => switch (error) {
       InvalidArgumentException() || QueueLimitException() => 'invalid_argument',
       JsCollectionsError(:final kind) => collectionErrorCode(kind),
+      NotifyFailedException(:final kind) => switch (kind) {
+          NotifyFailure.sendFailed => 'notify_failed',
+          NotifyFailure.offline => 'offline',
+          NotifyFailure.timeout => 'timeout',
+        },
       AtOpenRefusedException() ||
       AtCredentialRefusedException() ||
       PkamRefusedException() ||
@@ -156,6 +161,7 @@ const atErrorCodes = <String>[
   'enrollment_in_flight',
   'internal',
   'invalid_argument',
+  'notify_failed',
   'offline',
   'onboarding_incomplete',
   'pkam_refused',
@@ -191,6 +197,11 @@ String atErrorMessage(Object error) => switch (error) {
       QueueLimitException() =>
         'too many opens are already waiting for this atSign',
       JsCollectionsError() => _collectionMessage(error),
+      NotifyFailedException(:final kind) => switch (kind) {
+          NotifyFailure.sendFailed => 'sending the notification failed',
+          NotifyFailure.offline => 'the atServer could not be reached',
+          NotifyFailure.timeout => 'the atServer did not answer in time',
+        },
       AtOpenRefusedException(:final state) =>
         'the atServer refused the session (${state.cause?.name ?? 'refused'})',
       AtCredentialRefusedException(:final state) =>
@@ -308,8 +319,6 @@ String _keyMessage(InvalidKeyException error) =>
           KeyRefusal.sharedByInvalid => 'sharedBy must be a valid atSign',
           KeyRefusal.sharedByMismatch =>
             'sharedBy must match the session atSign',
-          KeyRefusal.keyName => 'key is not a valid key name',
-          KeyRefusal.namespace => 'namespace is not valid',
           KeyRefusal.atKey => 'key is not a valid atKey',
           KeyRefusal.keysJson => 'keys is not valid JSON',
           KeyRefusal.keysDocument => 'keys is not a usable .atKeys document',

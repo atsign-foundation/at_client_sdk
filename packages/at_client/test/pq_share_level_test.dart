@@ -1201,6 +1201,41 @@ void main() {
     });
 
     test(
+        "The narrow sender keeps its own copy, at its own level: bob's key at "
+        'a level broader than any alice may write at files the share, and '
+        "alice's copy, at alice's own level", () async {
+      final c = _Client(_Ring());
+      await publish(c.ring, _bob, 'demos');
+      final alicesKid = await hold(c.ring, _alice, 'todos.demos');
+      c.manager.startUpSeeding = StartUpSeeding()
+        ..seeding({'todos.demos'})
+        ..finish();
+      stubEnrollment(
+          atClient, () async => enrollmentHolding({'todos.demos': 'rw'}));
+      configure(c);
+      wire(c);
+      final key = AtKey.fromString('$_bob:x.todos.demos$_alice');
+
+      await write(c, key);
+
+      expect(stamped(key)['ckNs'], 'todos.demos');
+      final bobs = '$_bob:${stamped(key)['ckKid']}.__ck.todos.demos$_alice';
+      expect(store[bobs]!.key.metadata.appMetadata!.additional,
+          containsPair('ns', 'demos'));
+      expect(
+          copyIn('todos.demos'),
+          allOf(
+              containsPair('nskeyKid', alicesKid),
+              containsPair('ns', 'todos.demos'),
+              containsPair('ckNs', 'todos.demos')));
+      expect(
+          store.keys.where((k) => k.contains('.__ck.demos$_alice')), isEmpty);
+      neverMinted();
+      expect(
+          logs.at('WARNING').where((m) => m.contains('broader than')), isEmpty);
+    });
+
+    test(
         "A share stamps the value's own namespace, not the level it walked from",
         () async {
       final c = _Client(_Ring());

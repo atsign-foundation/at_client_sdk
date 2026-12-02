@@ -6,8 +6,10 @@ import 'package:meta/meta.dart';
 
 /// An nskey found for a namespace, and the namespace it was actually found at.
 ///
-/// [namespace] is a suffix of (or equal to) the namespace asked for, and is what
-/// scopes the content key.
+/// [namespace] is a suffix of (or equal to) the namespace asked for, and is the
+/// level a record conveying a content key to it is sealed at; the content key
+/// is filed, and scoped, there or at a level beneath it the writer may write
+/// at.
 typedef ResolvedNskey = ({
   String namespace,
   String nskeyKid,

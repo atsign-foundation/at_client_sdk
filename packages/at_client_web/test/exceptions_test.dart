@@ -45,6 +45,7 @@ final _bridgeCodes = {
   'unsupported',
   'bad_key',
   'already_open',
+  'notify_failed',
   'internal',
 };
 
@@ -77,6 +78,7 @@ void main() {
       InvalidArgumentException('x'),
       InvalidKeyException(KeyRefusal.sharedWithMissing),
       ManageAccessRequiredException(),
+      NotifyFailedException(NotifyFailure.sendFailed),
       EnrollmentInFlightException(),
       SessionClosedException(),
       AlreadyOpenException(),

@@ -97,6 +97,134 @@ server-mutex pattern — read
 [14-multi-agent.md](14-multi-agent.md) when building multi-instance agents,
 RPC-based or not.
 
+## Askers that each hold a narrower namespace
+
+When each asker's enrollment holds only a namespace one label beneath the
+service's, as device enrollments holding `pump.dev.x.atsc` and
+`valve.dev.x.atsc` do beneath a service whose enrollment holds `dev.x.atsc`,
+build both halves the new way. Built without these parameters, `AtRpc` is
+unchanged.
+
+```dart
+// The devices each Atsign may ask for
+final devicesOf = {
+  '@plant'.toAtsign(): {'pump', 'valve'},
+};
+
+// The service, its enrollment holding dev.x.atsc
+final rpc = AtRpc.server(
+  atClient: atClient,
+  baseNameSpace: 'dev.x.atsc',          // its role namespace
+  domainNameSpace: 'auth_check',
+  requestHandler: (request, fromAtSign) async {
+    // the asker's namespace beneath the role, compared whole:
+    // 'pump', from 'pump.dev.x.atsc'
+    const role = '.dev.x.atsc';
+    final arrived = request.arrivedUnder;
+    final device = arrived != null && arrived.endsWith(role)
+        ? arrived.substring(0, arrived.length - role.length)
+        : null;
+    // authorise the Atsign and the device together, and the device the
+    // payload names must be the one that asked
+    final allowed =
+        devicesOf[fromAtSign.toAtsign()]?.contains(device) == true &&
+            request.payload['device'] == device;
+    return AtRpcResp(
+        reqId: request.reqId,
+        respType: AtRpcRespType.success,
+        payload: {'allowed': allowed});
+  },
+  allowList: devicesOf.keys.toSet(),
+  allowAll: false,
+  enableRequestMutex: false,
+  serveAskersBeneath: true,
+);
+rpc.start();
+
+// A device, its enrollment holding only pump.dev.x.atsc
+final client = AtRpcClient(
+  serverAtsign: '@alice',
+  atClient: atClient,
+  baseNameSpace: 'pump.dev.x.atsc',     // its own namespace
+  domainNameSpace: 'auth_check',
+  answererNameSpace: 'dev.x.atsc',      // the service's role namespace
+);
+final answer = await client.call({'device': 'pump'});
+```
+
+- **The answering half** (`serveAskersBeneath: true`) takes a request only
+  when exactly one label lies between `__rpcs` and its role namespace, as in
+  `request.17.auth_check.__rpcs.pump.dev.x.atsc`, and its id is at most 16
+  digits and at most 2^53 - 1. A request under the role namespace itself,
+  or with an id longer than 16 digits, never reaches it, so it draws no
+  warning: an asker built at the role namespace gets no answer from it. It
+  refuses any other request with a warning, such as one with two labels
+  there, and also one from a sender that is not an Atsign, one whose answer
+  key, or with `enableRequestMutex` whose lock key, would be over 248
+  characters, and one whose answer key would fail the key validation
+  `notify` applies, as a label holding a space, a colon or a `$` does.
+- It answers under the namespace the request arrived under. A legacy
+  request is answered with the legacy crypto provider and no pin; any
+  other with the crypto provider it arrived under, pinned there with
+  `sealToNamespace` when the asker is another Atsign. It asks nothing
+  about keys: `notify` encrypts the answer as the client's posture allows
+  and refuses one it cannot encrypt as asked; where the client allows the
+  legacy fallback, it sends a pinned answer to an asker with no key there
+  with legacy encryption instead. An answer it refuses because
+  it cannot take the pin (under a crypto provider that seals to no
+  namespace key, such as an app's own), the posture refuses legacy, the
+  crypto provider is not registered, the asker has no key there, or the
+  enrollment may not file the content key is logged once and not sent
+  again, and the asker is sent nothing; any other failure is retried. The
+  handler reads that namespace from
+  `AtRpcReq.arrivedUnder`, never from the payload. The sender chooses it, so
+  authorise on `fromAtSign` together with it.
+- **The asking half** (`answererNameSpace`) pins its requests to the
+  service's key at that namespace, so they go post-quantum, at
+  `PqPosture.pqReady` and above; at `PqPosture.legacy` it sends them with
+  legacy encryption and no pin. At `pqReady` and above, a `call()` to
+  another Atsign that names the legacy crypto provider is refused. It takes
+  an answer only from
+  the Atsign it asked, under its own namespace, and remembers its last 1000
+  unanswered requests; it forgets one once it takes a success, error or
+  nack for it.
+- **Both halves on one Atsign** work too: a device enrollment holding
+  `pump.dev.x.atsc` can ask a service enrollment of its own Atsign holding
+  `dev.x.atsc`, with that Atsign on the service's `allowList`. Neither the
+  request nor the answer is then pinned: each is written as data the Atsign
+  writes to itself, encrypted as the client's posture says (sealed at the
+  device's namespace at `pqActive`), and the handler tells devices apart by
+  `arrivedUnder` alone. The service enrollment opens a request only
+  once it holds the device's private for that namespace. The device passes
+  it on when it mints the key, if the service enrollment has started by
+  then; otherwise it comes from the service's approver, if the approver
+  holds it. Until then
+  a request waits for at most six minutes and is then dropped with a
+  warning on the service's side, and the device's `call()` does not
+  complete. Build the device's asking half with `isServer: false`: one left
+  at the default `true` also answers the requests it sends to its own
+  Atsign.
+- **A failed send completes the call.** If `notify` refuses the request
+  for one of those reasons, for example because the service has published
+  no key at `dev.x.atsc`, `call()` completes at once with that error; any
+  other failure completes it with the error the last attempt met once its
+  attempts run out. A client whose
+  preferences allow the legacy fallback (`allowLegacyCryptoFallback`), at a
+  posture that allows legacy (not `pqActive`), sends a request the service
+  has no key for under legacy encryption instead. A
+  request id outside 0 to 2^53 - 1 is refused with `ArgumentError` before
+  anything is sent.
+- **Construction refuses** `serveAskersBeneath` unless the instance only
+  answers (`isServer: true`, `isClient: false`), and `answererNameSpace`
+  unless the instance asks (`isClient: true`) and its `baseNameSpace` equals
+  `answererNameSpace` or lies one label beneath it.
+
+> **Gotcha:** on the service's Atsign, do not run an `AtRpc` built without
+> the new parameters at `pump.dev.x.atsc` beside a `serveAskersBeneath` half
+> at `dev.x.atsc`. Both take the same requests under different mutex keys,
+> so each request is answered twice. Two halves of different kinds at one
+> role take different requests.
+
 ## AtCollection-first boundary
 
 RPC does not replace collections and cannot be expressed through them —

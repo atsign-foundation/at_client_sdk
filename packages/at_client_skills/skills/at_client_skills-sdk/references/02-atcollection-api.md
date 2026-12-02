@@ -107,6 +107,9 @@ awaits local emission so `watch()` listeners see the update before
   the namespace; one that has not fails the write with a
   `NamespaceKeyUnavailableException` naming them.
   `CryptoRuntime(atClient).isReadyFor(recipient, namespace)` asks first
+- At `pqActive`, an enrollment with no grant that lets it file the share's
+  content key, at the recipient's key level or at its own grant beneath
+  it, fails the write with `ContentKeyFilingRefusedException`
 
 ### `Future<CItem<T>> upsert({required String id, required T obj, Set<Atsign>? sharedWith, DateTime? expiresAt, DateTime? availableAt})`
 

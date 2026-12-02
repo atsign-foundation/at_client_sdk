@@ -184,6 +184,16 @@ namespace, and `CryptoRuntime(atClient).canSealTo(recipient, namespace)`
 asks whether the recipient advertises a key there; it never throws, and
 answers false, with a warning, when it cannot tell.
 
+An enrollment granted only a namespace beneath the recipient's key, such
+as a device holding `pump.dev.x.atsc:rw` sharing with a service keyed at
+`dev.x.atsc`, files the share's content key at its own grant; a
+recipient on at_client 4.1.0-rc.1 or earlier cannot open such a value. It needs `seedNamespaceKeys`, which `pqReady` and `pqActive`
+set. A share whose name no grant lets the enrollment file is refused the
+same way, with `ContentKeyFilingRefusedException`, and never falls back to legacy
+encryption. The first such share may ask the atServer for the
+enrollment's grants, waiting up to 30 seconds; with no answer it files at
+the recipient's level, with a warning, where the write is refused.
+
 > **Ownership model:** `AtCollection` is **owner-writes-only** — an atsign can
 > only mutate items it owns. `update` / `updateSharedWith` / `delete` throw
 > `ArgumentError` on an item whose `owner` isn't you. Collaboration is
@@ -689,9 +699,27 @@ rpc.start();
 Requests from atsigns not on `allowList` are discarded before your handler
 runs. Persist durable results via `AtCollection<T>`, not RPC payloads.
 
+When each asker's enrollment holds only a namespace one label beneath the
+service's, such as `pump.dev.x.atsc` beneath `dev.x.atsc`, build the
+responder with `serveAskersBeneath: true` at its role namespace and read the
+asker's namespace from `AtRpcReq.arrivedUnder`; build each requester at its
+own namespace with `answererNameSpace: 'dev.x.atsc'`. Construction refuses
+either parameter on the wrong kind of instance, and `answererNameSpace`
+unless `baseNameSpace` equals it or lies one label beneath it. Do not also
+run an `AtRpc` built without them at `pump.dev.x.atsc` on the service's
+Atsign: both would answer each request. In this construction a request that
+notify refuses for want of a key, a pin it can take, a registered crypto
+provider, a posture that allows legacy or a grant to file the content key
+completes `call()` at once with that error, and any other failure with the
+last attempt's error. Where the client
+allows the legacy fallback (not at `pqActive`), a request to a service with
+no key at that namespace goes with legacy encryption instead. At `pqReady`
+and above, a `call()` to another Atsign that names the legacy crypto
+provider is refused.
+
 Read [references/13-rpc.md](references/13-rpc.md) when implementing
-request/response between atsigns — response types, retries, expiry, and the
-multi-instance mutex.
+request/response between atsigns — response types, retries, expiry, the
+multi-instance mutex, and askers that hold a narrower namespace.
 
 ---
 

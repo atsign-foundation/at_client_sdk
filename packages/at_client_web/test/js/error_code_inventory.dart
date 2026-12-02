@@ -80,6 +80,12 @@ final exceptionInventory = <({Object error, String code})>[
   (error: SessionClosedException(), code: 'closed'),
   (error: AlreadyOpenException(), code: 'already_open'),
   (
+    error: NotifyFailedException(NotifyFailure.sendFailed),
+    code: 'notify_failed'
+  ),
+  (error: NotifyFailedException(NotifyFailure.offline), code: 'offline'),
+  (error: NotifyFailedException(NotifyFailure.timeout), code: 'timeout'),
+  (
     error: PortalSessionOfflineException('@alice', inventoryOfflineState),
     code: 'offline'
   ),

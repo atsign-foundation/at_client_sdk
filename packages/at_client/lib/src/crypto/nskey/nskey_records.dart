@@ -118,8 +118,8 @@ const Duration signingRootMintLockTtl = Duration(seconds: 15);
 const String currentCkPointerRecordName = '__ckcur';
 
 /// The at-key remembering which CK [enrollmentId] of [sharedBy] is currently
-/// writing under for [destination] in [ckNs], the namespace the destination's
-/// nskey resolved to.
+/// writing under for [destination] in [ckNs], the level that CK is filed at:
+/// the level of the destination's nskey, or a level beneath it.
 ///
 /// It lives in the enrollment's own reserved namespace, which the atServer
 /// lets that enrollment alone read and write, and moves aside when the
@@ -216,7 +216,9 @@ const String ckConveyanceMarker = '.$ckConveyanceRecordName.';
 /// atServer caches it from the notification and drops the copy when the
 /// original goes.
 ///
-/// [ckNs] is the namespace the nskey resolved to, **not** the value's own. One
+/// [ckNs] is the level the CK is filed at, **not** the value's own namespace:
+/// the level the nskey resolved to, or, for a writer that may not write
+/// there, the namespace beneath it of a grant the writer holds. One
 /// conveyance therefore serves every namespace beneath it — which is what
 /// makes an AtCollection sub-collection viable, since its namespace carries a
 /// per-item id and would otherwise need a conveyance record per item.

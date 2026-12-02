@@ -422,7 +422,7 @@ const off = todos.watch(e => { /* discriminated union on e.type; default branch
                                     required — CEvent is not sealed upstream */ });
 
 // notification (not a collection concern)
-await at.notify({ to: '@bob', namespace: 'wavi', body: 'hi' });
+await at.notify('@bob:note.wavi@alice', 'hi');
 await at.notificationStatus(id);
 
 // sync — collections read a LOCAL synced store; without this the surface is silently stale
@@ -584,7 +584,7 @@ value.
 | Notifications | `notify`, `subscribe(regex?)` returns an `AsyncIterable<AtNotification>`; a stream error rejects one `next()` (`overflow` if buffered events exceed the queue limit) |
 | Pairing | `otp`, `pendingEnrollments`, `approve`, `deny`, only on a session whose enrollment holds `__manage` rw |
 | Status | `status` and `onStatus(cb) => off` |
-| Notify key | `notify(key, value)` takes `{ key, namespace?, sharedWith, sharedBy?, public?, cached?, noNamespace? }`. The key is sent as `<key>.<namespace>` with `namespace` or, when that is left out, the session's. `noNamespace: true` sends the key as `<key>` with no namespace, and a `namespace` given beside it is ignored; the key name is checked either way. `public: true` and `cached: true` reject with `bad_key`. A flag that is not a boolean rejects with `bad_key` |
+| Notify key | `notify(key, value)` takes the atKey as text, for example `@bob:note.wavi@alice`: the recipient, the key with its namespace, and the owner. The session parses it once with `AtKey.fromString` and checks it with `AtKeyValidators`; the text carries its own namespace, so the session's is not applied. `public:`, `cached:public:` and `cached:` text rejects with `bad_key`, as does a recipient not written with `@`, text the parsers refuse or a key that is not a string. A failed `notify` rejects `notify_failed`, `offline` or `timeout` |
 | Not in the alpha | `storage`, `waitUntilCaughtUp`, `isInSync`, `notificationStatus`, `retry`, onboarding and enrollment of new browsers |
 
 **Status shape.** `ConnectionStatus` is one of `'connecting'`, `'connected'`,
@@ -698,8 +698,8 @@ land. Until then no adapter operation validates data against a schema.
 | Code | Raised when |
 |---|---|
 | `pkam_refused` | `AtOpenRefusedException`, `AtCredentialRefusedException`, `PkamRefusedException` or `UnAuthenticatedException`: the atServer refuses the open or the credential (a revoked or unauthenticated credential, an unapproved or expired enrollment) or there is no atServer for the atSign |
-| `offline` | `PortalSessionOfflineException`, `SecondaryConnectException`, `AtConnectException` (handshake, connection-invalid, root/secondary connectivity, no atServer), `AtIOException` or `AtCertificateValidationException`: a network drop, an unreachable atServer, or a TLS/handshake failure. A browser offline and a WebSocket that errors or closes before opening surface here |
-| `timeout` | `AtTimeoutException` or `TimeoutException`: a transport or atServer wait expired |
+| `offline` | `NotifyFailedException` on `notify` when the atServer could not be reached; `PortalSessionOfflineException`, `SecondaryConnectException`, `AtConnectException` (handshake, connection-invalid, root/secondary connectivity, no atServer), `AtIOException` or `AtCertificateValidationException`: a network drop, an unreachable atServer, or a TLS/handshake failure. A browser offline and a WebSocket that errors or closes before opening surface here |
+| `timeout` | `NotifyFailedException` on `notify` when the atServer did not answer in time; `AtTimeoutException` or `TimeoutException`: a transport or atServer wait expired |
 | `storage_failed` | `IndexedDbException` (the message names the browser error, such as `QuotaExceededError`, and never a value), `SetupLockTimeoutException` (the setup lock was not granted), or `AtServerAtKeysWriteException`: IndexedDB, keystore or setup-lock failure |
 | `refused` | `UnAuthorizedException`; the at_commons server-refusal types — `AtServerException` itself, `InternalServerError`, `InternalServerException`, `ServerIsPausedException`, the inbound/outbound connection-limit types, `LookupException`, `AtThrottleLimitExceeded`, `InvalidSyntaxException`, `InvalidRequestException`, `IllegalStateException` and `IllegalArgumentException`; or an `AtLookUpException` with any other code: the atServer answered and refused the request. A type with no arm falls to `internal` |
 | `already_open` | `AlreadyOpenException` (a second `create` for an atSign that already has a live client in this process) or `AtStorageInUseException` (a store another client holds open): nothing was opened |
@@ -710,7 +710,8 @@ land. Until then no adapter operation validates data against a schema.
 | `closed` | `SessionClosedException`, or at_client's `StoppedException` from a call already in flight when the session closed: a call on a session or its collection after `close`; the message is `the session is closed` |
 | `invalid_argument` | `InvalidArgumentException`: a caller mistake, such as a malformed argument shape, an invalid namespace or regex, an invalid `address.owner`, or a missing or mistyped `create` option such as `passkey`, `rpId` or `rpName`; the message names the parameter and never its value, at most 128 characters on one line |
 | `unsupported` | `UnsupportedKeyMaterialException` (keys with ML-DSA-65 signing or namespace key material); `ManageAccessRequiredException` (a pairing call on a session without `__manage`); `UnsupportedOperationException` (`create` on a page that is not a secure context); `PrfUnavailableException` (this browser or authenticator has no passkey PRF); `UnsupportedPasskeyRecordException`; or an `UnsupportedError`, mapped by its type alone: its text is never read or shown, and the message is always `the operation is not supported here` (the passkey setup lock raises one on a browser without `navigator.locks`) |
-| `bad_key` | `InvalidKeyException` (a key cannot do what was asked, such as a notify with no `sharedWith`, `public: true`, `cached: true`, mismatched `sharedBy`, invalid key/namespace, or a non-JSON `keys` document), `AtNoCredentialException` or another `AtKeysUnusableException` (keys hold no usable credential), `AtKeys*` validation, parse, format, source or overwrite failures, an atKey/signing/encryption failure, a passkey that cannot be used (`PasskeyLostException`, `PasskeyRecordAuthenticationException`, `PublicKeyMismatchException`, `PasskeyCeremonyException`), `AtAuthenticationException` or `InvalidAtSignException` |
+| `bad_key` | `InvalidKeyException` (a key cannot do what was asked, such as notify key text with `public:`, `cached:`, no recipient or one not written with `@`, a mismatched owner, or text the parsers refuse, or a non-JSON `keys` document), `AtNoCredentialException` or another `AtKeysUnusableException` (keys hold no usable credential), `AtKeys*` validation, parse, format, source or overwrite failures, an atKey/signing/encryption failure, a passkey that cannot be used (`PasskeyLostException`, `PasskeyRecordAuthenticationException`, `PublicKeyMismatchException`, `PasskeyCeremonyException`), `AtAuthenticationException` or `InvalidAtSignException` |
+| `notify_failed` | `NotifyFailedException` on `notify`: sending the notification failed; no at_client text reaches JS |
 | `internal` | a Dart `Error` (a `StateError` outside the documented caller misuse, a `TypeError`, a null-check failure, an `ArgumentError`, or an `UnsupportedError`'s neighbours) or a type nothing above names (or `overflow` from the npm wrapper's bounded stream queues); the message is the fixed text `internal error`. Every failure a bridge path can name has its own code above |
 
 `internal` means our bug: only a Dart `Error` (a `StateError` outside the documented
