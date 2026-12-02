@@ -12571,8 +12571,10 @@ cannot strand anybody; rollout 2 moves the send policy once the material is
 everywhere, and rotation's garbage collection then retires the old algorithm by
 itself because no running client asks for it any more. After rollout 2 a loud
 refusal to a peer that never took rollout 1 is the right answer rather than a
-defect. ⚠️ This belongs in a best-practices document for application owners, and
-there is not one.
+defect. ⚠️ This belongs in a best-practices document for application owners;
+gkc ruled on 2026-11-07 that it goes in the upgrade guide, which carries it as
+[section 5's recipe](../../../upgrade-to-4.md#a-new-key-establishment-algorithm-in-two-steps).
+⚠️ **This said "and there is not one" until 2026-12-02.**
 
 **Two things make the reader's half free, each read rather than assumed.**
 `NskeyAdvertisement.usableFor` walks `keys[]`, and `fromPayload` skips malformed
