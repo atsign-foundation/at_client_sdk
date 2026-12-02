@@ -75,6 +75,19 @@ final AtLookupMuxable atLookUp = AtLookUp.withSecureSocket(
 also carries the atServer's notification stream, so one connection and one
 parser handle both of the atServer's framings.
 
+A notification reconnect the atServer turns away (the authenticator returns
+false or throws `UnAuthenticatedException`) is reported on
+`notificationRefusals`, and the attempts after it wait longer, along
+`AtLookupImpl.notificationRefusalReconnectDelays`, up to 5 minutes apart; a
+class implementing `AtLookupMuxable` must provide `notificationRefusals` too.
+
+An atServer's `error:` reply to `executeVerb` or `executeCommand` is thrown as
+an `AtLookUpException` with the code the reply names (`AT0014` when it names
+none), and any other exception `executeVerb` catches, other than
+`StoppedException`, is thrown as one whose `cause` is the original, an
+`UnAuthenticatedException` taking `AT0401`; `errorResponseCode` and
+`errorResponseException` read a raw reply the same way.
+
 ### A factory, for a client that opens many connections
 
 `AtLookUpFactory` is the function type an application hands at_client, so that
