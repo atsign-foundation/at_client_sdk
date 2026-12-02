@@ -97,8 +97,7 @@ class SyncServiceImpl implements SyncService {
   /// `sync()` calls, stats notifications, post-run drains) are still
   /// the hot path; this timer just guards against the case where any
   /// of those silently fail (a dropped notification, an unhandled
-  /// exception path, etc.). Cancelled in [stop], restarted in
-  /// [start].
+  /// exception path, etc.). Cancelled in [stop].
   Timer? _periodicSyncTimer;
   static const Duration _periodicSyncInterval = Duration(seconds: 30);
 
@@ -178,7 +177,6 @@ class SyncServiceImpl implements SyncService {
   }
 
   void _startPeriodicSyncTimer() {
-    _periodicSyncTimer?.cancel();
     _periodicSyncTimer = Timer.periodic(_periodicSyncInterval, (_) {
       if (isStopped) return;
       final last = lastSyncCompletedAt;
@@ -1596,15 +1594,16 @@ class SyncServiceImpl implements SyncService {
   @visibleForTesting
   bool isStopped = false;
 
-  /// Halts sync activity. Cancels the stats-notification subscription,
-  /// drains any pending requests in the queue (their callbacks are
-  /// invoked with an error), removes all progress listeners, and
-  /// causes future [sync] calls to become no-ops until [restart] is
-  /// invoked. Idempotent — calling [stop] when already stopped is a
-  /// no-op.
-  /// Stops without draining. A round in flight ends at its next step; what it
-  /// had not pushed stays queued for the next sync. Callers wanting the queue
-  /// empty first wait until [isInSync] answers true.
+  /// Halts sync for good; syncing again takes a new service.
+  ///
+  /// Cancels the stats-notification subscription and the periodic timer,
+  /// drops the queued sync requests, tells each progress listener that the
+  /// service stopped and removes it, and makes later [sync] calls no-ops.
+  /// Does not wait for a round in flight: it ends at its next step, and every
+  /// write whose push it had not recorded stays in the local push queue for
+  /// the next service, so one already sent may be pushed again. Callers
+  /// wanting that queue empty first wait until [isInSync] answers true.
+  /// Idempotent.
   Future<void> stop() async {
     if (isStopped) {
       _logger.finer('stop() called, but service is already stopped. Ignoring.');
@@ -1634,35 +1633,10 @@ class SyncServiceImpl implements SyncService {
     // returned.
   }
 
-  /// Reverses a prior [stop]: re-subscribes to stats notifications and
-  /// allows new [sync] calls to fire again. Progress listeners removed
-  /// by [stop] are NOT restored — the caller must re-add them via
-  /// [addProgressListener]. The sync queue starts empty after restart
-  /// (it was drained on [stop]). Idempotent — calling [restart] when
-  /// not stopped is a no-op.
-  ///
-  /// Throws [StoppedException] after [close].
-  Future<void> start() async {
-    if (_closed) {
-      throw StoppedException('the sync service for $currentAtSign is closed');
-    }
-    if (!isStopped) {
-      _logger.finer('restart() called, but service is not stopped. Ignoring.');
-      return;
-    }
-    _logger.info('Restarting sync service for $currentAtSign');
-    isStopped = false;
-    // Re-subscribe to stats notifications. New sync() calls after restart
-    // will queue normally and fire their microtask trigger as usual.
-    await statsServiceListener();
-    _startPeriodicSyncTimer();
-    sync();
-  }
-
   bool _closed = false;
 
-  /// Stops this service for good, and closes the connection it opened for
-  /// itself before returning.
+  /// Stops this service, and closes the connection it opened for itself
+  /// before returning.
   Future<void> close() async {
     _closed = true;
     await stop();

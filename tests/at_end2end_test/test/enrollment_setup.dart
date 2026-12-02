@@ -29,9 +29,9 @@ import 'package:uuid/uuid.dart';
 /// are submitted and approved over the remote secondary, and replaying the
 /// commit logs these atSigns carry is pure cost.
 ///
-/// ⚠️ Only the periodic timer and any later run stop — a sync already in flight
-/// runs to completion, and switching to another atSign builds a fresh sync
-/// service that starts immediately.
+/// ⚠️ A sync already in flight is not awaited; it ends at its next step.
+/// Switching to another atSign builds a fresh sync service that starts
+/// immediately.
 Future<void> _stopSync() async {
   final syncService = AtClientManager.getInstance().atClient.syncService;
   if (syncService is SyncServiceImpl) {
