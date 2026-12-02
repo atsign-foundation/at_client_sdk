@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "name": "at_client_web",
+      "run": "cd packages/at_client_web && dart pub get --no-example && dart analyze && dart format . -o none --set-exit-if-changed && dart test --concurrency=1",
+      "mutant_run": "cd packages/at_client_web && dart test --concurrency=1"
+    },
+    {
+      "name": "at_client_web_scenarios",
+      "run": "features/at_client_web/check_scenarios.sh"
+    },
+    {
+      "name": "architecture",
+      "run": "tools/check_architecture.sh"
+    }
+  ]
+}
