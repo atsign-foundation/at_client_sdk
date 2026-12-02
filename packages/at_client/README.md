@@ -590,6 +590,35 @@ It returns `EnvelopeVerified`, naming the key, algorithm and key status, or
 `EnvelopeRefused`, naming an `EnvelopeRefusal` and a reason. Read envelope
 text with `SignedEnvelope.parse(text, maxLength: ...)`, and fetch the
 `_apsk` with `fetchPublishedApsk` or hold one read earlier.
+
+```dart
+final signer = AtClientEnvelopeSigner(atClient);
+
+// Signing, as this client's enrollment:
+final text = await signer.wrapAndSignAndJsonEncode({'reading': 21.5});
+
+// Verifying, as an envelope expectedSigner signed:
+final envelope = SignedEnvelope.parse(text, maxLength: 64 * 1024);
+final enrollmentId = envelope.signerEnrollmentId;
+if (enrollmentId == null) return; // nothing to check it against
+final apsk = await signer.fetchPublishedApsk(expectedSigner, enrollmentId);
+switch (await verifySignedEnvelope(envelope, signer: apsk)) {
+  case EnvelopeVerified(:final kid):
+    print('signed with $kid: ${envelope.payload}');
+  case EnvelopeRefused(:final refusal, :final reason):
+    print('refused, ${refusal.name}: $reason');
+}
+```
+
+Fetch the `_apsk` under the Atsign you expect, never under the one the
+envelope names: anyone's envelope verifies against their own `_apsk`. Read
+`payload` only once the envelope verifies. `parse` and `fetchPublishedApsk`
+throw an `AtException` for text they refuse, an enrollment id that names no
+`_apsk`, and a key the atServer has withdrawn.
+[`example/bin/verify_envelope.dart`](example/bin/verify_envelope.dart) signs
+an envelope, verifies it, and shows the same envelope with its payload
+changed refused as `badSignature`.
+
 `selectEnvelopeKey` makes the same checks without the signature. In tests,
 `TestEnvelopeSigner`, from the platform package's `testing.dart`, signs
 offline and gives the `PublishedApsk` that verifies it.

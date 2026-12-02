@@ -195,6 +195,17 @@ dart run bin/rpcs.dart -R sender   -O @receiver
 dart run bin/rpcs.dart -R receiver -O @sender
 ```
 
+### Signed envelopes
+Signs a payload as this atSign's enrollment, then verifies it as a reader
+would: once as signed, and once with its payload changed, which is refused.
+It needs one atSign and no `--role`.
+```bash
+dart run bin/verify_envelope.dart -a @alice
+```
+The at_client README's
+[Verifying a signed envelope offline](../README.md#verifying-a-signed-envelope-offline)
+section says what each step checks.
+
 ## Key concepts
 
 - **`AtClient`** — authenticates with an atServer and provides encrypted key-value get/put/notify operations.
