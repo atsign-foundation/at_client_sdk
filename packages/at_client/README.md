@@ -583,8 +583,9 @@ everything else the service gives up on, such as a notification it cannot
 decrypt. A dropped notification is otherwise indistinguishable from one
 never sent, so an app that must know listens there.
 
-The collections, notifications and RPC examples take `--replay`, and the
-notifications example shows the difference
+The notifications and RPC examples, and the collections examples other
+than the todos app, take `--replay`, and the notifications example shows
+the difference
 ([`example/README.md`](example/README.md#notifications)). The dockerstats
 subscriber and the Flutter dockerstats dashboard run `connect`, since they
 show live samples.

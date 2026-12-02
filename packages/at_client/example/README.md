@@ -21,9 +21,10 @@ dart run bin/collections_primitives.dart --help
 
 `--role` and `--other-at-signs` can be abbreviated as `-R` and `-O`.
 
-The collections, notifications and RPC examples also take `--replay`, which
-chooses where a client's notification replay starts: `resume` (the
-default), `connect`, `window` or `full`. The at_client README's
+The notifications and RPC examples, and the collections examples other
+than the todos app, also take `--replay`, which chooses where a client's
+notification replay starts: `resume` (the default), `connect`, `window` or
+`full`. The at_client README's
 [Notifications: where replay starts](../README.md#notifications-where-replay-starts)
 section says what each does. These examples share one local store for an
 Atsign, so `resume` and `window` start from the last notification any of
