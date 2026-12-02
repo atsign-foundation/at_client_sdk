@@ -72,7 +72,9 @@ is the main entry point once authentication is complete.
   `dev.x.atsc`: build the answering half with `serveAskersBeneath: true`,
   read each asker's namespace from `AtRpcReq.arrivedUnder`, and build each
   asker with `answererNameSpace`. The service and its devices can be
-  enrollments of one Atsign.
+  enrollments of one Atsign. The sender chooses that label, so authorise on
+  the sender's Atsign together with the namespace, never on the namespace
+  alone.
 - `tryAcquireServerMutex(key, ttl:)` — a short-lived lock that every client of
   the atSign shares, held on the atServer for at most 15 minutes; `AtRpc`'s
   `enableRequestMutex` uses it
@@ -279,14 +281,18 @@ When a verb cannot go on, it says why:
   request a keys store holds, whatever app and device it was filed under, or
   null.
 - **A connection it cannot make.** `connection.current.cause` says why a
-  client is not online: offline because the atServer is `unreachable` or
-  the atDirectory has `noAtServer` for the atSign, or refused as `revoked`,
-  `unauthenticated`, `invalidEnrollment`, `enrollmentNotApproved` or
-  `enrollmentDenied`. `awaitOnline` returns at once on a refusal or on
-  `noAtServer`, since waiting changes neither, and `attempt` tries once
-  more.
+  client is not online: `unattempted` before any verb has gone out; offline
+  because the atServer is `unreachable` or the atDirectory has `noAtServer`
+  for the Atsign; refused as `revoked`, `unauthenticated`,
+  `invalidEnrollment`, `enrollmentNotApproved` or `enrollmentDenied`; or
+  `stopped` once the client is stopped. `awaitOnline` returns at once on a
+  refusal or on `noAtServer`, since waiting changes neither, and `attempt`
+  tries once more. The first open of an Atsign on a device, with nothing
+  held locally for its keys, throws `AtOpenRefusedException` on a refusal or
+  `noAtServer` instead of handing back a client, since it would have
+  nothing to serve.
 - **A request from elsewhere.** `enrollments.requests` reports only a
-  request notification its own atSign sent; any other is dropped with a
+  request notification its own Atsign sent; any other is dropped with a
   warning.
 
 `Atsign.authenticatesAs(keys: ..., rootDomain: ..., lookUps: ...,
@@ -515,9 +521,10 @@ would use it.
 **Item ids.** An id you supply is folded to lower case. A new item's id,
 whether from `create` or from `upsert` of an id not yet held, must then be 1
 to 64 characters of a-z, 0-9, `-` and `_`, starting with a letter or digit.
-No id may be empty, start with `_`, or hold `.`, `:`, `@`, whitespace or a
-control character. A refused id throws `ArgumentError` before anything is
-written, and an id you leave out of `create` is a random 8-character one.
+No id may be empty or hold `.`, `:`, `@`, whitespace or a control
+character, and none may start with `_` when it is written. A refused id
+throws `ArgumentError` before anything is written, and an id you leave out
+of `create` is a random 8-character one.
 
 **Key-length note.** An atServer key is at most 248 characters, and the
 cached copy a recipient's atServer keeps at most 255. An Atsign is at most
@@ -554,8 +561,9 @@ final preference = AtClientPreference()
 | `NotificationReplay.full()`              | everything the atServer still holds, on every start                                                    | rebuilding state from the whole retained backlog          |
 
 No policy replays a notification the atServer no longer holds: each expires,
-15 minutes after it was sent unless the sender chooses otherwise
-(`NotificationService.send`'s `expiration`). `resume` and `window` carry
+by default 15 minutes after `NotificationService.send` sent it, or 24 hours
+after `notify` did, unless the sender chose otherwise (`send`'s `expiration`,
+`NotificationParams`' `notificationExpiry`). `resume` and `window` carry
 their start across a restart only when the client's storage does: on
 in-memory storage, `resume` behaves as `connect`, and `window` replays the
 same window on every start. Notifications are not a history, so keep history
@@ -575,8 +583,8 @@ everything else the service gives up on, such as a notification it cannot
 decrypt. A dropped notification is otherwise indistinguishable from one
 never sent, so an app that must know listens there.
 
-The examples that take `--role` also take `--replay`, and the notifications
-example shows the difference
+The collections, notifications and RPC examples take `--replay`, and the
+notifications example shows the difference
 ([`example/README.md`](example/README.md#notifications)). The dockerstats
 subscriber and the Flutter dockerstats dashboard run `connect`, since they
 show live samples.

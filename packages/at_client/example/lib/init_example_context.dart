@@ -60,7 +60,7 @@ Future<ExampleContext> getExampleContext(
           'replay',
           help:
               'Where notification replay starts: resume (from the last '
-              'notification these examples received for this atSign, or from '
+              'notification these examples received for this Atsign, or from '
               'the start of a first run), connect (nothing sent before it '
               'started), window (from that last notification or an hour back, '
               'whichever is later) or full (everything the atServer still '

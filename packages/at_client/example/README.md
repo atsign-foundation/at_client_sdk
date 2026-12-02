@@ -21,12 +21,12 @@ dart run bin/collections_primitives.dart --help
 
 `--role` and `--other-at-signs` can be abbreviated as `-R` and `-O`.
 
-The examples that take `--role` also take `--replay`, which chooses where a
-client's notification replay starts: `resume` (the default), `connect`,
-`window` or `full`. The at_client README's
+The collections, notifications and RPC examples also take `--replay`, which
+chooses where a client's notification replay starts: `resume` (the
+default), `connect`, `window` or `full`. The at_client README's
 [Notifications: where replay starts](../README.md#notifications-where-replay-starts)
 section says what each does. These examples share one local store for an
-atSign, so `resume` and `window` start from the last notification any of
+Atsign, so `resume` and `window` start from the last notification any of
 them received for it.
 
 The collections, notifications and RPC examples run at `PqPosture.pqActive`,
@@ -185,7 +185,7 @@ To see what `--replay` changes, run the receiver once with the default and
 stop it, run the sender, then start the receiver again within 15 minutes,
 the default expiry of a notification. With `--replay resume`, the default,
 it delivers what was sent while it was stopped; with `--replay connect`, it
-does not. Run no other of these examples as the receiver's atSign in
+does not. Run no other of these examples as the receiver's Atsign in
 between: they share its store, so one would take the backlog instead.
 
 ### RPCs
@@ -196,9 +196,9 @@ dart run bin/rpcs.dart -R receiver -O @sender
 ```
 
 ### Signed envelopes
-Signs a payload as this atSign's enrollment, then verifies it as a reader
+Signs a payload as this Atsign's enrollment, then verifies it as a reader
 would: once as signed, and once with its payload changed, which is refused.
-It needs one atSign and no `--role`.
+It needs one Atsign and no `--role`.
 ```bash
 dart run bin/verify_envelope.dart -a @alice
 ```
