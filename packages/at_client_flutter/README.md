@@ -28,7 +28,7 @@ implementations today.
 | Authenticate via `.atKeys` file  | `AtKeysFileDialog.show(...)` then `PkamDialog.show(...)` → `AtClient`                                  |
 | Authenticate via device keychain | `PkamDialog.show(..., keys: KeychainAtKeysIo())` → `AtClient`                                          |
 | Enroll a new device via APKAM    | `ApkamActivationDialog.show(...)` → `AtClient` (request side) / `EnrollmentRequestList` (approve side) |
-| Wait on a pending enrollment     | `PkamDialog.show(...)` on keys holding only an enrollment awaiting approval, in a store it can write, waits for the approval and offers Cancel. A confirmed Cancel removes the pending keys from the store (`PendingEnrollment.cancel`) but leaves the request on the atServer for the Atsign's manager to deny; closing the dialog instead keeps the request, which the next `PkamDialog` resumes |
+| Wait on a pending enrollment     | `PkamDialog.show(...)` on keys holding only a pending enrollment → waits for approval, offers Cancel |
 | Manage enrollments               | `client.enrollments` — list, approve, deny, revoke, passcodes (from `at_client`)                       |
 | Keychain read / write / delete   | `KeychainStorage` ([`lib/src/keychain/keychain_storage.dart`](lib/src/keychain/keychain_storage.dart)) |
 | Flutter helpers on core types    | `import 'package:at_client_flutter/extensions.dart';`                                                  |
@@ -128,7 +128,8 @@ default, every 2 seconds. Opening an atSign that already has keys (`PkamDialog`,
 `Atsign.open` underneath) instead makes **one bounded connect attempt**, seconds
 long, and hands back the client with its `connection` state — online, offline or
 refused — because an existing atSign is already provisioned and a dead network
-there should surface quickly.
+there should surface quickly. Keys holding only an enrollment awaiting approval
+are the exception: `PkamDialog` waits for the approval, as described below.
 
 What a Flutter app should do:
 
@@ -148,7 +149,7 @@ What a Flutter app should do:
    makes every genuine failure feel broken.
 
 4. **Returning users go through `PkamDialog`**, which comes back in seconds
-   either way. An offline client still serves what it holds locally and reports
+   either way, unless their keys hold only a pending enrollment. An offline client still serves what it holds locally and reports
    on `client.connection.changes` when the atServer is reached; a refused one
    (revoked, an unapproved enrollment) is the state an app asks the user about.
    Keys it cannot use fail at once, and the dialog says why.
@@ -210,7 +211,15 @@ keyset that was not read from the keychain.
 
 An enrollment awaiting approval lives in the keys store too, as pending key
 material: `ApkamActivationDialog` reads it back and resumes the wait rather
-than submitting a second request.
+than submitting a second request, and so does `PkamDialog` when the keys it
+is given hold only that, in a store it can write. Both offer Cancel while
+they wait. A confirmed Cancel abandons the request (`PendingEnrollment.cancel`):
+it removes the pending keys from the store and leaves the request on the
+atServer, and the dialog asks for the Atsign's manager to deny it, or to
+revoke it if they approved it already. An approval filed before the Cancel
+took effect stands, and the dialog opens the client on it; keys the store
+cannot remove stay there, and the dialog says so. Closing the dialog instead
+keeps the request, and the next dialog resumes it.
 
 Windows apps additionally need:
 

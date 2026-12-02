@@ -28,7 +28,8 @@ Future<void> main() async {
   print('Verified: $ok');
 
   // Alice can instead derive her key pair from a 32-byte seed and store only
-  // the seed. The seed is the private key: store it as the secret key.
+  // the seed, guarded as carefully as a secret key, since it is the private
+  // key.
   final Uint8List seed = algo.newSeed();
   final fromSeed = await algo.keyPairFromSeed(seed);
 

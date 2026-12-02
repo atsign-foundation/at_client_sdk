@@ -198,10 +198,10 @@ A seed taken from other key material, such as a passkey PRF output, must first
 go through a KDF (HKDF, say) with a label of its own, so the same bytes never
 seed another key.
 
-To enrol such a key pair as an Atsign's APKAM key, pass `base64Encode` of its
-`publicKey` and of its `secretKey` as the `apkamKeyPair` of at_auth's
-`activateAtSign` or `AtEnrollmentRequest`, with `signingAlgo` set to
-`SigningAlgoType.mldsa65`.
+To enrol such a key pair as an Atsign's APKAM key, pass it to at_auth's
+`activateAtSign` or `AtEnrollmentRequest` as
+`apkamKeyPair: (publicKey: base64Encode(kp.publicKey), privateKey: base64Encode(kp.secretKey))`,
+with `signingAlgo` set to `SigningAlgoType.mldsa65`.
 
 ### AtPqc (auto-resolved PQ backends)
 

@@ -96,8 +96,8 @@ All exceptions extend `AtException`. The main sub-hierarchies are:
 `clipForMessage(text)` fits text from outside the process into one line of an
 exception message or log: it escapes each backslash, each control, format,
 line or paragraph separator character and each lone surrogate, and keeps at
-most `maxMessageTextLength` (180) characters, escapes included, adding `...`
-when it cuts; never pass it key material or a secret.
+most `maxMessageTextLength` (180) UTF-16 code units, escapes included,
+adding `...` when it cuts; never pass it key material or a secret.
 
 ## Verb builders
 

@@ -39,11 +39,14 @@ enrollment amending its own record (`EnrollmentUpdater`, from
 `package:at_client/at_client_mixins.dart`).
 
 Every `from:` at_auth sends carries a clientConfig that names the program and
-the SDK to the atServer: `activateAtSign(clientConfig:)` sets it for the
-activation and `AtEnrollment.create(clientConfig:)` for `waitForApproval`.
-Build it with `clientConfigFor(appName: ..., appVersion: ...)`, which fills a
-value left empty with at_auth's own (the program file's name, `unknown`,
-at_auth's SDK name and version) and cuts each value to 64 UTF-16 code units.
+the SDK to the atServer, which takes them as the client states them. Set it
+with `clientConfig:` on `activateAtSign` for the activation, on
+`authenticatorFor`, `authenticatorForCramSecret` and
+`authenticatorForPrivateKey` for a login, and on `AtEnrollment.create` for
+`waitForApproval`. Build it with
+`clientConfigFor(appName: ..., appVersion: ...)`, which fills a value left
+empty with at_auth's own (the program file's name, `unknown`, at_auth's SDK
+name and version) and cuts each value to 64 UTF-16 code units.
 
 See [`example/onboard.dart`](example/onboard.dart) and
 [`example/enrollment_request.dart`](example/enrollment_request.dart) for
@@ -88,26 +91,30 @@ import 'package:at_auth/at_registrar.dart';
 import 'package:at_commons/at_commons.dart';
 
 final admin = RegistrarAdminService(
-    registrarUrl: registrarUrl, superApiKey: superApiKey);
-final requested = '@alice'.toAtsign();
+    registrarUrl: 'registrar.example.com', superApiKey: superApiKey);
+final RegisteredAtsign registered;
 try {
-  final registered = await admin.registerAtsign(atsign: requested);
-  await activate(registered.registeredAtsign, registered.cramKey);
+  registered = await admin.registerAtsign(atsign: '@alice'.toAtsign());
 } on RegistrarException catch (e) {
   if (e.reason != RegistrarFailure.authentication &&
       e.reason != RegistrarFailure.registrarError) {
-    await reconcile(requested); // it may be registered all the same
+    await reconcileWithRegistrar(); // perhaps registered as another Atsign
   }
   rethrow;
 }
+await activate(registered.registeredAtsign, registered.cramKey);
 ```
 
-`registerAtsign` is not idempotent. A failure for any `reason` other than
-`authentication` or `registrarError` may have come after the registrar
-committed the registration, leaving the Atsign registered under a CRAM key
-nobody holds, so reconcile before retrying the same Atsign: check whether it
-was registered, or remove it with `generateAtSignDeleteToken` and
-`deleteAtSigns`. A request fails with `RegistrarFailure.timeout` when sending
+`registrarUrl` is the registrar's host, with a port if it needs one, never a
+URL with a scheme or path. `registerAtsign` is not idempotent. A failure for
+any `reason` other than `authentication` or `registrarError` may have come
+after the registrar committed the registration, leaving an Atsign registered
+under a CRAM key nobody holds, and with no response to say which Atsign that
+is, since the one registered can differ from the one asked for. at_auth has
+no call to look a registration up, so check with the registrar before
+retrying, and delete, with `generateAtSignDeleteToken` and `deleteAtSigns`,
+only an Atsign you have confirmed this attempt registered. A request fails
+with `RegistrarFailure.timeout` when sending
 it and reading the response take longer than the constructor's
 `requestTimeout` (30 seconds by default), and with
 `RegistrarFailure.responseTooLarge` when the response body is over 64 KiB.
@@ -149,6 +156,18 @@ After Phase 2, the CRAM key is no longer usable (onboarding is
 single-shot). Use [`example/onboard.dart`](example/onboard.dart) to walk
 through it end-to-end.
 
+To enrol an APKAM key pair you already hold instead of a minted one, pass it
+as `apkamKeyPair: (publicKey: ..., privateKey: ...)`, each half base64, to
+`activateAtSign` or `AtEnrollmentRequest` (at_client's `Atsign.activate`
+takes it too). Whoever supplies the pair decides the enrollment's client
+authentication signing key, so it must come from the enrolling device. A pair
+whose private half does not sign for its public half under the request's
+`signingAlgo` is refused with `AtSigningException` before anything is sent
+to the atServer, and a `signingAlgo` other than `rsa2048` or `mldsa65` with
+`ArgumentError`. An activation that fails once its enrollment is accepted
+cannot be retried with the same pair while that enrollment's record exists:
+retry with another pair, or with none so one is minted.
+
 #### Post-quantum onboarding (opt-in)
 
 Pass `signingAlgo: SigningAlgoType.mldsa65` to `activateAtSign` and step 2
@@ -176,13 +195,6 @@ knowing before turning it on:
 `activateAtSign`'s `metadataBuilder` attaches metadata to the first
 enrollment's record. It runs on the request that creates that record, whose
 metadata is never rewritten — so it is the only opportunity there will be.
-
-To enrol an APKAM key pair you already hold instead of a minted one, pass it
-as `apkamKeyPair` to `activateAtSign` or `AtEnrollmentRequest` (at_client's
-`Atsign.activate` takes it too); a pair whose private half does not sign for
-its public half under the request's `signingAlgo` is refused with
-`AtSigningException` before anything is sent to the atServer (and a
-`signingAlgo` other than `rsa2048` or `mldsa65` with `ArgumentError`).
 
 ### Phase 3 — Authenticate apps via APKAM (per-app scoped AtKeys)
 
