@@ -1,3 +1,8 @@
+## 4.1.1
+- fix: a browser lookup asks the atDirectory afresh each time, never from
+  the browser's cache, and an atDirectory that answers with a redirect is
+  reported as unreachable instead of followed.
+
 ## 4.1.0
 
 No code change since 4.1.0-rc.1, which lists every change. What changes for

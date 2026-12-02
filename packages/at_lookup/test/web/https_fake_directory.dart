@@ -33,6 +33,14 @@ void hybridMain(StreamChannel channel) async {
       continue;
     }
     switch (path) {
+      case '/@cached':
+        response
+          ..headers.set('Cache-Control', 'max-age=3600')
+          ..write('vip.example.org:1234');
+      case '/@moved':
+        response
+          ..statusCode = HttpStatus.found
+          ..headers.set('Location', '/@alice');
       case '/@alice':
         response.write('vip.example.org:1234');
       case '/@malformed':

@@ -148,6 +148,21 @@ void main() {
         reason: 'the status is the atDirectory\'s answer');
   });
 
+  test('a redirect is RootServerConnectivityException, and is not followed',
+      () async {
+    await expectLater(finder.findSecondary('@moved'),
+        throwsA(isA<RootServerConnectivityException>()));
+    expect(await answered(), ['/@moved'],
+        reason: 'the redirect target was never asked');
+  });
+
+  test('an answer the atDirectory allowed to be cached is still asked again',
+      () async {
+    await finder.findSecondary('@cached');
+    await finder.findSecondary('@cached');
+    expect(await answered(), ['/@cached', '/@cached']);
+  });
+
   test('an unreachable atDirectory is RootServerConnectivityException',
       () async {
     await expectLater(
