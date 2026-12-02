@@ -567,6 +567,14 @@ start moves past it either way. So a client that must see what is replayed
 subscribes before the listener starts: set `monitorAutoStart` to false,
 subscribe, then call `notificationService.startListening()`.
 
+Within one run, the service delivers a notification once per sender and id,
+remembering the last 1024. A replay of one already delivered is dropped
+quietly. One that reuses an id with another key or timestamp is logged at
+`warning` and reported on `notificationService.droppedEvents`, with
+everything else the service gives up on, such as a notification it cannot
+decrypt. A dropped notification is otherwise indistinguishable from one
+never sent, so an app that must know listens there.
+
 The examples that take `--role` also take `--replay`, and the notifications
 example shows the difference
 ([`example/README.md`](example/README.md#notifications)). The dockerstats

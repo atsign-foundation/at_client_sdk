@@ -80,6 +80,9 @@ Future<void> receiver(AtClient atClient, Set<Atsign>? otherAtSigns) async {
       .listen((n) {
         stdout.writeln('-> Received ${n.value} from ${n.from} : ${n.key}');
       });
+  atClient.notificationService.droppedEvents.listen((dropped) {
+    stdout.writeln('-> Dropped ${dropped.key}: ${dropped.reason}');
+  });
   atClient.notificationService.startListening();
   await done.future;
 }
