@@ -21,6 +21,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
 import 'package:at_client_examples/dockerstats/models.dart';
+import 'package:at_client_examples/example_particulars.dart';
 
 const String applicationNamespace = 'dockerstats.demos';
 
@@ -59,7 +60,8 @@ void main(List<String> args) async {
     parser: ap,
     preference:
         AtClientPreference()
-          ..notificationReplay = const NotificationReplay.connect(),
+          ..notificationReplay = const NotificationReplay.connect()
+          ..atClientParticulars = exampleParticulars(),
   );
   final atClient = cliBase.atClient;
   stdout.writeln('Connected as ${atClient.atSign}');

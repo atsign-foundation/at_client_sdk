@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
 
+import 'package:at_client_examples/example_particulars.dart';
 import 'package:at_client_examples/init_example_context.dart';
 
 // ---------------------------------------------------------------------------
@@ -72,6 +73,7 @@ class XorCryptoProvider implements CryptoProvider {
 // ---------------------------------------------------------------------------
 AtClientPreference buildPreference() {
   return AtClientPreference()
+    ..atClientParticulars = exampleParticulars()
     ..crypto = CryptoConfig(
       defaultProviderId: XorCryptoProvider.providerId,
       providers: [XorCryptoProvider()],

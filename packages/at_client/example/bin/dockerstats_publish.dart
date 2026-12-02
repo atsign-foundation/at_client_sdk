@@ -26,6 +26,7 @@ import 'package:at_client_examples/dockerstats/docker_source.dart';
 import 'package:at_client_examples/dockerstats/models.dart';
 import 'package:at_client_examples/dockerstats/simulator.dart';
 import 'package:at_client_examples/dockerstats/stats_source.dart';
+import 'package:at_client_examples/example_particulars.dart';
 
 const String applicationNamespace = 'dockerstats.demos';
 
@@ -76,7 +77,12 @@ void main(List<String> args) async {
   // values it needs by long-name and our shorter abbreviations
   // (-a / -P / -v) reach the right options without colliding.
   stdout.writeln('Connecting...');
-  final cliBase = await CLIBase.fromCommandLineArgs(args, parser: ap);
+  final cliBase = await CLIBase.fromCommandLineArgs(
+    args,
+    parser: ap,
+    preference:
+        AtClientPreference()..atClientParticulars = exampleParticulars(),
+  );
   final atClient = cliBase.atClient;
   stdout.writeln(
     'Connected as ${atClient.atSign} with'

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:at_client_cli/at_client_cli.dart';
+import 'package:at_client_examples/example_particulars.dart';
 
 const String applicationNamespace = 'examples.demos';
 const Duration exampleDefaultExpiration = Duration(minutes: 1);
@@ -95,7 +96,8 @@ Future<ExampleContext> getExampleContext(
           preference:
               AtClientPreference(posture: PqPosture.pqActive)
                 ..notificationReplay = replayPolicies[ar['replay']]!
-                ..monitorAutoStart = !startsListeningItself,
+                ..monitorAutoStart = !startsListeningItself
+                ..atClientParticulars = exampleParticulars(),
         )).atClient;
     if (role == ExampleRole.sender) {
       await _untilPublished(atClient, otherAtSigns!);
