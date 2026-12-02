@@ -136,11 +136,20 @@ void main(List<String> args) async {
       const plaintext = 'hello from the xor provider!';
       stdout.writeln('Writing key: ${key.toString()}');
       stdout.writeln('Writing: "$plaintext"');
-      final putResult = await atClient.put(key, plaintext);
+      // Written to the atServer directly, so the reader finds it there even
+      // though this process exits straight after.
+      final putResult = await atClient.put(
+        key,
+        plaintext,
+        putRequestOptions: PutRequestOptions()..useRemoteAtServer = true,
+      );
       stdout.writeln('put() returned: $putResult');
 
-      // Read it back immediately to confirm it round-trips locally
-      final verify = await atClient.get(key);
+      // Read it back from the atServer to confirm it round-trips
+      final verify = await atClient.get(
+        key,
+        getRequestOptions: GetRequestOptions()..useRemoteAtServer = true,
+      );
       stdout.writeln('Read-back metadata: ${verify.metadata}');
       stdout.writeln(
         'Read-back appMetadata: ${verify.metadata?.appMetadata?.toJson()}',
