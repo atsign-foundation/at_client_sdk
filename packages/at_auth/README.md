@@ -111,7 +111,9 @@ any `reason` other than `authentication` or `registrarError` may have come
 after the registrar committed the registration, leaving an Atsign registered
 under a CRAM key nobody holds, and with no response to say which Atsign that
 is, since the one registered can differ from the one asked for. at_auth has
-no call to look a registration up, so check with the registrar before
+no call that returns what a failed attempt registered:
+`RegistrarService.registerAtSign` with `RegisterOperation.lookup` says only
+whether an Atsign is available. So check with the registrar before
 retrying, and delete, with `generateAtSignDeleteToken` and `deleteAtSigns`,
 only an Atsign you have confirmed this attempt registered. A request fails
 with `RegistrarFailure.timeout` when sending

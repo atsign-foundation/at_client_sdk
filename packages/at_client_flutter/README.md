@@ -28,7 +28,7 @@ implementations today.
 | Authenticate via `.atKeys` file  | `AtKeysFileDialog.show(...)` then `PkamDialog.show(...)` → `AtClient`                                  |
 | Authenticate via device keychain | `PkamDialog.show(..., keys: KeychainAtKeysIo())` → `AtClient`                                          |
 | Enroll a new device via APKAM    | `ApkamActivationDialog.show(...)` → `AtClient` (request side) / `EnrollmentRequestList` (approve side) |
-| Wait on a pending enrollment     | `PkamDialog.show(...)` on keys holding only a pending enrollment → waits for approval, offers Cancel |
+| Wait on a pending enrollment     | `PkamDialog.show(...)` on keys holding only a pending enrollment → waits for approval, offers Cancel   |
 | Manage enrollments               | `client.enrollments` — list, approve, deny, revoke, passcodes (from `at_client`)                       |
 | Keychain read / write / delete   | `KeychainStorage` ([`lib/src/keychain/keychain_storage.dart`](lib/src/keychain/keychain_storage.dart)) |
 | Flutter helpers on core types    | `import 'package:at_client_flutter/extensions.dart';`                                                  |
@@ -149,7 +149,8 @@ What a Flutter app should do:
    makes every genuine failure feel broken.
 
 4. **Returning users go through `PkamDialog`**, which comes back in seconds
-   either way, unless their keys hold only a pending enrollment. An offline client still serves what it holds locally and reports
+   either way, unless their keys hold only a pending enrollment. An offline
+   client still serves what it holds locally and reports
    on `client.connection.changes` when the atServer is reached; a refused one
    (revoked, an unapproved enrollment) is the state an app asks the user about.
    Keys it cannot use fail at once, and the dialog says why.

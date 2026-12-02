@@ -78,10 +78,12 @@ parser handle both of the atServer's framings.
 A notification reconnect the atServer turns away, as when the authenticator
 returns false or throws `UnAuthenticatedException`, is reported on
 `notificationRefusals`. That stream is broadcast and `stopNotifications`
-closes it, so read it again after each `startNotifications`. After a
-refusal, reconnects wait 1, 2, 3, 5, 8, 13, 21 and 34 seconds, as after a
-dropped connection, and then keep growing, up to 5 minutes apart. A class
-implementing `AtLookupMuxable` must provide `notificationRefusals` too.
+closes it, so read it again after each `startNotifications`. By default a
+dropped notification connection is retried after 1, 2, 3, 5, 8, 13 and 21
+seconds, then every 34. Each retry the atServer turns away moves the next
+wait one step along a longer schedule, which goes on past 34 seconds through
+55, 89, 144 and 233 to 300, and 300 repeats. A class implementing
+`AtLookupMuxable` must provide `notificationRefusals` too.
 
 An atServer's `error:` reply to `executeVerb` or `executeCommand` is thrown as
 an `AtLookUpException` with the code the reply names (`AT0014` when it names
