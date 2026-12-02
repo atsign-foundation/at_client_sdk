@@ -80,7 +80,8 @@ tutorials or blog posts:
 - **Dart / CLI examples:** [`example/README.md`](example/README.md)
   walks through every program in [`example/bin/`](example/bin/) —
   primitives, domain objects, polymorphic / binary collections, a
-  full interactive TUI todos app, raw notifications, RPCs, and the
+  full interactive TUI todos app, raw notifications, RPCs, offering
+  ML-KEM-1024 beside or instead of X-Wing, and the
   [dockerstats CLI publisher / subscriber](example/README.md#dockerstats--notification-based-live-telemetry).
 
 - **Flutter examples:**
@@ -663,7 +664,9 @@ What each posture switches on:
   follows whatever the recipient advertised, ordered by
   `AtClientPreference.sealsToKeyAlgorithms`. The X-Wing hybrid (ML-KEM-768 +
   X25519) is the default; pure ML-KEM-1024 is selected with
-  `keyEstablishmentAlgorithms`, and every build opens both.
+  `keyEstablishmentAlgorithms` and `sealsToKeyAlgorithms` (see
+  [ML-KEM-1024 beside or instead of X-Wing](#ml-kem-1024-beside-or-instead-of-x-wing)),
+  and every build opens both.
 - **Writing in an atSign's own namespace.** Each value is encrypted under a
   key of its own, derived from the content key and a fresh salt. A client
   writes in its own namespace once it holds that namespace key's private half.
@@ -758,6 +761,86 @@ written in a namespace, it goes on writing there offline, across restarts.
 The design,
 the acceptance catalogue and the decision log are under
 [`docs/projects/pq/`](../../docs/projects/pq/design.md).
+
+### ML-KEM-1024 beside or instead of X-Wing
+
+X-Wing is the default key-establishment algorithm. Pure ML-KEM-1024 is
+CNSA 2.0's parameter set. Used alone it has no hedge against ML-KEM falling
+to classical cryptanalysis, which X-Wing's X25519 half gives, and it always
+runs in pure Dart, even where X-Wing goes through OpenSSL. Two lists on the
+preference choose between them:
+
+- `keyEstablishmentAlgorithms` is what this Atsign mints and advertises, in
+  this client's key package and in the namespace keys it seeds, so it is
+  what peers can seal to.
+- `sealsToKeyAlgorithms` is this client's preference when it seals,
+  strongest first. A sender uses the first algorithm on its own list that the
+  recipient offers, so the sender chooses among what the recipient
+  advertises. The default list is X-Wing, then ML-KEM-1024.
+
+Both are deployment choices rather than rollout stages, so they go on the
+preference beside whichever posture the app runs.
+
+**Offer both, and let each sender choose.**
+
+```dart
+final preference = AtClientPreference(
+  posture: PqPosture.pqActive,
+  keyEstablishmentAlgorithms: [
+    SecretSharingAlgos.mlKem1024,
+    SecretSharingAlgos.xWing,
+  ],
+  sealsToKeyAlgorithms: [
+    SecretSharingAlgos.mlKem1024,
+    SecretSharingAlgos.xWing,
+  ],
+)..namespace = 'todos';
+```
+
+The Atsign then offers both. A peer on the default settings goes on sealing
+to it under X-Wing, and a peer that lists ML-KEM-1024 first seals under
+ML-KEM-1024. This client seals under ML-KEM-1024 wherever the recipient
+offers it, and under X-Wing to a recipient that offers only X-Wing. On an
+Atsign that already has X-Wing keys nothing is retired: the client's next
+start adds an ML-KEM-1024 key beside the X-Wing one.
+
+**ML-KEM-1024 only, the stricter option.**
+
+```dart
+final preference = AtClientPreference(
+  posture: PqPosture.pqActive,
+  keyEstablishmentAlgorithms: [SecretSharingAlgos.mlKem1024],
+  sealsToKeyAlgorithms: [SecretSharingAlgos.mlKem1024],
+)..namespace = 'todos';
+```
+
+- Once the Atsign offers only ML-KEM-1024, a peer on the default settings
+  seals to it under ML-KEM-1024, and a peer that seals only to X-Wing is
+  refused: its share throws `AtEncryptionException`.
+- This client refuses any key that offers only X-Wing. A share to an Atsign
+  that offers only X-Wing throws `AtEncryptionException`, and so does a
+  write in this client's own namespace until that namespace key carries an
+  ML-KEM-1024 key. A namespace key's private is not conveyed to another
+  enrollment of this Atsign whose key package offers only X-Wing, and a
+  warning names it. Keeping X-Wing second in `sealsToKeyAlgorithms` reaches
+  all of these instead.
+- On an Atsign that already has X-Wing keys, the client's next start retires
+  the X-Wing key in its key package. A retired key stays listed, so nothing
+  new is sealed to it, and its private half is kept, so what was sealed to it
+  still opens. The namespace keys it seeds gain an ML-KEM-1024 key but keep
+  offering X-Wing until each rotates (see **Rotation** above), so a peer on
+  the default settings goes on sealing to X-Wing until then. A rotation
+  mints only the rotating client's list, and keeps the earlier generation's
+  private halves.
+- Every client of the Atsign needs the same lists: one that still lists
+  X-Wing adds an X-Wing key back to a namespace key at its next start.
+
+What a start changes needs a client with a key package of its own that may
+write in the namespace: see **Who mints a namespace key** above. A start
+while another client's lock on that namespace key is held, for two minutes
+or more after it minted or changed the key, adds nothing there, and the next
+start does. [`example/bin/ml_kem_1024.dart`](example/bin/ml_kem_1024.dart)
+starts a client either way and prints the keys its Atsign advertises.
 
 ## Known traps in sync
 

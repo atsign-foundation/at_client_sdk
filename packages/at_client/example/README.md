@@ -177,6 +177,22 @@ dart run bin/rpcs.dart -R sender   -O @receiver
 dart run bin/rpcs.dart -R receiver -O @sender
 ```
 
+### ML-KEM-1024 beside or instead of X-Wing
+Starts a client that offers ML-KEM-1024 beside the X-Wing default, or with
+`--ml-kem-only` instead of it, and prints the keys its Atsign advertises for
+`examples.demos`. The at_client README's
+[ML-KEM-1024 beside or instead of X-Wing](../README.md#ml-kem-1024-beside-or-instead-of-x-wing)
+section says what each choice does.
+```bash
+dart run bin/ml_kem_1024.dart -a @alice
+dart run bin/ml_kem_1024.dart -a @alice --ml-kem-only
+```
+The examples that take `--role` share `examples.demos` and run at the
+X-Wing default. Run one of them with the same keys file afterwards
+and its client's key package retires ML-KEM-1024 again; after
+`--ml-kem-only`, it also adds an X-Wing key back to the `examples.demos`
+namespace key.
+
 ## Key concepts
 
 - **`AtClient`** — authenticates with an atServer and provides encrypted key-value get/put/notify operations.
