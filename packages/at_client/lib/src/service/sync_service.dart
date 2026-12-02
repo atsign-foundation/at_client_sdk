@@ -42,7 +42,8 @@ abstract class SyncService {
   /// Returns true if sync is in-progress; else false.
   bool get isSyncInProgress;
 
-  /// Adds a listener that is notified about [SyncProgress]
+  /// Adds a listener that is notified about [SyncProgress]. A listener added
+  /// after the service stops hears one stopped event and is not kept.
   void addProgressListener(SyncProgressListener listener);
 
   /// Removes a sync progress listener
