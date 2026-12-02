@@ -1,3 +1,10 @@
+## 4.1.1
+- fix: a command sent while a reply nobody has read is still queued closes
+  the connection and is not written, so the caller reconnects instead of
+  reading a reply that belongs to another command. `executeCommand` throws
+  `ConnectionInvalidException`; `executeVerb` throws an `AtLookUpException`
+  whose `cause` is that `ConnectionInvalidException`.
+
 ## 4.1.0
 
 No code change since 4.1.0-rc.1, which lists every change. What changes for

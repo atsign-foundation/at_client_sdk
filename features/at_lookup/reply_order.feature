@@ -1,0 +1,43 @@
+Feature: A connection whose replies are out of step with its commands is closed
+
+  An atServer answers each command with one reply. A lookup reads that reply
+  before it writes the next command, so a reply still unread when a command
+  is about to go out is one no command was waiting for. Reading now would
+  hand the new command the reply to another, so the lookup closes the
+  connection, logs a warning, and fails the command without writing it.
+  executeCommand throws ConnectionInvalidException; executeVerb throws
+  AtLookUpException whose cause is that ConnectionInvalidException. The next
+  command opens a new connection.
+
+  Races: the check and the start of the write run with no await between
+  them, so on Dart's single-threaded event loop no other command can be
+  written in between; this does not depend on the request mutex. A reply
+  that arrives before the close is still owed to a read already waiting.
+  Replay: a reply is handed to the command it answers or the connection is
+  closed, so a reply from an earlier exchange is never taken for a later one,
+  and nothing from the closed connection is reused on the new one.
+  DoS: an atServer that sends extra replies costs the lookup one reconnect
+  per command, not an unbounded queue of replies.
+  Forgery and impersonation: an unsolicited reply cannot stand in for a
+  command's reply, so it cannot make a command appear to succeed or fail
+  with the answer to a different one.
+
+  Scenario: Commands and replies in step are unaffected
+    Given a lookup whose atServer answers each command with one reply
+    When the caller runs two commands in turn
+    Then each gets its own reply, over the one connection, which stays open
+
+  Scenario: A command sent with an unread reply queued closes the connection
+    Given a lookup whose atServer answered a command with two replies
+    When the caller runs another command with executeCommand
+    Then the command fails with ConnectionInvalidException, is never written, and the connection is closed with a warning
+
+  Scenario: A verb sent with an unread reply queued fails with an AtLookUpException caused by the closed connection
+    Given a lookup whose atServer answered a command with two replies
+    When the caller runs a verb with executeVerb
+    Then the verb fails with an AtLookUpException whose cause is ConnectionInvalidException, is never written, and the connection is closed
+
+  Scenario: The command after such a close is sent on a new connection
+    Given a lookup that closed its connection for an unread reply
+    When the caller runs another command
+    Then the lookup opens a new connection and the command is the first thing written on it

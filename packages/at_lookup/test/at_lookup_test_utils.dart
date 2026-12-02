@@ -33,7 +33,11 @@ class MockOutboundConnectionFactory extends Mock
     implements AtLookupOutboundConnectionFactory {}
 
 class MockOutboundMessageListener extends Mock
-    implements OutboundMessageListener {}
+    implements OutboundMessageListener {
+  /// A scripted listener is read one reply per command, so none is waiting.
+  @override
+  bool get hasUnreadReply => false;
+}
 
 class MockOutboundConnectionImpl extends Mock
     implements OutboundConnectionImpl {}

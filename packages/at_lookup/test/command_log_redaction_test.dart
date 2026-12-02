@@ -89,6 +89,18 @@ void main() {
     expect(recorded.sent, contains('SENDING: otp:put:***:ttl:600000'));
   });
 
+  test(
+      'An otp:put command with leading whitespace is logged without its '
+      'passcode', () async {
+    await build().executeCommand(' otp:put:$passcode:ttl:600000\n');
+
+    expect(recorded.sent, contains(startsWith('SENDING: otp:put:')),
+        reason: 'the control: the command was logged');
+    expect(holding(passcode), isEmpty,
+        reason: 'no log line holds the passcode');
+    expect(recorded.sent, contains('SENDING: otp:put:***:ttl:600000'));
+  });
+
   test('An enroll command is logged without its one-time code', () async {
     await build().executeCommand('enroll:request:{"appName":"app",'
         '"deviceName":"phone","otp":"$otp","apkamPublicKey":"pk"}\n');
