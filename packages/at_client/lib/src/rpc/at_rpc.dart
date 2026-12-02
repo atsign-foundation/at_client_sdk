@@ -297,13 +297,17 @@ class AtRpc {
   ///
   /// It takes a request only when exactly one label lies between
   /// [rpcsNameSpace] and [baseNameSpace] in its key, as `pump` does in
-  /// `request.17.auth_check.__rpcs.pump.dev.x.atsc` and its request id is
+  /// `request.17.auth_check.__rpcs.pump.dev.x.atsc`, and its request id is
   /// at most 16 digits and at most 2^53 - 1, as [AtRpcReq.create] draws them.
-  /// It refuses any other, one from a sender that is not an Atsign, and one
-  /// whose answer's key would be too long to send or would fail the key
-  /// validation the notification service applies, as a label holding a
-  /// space, a colon or a character outside the key format does, with a
-  /// warning naming it and its sender and without answering.
+  /// Its subscription leaves out a request under [baseNameSpace] itself, with
+  /// no label there, and one whose id is longer than 16 digits, so neither
+  /// draws a warning, and an asker whose own namespace is [baseNameSpace]
+  /// gets no answer from it. It refuses any other, such as one with two
+  /// labels there, one from a sender that is not an Atsign, and one whose
+  /// answer's key would be too long to send or would fail the key validation
+  /// the notification service applies, as a label holding a space, a colon
+  /// or a character outside the key format does, with a warning naming it
+  /// and its sender and without answering.
   ///
   /// It answers under the namespace the request arrived under, folded. An
   /// answer to a legacy request names the legacy crypto provider and no
@@ -376,6 +380,9 @@ class AtRpc {
   /// throw once its attempts run out, so an [AtRpcClient] call completes with
   /// that error. Refused at construction unless [isClient] is true and
   /// [baseNameSpace], compared folded, equals it or lies one label beneath it.
+  /// Where [baseNameSpace] equals it, each request goes under that namespace
+  /// itself, which an answering half built with [serveAskersBeneath] is never
+  /// told of, so a call to one gets no answer.
   final String? answererNameSpace;
 
   /// An answer-only [AtRpc] that hands each request to [requestHandler].
@@ -784,7 +791,7 @@ class AtRpc {
           ' does not match requestID from notification payload ${request.reqId}';
       logger.warning(message);
       // NOTE: with an arrival, the nack goes under the key's id, the one
-      // _takenBeneath checked; the payload's id is the asker's and unchecked.
+      // _takenBeneath checked, never the payload's.
       final nacked = arrival == null
           ? request
           : AtRpcReq(
@@ -1086,8 +1093,6 @@ class AtRpc {
       return;
     }
 
-    // NOTE: a request is forgotten once answered, so _maxAskedRequests caps
-    // the requests still waiting, not the requests sent; an ack ends nothing.
     if (answererNameSpace != null && response.respType != AtRpcRespType.ack) {
       _asked.remove((requestId, notification.from.toAtsign()));
     }

@@ -2,6 +2,10 @@
 
 ## 1.4.0 — 2026-09-13
 
+- `Atsign.enroll` now throws `AtKeysUnusableException`, as `open` does, for
+  keys it cannot read or that record another Atsign, and refuses a keyfile it
+  cannot create, before anything is sent; a request it sent but could not
+  file throws `AtEnrollmentException` naming it (`references/15`).
 - `AtRpc` for askers that each hold a namespace one label beneath the
   service's, such as device enrollments: `serveAskersBeneath`,
   `answererNameSpace` and `AtRpcReq.arrivedUnder`, both halves on one
@@ -25,6 +29,8 @@
   keys it cannot read or that record another Atsign (`references/15`).
 - `PkamDialog` waits on a pending request in a store it can write and offers
   Cancel, and says what it shows for keys it cannot use (`references/05`).
+- `ApkamActivationDialog` shows why it cannot use its keys when it opens,
+  and keeps the passcode form (`references/05`).
 - The package map says the browser platform package, `at_client_web`, is
   still being built and is not published (`references/06`).
 - An `AtCollection` item id is folded to lower case, and one holding `.`, `:`,

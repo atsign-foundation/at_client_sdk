@@ -155,11 +155,14 @@ final answer = await client.call({'device': 'pump'});
 - **The answering half** (`serveAskersBeneath: true`) takes a request only
   when exactly one label lies between `__rpcs` and its role namespace, as in
   `request.17.auth_check.__rpcs.pump.dev.x.atsc`, and its id is at most 16
-  digits and at most 2^53 - 1. It refuses any other request with a warning,
-  and also one from a sender that is not an Atsign, one whose answer key,
-  or with `enableRequestMutex` whose lock key, would be over 248 characters,
-  and one whose answer key would fail the key validation `notify` applies,
-  as a label holding a space, a colon or a `$` does.
+  digits and at most 2^53 - 1. A request under the role namespace itself,
+  or with an id longer than 16 digits, never reaches it, so it draws no
+  warning: an asker built at the role namespace gets no answer from it. It
+  refuses any other request with a warning, such as one with two labels
+  there, and also one from a sender that is not an Atsign, one whose answer
+  key, or with `enableRequestMutex` whose lock key, would be over 248
+  characters, and one whose answer key would fail the key validation
+  `notify` applies, as a label holding a space, a colon or a `$` does.
 - It answers under the namespace the request arrived under. A legacy
   request is answered with the legacy crypto provider and no pin; any
   other with the crypto provider it arrived under, pinned there with
