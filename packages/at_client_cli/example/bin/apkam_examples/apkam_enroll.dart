@@ -42,10 +42,20 @@ Future<void> main(List<String> args) async {
       '${keys.describeSource(atSign)}');
   pending.progress.listen((event) => print('${event.group}: ${event.msg}'));
 
-  final client = await pending.client(preference,
-      storage:
-          CliKeys.storageFor(atSign, program: 'buzz', id: pending.enrollmentId),
-      retryInterval: Duration(seconds: 10));
+  final AtClient client;
+  try {
+    client = await pending.client(preference,
+        storage: CliKeys.storageFor(atSign,
+            program: 'buzz', id: pending.enrollmentId),
+        retryInterval: Duration(seconds: 10));
+  } on AtEnrollmentDeniedException catch (e) {
+    print('denied: ${e.message}');
+    return;
+  } on AtEnrollmentExpiredException catch (e) {
+    print('expired before anyone decided; enroll again with a fresh '
+        'passcode. ${e.message}');
+    return;
+  }
   print('approved: this device runs as enrollment ${client.enrollmentId}');
   await client.stop();
 }

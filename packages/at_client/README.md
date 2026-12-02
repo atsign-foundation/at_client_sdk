@@ -162,6 +162,7 @@ final client = await Atsign('@alice').open(
     lookUps: lookUps,
     secondaryAddressFinder: atDirectory);
 client.connection.current;                  // online | offline | refused
+client.connection.current.cause;            // why it is not online
 client.connection.changes.listen((state) => print(state));
 await client.connection.awaitOnline();      // wait, with a budget
 
@@ -240,6 +241,34 @@ never in the clear. A backend of your own
 needs types at_client doesn't export, so raise a
 [feature request](https://github.com/atsign-foundation/at_client_sdk/issues)
 for it.
+
+When a verb cannot go on, it says why:
+
+- **Keys it cannot use.** `open` reads `keys` first, and keys it cannot use
+  throw `AtKeysUnusableException` before anything is written or any
+  connection is opened. Its `cause` says why: `absent`, `unreadable`,
+  `noAuthenticationKeypair`, `anotherAtsign`, `pendingEnrollment` (thrown as
+  `AtEnrollmentPendingException`, which `resumeEnrollment` picks up) or
+  `noCredential` (thrown as `AtNoCredentialException`, as a denial, a cancel
+  or an expiry leaves the keys).
+- **An enrollment that ends.** `pending.client` waits for the manager's
+  decision with no time limit. A denial or the request's expiry removes the
+  request from `keys` and throws `AtEnrollmentDeniedException` or
+  `AtEnrollmentExpiredException`. If another wait removed the pending keys
+  first, the approval files nothing and this one throws
+  `AtEnrollmentCancelledException`. `resumeEnrollment` returns the one
+  request a keys store holds, whatever app and device it was filed under, or
+  null.
+- **A connection it cannot make.** `connection.current.cause` says why a
+  client is not online: offline because the atServer is `unreachable` or
+  the atDirectory has `noAtServer` for the atSign, or refused as `revoked`,
+  `unauthenticated`, `invalidEnrollment`, `enrollmentNotApproved` or
+  `enrollmentDenied`. `awaitOnline` returns at once on a refusal or on
+  `noAtServer`, since waiting changes neither, and `attempt` tries once
+  more.
+- **A request from elsewhere.** `enrollments.requests` reports only a
+  request notification its own atSign sent; any other is dropped with a
+  warning.
 
 `Atsign.authenticatesAs(keys: ..., rootDomain: ..., lookUps: ...,
 secondaryAddressFinder: ..., particulars: ...)` answers which enrollment a
