@@ -54,6 +54,25 @@ is the main entry point once authentication is complete.
 - `put(AtKey, value)` / `get(AtKey)` / `delete(AtKey)` — low level CRUD against
   the keystore. You should almost never need to do this if you are using 
   AtCollections.
+- `getMeta(AtKey, {getRequestOptions})` — a record's metadata without its
+  value. Nothing is decrypted, so a record this client cannot open still
+  answers; a record held but not visible now (not yet available, or expired
+  and not yet removed) answers null.
+- Where a call goes: a get, getMeta, put, putMeta, delete or key scan whose
+  request options leave `useRemoteAtServer` unset follows
+  `AtClientPreference.remoteLocalPref`, local storage (`localOnly`, the
+  default) or the atServer (`remoteOnly`). Set, `useRemoteAtServer` is
+  enforced, except that a `local:` key stays on the device and an uncached
+  key another Atsign owns is looked up on the atServer. Unset reads as
+  false, so copying it into another options object sets the copy.
+- `AtRpc` and `AtRpcClient` — requests and answers over notifications
+  ([`lib/src/rpc/at_rpc.dart`](lib/src/rpc/at_rpc.dart)). A service can
+  answer askers that each hold only a namespace one label beneath its own,
+  such as devices holding `pump.dev.x.atsc` asking a service at
+  `dev.x.atsc`: build the answering half with `serveAskersBeneath: true`,
+  read each asker's namespace from `AtRpcReq.arrivedUnder`, and build each
+  asker with `answererNameSpace`. The service and its devices can be
+  enrollments of one Atsign.
 - `tryAcquireServerMutex(key, ttl:)` — a short-lived lock that every client of
   the atSign shares, held on the atServer for at most 15 minutes; `AtRpc`'s
   `enableRequestMutex` uses it
@@ -493,6 +512,13 @@ For Flutter, the canonical reference app is
 through the mobile / desktop widget stack the way a shipping app
 would use it.
 
+**Item ids.** An id you supply is folded to lower case. A new item's id,
+whether from `create` or from `upsert` of an id not yet held, must then be 1
+to 64 characters of a-z, 0-9, `-` and `_`, starting with a letter or digit.
+No id may be empty, start with `_`, or hold `.`, `:`, `@`, whitespace or a
+control character. A refused id throws `ArgumentError` before anything is
+written, and an id you leave out of `create` is a random 8-character one.
+
 **Key-length note.** An atServer key is at most 248 characters, and the
 cached copy a recipient's atServer keeps at most 255. An Atsign is at most
 56 characters including its `@`. The longest shape an item's key takes is
@@ -761,6 +787,13 @@ What each posture switches on:
   namespace-key provider, `symmetricAesGcmCryptoProviderId`, wherever the
   client's config registers it, as `pqReady` and above do, and is refused,
   naming the posture or the config, where it does not.
+- **Sharing from a narrower grant.** At `pqActive`, a client that seeds
+  namespace keys but may not write at the level of its recipient's key,
+  such as one holding `pump.dev.x.atsc:rw` sharing with a service keyed at
+  `dev.x.atsc`, files the content key at its own level instead. A share no
+  grant lets it file throws `ContentKeyFilingRefusedException`, which no
+  legacy fallback takes. Upgrade readers first: a recipient on 4.1.0-rc.1 or
+  earlier cannot open such a value.
 - **A write right after opening.** A client's start-up publishes its
   namespace keys after `open` returns. A write to the client's own atSign
   that finds no key while start-up is still to publish one for its
