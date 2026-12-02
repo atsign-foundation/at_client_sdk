@@ -836,10 +836,12 @@ final preference = AtClientPreference(
   X-Wing adds an X-Wing key back to a namespace key at its next start.
 
 What a start changes needs a client with a key package of its own that may
-write in the namespace: see **Who mints a namespace key** above. A start
-while another client's lock on that namespace key is held, for two minutes
-or more after it minted or changed the key, adds nothing there, and the next
-start does. [`example/bin/ml_kem_1024.dart`](example/bin/ml_kem_1024.dart)
+write in the namespace (see **Who mints a namespace key** above), and that
+runs until its start-up is done: start-up goes on after `open` returns, and
+a process that exits first leaves the rest to its next start. A start while
+another client's lock on that namespace key is held, for two minutes or more
+after it minted or changed the key, adds nothing there, and the next start
+does. [`example/bin/ml_kem_1024.dart`](example/bin/ml_kem_1024.dart)
 starts a client either way and prints the keys its Atsign advertises.
 
 ## Known traps in sync

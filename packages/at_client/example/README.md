@@ -182,16 +182,17 @@ Starts a client that offers ML-KEM-1024 beside the X-Wing default, or with
 `--ml-kem-only` instead of it, and prints the keys its Atsign advertises for
 `examples.demos`. The at_client README's
 [ML-KEM-1024 beside or instead of X-Wing](../README.md#ml-kem-1024-beside-or-instead-of-x-wing)
-section says what each choice does.
+section says what each choice does. The program exits once it has its
+answer, so a change start-up makes to the client's key package after that
+can wait for its next start.
 ```bash
 dart run bin/ml_kem_1024.dart -a @alice
 dart run bin/ml_kem_1024.dart -a @alice --ml-kem-only
 ```
 The examples that take `--role` share `examples.demos` and run at the
-X-Wing default. Run one of them with the same keys file afterwards
-and its client's key package retires ML-KEM-1024 again; after
-`--ml-kem-only`, it also adds an X-Wing key back to the `examples.demos`
-namespace key.
+X-Wing default. Run one of them with the same keys file afterwards and its
+client's key package retires ML-KEM-1024 again; where `--ml-kem-only` minted
+the `examples.demos` namespace key, it also adds an X-Wing key back to it.
 
 ## Key concepts
 
