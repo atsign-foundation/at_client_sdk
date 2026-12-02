@@ -198,6 +198,11 @@ A seed taken from other key material, such as a passkey PRF output, must first
 go through a KDF (HKDF, say) with a label of its own, so the same bytes never
 seed another key.
 
+To enrol such a key pair as an Atsign's APKAM key, pass `base64Encode` of its
+`publicKey` and of its `secretKey` as the `apkamKeyPair` of at_auth's
+`activateAtSign` or `AtEnrollmentRequest`, with `signingAlgo` set to
+`SigningAlgoType.mldsa65`.
+
 ### AtPqc (auto-resolved PQ backends)
 
 `AtPqc` is the recommended entry point for PQ crypto — it auto-resolves the
@@ -245,6 +250,8 @@ final hash = SHA512HashingAlgo().hash('some-data'.codeUnits);
 ML-DSA-65, ML-KEM-768, and X25519 each have an OpenSSL FFI backend (`MlDsa65FfiAlgo`, `MlKem768FfiAlgo`, `X25519FfiAlgo`) that requires `libcrypto` to be installed. The pure-Dart backends (`*PureDartAlgo`) work on all platforms without native dependencies.
 
 X-Wing (`XWingFfiAlgo`) composes the FFI backends for maximum performance when `libcrypto` is available.
+
+ML-KEM-768 and X-Wing use OpenSSL only from 3.5.1 on. On an older `libcrypto`, 3.5.0 included, `libCryptoSupportsMlKem768` returns false, `MlKem768FfiAlgo.fromLib` and `XWingFfiAlgo.fromLib` throw `UnsupportedError`, and `AtPqc.xWing` uses `XWingPureDartAlgo` instead.
 
 AES-256-GCM also has an OpenSSL FFI backend (`AesGcm256FfiAlgo`) alongside its pure-Dart counterpart (`AesGcm256EncryptionAlgo`); the two are fully interoperable. `AtPqc.aesGcm256(key)` auto-selects FFI or pure-Dart when AAD is not needed. If you need AAD (e.g. for PQ-HPKE), construct `AesGcm256FfiAlgo.fromLib(lib, key)` or `AesGcm256EncryptionAlgo(key)` directly — both expose `encrypt`/`decrypt` with `{List<int> aad}`.
 
