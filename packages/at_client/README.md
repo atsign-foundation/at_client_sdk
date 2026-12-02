@@ -478,6 +478,37 @@ Plenty of room in practice: with 1-char collection / sub-collection names
 and a 15-char application namespace, the ceiling is **11 levels (root + 10
 nested sub-collections)**.
 
+## Notifications: where replay starts
+
+When a client's notification service connects, it asks its atServer for the
+notifications sent since a start point. `AtClientPreference.notificationReplay`
+chooses that point. The service reads it once, so set it before the client's
+notification service first connects.
+
+```dart
+final preference = AtClientPreference()
+  ..namespace = 'telemetry'
+  ..notificationReplay = const NotificationReplay.connect();
+```
+
+| Policy                                   | Replays from                                                                                           | Suits                                                     |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `NotificationReplay.resume()` (default)  | the last notification this client's storage holds, or the service's creation when it holds none       | messages a client must not miss while it is stopped       |
+| `NotificationReplay.connect()`           | the service's creation, so nothing sent before it                                                      | live data, where a missed sample is better dropped        |
+| `NotificationReplay.window([within])`    | the later of the last notification the storage holds and `within` before now (an hour by default)     | as resume, but with at most `within` of backlog           |
+| `NotificationReplay.full()`              | everything the atServer still holds, on every start                                                    | rebuilding state from the whole retained backlog          |
+
+Under every policy, notifications that arrive after the service was created
+are delivered once. `resume` and `window` carry their start across a restart
+only when the client's storage does: on in-memory storage, `resume` behaves
+as `connect`. Notifications are not a history, so keep history in records.
+`fetchOfflineNotifications` is deprecated in favour of this setting.
+
+The CLI examples take `--replay`, and the notifications example shows the
+difference ([`example/README.md`](example/README.md#notifications)). The
+dockerstats subscriber and the Flutter dockerstats dashboard run `connect`,
+since they show live samples.
+
 ## Verifying a signed envelope offline
 
 `verifySignedEnvelope`, which is experimental, checks an application

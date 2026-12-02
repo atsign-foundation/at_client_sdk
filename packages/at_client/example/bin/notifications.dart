@@ -13,6 +13,11 @@ const String subNamespace = 'fire.and.forget';
 /// pub-sub systems)
 ///
 /// Receiver will listen for notifications on that topic
+///
+/// `--replay` chooses what a receiver delivers from before it started. Run the
+/// receiver once and stop it, run the sender, then start the receiver again:
+/// under `--replay resume`, the default, it delivers what was sent while it
+/// was stopped, and under `--replay connect` it does not.
 void main(List<String> args) async {
   stdout.writeln('Messaging');
   ExampleContext c = await getExampleContext(args);

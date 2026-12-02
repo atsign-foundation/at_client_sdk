@@ -54,7 +54,15 @@ void main(List<String> args) async {
   final jsonMode = parsed['json'] as bool;
 
   stdout.writeln('Connecting...');
-  final cliBase = await CLIBase.fromCommandLineArgs(args, parser: ap);
+  // Live samples only: a restarted subscriber starts from the next sample
+  // rather than replaying the ones it missed.
+  final cliBase = await CLIBase.fromCommandLineArgs(
+    args,
+    parser: ap,
+    preference:
+        AtClientPreference()
+          ..notificationReplay = const NotificationReplay.connect(),
+  );
   final atClient = cliBase.atClient;
   stdout.writeln('Connected as ${atClient.atSign}');
 

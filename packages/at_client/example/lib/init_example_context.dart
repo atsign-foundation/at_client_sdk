@@ -10,6 +10,14 @@ const Duration exampleDefaultExpiration = Duration(minutes: 1);
 /// [applicationNamespace].
 const Duration peerKeyWait = Duration(minutes: 5);
 
+/// The notification replay policy each `--replay` value names.
+const Map<String, NotificationReplay> replayPolicies = {
+  'resume': NotificationReplay.resume(),
+  'connect': NotificationReplay.connect(),
+  'window': NotificationReplay.window(),
+  'full': NotificationReplay.full(),
+};
+
 enum ExampleRole { sender, receiver }
 
 typedef ExampleContext =
@@ -39,6 +47,16 @@ Future<ExampleContext> getExampleContext(List<String> args) async {
           abbr: 'R',
           mandatory: true,
           help: 'Role (sender / receiver)',
+        )
+        ..addOption(
+          'replay',
+          help:
+              'Where notification replay starts: resume (from the last '
+              'notification this client received), connect (nothing sent '
+              'before it started), window (as resume, but at most an hour '
+              'back) or full (everything the atServer still holds)',
+          allowed: replayPolicies.keys,
+          defaultsTo: 'resume',
         );
 
   try {
@@ -65,7 +83,8 @@ Future<ExampleContext> getExampleContext(List<String> args) async {
         (await CLIBase.fromCommandLineArgs(
           args,
           parser: ap,
-          preference: AtClientPreference(posture: PqPosture.pqActive),
+          preference: AtClientPreference(posture: PqPosture.pqActive)
+            ..notificationReplay = replayPolicies[ar['replay']]!,
         )).atClient;
     if (role == ExampleRole.sender) {
       await _untilPublished(atClient, otherAtSigns!);

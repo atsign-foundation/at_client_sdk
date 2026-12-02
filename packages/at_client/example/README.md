@@ -21,6 +21,11 @@ dart run bin/collections_primitives.dart --help
 
 `--role` and `--other-at-signs` can be abbreviated as `-R` and `-O`.
 
+`--replay` chooses where a client's notification replay starts: `resume`
+(the default), `connect`, `window` or `full`. The at_client README's
+[Notifications: where replay starts](../README.md#notifications-where-replay-starts)
+section says what each does.
+
 The collections, notifications and RPC examples run at `PqPosture.pqActive`,
 as a new app should, so both sides of an example must run it to read what
 the other shares. The at_client
@@ -152,9 +157,11 @@ dart run bin/dockerstats_publish.dart \
 # Subscriber — prints one line per arriving sample:
 dart run bin/dockerstats_subscribe.dart -a @bob
 ```
-`-P` is the polling interval. Notifications expire after 5 minutes
-(`ttln`) so receivers that reconnect after a longer outage just
-resume from the next live sample rather than replaying stale ones.
+`-P` is the polling interval. The subscriber runs with
+`NotificationReplay.connect()`, as the Flutter dashboard does, so a
+restarted subscriber starts from the next live sample rather than
+replaying the ones it missed. Notifications also expire after 5 minutes
+(`ttln`).
 
 The subscriber is the CLI counterpart to the Flutter dashboard —
 prints one line per arriving sample, useful for verifying
@@ -169,6 +176,10 @@ Fire-and-forget messaging via `NotificationService`.
 dart run bin/notifications.dart -R sender   -O @receiver
 dart run bin/notifications.dart -R receiver -O @sender
 ```
+To see what `--replay` changes, run the receiver once and stop it, run the
+sender, then start the receiver again. With `--replay resume`, the default,
+it delivers what was sent while it was stopped; with `--replay connect`, it
+does not.
 
 ### RPCs
 RPC-style method invocation between atSigns.
