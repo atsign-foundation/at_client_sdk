@@ -899,14 +899,16 @@ finds none is refused with an `AtEncryptionException` naming both sides.
 
 An app moves to another algorithm in two releases, each rolled out to every
 client of the app, like the posture above. Rollout 1 mints keys under both
-and goes on sealing to the old one: it adds the new algorithm to
-`keyEstablishmentAlgorithms`, after the old, and leaves
+and keeps preferring the old one: it adds the new algorithm to
+`keyEstablishmentAlgorithms` after the old, since a device enrolled under it
+starts with only the first listed algorithm in its key package, and leaves
 `sealsToKeyAlgorithms` as it was, which for a move from X-Wing to ML-KEM-1024
-is the default, X-Wing first. Rollout 2, once every client runs rollout 1,
+is the default, X-Wing first, so it seals to the new one only where a
+recipient offers nothing else. Rollout 2, once every client runs rollout 1,
 mints and seals to the new one alone:
 
 ```dart after
-// Rollout 1: mint both, and go on sealing to X-Wing.
+// Rollout 1: mint both, and keep preferring X-Wing.
 final rolloutOne = AtClientPreference(
     posture: PqPosture.pqActive,
     keyEstablishmentAlgorithms: [
@@ -930,8 +932,10 @@ other way round means talking to people who have not learnt it yet.
 
 Between X-Wing and ML-KEM-1024 no reader needs the order: every at_client
 from 4.0.0 at `pqReady` or `pqActive` registers conveyance providers for
-both, whatever it mints itself, unless the app names its own `CryptoConfig`.
-The senders need it. A namespace key is rotated once it is a year old, by
+both, whatever it mints itself, unless the app names its own `CryptoConfig`,
+and the client that mints or adds a namespace key's entry for an algorithm
+conveys its private to the Atsign's other enrollments. The senders need it.
+A namespace key is rotated once it is a year old, by
 default, or after an enrollment granted its namespace is revoked. The new
 one is minted only under the algorithms of the client that rotated it, and
 the Atsign's other clients each add what they mint and it lacks at their
