@@ -159,6 +159,51 @@ void main() {
     verifyNever(() => local.peekSyncQueue(limit: any(named: 'limit')));
   });
 
+  test(
+      'a run parked on the network when its service is stopped and replaced '
+      'does no work on resume, and the replacement reads the atServer afresh',
+      () async {
+    final park = Completer<String>();
+    when(() => remote.executeVerb(any())).thenAnswer((_) => park.future);
+    service.sync();
+    await Future.delayed(Duration.zero);
+    verify(() => remote.executeVerb(any())).called(1);
+    await service.stop();
+
+    final order = <String>[];
+    final freshRemote = MockRemoteSecondary();
+    when(() => freshRemote.executeVerb(any())).thenAnswer((invocation) async {
+      order.add(invocation.positionalArguments.first is StatsVerbBuilder
+          ? 'fresh read'
+          : 'fresh verb');
+      return 'data:[{"value":"7"}]';
+    });
+    when(() => local.peekSyncQueue(limit: any(named: 'limit')))
+        .thenAnswer((_) async {
+      order.add('push queue read');
+      return <String>[];
+    });
+    final fresh = await SyncServiceImpl.create(atClient,
+        remoteSecondary: freshRemote, warmStartSync: false) as SyncServiceImpl;
+    addTearDown(fresh.stop);
+    clearInteractions(atClient);
+    clearInteractions(local);
+
+    park.complete('data:[{"value":"7"}]');
+    await Future.delayed(const Duration(milliseconds: 20));
+    expect(order, isEmpty,
+        reason: 'the stopped service\'s run touches nothing once it resumes');
+    verifyNever(() => atClient.get(any()));
+    verifyNever(() => local.syncQueueSize);
+    verifyNoMoreInteractions(remote);
+
+    fresh.sync();
+    await Future.delayed(const Duration(milliseconds: 50));
+    expect(order, isNotEmpty, reason: 'the replacement runs a round');
+    expect(order.first, 'fresh read',
+        reason: 'the replacement reads the atServer before the push queue');
+  });
+
   test('control: without stop(), the same parked run resumes and does work',
       () async {
     final park = Completer<String>();
