@@ -15,12 +15,16 @@ const String subNamespace = 'fire.and.forget';
 /// Receiver will listen for notifications on that topic
 ///
 /// `--replay` chooses what a receiver delivers from before it started. Run the
-/// receiver once and stop it, run the sender, then start the receiver again:
+/// receiver once with the default and stop it, run the sender, then start the
+/// receiver again within 15 minutes, the default expiry of a notification:
 /// under `--replay resume`, the default, it delivers what was sent while it
 /// was stopped, and under `--replay connect` it does not.
+///
+/// The receiver subscribes before it starts listening, since a notification
+/// goes only to the subscriptions there when it arrives.
 void main(List<String> args) async {
   stdout.writeln('Messaging');
-  ExampleContext c = await getExampleContext(args);
+  ExampleContext c = await getExampleContext(args, startsListeningItself: true);
   switch (c.role) {
     case ExampleRole.sender:
       await sender(c.atClient, c.otherAtSigns);
@@ -76,5 +80,6 @@ Future<void> receiver(AtClient atClient, Set<Atsign>? otherAtSigns) async {
       .listen((n) {
         stdout.writeln('-> Received ${n.value} from ${n.from} : ${n.key}');
       });
+  atClient.notificationService.startListening();
   await done.future;
 }

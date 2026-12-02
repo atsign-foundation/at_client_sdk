@@ -493,21 +493,30 @@ final preference = AtClientPreference()
 
 | Policy                                   | Replays from                                                                                           | Suits                                                     |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
-| `NotificationReplay.resume()` (default)  | the last notification this client's storage holds, or the service's creation when it holds none       | messages a client must not miss while it is stopped       |
-| `NotificationReplay.connect()`           | the service's creation, so nothing sent before it                                                      | live data, where a missed sample is better dropped        |
-| `NotificationReplay.window([within])`    | the later of the last notification the storage holds and `within` before now (an hour by default)     | as resume, but with at most `within` of backlog           |
+| `NotificationReplay.resume()` (default)  | the last notification this client's storage holds, or the service's creation when it holds none       | messages sent while the client was stopped                |
+| `NotificationReplay.connect()`           | the service's creation, so nothing sent before it                                                      | live data, where a sample missed across a restart is better dropped |
+| `NotificationReplay.window([within])`    | the later of the last notification the storage holds and `within` before now (an hour by default)     | a backlog of at most `within`, even on a first run        |
 | `NotificationReplay.full()`              | everything the atServer still holds, on every start                                                    | rebuilding state from the whole retained backlog          |
 
-Under every policy, notifications that arrive after the service was created
-are delivered once. `resume` and `window` carry their start across a restart
-only when the client's storage does: on in-memory storage, `resume` behaves
-as `connect`. Notifications are not a history, so keep history in records.
-`fetchOfflineNotifications` is deprecated in favour of this setting.
+No policy replays a notification the atServer no longer holds: each expires,
+15 minutes after it was sent unless the sender chooses otherwise
+(`NotificationService.send`'s `expiration`). `resume` and `window` carry
+their start across a restart only when the client's storage does: on
+in-memory storage, `resume` behaves as `connect`, and `window` replays the
+same window on every start. Notifications are not a history, so keep history
+in records. `fetchOfflineNotifications` is deprecated in favour of this
+setting; setting it to false selects `connect`.
 
-The CLI examples take `--replay`, and the notifications example shows the
-difference ([`example/README.md`](example/README.md#notifications)). The
-dockerstats subscriber and the Flutter dockerstats dashboard run `connect`,
-since they show live samples.
+A notification goes only to the subscriptions there when it arrives, and the
+start moves past it either way. So a client that must see what is replayed
+subscribes before the listener starts: set `monitorAutoStart` to false,
+subscribe, then call `notificationService.startListening()`.
+
+The examples that take `--role` also take `--replay`, and the notifications
+example shows the difference
+([`example/README.md`](example/README.md#notifications)). The dockerstats
+subscriber and the Flutter dockerstats dashboard run `connect`, since they
+show live samples.
 
 ## Verifying a signed envelope offline
 

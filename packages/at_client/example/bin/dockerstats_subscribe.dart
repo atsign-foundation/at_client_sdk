@@ -54,8 +54,6 @@ void main(List<String> args) async {
   final jsonMode = parsed['json'] as bool;
 
   stdout.writeln('Connecting...');
-  // Live samples only: a restarted subscriber starts from the next sample
-  // rather than replaying the ones it missed.
   final cliBase = await CLIBase.fromCommandLineArgs(
     args,
     parser: ap,
@@ -233,7 +231,8 @@ ArgParser _buildParser() {
       help:
           'Closed-loop verification: exit with status 0 once this many '
           'samples have been received, or status 1 on --expect-timeout. '
-          'Pair with the publisher\'s --cycles flag.',
+          'Pair with the publisher\'s --cycles flag, and start this first: '
+          'it replays nothing published before it started.',
     )
     ..addOption(
       'expect-timeout',

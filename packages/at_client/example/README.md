@@ -21,10 +21,13 @@ dart run bin/collections_primitives.dart --help
 
 `--role` and `--other-at-signs` can be abbreviated as `-R` and `-O`.
 
-`--replay` chooses where a client's notification replay starts: `resume`
-(the default), `connect`, `window` or `full`. The at_client README's
+The examples that take `--role` also take `--replay`, which chooses where a
+client's notification replay starts: `resume` (the default), `connect`,
+`window` or `full`. The at_client README's
 [Notifications: where replay starts](../README.md#notifications-where-replay-starts)
-section says what each does.
+section says what each does. These examples share one local store for an
+atSign, so `resume` and `window` start from the last notification any of
+them received for it.
 
 The collections, notifications and RPC examples run at `PqPosture.pqActive`,
 as a new app should, so both sides of an example must run it to read what
@@ -160,8 +163,10 @@ dart run bin/dockerstats_subscribe.dart -a @bob
 `-P` is the polling interval. The subscriber runs with
 `NotificationReplay.connect()`, as the Flutter dashboard does, so a
 restarted subscriber starts from the next live sample rather than
-replaying the ones it missed. Notifications also expire after 5 minutes
-(`ttln`).
+replaying the ones it missed; start it before a publisher whose samples
+it counts with `--expect`. A subscriber that stays running and reconnects
+still receives the samples it missed, as long as they are within their
+5-minute expiry (`ttln`).
 
 The subscriber is the CLI counterpart to the Flutter dashboard —
 prints one line per arriving sample, useful for verifying
@@ -176,10 +181,12 @@ Fire-and-forget messaging via `NotificationService`.
 dart run bin/notifications.dart -R sender   -O @receiver
 dart run bin/notifications.dart -R receiver -O @sender
 ```
-To see what `--replay` changes, run the receiver once and stop it, run the
-sender, then start the receiver again. With `--replay resume`, the default,
+To see what `--replay` changes, run the receiver once with the default and
+stop it, run the sender, then start the receiver again within 15 minutes,
+the default expiry of a notification. With `--replay resume`, the default,
 it delivers what was sent while it was stopped; with `--replay connect`, it
-does not.
+does not. Run no other of these examples as the receiver's atSign in
+between: they share its store, so one would take the backlog instead.
 
 ### RPCs
 RPC-style method invocation between atSigns.

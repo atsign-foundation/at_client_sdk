@@ -31,7 +31,14 @@ typedef ExampleContext =
 /// To help with running examples, parse the command line args and determine
 /// - whether we are acting as [ExampleRole.sender] or [ExampleRole.receiver]
 /// - what the "other" atSigns are, if specified
-Future<ExampleContext> getExampleContext(List<String> args) async {
+///
+/// With [startsListeningItself], the client's notification listener waits for
+/// the example's own `notificationService.startListening()`, so a receiver can
+/// subscribe before anything is replayed to it.
+Future<ExampleContext> getExampleContext(
+  List<String> args, {
+  bool startsListeningItself = false,
+}) async {
   stdout.writeln('');
   final ap =
       CLIBase.createArgsParser(namespace: applicationNamespace)
@@ -52,9 +59,11 @@ Future<ExampleContext> getExampleContext(List<String> args) async {
           'replay',
           help:
               'Where notification replay starts: resume (from the last '
-              'notification this client received), connect (nothing sent '
-              'before it started), window (as resume, but at most an hour '
-              'back) or full (everything the atServer still holds)',
+              'notification these examples received for this atSign, or from '
+              'the start of a first run), connect (nothing sent before it '
+              'started), window (from that last notification or an hour back, '
+              'whichever is later) or full (everything the atServer still '
+              'holds)',
           allowed: replayPolicies.keys,
           defaultsTo: 'resume',
         );
@@ -83,8 +92,10 @@ Future<ExampleContext> getExampleContext(List<String> args) async {
         (await CLIBase.fromCommandLineArgs(
           args,
           parser: ap,
-          preference: AtClientPreference(posture: PqPosture.pqActive)
-            ..notificationReplay = replayPolicies[ar['replay']]!,
+          preference:
+              AtClientPreference(posture: PqPosture.pqActive)
+                ..notificationReplay = replayPolicies[ar['replay']]!
+                ..monitorAutoStart = !startsListeningItself,
         )).atClient;
     if (role == ExampleRole.sender) {
       await _untilPublished(atClient, otherAtSigns!);
