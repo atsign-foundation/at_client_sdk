@@ -470,8 +470,9 @@ class AtClientPreference {
   /// [sealsToKeyAlgorithms] is which of a recipient's this client will use.
   ///
   /// ⚠️ The first entry is the one anything minting a single key takes, so
-  /// reordering changes what this atSign mints at its next start; dropping an
-  /// entry retires that key rather than deleting it.
+  /// reordering changes what this atSign mints at its next start. Dropping an
+  /// entry retires that key in the enrollment's key package, while a namespace
+  /// key goes on offering it until the namespace key rotates.
   final List<String> keyEstablishmentAlgorithms;
 }
 
