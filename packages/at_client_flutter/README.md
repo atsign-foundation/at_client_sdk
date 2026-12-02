@@ -28,6 +28,7 @@ implementations today.
 | Authenticate via `.atKeys` file  | `AtKeysFileDialog.show(...)` then `PkamDialog.show(...)` → `AtClient`                                  |
 | Authenticate via device keychain | `PkamDialog.show(..., keys: KeychainAtKeysIo())` → `AtClient`                                          |
 | Enroll a new device via APKAM    | `ApkamActivationDialog.show(...)` → `AtClient` (request side) / `EnrollmentRequestList` (approve side) |
+| Wait on a pending enrollment     | `PkamDialog.show(...)` on keys holding only an enrollment awaiting approval, in a store it can write, waits for the approval and offers Cancel. A confirmed Cancel removes the pending keys from the store (`PendingEnrollment.cancel`) but leaves the request on the atServer for the Atsign's manager to deny; closing the dialog instead keeps the request, which the next `PkamDialog` resumes |
 | Manage enrollments               | `client.enrollments` — list, approve, deny, revoke, passcodes (from `at_client`)                       |
 | Keychain read / write / delete   | `KeychainStorage` ([`lib/src/keychain/keychain_storage.dart`](lib/src/keychain/keychain_storage.dart)) |
 | Flutter helpers on core types    | `import 'package:at_client_flutter/extensions.dart';`                                                  |
