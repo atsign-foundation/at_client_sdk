@@ -321,8 +321,7 @@ void main() {
       return (sync, remote);
     }
 
-    test('leaves a remote it was handed open, and cannot be started again',
-        () async {
+    test('leaves a remote it was handed open, and syncs no more', () async {
       final (sync, remote) = await createMockSync();
       final caughtUp = expectLater(
           sync.waitUntilCaughtUp(), throwsA(isA<StoppedException>()),
@@ -333,7 +332,9 @@ void main() {
 
       verifyNever(() => remote.closeConnection());
       await caughtUp;
-      await expectLater(sync.start(), throwsA(isA<StoppedException>()));
+      sync.sync();
+      await Future.delayed(Duration.zero);
+      verifyNever(() => remote.executeVerb(any()));
     });
 
     test('a wait begun after close is told the service stopped', () async {
