@@ -38,6 +38,13 @@ enrollment (`client.enrollments.deny(...)` / `.revoke(...)`) and an approved
 enrollment amending its own record (`EnrollmentUpdater`, from
 `package:at_client/at_client_mixins.dart`).
 
+Every `from:` at_auth sends carries a clientConfig that names the program and
+the SDK to the atServer: `activateAtSign(clientConfig:)` sets it for the
+activation and `AtEnrollment.create(clientConfig:)` for `waitForApproval`.
+Build it with `clientConfigFor(appName: ..., appVersion: ...)`, which fills a
+value left empty with at_auth's own (the program file's name, `unknown`,
+at_auth's SDK name and version) and cuts each value to 64 UTF-16 code units.
+
 See [`example/onboard.dart`](example/onboard.dart) and
 [`example/enrollment_request.dart`](example/enrollment_request.dart) for
 end-to-end usage.
@@ -67,6 +74,46 @@ Programmatic registration is available via `RegistrarService` (see
 At this point the atSign exists on the root directory but its atServer
 has no authenticated user and no encryption keys. The CRAM key is the
 one-time bootstrap credential.
+
+#### Registration with a super API key
+
+A backend or admin tool that holds the registrar's super API key registers an
+Atsign with `RegistrarAdminService.registerAtsign`; never build the service
+into a client app, where the key can be extracted. The `RegisteredAtsign` it
+returns holds the `cramKey` to activate with, for its `registeredAtsign`,
+which can differ from its `requestedAtsign`.
+
+```dart
+import 'package:at_auth/at_registrar.dart';
+import 'package:at_commons/at_commons.dart';
+
+final admin = RegistrarAdminService(
+    registrarUrl: registrarUrl, superApiKey: superApiKey);
+final requested = '@alice'.toAtsign();
+try {
+  final registered = await admin.registerAtsign(atsign: requested);
+  await activate(registered.registeredAtsign, registered.cramKey);
+} on RegistrarException catch (e) {
+  if (e.reason != RegistrarFailure.authentication &&
+      e.reason != RegistrarFailure.registrarError) {
+    await reconcile(requested); // it may be registered all the same
+  }
+  rethrow;
+}
+```
+
+`registerAtsign` is not idempotent. A failure for any `reason` other than
+`authentication` or `registrarError` may have come after the registrar
+committed the registration, leaving the Atsign registered under a CRAM key
+nobody holds, so reconcile before retrying the same Atsign: check whether it
+was registered, or remove it with `generateAtSignDeleteToken` and
+`deleteAtSigns`. A request fails with `RegistrarFailure.timeout` when sending
+it and reading the response take longer than the constructor's
+`requestTimeout` (30 seconds by default), and with
+`RegistrarFailure.responseTooLarge` when the response body is over 64 KiB.
+`RegistrarException` and `RegistrarFailure` come only from
+`package:at_auth/at_registrar.dart`, so catching by type needs that import;
+with `at_auth.dart` alone, catch it as at_commons' `AtException`.
 
 ### Phase 2 — Onboard the atSign (generate the master AtKeys)
 
@@ -129,6 +176,13 @@ knowing before turning it on:
 `activateAtSign`'s `metadataBuilder` attaches metadata to the first
 enrollment's record. It runs on the request that creates that record, whose
 metadata is never rewritten — so it is the only opportunity there will be.
+
+To enrol an APKAM key pair you already hold instead of a minted one, pass it
+as `apkamKeyPair` to `activateAtSign` or `AtEnrollmentRequest` (at_client's
+`Atsign.activate` takes it too); a pair whose private half does not sign for
+its public half under the request's `signingAlgo` is refused with
+`AtSigningException` before anything is sent to the atServer (and a
+`signingAlgo` other than `rsa2048` or `mldsa65` with `ArgumentError`).
 
 ### Phase 3 — Authenticate apps via APKAM (per-app scoped AtKeys)
 
