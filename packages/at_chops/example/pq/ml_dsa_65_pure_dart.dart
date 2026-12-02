@@ -26,4 +26,18 @@ Future<void> main() async {
       signature: signature, publicKey: kp.publicKey);
 
   print('Verified: $ok');
+
+  // Alice can instead derive her key pair from a 32-byte seed and store only
+  // the seed. The seed is the private key: store it as the secret key.
+  final Uint8List seed = algo.newSeed();
+  final fromSeed = await algo.keyPairFromSeed(seed);
+
+  // After a restart, the same seed gives back the same key pair.
+  final again = await algo.keyPairFromSeed(seed);
+  final bool samePair =
+      base64Encode(again.publicKey) == base64Encode(fromSeed.publicKey) &&
+          base64Encode(again.secretKey) == base64Encode(fromSeed.secretKey);
+
+  print('Seed (${seed.length} bytes) gives the same key pair again: '
+      '$samePair');
 }
