@@ -52,9 +52,10 @@ void main() async {
     await atClientManager.atClient.put(remoteKey, 'Things have changed',
         putRequestOptions: PutRequestOptions()..useRemoteAtServer = true);
 
-    // Restart sync and add the listener AFTER the conflict has been
-    // staged. stop() removed all listeners, so pl is added fresh.
-    await (atClientManager.atClient.syncService as SyncServiceImpl).start();
+    // NOTE: a fresh service syncs the staged conflict. The stopped one is
+    // never restarted, so a round it still has in flight cannot act.
+    atClientManager.atClient.syncService =
+        await SyncServiceImpl.create(atClientManager.atClient);
     MySyncProgressListener pl = MySyncProgressListener(true);
     atClientManager.atClient.syncService.addProgressListener(pl);
 
@@ -118,7 +119,10 @@ void main() async {
     // Wait for a few milliseconds to the key to expire
     await Future.delayed(Duration(milliseconds: 10));
 
-    await (atClientManager.atClient.syncService as SyncServiceImpl).start();
+    // NOTE: a fresh service syncs the staged conflict. The stopped one is
+    // never restarted, so a round it still has in flight cannot act.
+    atClientManager.atClient.syncService =
+        await SyncServiceImpl.create(atClientManager.atClient);
     MySyncProgressListener mySyncProgressListener =
         MySyncProgressListener(true);
     atClientManager.atClient.syncService
