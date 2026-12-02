@@ -23,6 +23,8 @@ void main(List<String> args) async {
       )).atClient;
   final signer = AtClientEnvelopeSigner(atClient);
 
+  // NOTE: start-up can have filed a signing key it has not yet published.
+  await signer.publishPublicSigningKey();
   final text = await signer.wrapAndSignAndJsonEncode({
     'reading': 21.5,
     'unit': 'C',
@@ -63,11 +65,13 @@ Future<void> verify(
     return;
   }
   switch (await verifySignedEnvelope(envelope, signer: apsk)) {
-    case EnvelopeVerified(:final kid, :final algorithm):
+    case EnvelopeVerified(issuerConfirmed: true, :final kid, :final algorithm):
       stdout.writeln(
         '    -> Verified with key $kid (${algorithm.name}): '
         '${envelope.payload}',
       );
+    case EnvelopeVerified():
+      stdout.writeln('    -> Refused: it names no Atsign');
     case EnvelopeRefused(:final refusal, :final reason):
       stdout.writeln('    -> Refused, ${refusal.name}: $reason');
   }

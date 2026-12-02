@@ -603,6 +603,7 @@ text with `SignedEnvelope.parse(text, maxLength: ...)`, and fetch the
 final signer = AtClientEnvelopeSigner(atClient);
 
 // Signing, as this client's enrollment:
+await signer.publishPublicSigningKey();
 final text = await signer.wrapAndSignAndJsonEncode({'reading': 21.5});
 
 // Verifying, as an envelope expectedSigner signed:
@@ -611,18 +612,32 @@ final enrollmentId = envelope.signerEnrollmentId;
 if (enrollmentId == null) return; // nothing to check it against
 final apsk = await signer.fetchPublishedApsk(expectedSigner, enrollmentId);
 switch (await verifySignedEnvelope(envelope, signer: apsk)) {
-  case EnvelopeVerified(:final kid):
+  case EnvelopeVerified(issuerConfirmed: true, :final kid):
     print('signed with $kid: ${envelope.payload}');
+  case EnvelopeVerified():
+    print('refused: it names no Atsign');
   case EnvelopeRefused(:final refusal, :final reason):
     print('refused, ${refusal.name}: $reason');
 }
 ```
 
 Fetch the `_apsk` under the Atsign you expect, never under the one the
-envelope names: anyone's envelope verifies against their own `_apsk`. Read
-`payload` only once the envelope verifies. `parse` and `fetchPublishedApsk`
-throw an `AtException` for text they refuse, an enrollment id that names no
-`_apsk`, and a key the atServer has withdrawn.
+envelope names: anyone's envelope verifies against their own `_apsk`. An
+envelope that names no Atsign, as at_client 4.0.0 signed them, verifies
+with `issuerConfirmed` false. That shows only that a key the fetched `_apsk`
+lists signed it, and anyone can list another Atsign's key in their own
+`_apsk`, so the sample refuses it. Read `payload` only once the envelope
+verifies. An envelope carries no time and no audience, so the same text
+verifies again later and for anyone: put what the app needs, such as a
+timestamp, a nonce or the intended reader, in the payload and check it.
+`parse` and `fetchPublishedApsk` throw an `AtException` for text they
+refuse, an enrollment id that names no `_apsk`, and a key the atServer has
+withdrawn.
+
+A client that has just opened can sign with a key its start-up has filed
+but not yet published. Calling `publishPublicSigningKey` first, as the
+sample does, publishes what the client's keys hold, and does nothing when
+that is already there.
 [`example/bin/verify_envelope.dart`](example/bin/verify_envelope.dart) signs
 an envelope, verifies it, and shows the same envelope with its payload
 changed refused as `badSignature`.
