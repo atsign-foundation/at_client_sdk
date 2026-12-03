@@ -389,6 +389,10 @@ class NotificationResult {
   /// lost.
   AtClientException? atClientException;
 
+  /// The exception [atClientException] was made from, as it was thrown; null
+  /// when there is no failure or notify made the failure itself.
+  AtException? thrown;
+
   @override
   String toString() {
     return 'id: $notificationID status: $notificationStatusEnum';

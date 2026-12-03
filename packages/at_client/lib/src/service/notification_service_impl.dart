@@ -1246,6 +1246,11 @@ class NotificationServiceImpl extends NotificationService {
     }
   }
 
+  /// How long [notify] waits for a final status before it throws, and how
+  /// long a poll nobody awaits pauses between asks once that long has passed.
+  @visibleForTesting
+  Duration finalStatusWaitLimit = const Duration(seconds: 60);
+
   /// Queries the status of the notification
   /// Takes the notificationId as input as returns the status of the notification
   ///
