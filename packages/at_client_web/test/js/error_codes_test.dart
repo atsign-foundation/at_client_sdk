@@ -312,7 +312,7 @@ void main() {
         NotifyFailure.offline: ('offline', 'the atServer could not be reached'),
         NotifyFailure.timeout: (
           'timeout',
-          'the atServer did not answer in time'
+          "the notification's outcome was not known in time"
         ),
       };
       expect(expected.keys.toSet(), NotifyFailure.values.toSet());

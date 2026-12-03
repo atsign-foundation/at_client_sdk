@@ -13,7 +13,8 @@ class _FakeNotifications extends Fake implements NotificationService {
   var status = NotificationStatusEnum.delivered;
 
   /// The failure the result carries, wrapped by
-  /// `AtExceptionManager.createException` as the real service wraps it.
+  /// `AtExceptionManager.createException` as the real service wraps it, and
+  /// as it was thrown in the result's `thrown`.
   AtException? exception;
 
   /// When set, `notify` throws it after the send, as the real service's
@@ -51,7 +52,8 @@ class _FakeNotifications extends Fake implements NotificationService {
       ..notificationID = 'n${nextId++}'
       ..notificationStatusEnum = status
       ..atClientException =
-          failure == null ? null : AtExceptionManager.createException(failure);
+          failure == null ? null : AtExceptionManager.createException(failure)
+      ..thrown = failure;
     if (reportsSent) onSentToSecondary?.call(result);
     await hold?.future;
     if (pollFailure case final thrown?) throw thrown;
@@ -388,6 +390,27 @@ void main() {
             throwsA(isA<NotifyFailedException>()
                 .having((e) => e.kind, 'kind', kind)),
             reason: '${cause.runtimeType}');
+      }
+    });
+
+    test(
+        'a send that failed on a timeout, or on a connection failure, is '
+        'reported as that kind', () async {
+      for (final (cause, kind) in [
+        (AtTimeoutException('no response'), NotifyFailure.timeout),
+        (SecondaryConnectException('unable to connect'), NotifyFailure.offline),
+      ]) {
+        service
+          ..reportsSent = false
+          ..status = NotificationStatusEnum.undelivered
+          ..exception = cause;
+
+        await expectLater(
+            session.notify('@bob:k.wavi@alice', 'v'),
+            throwsA(isA<NotifyFailedException>()
+                .having((e) => e.kind, 'kind', kind)),
+            reason: 'a failed send whose thrown is ${cause.runtimeType} is '
+                'reported as ${kind.name}');
       }
     });
 
