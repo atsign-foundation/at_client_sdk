@@ -56,13 +56,10 @@ void main() {
     when(() => client.isStopped).thenReturn(false);
     final failures = <AtClientException>[];
     when(() => notifications.notify(any(),
-            checkForFinalDeliveryStatus:
-                any(named: 'checkForFinalDeliveryStatus'),
-            waitForFinalDeliveryStatus:
-                any(named: 'waitForFinalDeliveryStatus'),
-            onSuccess: any(named: 'onSuccess'),
-            onError: any(named: 'onError')))
-        .thenAnswer((_) async {
+        checkForFinalDeliveryStatus: any(named: 'checkForFinalDeliveryStatus'),
+        waitForFinalDeliveryStatus: any(named: 'waitForFinalDeliveryStatus'),
+        onSuccess: any(named: 'onSuccess'),
+        onError: any(named: 'onError'))).thenAnswer((_) async {
       final made = failure();
       failures.add(made);
       return NotificationResult()..atClientException = made;
@@ -88,11 +85,13 @@ void main() {
     expect(sent, hasLength(1),
         reason: 'a notify the atServer refuses for good is sent once');
     expect(result.atClientException, same(sent.single));
-    expect(logs.at('WARNING').where((m) => m.contains('phone')), [
-      allOf(contains('the atServer refused it'),
-          contains('not sent again'))
-    ], reason: 'one warning says the atServer refused it and it was not sent '
-        'again');
+    expect(
+        logs.at('WARNING').where((m) => m.contains('phone')),
+        [
+          allOf(contains('the atServer refused it'), contains('not sent again'))
+        ],
+        reason: 'one warning says the atServer refused it and it was not sent '
+            'again');
   });
 
   test(b2, () async {
@@ -125,20 +124,18 @@ void main() {
       when(() => finder.findSecondary(any()))
           .thenAnswer((_) async => SecondaryAddress('127.0.0.1', 1));
       final sealing = CipherProvider();
-      when(() => client.getPreferences()).thenAnswer((_) =>
-          AtClientPreference()
-            ..namespace = 'wavi'
-            ..crypto = CryptoConfig(
-                defaultProviderId: sealing.id, providers: [sealing]));
+      when(() => client.getPreferences()).thenAnswer((_) => AtClientPreference()
+        ..namespace = 'wavi'
+        ..crypto =
+            CryptoConfig(defaultProviderId: sealing.id, providers: [sealing]));
       final notifies = <String>[];
-      when(() => client.getRemoteSecondary()).thenReturn(RemoteSecondary(
-          '@alice', loopbackPreference(),
-          atLookUp: ScriptedAtLookUp((command) async {
-            if (!command.startsWith('notify:')) return 'data:ok';
-            notifies.add(command);
-            return '';
-          }),
-          lookUps: loopbackLookUps()));
+      when(() => client.getRemoteSecondary()).thenReturn(
+          RemoteSecondary('@alice', loopbackPreference(),
+              atLookUp: ScriptedAtLookUp((command) async {
+        if (!command.startsWith('notify:')) return 'data:ok';
+        notifies.add(command);
+        return '';
+      }), lookUps: loopbackLookUps()));
       when(() => client.notifyStatus(any())).thenAnswer((_) async => status);
       when(() => client.isStopped).thenReturn(false);
       final service = await NotificationServiceImpl.create(client,

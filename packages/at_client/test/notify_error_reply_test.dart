@@ -309,8 +309,7 @@ void main() {
     test('the control: a notify the atServer takes is asked about', () async {
       final asked = statusAnswers(() async => 'data:delivered');
 
-      final result = await notifyResult(
-          scripted((command) async => 'data:ok'),
+      final result = await notifyResult(scripted((command) async => 'data:ok'),
           poll: true);
 
       expect(asked, hasLength(1), reason: 'a sent notify is still polled');
@@ -344,11 +343,10 @@ void main() {
         final commands = <String>[];
         final errors = <NotificationResult>[];
 
-        final result = await notifyResult(
-            scripted((command) async {
-              commands.add(command);
-              return 'data:ok';
-            }),
+        final result = await notifyResult(scripted((command) async {
+          commands.add(command);
+          return 'data:ok';
+        }),
             atKey: phone(sharedBy: '@carol'),
             poll: true,
             wait: wait,
@@ -385,7 +383,8 @@ void main() {
 
       final result = await notifyResult(replyLost(notifies), poll: true);
 
-      expect(notifies, hasLength(1), reason: 'the control: the notify was sent');
+      expect(notifies, hasLength(1),
+          reason: 'the control: the notify was sent');
       expect(asked, hasLength(1), reason: 'the control: the poll asked');
       expect(result.notificationStatusEnum, NotificationStatusEnum.delivered);
       expect(result.atClientException, isNull,
