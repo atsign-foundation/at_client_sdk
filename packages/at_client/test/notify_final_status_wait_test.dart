@@ -153,7 +153,12 @@ void main() {
         waitForFinalDeliveryStatus: false,
         onSuccess: (_) => successes++,
         onError: (_) => errors++);
-    await fifthAsk.future.timeout(const Duration(seconds: 20));
+    await fifthAsk.future
+        .timeout(const Duration(seconds: 20), onTimeout: () {});
+
+    expect(asked.length, greaterThanOrEqualTo(5),
+        reason: 'the poll nobody awaits goes on asking after the limit: '
+            '$asked');
 
     final between = gaps(asked.take(5).toList());
     expect(asked[1], lessThan(limit),
@@ -197,7 +202,8 @@ void main() {
         .timeout(const Duration(seconds: 10), onTimeout: () => -1);
     await Future.delayed(const Duration(milliseconds: 1500));
 
-    expect(asked.length, greaterThanOrEqualTo(3));
+    expect(asked.length, greaterThanOrEqualTo(3),
+        reason: 'the poll nobody awaits goes on asking after the limit');
     expect(asked[2], greaterThan(limit),
         reason: 'the control: the notification was still queued after the '
             'limit had passed');
