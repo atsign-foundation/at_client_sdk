@@ -67,8 +67,9 @@ class _LookingUpProvider extends CipherProvider {
   @override
   Future<String> encrypt(
       CryptoContext context, AtKey atKey, String value) async {
-    await context.atClient.getRemoteSecondary()!.executeVerb(
-        PLookupVerbBuilder()
+    await context.atClient
+        .getRemoteSecondary()!
+        .executeVerb(PLookupVerbBuilder()
           ..atKey = (AtKey()
             ..key = 'publickey'
             ..sharedBy = atKey.sharedWith));
@@ -117,8 +118,8 @@ void main() {
     final sealing = provider ?? CipherProvider();
     when(() => client.getPreferences()).thenAnswer((_) => AtClientPreference()
       ..namespace = 'wavi'
-      ..crypto = CryptoConfig(
-          defaultProviderId: sealing.id, providers: [sealing]));
+      ..crypto =
+          CryptoConfig(defaultProviderId: sealing.id, providers: [sealing]));
     final remote = RemoteSecondary('@alice', loopbackPreference(),
         atLookUp: ScriptedAtLookUp(reply), lookUps: loopbackLookUps());
     when(() => client.getRemoteSecondary()).thenReturn(remote);
@@ -174,8 +175,8 @@ void main() {
 
   group(n3, () {
     test("its key's sharedBy is another Atsign", () async {
-      final reported = await notifyReplied('data:ok',
-          atKey: phone(sharedBy: '@carol'));
+      final reported =
+          await notifyReplied('data:ok', atKey: phone(sharedBy: '@carol'));
 
       expect(reported, isNotNull, reason: 'the control: notify refused it');
       expect(reported, isNot(isA<AtNotifyErrorReplyException>()),
