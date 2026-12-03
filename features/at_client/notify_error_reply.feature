@@ -54,3 +54,8 @@ Feature: A notify the atServer answers with an error reports the reply's code
     Given a client calling notify with a sharedBy that names another Atsign, and a caller that leaves checkForFinalDeliveryStatus and waitForFinalDeliveryStatus at their defaults
     When it calls notify
     Then notify returns a result carrying the refusal without sending notify: or notify:status, and onError has been called once
+
+  Scenario: A notify the poll finds delivered carries no exception
+    Given a client whose notify: reply is lost after its atServer took the notification, and whose notify:status then answers delivered
+    When it calls notify with checkForFinalDeliveryStatus left at its default, directly or through AtClientBindings.notify
+    Then the result's status is delivered and its atClientException is null, and AtClientBindings.notify sends it once

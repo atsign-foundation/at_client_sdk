@@ -51,6 +51,7 @@ void main() {
       'status';
   const x2 = 'A notify refused before anything is sent asks for no final '
       'status';
+  const x3 = 'A notify the poll finds delivered carries no exception';
   const refusal = 'UnAuthorized client in request : not authorized to notify '
       'key: @bob:phone.wavi@alice';
 
@@ -366,5 +367,40 @@ void main() {
         expect(errors, hasLength(1), reason: 'onError is called once');
       });
     }
+  });
+
+  group(x3, () {
+    /// A secondary whose atServer takes the notify but whose reply to it is
+    /// lost, recording each `notify:` sent in [notifies].
+    RemoteSecondary replyLost(List<String> notifies) =>
+        scripted((command) async {
+          if (!command.startsWith('notify:')) return 'data:ok';
+          notifies.add(command);
+          return '';
+        });
+
+    test('notify called directly', () async {
+      final asked = statusAnswers(() async => 'data:delivered');
+      final notifies = <String>[];
+
+      final result = await notifyResult(replyLost(notifies), poll: true);
+
+      expect(notifies, hasLength(1), reason: 'the control: the notify was sent');
+      expect(asked, hasLength(1), reason: 'the control: the poll asked');
+      expect(result.notificationStatusEnum, NotificationStatusEnum.delivered);
+      expect(result.atClientException, isNull,
+          reason: 'a notify the poll finds delivered carries no exception');
+    });
+
+    test('the control: a lost reply the poll does not find delivered',
+        () async {
+      statusAnswers(() async => 'data:null');
+
+      final result = await notifyResult(replyLost([]), poll: true);
+
+      expect(result.notificationStatusEnum, NotificationStatusEnum.undelivered);
+      expect(result.atClientException?.message, 'Request timed out',
+          reason: 'the send failed and nothing says it was delivered');
+    });
   });
 }
