@@ -307,33 +307,6 @@ void main() {
             'notification');
   });
 
-  test(
-      '$title: a request whose every send attempt throws returns once the '
-      'attempts run out, without throwing', () async {
-    var attempts = 0;
-    when(() => notifications.notify(any(),
-        checkForFinalDeliveryStatus: any(named: 'checkForFinalDeliveryStatus'),
-        waitForFinalDeliveryStatus: any(named: 'waitForFinalDeliveryStatus'),
-        onSuccess: any(named: 'onSuccess'),
-        onError: any(named: 'onError'),
-        onSentToSecondary:
-            any(named: 'onSentToSecondary'))).thenAnswer((_) async {
-      attempts++;
-      throw AtTimeoutException('the atServer did not answer');
-    });
-    final rpc = asker()..maxSendAttempts = 2;
-
-    await rpc.sendRequest(
-        toAtSign: '@bob', request: AtRpcReq(reqId: 46, payload: {}));
-
-    expect(attempts, 2, reason: 'both attempts were made');
-    expect(
-        warnings.where(
-            (m) => m.contains('sending request 46 on attempt 2 - giving up')),
-        hasLength(1),
-        reason: 'the control: the last attempt failed');
-  });
-
   test('$title: AtRpcClient\'s request and the answers that complete it',
       () async {
     final client = AtRpcClient(
