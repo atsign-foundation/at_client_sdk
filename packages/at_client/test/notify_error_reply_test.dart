@@ -1,64 +1,19 @@
 import 'dart:convert';
 
 import 'package:at_client/at_client_io.dart';
-import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
-import 'package:at_client/src/manager/monitor.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_lookup/at_lookup.dart';
-import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart'
-    hide AtNotification;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import 'support/lookup_fakes.dart';
+import 'support/notify_rig.dart';
 import 'test_utils/fake_at_server.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/test_crypto_provider.dart';
 import 'test_utils/transport.dart';
-
-class _KeyStore extends Mock
-    implements AtKeyValueStore<String, AtData, AtMetaData?> {}
-
-class _LocalSecondary extends Mock implements LocalSecondary {
-  @override
-  AtKeyValueStore<String, AtData, AtMetaData?>? keyStore = _KeyStore();
-}
-
-class _Client extends Mock implements AtClientImpl {
-  @override
-  final AtLookUpFactory lookUps = loopbackLookUps();
-  @override
-  final AtConnection connection = AtConnection(
-      atSign: '@alice',
-      attempt: (_) async =>
-          AtConnectionState.offline(AtConnectionCause.unattempted));
-  @override
-  SigningAlgoType get signingAlgoType => SigningAlgoType.rsa2048;
-  @override
-  String? getCurrentAtSign() => '@alice';
-  @override
-  Atsign get atSign => getCurrentAtSign()!.toAtsign();
-  final LocalSecondary local = _LocalSecondary();
-  @override
-  LocalSecondary? getLocalSecondary() => local;
-}
-
-class _Monitor extends Fake implements Monitor {
-  @override
-  Future<void> close() async {}
-  @override
-  NotificationListenerState currentState =
-      NotificationListenerState.notConnected;
-  @override
-  NotificationListenerState targetState =
-      NotificationListenerState.notConnected;
-  @override
-  void start() {}
-  @override
-  Future<void> stop() async {}
-}
 
 /// A provider that, before sealing, looks up the recipient's public key
 /// through the client's atServer, as sealing to a recipient does.
@@ -99,9 +54,9 @@ void main() {
   const refusal = 'UnAuthorized client in request : not authorized to notify '
       'key: @bob:phone.wavi@alice';
 
-  final client = _Client();
+  final client = NotifyingClient();
   final finder = MockSecondaryAddressFinder();
-  final monitor = _Monitor();
+  final monitor = IdleMonitor();
 
   setUpAll(() {
     when(() => finder.findSecondary(any()))
