@@ -321,8 +321,9 @@ class AtRpc {
   /// legacy fallback, notify instead sends a pinned answer to an asker with
   /// no key there with legacy encryption. An answer notify refuses because
   /// it cannot take the pin, the posture refuses legacy, the crypto provider
-  /// is not registered, the namespace it seals to has no key, or this
-  /// enrollment may not file the content key, and one the atServer refuses
+  /// is not registered, the namespace it seals to has no key, this
+  /// enrollment may not file the content key, or its sealed value is longer
+  /// than `AtClientPreference.maxDataSize`, and one the atServer refuses
   /// for good, as [AtNotifyErrorReplyException.isRefusedForGood] says, is
   /// logged once at warning and not sent again. Any other failure is retried
   /// as any failed send is, a refusal for want of a key algorithm both sides

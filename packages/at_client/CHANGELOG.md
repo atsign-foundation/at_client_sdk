@@ -7,17 +7,21 @@
   does not authorise, which sent again unchanged is refused again unless the
   enrollment's grants change. The message is unchanged.
 - fix: `AtRpc` no longer sends again a request, or an answer from a half
-  built with `serveAskersBeneath`, that the atServer refuses for good.
-  `sendRequest` throws the refusal after one send; 4.1.0 sent it up to
+  built with `serveAskersBeneath`, that the atServer refuses for good, or
+  whose sealed value is longer than `maxDataSize`. `sendRequest` throws the
+  refusal after one send; 4.1.0 sent it up to
   `maxSendAttempts` times first.
 - fix: `AtClientBindings.notify` no longer sends again a notify the atServer
-  refuses for good; 4.1.0 sent it `maxTries` times.
+  refuses for good, or one `notify` refuses while sealing it or because its
+  sealed value is longer than `maxDataSize`; 4.1.0 sent it `maxTries` times.
 - fix: `notify` no longer asks for the final status of a notify the
   atServer answered with an `error:` reply that names a code, or one the
-  client's validation refused before sending it, such as one whose
-  `sharedBy` names another Atsign. Any failure met before validation passes,
-  a timeout looking up the recipient in the atDirectory among them, is now
-  reported as met, with no poll after it.
+  client refused before sending it: its validation refused it, such as one
+  whose `sharedBy` names another Atsign, sealing it was refused, or its
+  sealed value is longer than `maxDataSize`. Such a notify, waited for, now
+  returns its refusal where a failing status call could throw. Any failure
+  met before validation passes, a timeout looking up the recipient in the
+  atDirectory among them, is now reported as met, with no poll after it.
 - fix: an `AtRpc` asking half built with `answererNameSpace` forgets a
   request `notify` refuses on its first attempt, unless an earlier send of
   it still waits, so refused requests no longer pile up among the 1000 it

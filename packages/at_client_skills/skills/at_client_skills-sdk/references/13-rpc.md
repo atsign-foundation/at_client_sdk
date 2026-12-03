@@ -191,9 +191,9 @@ final answer = await client.call({'device': 'pump'});
   with legacy encryption instead. An answer it refuses because
   it cannot take the pin (under a crypto provider that seals to no
   namespace key, such as an app's own), the posture refuses legacy, the
-  crypto provider is not registered, the asker has no key there, or the
-  enrollment may not file the content key, and one the atServer refuses for
-  good, is logged once and not sent again, and the asker is sent nothing; any other failure is retried. The
+  crypto provider is not registered, the asker has no key there, the
+  enrollment may not file the content key, or its sealed value is longer
+  than `maxDataSize`, and one the atServer refuses for good, is logged once and not sent again, and the asker is sent nothing; any other failure is retried. The
   handler reads that namespace from
   `AtRpcReq.arrivedUnder`, never from the payload. The sender chooses it, so
   authorise on `fromAtSign` together with it.

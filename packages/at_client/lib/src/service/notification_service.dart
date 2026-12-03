@@ -159,11 +159,14 @@ abstract class NotificationService {
   /// If you set the optional [checkForFinalDeliveryStatus] parameter to false, then you can prevent the polling for
   /// final delivery status to be done at all by this method, and instead if you need to, you can do the periodic
   /// checking for final delivery status elsewhere in your code. A notify this
-  /// client's validation refuses, or the atServer answers with an `error:`
-  /// reply that names a code, is not polled for, whatever these two flags
-  /// say: it was never sent, or the atServer answered it with an error, so
-  /// there is no status to ask for. Nor is any failure met before validation
-  /// passes, such as a timeout looking up the recipient in the atDirectory.
+  /// client refuses, whether its validation refuses it, sealing it is
+  /// refused, or its sealed value is longer than
+  /// [AtClientPreference.maxDataSize], or one the atServer answers with an
+  /// `error:` reply that names a code, is not polled for, whatever these two
+  /// flags say: it was never sent, or the atServer answered it with an error,
+  /// so there is no status to ask for. Nor is any failure met before
+  /// validation passes, such as a timeout looking up the recipient in the
+  /// atDirectory.
   ///
   /// When run asynchronously, register to onSentToSecondary, onSuccess and onError callbacks to get [NotificationResult].
   ///
