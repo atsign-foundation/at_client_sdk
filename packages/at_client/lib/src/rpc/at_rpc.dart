@@ -323,9 +323,11 @@ class AtRpc {
   /// no key there with legacy encryption. An answer notify refuses because
   /// it cannot take the pin, the posture refuses legacy, the crypto provider
   /// is not registered, the namespace it seals to has no key, or this
-  /// enrollment may not file the content key is logged once at warning and
-  /// not sent again. Any other failure is retried as any failed send is, a
-  /// refusal for want of a key algorithm both sides support among them. The
+  /// enrollment may not file the content key, and one the atServer refuses
+  /// for good, as [AtNotifyErrorReplyException.isRefusedForGood] says, is
+  /// logged once at warning and not sent again. Any other failure is retried
+  /// as any failed send is, a refusal for want of a key algorithm both sides
+  /// support among them. The
   /// handler reads that namespace from [AtRpcReq.arrivedUnder], and is called
   /// whether or not the ack was sent, as in an [AtRpc] built without it.
   ///
@@ -1355,15 +1357,17 @@ class AtRpc {
   /// refusals that [sendRequest], and [sendResponse] with
   /// [serveAskersBeneath], do not retry: a pin or other argument it
   /// refuses, a legacy send the posture refuses, a crypto provider the
-  /// client does not register, no key at the namespace it seals to, or a
-  /// content key it may not file. Any other failure is retried, a public key
-  /// the asker's atServer did not return among them.
+  /// client does not register, no key at the namespace it seals to, a
+  /// content key it may not file, or an error reply the atServer refuses for
+  /// good. Any other failure is retried, a public key the asker's atServer
+  /// did not return among them.
   static bool _isRefusal(Object failure) =>
       failure is ArgumentError ||
       failure is LegacyEncryptionRefusedException ||
       failure is CryptoProviderNotRegistered ||
       failure is NamespaceKeyUnavailableException ||
-      failure is ContentKeyFilingRefusedException;
+      failure is ContentKeyFilingRefusedException ||
+      (failure is AtNotifyErrorReplyException && failure.isRefusedForGood);
 
   /// Whether [atSign], an Atsign, is this client's own, both compared
   /// canonical.
