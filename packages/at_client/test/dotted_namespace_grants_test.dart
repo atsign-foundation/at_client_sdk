@@ -161,7 +161,7 @@ void main() {
     });
     final sync = await SyncServiceImpl.create(client,
         remoteSecondary: remote, warmStartSync: false) as SyncServiceImpl;
-    addTearDown(sync.stop);
+    addTearDown(sync.close);
     return sync;
   }
 
@@ -205,7 +205,7 @@ void main() {
                 ])}');
     final sync = await SyncServiceImpl.create(client,
         remoteSecondary: remote, warmStartSync: false) as SyncServiceImpl;
-    addTearDown(sync.stop);
+    addTearDown(sync.close);
     return sync;
   }
 
@@ -575,7 +575,7 @@ void main() {
 
     final round = push(sync);
     await queueStore.deleting.future;
-    final stopping = sync.stop();
+    final stopping = sync.close();
     queueStore.gate!.complete();
     await round.then((_) {}, onError: (_) {});
     await stopping;

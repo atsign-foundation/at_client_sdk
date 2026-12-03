@@ -67,7 +67,7 @@ void main() {
         remoteSecondary: remote, warmStartSync: false) as SyncServiceImpl;
   });
 
-  tearDown(() => sync.stop());
+  tearDown(() => sync.close());
 
   /// Lets the event loop run until [done] holds, for at most two seconds.
   Future<void> until(bool Function() done) async {

@@ -1437,21 +1437,15 @@ class AtClientImpl implements AtClient {
       closeWithoutWaiting(_dataEventsCtrl);
     });
 
-    // NOTE: type-tested, not cast. These fields are declared as the
-    // INTERFACES, and neither interface declares `stop()` — only the concrete
-    // classes have one. So a field holding null (a client that never finished
-    // initialising) or any other implementation of the interface is a legal
-    // state the type system permits, and there is simply nothing to stop.
-    // Casting made that a TypeError, which the old bare `catch` then swallowed
-    // at `warning`: the effect was to hide a genuine defect behind a condition
-    // that is not one.
+    // NOTE: type-tested, not cast: either field may be null or hold another
+    // implementation of its interface, which has nothing to end.
     final sync = _syncService;
     if (sync is SyncServiceImpl) {
       await attempt('closing sync service', sync.close);
     } else if (sync != null) {
       _logger.info('Nothing to stop for the sync service: '
           '${sync.runtimeType} implements SyncService but has no concrete '
-          'stop()');
+          'close()');
     }
 
     final notifications = _notificationService;

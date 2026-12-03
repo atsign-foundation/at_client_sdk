@@ -99,7 +99,7 @@ void main() {
   });
 
   tearDown(() async {
-    if (!service.isStopped) await service.stop();
+    if (!service.isStopped) await service.close();
     await (await local.syncQueueForTest).close();
     await factory.close();
     final dir = Directory(storageDir);

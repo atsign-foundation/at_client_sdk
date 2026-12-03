@@ -38,8 +38,8 @@ class MockNotificationServiceImpl extends Mock
   }
 }
 
-/// Pins that `stop()` actually stops: a sync run parked on its opening network
-/// read (the stats fetch inside `_isInSync`) when `stop()` is called does no
+/// Pins that `close()` actually stops: a sync run parked on its opening network
+/// read (the stats fetch inside `_isInSync`) when `close()` is called does no
 /// further sync work when it resumes, and a progress listener hears that the
 /// service stopped rather than being left waiting.
 void main() {
@@ -74,12 +74,13 @@ void main() {
 
   tearDown(() async {
     if (!service.isStopped) {
-      await service.stop();
+      await service.close();
     }
   });
 
-  test('a run parked on the network when stop() lands does no work on resume',
-      () async {
+  test(
+      'Given a round parked on the network, when close() lands, then the '
+      'round does no work when it resumes', () async {
     final park = Completer<String>();
     when(() => remote.executeVerb(any())).thenAnswer((_) => park.future);
 
@@ -89,7 +90,7 @@ void main() {
     await Future.delayed(Duration.zero);
     verify(() => remote.executeVerb(any())).called(1);
 
-    final stopFuture = service.stop();
+    final stopFuture = service.close();
     park.complete('data:[{"value":"7"}]');
     await stopFuture;
     await Future.delayed(Duration(milliseconds: 20));
@@ -104,7 +105,7 @@ void main() {
   });
 
   test(
-      'a run parked on its pull fetch when stop() lands does not write the '
+      'a run parked on its pull fetch when close() lands does not write the '
       'pull cursor on resume', () async {
     final park = Completer<String>();
     when(() => remote.executeVerb(any())).thenAnswer((invocation) {
@@ -120,7 +121,7 @@ void main() {
     await Future.delayed(Duration(milliseconds: 20));
     verify(() => remote.executeVerb(any())).called(2);
 
-    final stopFuture = service.stop();
+    final stopFuture = service.close();
     park.complete('data:[]');
     await stopFuture;
     await Future.delayed(Duration(milliseconds: 20));
@@ -132,8 +133,8 @@ void main() {
   });
 
   test(
-      'a run reading local storage for its in-sync check when stop() lands '
-      'does no work on resume', () async {
+      'Given a round parked on local storage, when close() lands, then the '
+      'round does no work when it resumes', () async {
     when(() => remote.executeVerb(any()))
         .thenAnswer((_) async => 'data:[{"value":"9"}]');
     final park = Completer<int>();
@@ -149,7 +150,7 @@ void main() {
       await Future.delayed(const Duration(milliseconds: 1));
     }
     expect(parked, isTrue, reason: 'the premise: the run is reading it');
-    final stopping = service.stop();
+    final stopping = service.close();
     clearInteractions(atClient);
     park.complete(5);
     await stopping;
@@ -168,7 +169,7 @@ void main() {
     service.sync();
     await Future.delayed(Duration.zero);
     verify(() => remote.executeVerb(any())).called(1);
-    await service.stop();
+    await service.close();
 
     final order = <String>[];
     final freshRemote = MockRemoteSecondary();
@@ -185,7 +186,7 @@ void main() {
     });
     final fresh = await SyncServiceImpl.create(atClient,
         remoteSecondary: freshRemote, warmStartSync: false) as SyncServiceImpl;
-    addTearDown(fresh.stop);
+    addTearDown(fresh.close);
     clearInteractions(atClient);
     clearInteractions(local);
 
@@ -204,7 +205,7 @@ void main() {
         reason: 'the replacement reads the atServer before the push queue');
   });
 
-  test('control: without stop(), the same parked run resumes and does work',
+  test('control: without close(), the same parked run resumes and does work',
       () async {
     final park = Completer<String>();
     when(() => remote.executeVerb(any())).thenAnswer((_) => park.future);
@@ -220,7 +221,7 @@ void main() {
         .called(greaterThanOrEqualTo(1));
   });
 
-  test('stop() returns without waiting for the in-flight run', () async {
+  test('close() returns without waiting for the in-flight run', () async {
     final park = Completer<String>();
     when(() => remote.executeVerb(any())).thenAnswer((_) => park.future);
 
@@ -228,10 +229,10 @@ void main() {
     await Future.delayed(Duration.zero);
 
     var stopped = false;
-    final stopFuture = service.stop().then((_) => stopped = true);
+    final stopFuture = service.close().then((_) => stopped = true);
     await Future.delayed(Duration(milliseconds: 20));
     expect(stopped, true,
-        reason: 'stop() does not drain or wait; the parked run is abandoned '
+        reason: 'close() does not drain or wait; the parked run is abandoned '
             'and ends at its next step once the network answers');
     park.complete('data:[{"value":"7"}]');
     await stopFuture;

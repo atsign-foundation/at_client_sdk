@@ -38,7 +38,7 @@ void main() {
     registerFallbackValue(PutRequestOptions());
   });
 
-  group('stop() during a round', () {
+  group('close() during a round', () {
     late _MockAtClient atClient;
     late _MockLocalSecondary localSecondary;
     late _MockRemoteSecondary remote;
@@ -99,7 +99,7 @@ void main() {
       when(() => localSecondary.keyStore).thenReturn(_MockKeyStore());
       when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
           .thenAnswer((_) async {
-        await sync.stop();
+        await sync.close();
         return 'data:[]';
       });
 
@@ -112,7 +112,7 @@ void main() {
           reason: 'the recorder saw the stop, so a severe line would have '
               'been seen too');
       expect(recorded.at('SEVERE'), isEmpty,
-          reason: 'the batch was abandoned because stop() was called; '
+          reason: 'the batch was abandoned because close() was called; '
               '"sendBatch failed: Instance of _SyncAbandoned" was what a '
               'green run used to print for it');
     });
@@ -170,7 +170,7 @@ void main() {
                   ])}');
       when(() => localSecondary.removeFromSyncQueueIfUnchanged(first, 1))
           .thenAnswer((_) async {
-        await sync.stop();
+        await sync.close();
         return true;
       });
       when(() => localSecondary.removeFromSyncQueueIfUnchanged(second, 1))
@@ -199,7 +199,7 @@ void main() {
           serverEntry('public:signing_publickey@abandon', operation: '+'));
       when(() => localSecondary.executeVerb(any(),
           cameFromServer: any(named: 'cameFromServer'))).thenAnswer((_) async {
-        await sync.stop();
+        await sync.close();
         throw AtKeyNotFoundException(
             'Failed to fetch the enrollment record for e1 from the atServer: '
             'The connection was closed by this client before a response '
@@ -279,7 +279,7 @@ void main() {
       final round = sync.syncInternal(5, SyncRequest()..result = SyncResult(),
           localCommitIdBeforeSync: 1);
       await Future<void>.delayed(Duration.zero);
-      await sync.stop();
+      await sync.close();
       gate.complete(<String>[]);
 
       await expectLater(round, throwsA(isA<Exception>()),
