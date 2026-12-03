@@ -1154,14 +1154,14 @@ class NotificationServiceImpl extends NotificationService {
   }
 
   /// Checks the size the notification value. If the size exceeds the [AtClientPreference.maxDataSize]
-  /// [BufferOverFlowException] is thrown.
+  /// [NotifyValueTooLargeException] is thrown.
   ///
   @visibleForTesting
   void notificationValueValidation(
       NotificationParams notificationParams, NotifyVerbBuilder builder) {
     if (builder.value != null &&
         builder.value.length > atClient.getPreferences()!.maxDataSize) {
-      throw BufferOverFlowException(
+      throw NotifyValueTooLargeException(
           'The length of value exceeds the maximum allowed length. Maximum buffer size is ${atClient.getPreferences()!.maxDataSize} bytes. Found ${builder.value.toString().length} bytes');
     }
   }
