@@ -594,6 +594,31 @@ void main() {
       }
     });
 
+    test(
+        'Given a sync service that built its own connection, when it is '
+        'closed, then sync stops and that connection is closed', () async {
+      final running = await client('@ownsone');
+      final sync = await SyncServiceImpl.create(running, warmStartSync: false)
+          as SyncServiceImpl;
+      expect(built, hasLength(4));
+      final own = built.last;
+      bool? haltedFirst;
+      when(() => own.stop()).thenAnswer((_) async {
+        haltedFirst = sync.isStopped;
+      });
+
+      await sync.close();
+
+      expect(sync.isStopped, isTrue);
+      verify(() => own.stop()).called(1);
+      expect(haltedFirst, isTrue,
+          reason: 'sync halts before its connection closes, so no round '
+              'reaches for a closed connection');
+      for (final other in built.take(3)) {
+        verifyNever(() => other.stop());
+      }
+    });
+
     test('a paused listener on dataEvents does not hold up the stop', () async {
       final running = await client('@pauseddata');
       var ended = false;
