@@ -1131,6 +1131,7 @@ class NotificationServiceImpl extends NotificationService {
                   e is InvalidAtSignException)
           ? NotifyRequestRefusedException(e)
           : AtExceptionManager.createException(e);
+      notificationResult.thrown = e;
       // Invoke onErrorCallback
       if (onError != null) {
         onError(notificationResult);
@@ -1173,16 +1174,19 @@ class NotificationServiceImpl extends NotificationService {
       NotificationParams notificationParams,
       NotificationResult notificationResult,
       Function? onSuccess,
-      Function? onError) async {
+      Function? onError,
+      {required bool awaited}) async {
     var notificationParser = NotificationResponseParser();
     // Gets the notification status and parse the response.
-    var notificationStatus = notificationParser
-        .parse(await _getFinalNotificationStatus(notificationParams.id));
+    var notificationStatus = notificationParser.parse(
+        await _getFinalNotificationStatus(notificationParams.id,
+            awaited: awaited));
     switch (notificationStatus.response) {
       case 'delivered':
         notificationResult.notificationStatusEnum =
             NotificationStatusEnum.delivered;
         notificationResult.atClientException = null;
+        notificationResult.thrown = null;
         // If onSuccess callback is registered, invoke callback method.
         if (onSuccess != null) {
           onSuccess(notificationResult);
@@ -1194,8 +1198,16 @@ class NotificationServiceImpl extends NotificationService {
         notificationResult.atClientException = AtClientException(
             error_codes['AtClientException'],
             'Unable to connect to secondary server');
+        notificationResult.thrown = null;
         // If onError callback is registered, invoke callback method.
         if (onError != null) {
+          onError(notificationResult);
+        }
+        break;
+      case 'expired':
+      case 'errored':
+      case 'null':
+        if (onError != null && notificationResult.atClientException == null) {
           onError(notificationResult);
         }
         break;
@@ -1220,7 +1232,8 @@ class NotificationServiceImpl extends NotificationService {
       {required bool awaited}) async {
     try {
       await _waitForAndHandleFinalNotificationSendStatus(
-          notificationParams, notificationResult, onSuccess, onError);
+          notificationParams, notificationResult, onSuccess, onError,
+          awaited: awaited);
       return;
     } catch (e) {
       if (isStopped) {
@@ -1230,6 +1243,7 @@ class NotificationServiceImpl extends NotificationService {
             error_codes['AtClientException'],
             'Stopped before notification ${notificationParams.id} reached '
             'a final status');
+        notificationResult.thrown = null;
       } else if (awaited) {
         rethrow;
       } else {
@@ -1239,6 +1253,7 @@ class NotificationServiceImpl extends NotificationService {
             ? e
             : AtClientException(error_codes['AtClientException'],
                 'Could not learn the final status of the notification: $e');
+        notificationResult.thrown = e is AtException ? e : null;
       }
     }
     if (onError != null) {
@@ -1251,14 +1266,18 @@ class NotificationServiceImpl extends NotificationService {
   @visibleForTesting
   Duration finalStatusWaitLimit = const Duration(seconds: 60);
 
-  /// Queries the status of the notification
-  /// Takes the notificationId as input as returns the status of the notification
+  /// Asks the atServer for the status of the notification [notificationId]
+  /// until it is no longer queued, and returns it: every 2 seconds until
+  /// [finalStatusWaitLimit] has passed, then once for each limit's length.
   ///
   /// Throws once the service is stopped: the answer would never reach anyone.
-  Future<String> _getFinalNotificationStatus(String notificationId) async {
+  /// Throws [AtTimeoutException] when [awaited] and the notification is still
+  /// queued once the limit has passed.
+  Future<String> _getFinalNotificationStatus(String notificationId,
+      {required bool awaited}) async {
     String status = '';
     bool firstCheck = true;
-    // For every 2 seconds, queries the status of the notification
+    final waited = Stopwatch()..start();
     while (status.isEmpty || status == 'data:queued') {
       if (isStopped) {
         throw AtClientException(
@@ -1266,11 +1285,17 @@ class NotificationServiceImpl extends NotificationService {
             'Stopped before notification $notificationId reached a final '
             'status');
       }
+      final pastLimit = waited.elapsed >= finalStatusWaitLimit;
+      if (awaited && pastLimit) {
+        throw AtTimeoutException('Notification $notificationId was still '
+            'queued when the wait for its final status ended; its final '
+            'status is not known, and it may still be delivered');
+      }
       if (firstCheck) {
         await _pause(Duration(milliseconds: 500));
         firstCheck = false;
       } else {
-        await _pause(Duration(seconds: 2));
+        await _pause(pastLimit ? finalStatusWaitLimit : Duration(seconds: 2));
       }
       if (isStopped) continue;
       status = await atClient.notifyStatus(notificationId);
