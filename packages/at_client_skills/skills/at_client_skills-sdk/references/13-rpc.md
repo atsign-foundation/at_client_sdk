@@ -205,7 +205,9 @@ final answer = await client.call({'device': 'pump'});
   an answer only from
   the Atsign it asked, under its own namespace, and remembers its last 1000
   unanswered requests; it forgets one once it takes a success, error or
-  nack for it, or once `notify` refuses it on a first attempt.
+  nack for it, or once `notify` refuses its first attempt, unless an
+  earlier send of it still waits; while it holds 1000, a request `notify`
+  then refuses has still pushed out the oldest.
 - **Both halves on one Atsign** work too: a device enrollment holding
   `pump.dev.x.atsc` can ask a service enrollment of its own Atsign holding
   `dev.x.atsc`, with that Atsign on the service's `allowList`. Neither the

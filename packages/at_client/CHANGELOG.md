@@ -13,14 +13,19 @@
 - fix: `AtClientBindings.notify` no longer sends again a notify the atServer
   refuses for good; 4.1.0 sent it `maxTries` times.
 - fix: `notify` no longer asks for the final status of a notify the
-  atServer answered with an error, or one the client refused before sending
-  it, such as one whose `sharedBy` names another Atsign.
-- fix: an `AtRpc` asking half built with `answererNameSpace` no longer lets
-  requests `notify` refuses push a request still waiting for its answer out
-  of the 1000 it remembers.
+  atServer answered with an `error:` reply that names a code, or one the
+  client's validation refused before sending it, such as one whose
+  `sharedBy` names another Atsign. Any failure met before validation passes,
+  a timeout looking up the recipient in the atDirectory among them, is now
+  reported as met, with no poll after it.
+- fix: an `AtRpc` asking half built with `answererNameSpace` forgets a
+  request `notify` refuses on its first attempt, unless an earlier send of
+  it still waits, so refused requests no longer pile up among the 1000 it
+  remembers and push waiting requests out. While it holds 1000, the first
+  refused request still pushes out the oldest.
 - fix: a notify the final-status poll finds delivered no longer carries an
-  exception after a send whose reply was lost, so
-  `AtClientBindings.notify` no longer sends it again.
+  exception after a send whose reply was lost, so `AtClientBindings.notify`,
+  when the caller waits for the final status, no longer sends it again.
 - note: `RemoteSecondary.executeVerb` throws `AtNotifyErrorReplyException`
   for an atServer's error reply naming a code to a `NotifyVerbBuilder`,
   where it threw the at_commons exception for the reply's code, so a caller
