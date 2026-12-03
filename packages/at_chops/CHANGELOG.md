@@ -1,3 +1,26 @@
+## 3.8.0
+
+No code change since 3.8.0-rc.1, which lists every change. What changes for
+an app upgrading from 3.7.1:
+
+- feat: `MlDsa65PureDartAlgo.keyPairFromSeed` and
+  `MlDsa65FfiAlgo.keyPairFromSeed` derive an ML-DSA-65 key pair from a
+  32-byte FIPS 204 seed, which is the private key; see the README's
+  "Persisting an ML-DSA-65 key". Both implement the new
+  `AtSeededSignatureAlgorithm`, and `AtPqc.mlDsa65` is typed as it.
+- fix: `libCryptoSupportsMlKem768` requires OpenSSL 3.5.1 or later, and
+  `MlKem768FfiAlgo.fromLib` and `XWingFfiAlgo.fromLib` throw an
+  `UnsupportedError` on an earlier release. On 3.5.0, `AtPqc.xWing` uses the
+  pure-Dart backend.
+- fix: the X25519, ML-DSA-65 and ML-KEM-768 FFI backends clear each native
+  buffer that held a private key, seed or shared secret before freeing it.
+- fix: `AtChopsImpl.encryptBytes`, `decryptBytes` and `sign`, and
+  `RsaSignatureAlgo` for an unreadable private key, name the underlying
+  error's type rather than quoting its text. `sign` reports the failure as an
+  `AtSigningException`.
+- perf: AES-GCM and ChaCha20-Poly1305 encryption build the ciphertext and tag
+  in one buffer. The output is unchanged.
+
 ## 3.8.0-rc.1
 
 - feat: `MlDsa65PureDartAlgo.keyPairFromSeed` and `MlDsa65FfiAlgo.keyPairFromSeed`

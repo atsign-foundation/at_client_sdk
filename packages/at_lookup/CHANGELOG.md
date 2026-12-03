@@ -1,3 +1,26 @@
+## 4.1.0
+
+No code change since 4.1.0-rc.1, which lists every change. What changes for
+an app upgrading from 4.0.0:
+
+- feat: a lookup built with a `proxy:<host>` root domain sends
+  `from:<atSign>` first on each connection it opens. A caller that sent it
+  from its own `onConnect` for such a root must stop, or the proxy is sent it
+  twice.
+- feat: after the atServer turns a notification reconnect away,
+  reconnecting carries on, waiting longer after each such answer, up to 5
+  minutes between attempts, and `notificationRefusals` carries an
+  `UnAuthenticatedException` for each. An implementer of `AtLookupMuxable`
+  adds the `notificationRefusals` getter.
+- feat: `errorResponseCode` and `errorResponseException` read an atServer's
+  `error:` reply, and `AtLookUpException.cause` holds the failure
+  `executeVerb` wrapped.
+- fix: an `error:<code>:<text>` reply throws an `AtLookUpException` with that
+  code and text, as the dash and JSON forms do, and `executeVerb` wraps any
+  `UnAuthenticatedException` as an `AtLookUpException` with code `AT0401`.
+- fix: a `proxy:<host>` root naming a bracketed IPv6 literal, such as
+  `proxy:[::1]`, reaches that address over TLS.
+
 ## 4.1.0-rc.1
 - feat: `errorResponseCode` reads the code an atServer's `error:` reply
   names, in any form, and `errorResponseException` the exception a lookup
