@@ -1,3 +1,37 @@
+## 1.1.0
+
+No code change since 1.1.0-rc.1, which lists every change. What changes for
+a program upgrading from 1.0.0:
+
+- feat: `at_activate cancel -a <atSign> -k <keyfile>` gives up the pending
+  enrollment request a keyfile holds, and at_activate and `CLIBase` programs
+  name that command wherever they wait on one. A `switch` over
+  `AuthCliCommand` needs a `cancel` case.
+- fix: `CLIBase` (for a missing keyfile) and `createAtClient` (for keys it
+  cannot use) throw `AtKeysUnusableException`, which is neither an
+  `ArgumentError` nor an `UnAuthenticatedException`; catch it for those cases.
+- fix: a `CLIBase` program whose enrollment request is denied ends with
+  `AtEnrollmentDeniedException`, and one whose request has expired with
+  `AtEnrollmentExpiredException`.
+- fix: a `CLIBase` program whose atServer answers its PKAM with a server
+  error, such as AT0011, retries as for an atServer not reached, and ends
+  with `SecondaryServerConnectivityException`.
+- fix: `proxyLookUps()` and `lookUpsFor()` are deprecated for
+  `secureSocketLookUps()`. at_lookup now sends a proxy's `from:<atSign>`
+  itself, for a `proxy:<host>` root domain only, so a caller that reached a
+  proxy without one must make it the root.
+- feat: `at_activate` and `at_register` name themselves and their version on
+  every `from:`. `createAtClient` takes `appName` and `appVersion`, and
+  `AtActivate.main` takes `program` and `programVersion`, to name yours.
+- fix: at_activate and `CLIBase` programs report a keys problem once, naming
+  the keyfile and the next step, and `at_activate enroll` resumes the request
+  its keyfile already holds.
+- fix: `at_activate auto_approve` acts only on requests from its own Atsign.
+- feat: `package:at_client_cli/testing.dart` re-exports at_client's
+  experimental `TestEnvelopeSigner`.
+- build: requires at_client 4.1.0, at_auth 4.1.0, at_lookup 4.1.0 and
+  at_commons 5.26.0.
+
 ## 1.1.0-rc.1
 
 - feat: `at_activate cancel -a <atSign> -k <keyfile>` gives up the pending
