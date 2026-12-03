@@ -5,9 +5,11 @@ Feature: A notify the atServer answers with an error reports the reply's code
   code, the result's exception is an AtNotifyErrorReplyException carrying that
   code, and its isRefusedForGood says whether sending the same notify again
   could be answered differently. Its message is the atServer's text, as
-  before. The atServer did not take such a notify, and a notify this client's
-  validation refuses was never sent, so notify asks for no final status of
-  either. Any other failure is reported, and polled for, as before.
+  before. The atServer did not take such a notify, and a notify this client
+  refuses was never sent, whether its validation refuses it, sealing it is
+  refused, or its sealed value is longer than maxDataSize, so notify asks for
+  no final status of either. Any other failure is reported, and polled for,
+  as before.
 
   Races: a reply is read on the connection its notify went out on, one command
   at a time, and a notify whose reply timed out closes that connection, so a
@@ -15,7 +17,8 @@ Feature: A notify the atServer answers with an error reports the reply's code
   Replay: none arises; a refusal carries no secret and no freshness, and no
   send is added.
   DoS: none arises; the same reply is read once and no work is added. A caller
-  that stops on isRefusedForGood sends less.
+  that stops on isRefusedForGood sends less. A notify this client refuses
+  costs its atServer no notify:status.
   Forgery: only the reply to the notify: verb itself, read on this client's
   authenticated connection to its own atServer, is reported this way. A
   refusal met while validating or encrypting is not, though another Atsign's
@@ -54,6 +57,21 @@ Feature: A notify the atServer answers with an error reports the reply's code
     Given a client calling notify with a sharedBy that names another Atsign, and a caller that asks for the final status, waiting for it or not
     When it calls notify
     Then notify returns a result carrying the refusal without sending notify: or notify:status, and onError has been called once
+
+  Scenario: A notify refused while sealing asks for no final status
+    Given a client whose notify is refused while sealing, because its posture refuses the legacy send, its crypto provider is not registered, the namespace it seals to has no key, or its enrollment may not file the content key, and a caller that asks for the final status, waiting for it or not
+    When it calls notify
+    Then notify returns a result carrying the refusal without sending notify: or notify:status, and onError has been called once
+
+  Scenario: A notify refused while sealing is not reported as a connection failure
+    Given a client whose notify is refused while sealing and whose atServer cannot be reached, and a caller that waits for the final status
+    When it calls notify
+    Then notify returns a result carrying the refusal, and throws nothing
+
+  Scenario: A notify whose sealed value is longer than maxDataSize asks for no final status
+    Given a client whose maxDataSize is smaller than its notify's sealed value, and a caller that asks for the final status, waiting for it or not
+    When it calls notify
+    Then notify returns a result carrying an AtClientException that says the value is too long, without sending notify: or notify:status, and onError has been called once
 
   Scenario: A notify the poll finds delivered carries no exception
     Given a client whose notify: reply is lost after its atServer took the notification, and whose notify:status then answers delivered

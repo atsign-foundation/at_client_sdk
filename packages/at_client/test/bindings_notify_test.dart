@@ -21,6 +21,33 @@ class _Bound with AtClientBindings {
   _Bound(this.atClient);
 }
 
+/// A notification service that counts the calls to its notify before
+/// handing each to [inner].
+class _Counting extends Fake implements NotificationService {
+  _Counting(this.inner);
+
+  final NotificationService inner;
+  int calls = 0;
+
+  @override
+  Future<NotificationResult> notify(NotificationParams notificationParams,
+      {bool waitForFinalDeliveryStatus = true,
+      bool checkForFinalDeliveryStatus = true,
+      bool encryptValue = true,
+      Function(NotificationResult)? onSuccess,
+      Function(NotificationResult)? onError,
+      Function(NotificationResult)? onSentToSecondary}) {
+    calls++;
+    return inner.notify(notificationParams,
+        waitForFinalDeliveryStatus: waitForFinalDeliveryStatus,
+        checkForFinalDeliveryStatus: checkForFinalDeliveryStatus,
+        encryptValue: encryptValue,
+        onSuccess: onSuccess,
+        onError: onError,
+        onSentToSecondary: onSentToSecondary);
+  }
+}
+
 /// How many times AtClientBindings.notify sends a notification whose every
 /// try fails, by what the failure is.
 ///
@@ -31,6 +58,9 @@ void main() {
   const b1 = 'A notify the atServer refuses for good is sent once';
   const b2 = 'An error reply a resend may change is sent again';
   const b3 = 'Any other failed notify is sent again up to maxTries';
+  const b4 = 'A notify refused while sealing is tried once';
+  const b5 = 'A notify whose sealed value is longer than maxDataSize is tried '
+      'once';
   final logs = RecordedLogs();
 
   setUpAll(() {
@@ -92,6 +122,66 @@ void main() {
         ],
         reason: 'one warning says the atServer refused it and it was not sent '
             'again');
+  });
+
+  group(b4, () {
+    final refusals = <AtClientException Function()>[
+      () => LegacyEncryptionRefusedException('phone.wavi', 'no namespace key'),
+      () => CryptoProviderNotRegistered('no provider is registered for "pq-1"'),
+      () => NamespaceKeyUnavailableException('@bob', 'wavi'),
+      () => ContentKeyFilingRefusedException(
+          '@bob', 'wavi', 'no grant lets this enrollment file it'),
+    ];
+    for (final refusal in refusals) {
+      test('${refusal().runtimeType}', () async {
+        final (result, sent) = await notifyFailing(refusal);
+
+        expect(sent, hasLength(1),
+            reason: 'a notify refused while sealing is tried once');
+        expect(result.atClientException, same(sent.single));
+        expect(
+            logs.at('WARNING').where((m) => m.contains('phone')),
+            [allOf(contains('notify refused it'), contains('not sent again'))],
+            reason: 'one warning says notify refused it and it was not sent '
+                'again');
+      });
+    }
+  });
+
+  test(b5, () async {
+    final client = NotifyingClient();
+    final finder = MockSecondaryAddressFinder();
+    when(() => finder.findSecondary(any()))
+        .thenAnswer((_) async => SecondaryAddress('127.0.0.1', 1));
+    final sealing = CipherProvider();
+    when(() => client.getPreferences()).thenAnswer((_) => AtClientPreference()
+      ..namespace = 'wavi'
+      ..maxDataSize = 4
+      ..crypto =
+          CryptoConfig(defaultProviderId: sealing.id, providers: [sealing]));
+    final notifies = <String>[];
+    when(() => client.getRemoteSecondary()).thenReturn(
+        RemoteSecondary('@alice', loopbackPreference(),
+            atLookUp: ScriptedAtLookUp((command) async {
+      if (command.startsWith('notify:')) notifies.add(command);
+      return 'data:ok';
+    }), lookUps: loopbackLookUps()));
+    when(() => client.isStopped).thenReturn(false);
+    final service = _Counting(await NotificationServiceImpl.create(client,
+        monitor: IdleMonitor(), secondaryAddressFinder: finder));
+    when(() => client.notificationService).thenReturn(service);
+
+    final result = await _Bound(client).notify(
+        atKey, 'a value of more than four',
+        checkForFinalDeliveryStatus: false,
+        waitForFinalDeliveryStatus: false,
+        ttln: const Duration(minutes: 1));
+
+    expect(service.calls, 1,
+        reason: 'a value too long to send is tried once');
+    expect(notifies, isEmpty, reason: 'the control: nothing was sent');
+    expect(result.atClientException?.message,
+        contains('exceeds the maximum allowed length'));
   });
 
   test(b2, () async {

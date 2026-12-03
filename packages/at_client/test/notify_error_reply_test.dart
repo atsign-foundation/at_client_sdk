@@ -33,6 +33,29 @@ class _LookingUpProvider extends CipherProvider {
   }
 }
 
+/// A provider whose sealing is refused with what [refusal] makes.
+class _RefusingProvider extends CipherProvider {
+  _RefusingProvider(this.refusal) : super('refusing');
+
+  final AtClientException Function() refusal;
+
+  @override
+  Future<String> encrypt(CryptoContext context, AtKey atKey, String value) =>
+      throw refusal();
+}
+
+/// One of each refusal notify meets while sealing, by its type's name.
+final sealingRefusals = <String, AtClientException Function()>{
+  'LegacyEncryptionRefusedException': () =>
+      LegacyEncryptionRefusedException('phone.wavi', 'no namespace key'),
+  'CryptoProviderNotRegistered': () =>
+      CryptoProviderNotRegistered('no provider is registered for "pq-1"'),
+  'NamespaceKeyUnavailableException': () =>
+      NamespaceKeyUnavailableException('@bob', 'wavi'),
+  'ContentKeyFilingRefusedException': () => ContentKeyFilingRefusedException(
+      '@bob', 'wavi', 'no grant lets this enrollment file it'),
+};
+
 /// What NotificationService.notify reports when the atServer answers the
 /// notify: verb with an error: reply, and when something else refuses it.
 /// Each notify goes through a real RemoteSecondary whose lookup reads the
@@ -52,6 +75,11 @@ void main() {
   const x2 = "A notify this client's validation refuses asks for no final "
       'status';
   const x3 = 'A notify the poll finds delivered carries no exception';
+  const s1 = 'A notify refused while sealing asks for no final status';
+  const s2 = 'A notify refused while sealing is not reported as a connection '
+      'failure';
+  const s3 = 'A notify whose sealed value is longer than maxDataSize asks for '
+      'no final status';
   const refusal = 'UnAuthorized client in request : not authorized to notify '
       'key: @bob:phone.wavi@alice';
 
@@ -69,25 +97,29 @@ void main() {
             ..sharedWith('@bob'))
           .build();
 
-  /// The result notify returns when it goes through [remote], sealing with
-  /// [provider], asking for the final status as [poll] and [wait] say and
+  /// The result notify returns when it goes through [remote], sealing [value]
+  /// with [provider], asking for the final status as [poll] and [wait] say and
   /// handing failures to [onError].
   Future<NotificationResult> notifyResult(RemoteSecondary remote,
       {CryptoProvider? provider,
       AtKey? atKey,
+      String value = 'v',
+      int? maxDataSize,
       bool poll = false,
       bool wait = true,
       void Function(NotificationResult)? onError}) async {
     final sealing = provider ?? CipherProvider();
+    final defaults = AtClientPreference();
     when(() => client.getPreferences()).thenAnswer((_) => AtClientPreference()
       ..namespace = 'wavi'
+      ..maxDataSize = maxDataSize ?? defaults.maxDataSize
       ..crypto =
           CryptoConfig(defaultProviderId: sealing.id, providers: [sealing]));
     when(() => client.getRemoteSecondary()).thenReturn(remote);
     final service = await NotificationServiceImpl.create(client,
         monitor: monitor, secondaryAddressFinder: finder);
     return service.notify(
-        NotificationParams.forUpdate(atKey ?? phone(), value: 'v'),
+        NotificationParams.forUpdate(atKey ?? phone(), value: value),
         checkForFinalDeliveryStatus: poll,
         waitForFinalDeliveryStatus: wait,
         onError: onError);
@@ -393,6 +425,105 @@ void main() {
         expect(errors, hasLength(1), reason: 'onError is called once');
       });
     }
+  });
+
+  /// A secondary that records each command sent in [commands] and answers it
+  /// as sent.
+  RemoteSecondary recording(List<String> commands) =>
+      scripted((command) async {
+        commands.add(command);
+        return 'data:ok';
+      });
+
+  group(s1, () {
+    for (final MapEntry(key: kind, value: refusal) in sealingRefusals.entries) {
+      for (final wait in [true, false]) {
+        test('$kind, waitForFinalDeliveryStatus $wait', () async {
+          final asked = statusAnswers(() async =>
+              throw AtClientException.message('the status call failed'));
+          final commands = <String>[];
+          final errors = <NotificationResult>[];
+
+          final result = await notifyResult(recording(commands),
+              provider: _RefusingProvider(refusal),
+              poll: true,
+              wait: wait,
+              onError: errors.add);
+          await Future.delayed(const Duration(milliseconds: 800));
+
+          expect(commands, isNot(contains(startsWith('notify:'))),
+              reason: 'the control: the notify was never sent');
+          expect(asked, isEmpty,
+              reason: 'a notify refused while sealing is not asked about');
+          expect(result.atClientException, isA<AtClientException>(),
+              reason: 'the result carries the refusal');
+          expect(result.atClientException.runtimeType.toString(), kind,
+              reason: 'nothing replaces the refusal in the result');
+          expect(errors, hasLength(1), reason: 'onError is called once');
+        });
+      }
+    }
+  });
+
+  group(s2, () {
+    for (final MapEntry(key: kind, value: refusal) in sealingRefusals.entries) {
+      test(kind, () async {
+        final asked = statusAnswers(
+            () async => throw SecondaryConnectException('unreachable'));
+
+        final result = await notifyResult(
+            scripted((command) async =>
+                throw SecondaryConnectException('unreachable')),
+            provider: _RefusingProvider(refusal),
+            poll: true);
+
+        expect(result.atClientException.runtimeType.toString(), kind,
+            reason: 'a notify refused while sealing returns its refusal and '
+                'throws nothing');
+        expect(asked, isEmpty);
+      });
+    }
+  });
+
+  group(s3, () {
+    for (final wait in [true, false]) {
+      test('waitForFinalDeliveryStatus $wait', () async {
+        final asked = statusAnswers(() async =>
+            throw AtClientException.message('the status call failed'));
+        final commands = <String>[];
+        final errors = <NotificationResult>[];
+
+        final result = await notifyResult(recording(commands),
+            value: 'a value of more than four',
+            maxDataSize: 4,
+            poll: true,
+            wait: wait,
+            onError: errors.add);
+        await Future.delayed(const Duration(milliseconds: 800));
+
+        expect(commands, isNot(contains(startsWith('notify:'))),
+            reason: 'the control: the notify was never sent');
+        expect(asked, isEmpty,
+            reason: 'a value too long to send is not asked about');
+        expect(result.atClientException?.message,
+            contains('exceeds the maximum allowed length'),
+            reason: 'the result says the value is too long');
+        expect(errors, hasLength(1), reason: 'onError is called once');
+      });
+    }
+
+    test('the control: a value within maxDataSize is sent and asked about',
+        () async {
+      final asked = statusAnswers(() async => 'data:delivered');
+      final commands = <String>[];
+
+      final result = await notifyResult(recording(commands),
+          value: 'four', maxDataSize: 400, poll: true);
+
+      expect(commands, contains(startsWith('notify:')));
+      expect(asked, hasLength(1));
+      expect(result.notificationStatusEnum, NotificationStatusEnum.delivered);
+    });
   });
 
   group(x3, () {
