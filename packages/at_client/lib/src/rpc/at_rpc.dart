@@ -99,7 +99,7 @@ class AtRpcClient implements AtRpcCallbacks {
   /// whose first attempt timed out after the atServer took it can be
   /// answered, and then completes as that answer says.
   Future<Map<String, dynamic>> call(Map<String, dynamic> payload,
-      {String? cryptoProviderId}) async {
+      {String? cryptoProviderId, Duration? timeout}) async {
     if (rpc.atClient.isStopped) {
       throw StoppedException('the client for '
           '${rpc.atClient.getCurrentAtSign()} has stopped');
