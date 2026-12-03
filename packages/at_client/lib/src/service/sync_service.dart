@@ -11,8 +11,8 @@ abstract class SyncService {
   ///
   /// Enqueues a sync request and triggers a sync run as soon as the
   /// currently-in-flight run (if any) completes; if none is in flight,
-  /// the run starts on the next event-loop tick. After [stop] is
-  /// called this method becomes a no-op.
+  /// the run starts on the next event-loop tick. After the service
+  /// stops, this method is a no-op.
   ///
   /// This method will be obsolete in the forthcoming alternative implementation which takes an event-driven
   /// streaming approach to syncing. Instead of requesting a sync, you will request that processing
