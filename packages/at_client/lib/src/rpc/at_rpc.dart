@@ -258,7 +258,10 @@ class AtRpc {
   /// milliseconds before its first retry, 1 second before its second retry
   /// and 5 seconds before its third (and every subsequent) retry. The
   /// default value of 4 means a total maximum of 4 attempts - i.e. a first
-  /// attempt and 3 retries. When [sendRequest] gives up, it throws.
+  /// attempt and 3 retries. When [sendRequest] gives up, it throws. A
+  /// refusal [serveAskersBeneath] lists stops [sendRequest], and
+  /// [sendResponse] in a half built with [serveAskersBeneath], after one
+  /// attempt.
   int maxSendAttempts = 4;
 
   /// Allow requests which are not on the allow list.
