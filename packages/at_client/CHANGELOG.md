@@ -2,16 +2,21 @@
 
 - feat: `AtNotifyErrorReplyException`, an `AtClientException`, is what
   `NotificationResult.atClientException` holds when the atServer answers a
-  `notify:` with an `error:` reply that names a code. `errorCode` is the
-  code, and `isRefusedForGood` is true when sending the same notify again
-  cannot be answered differently, as for AT0009. The message is unchanged.
+  `notify:` with an `error:` reply that names a code other than AT0014.
+  `errorCode` is the code, and `isRefusedForGood` is true for AT0009, a
+  notify the atServer does not authorise, which sent again unchanged is
+  refused again unless the enrollment's grants change. The message is
+  unchanged.
 - fix: `AtRpc` no longer sends again a request, or an answer from a half
   built with `serveAskersBeneath`, that the atServer refuses for good.
   `sendRequest` throws the refusal after one send; 4.1.0 sent it up to
   `maxSendAttempts` times first.
 - note: `RemoteSecondary.executeVerb` throws `AtNotifyErrorReplyException`
-  for an atServer's error reply naming a code to a `NotifyVerbBuilder`, where
-  it threw the at_commons exception for the reply's code.
+  for an atServer's error reply naming a code other than AT0014 to a
+  `NotifyVerbBuilder`, where it threw the at_commons exception for the
+  reply's code, so a caller catching that exception now gets the new type.
+  In `NotificationResult`, an AT0015 reply to a notify no longer arrives as
+  `AtKeyNotFoundException`.
 
 ## 4.1.0
 
