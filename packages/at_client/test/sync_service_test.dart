@@ -81,12 +81,6 @@ void main() async {
       expect(syncServiceImpl.isStopped, true);
     });
 
-    test('close() should not stop the sync service if it is already stopped',
-        () async {
-      await syncServiceImpl.close();
-      expect(syncServiceImpl.isStopped, true);
-    });
-
     test('close() should drain the pending requests', () async {
       syncServiceImpl.sync();
       syncServiceImpl.sync();

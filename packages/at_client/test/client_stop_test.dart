@@ -337,14 +337,6 @@ void main() {
       verifyNever(() => remote.executeVerb(any()));
     });
 
-    test('a wait begun after close is told the service stopped', () async {
-      final (sync, _) = await createMockSync();
-      await sync.close();
-      await expectLater(
-          sync.waitUntilCaughtUp().timeout(const Duration(milliseconds: 50)),
-          throwsA(isA<StoppedException>()));
-    });
-
     group('Given a closed sync service', () {
       test(
           'when a caller begins waitUntilCaughtUp, then the wait fails at '
@@ -430,6 +422,24 @@ void main() {
             reason: 'one listener leaving the list must not stop the others '
                 'from being told');
       });
+    });
+
+    test(
+        'Given a progress listener that closes the service when it hears the '
+        'stopped event, when the service is closed, then that listener hears '
+        'exactly one event', () async {
+      final (sync, _) = await createMockSync();
+      var heard = 0;
+      sync.addProgressListener(_TestSyncProgressListener((_) {
+        heard++;
+        if (heard < 50) unawaited(sync.close());
+      }));
+
+      await sync.close();
+
+      expect(heard, 1,
+          reason: 'a close() begun on a service already stopped tells no '
+              'listener again');
     });
 
     group(
