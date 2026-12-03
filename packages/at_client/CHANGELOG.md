@@ -6,6 +6,17 @@
 - fix: a request `Atsign.enroll` sent but could not file throws
   `AtEnrollmentException` naming the enrollment, for the Atsign's manager to
   deny.
+- fix: when any `AtRpc` asker cannot send its request, `sendRequest` throws
+  and `AtRpcClient.call` completes with the error, or with its answer if
+  that already arrived, rather than waiting for an answer that cannot come. Code that awaits `sendRequest` without a
+  catch now gets an exception where 4.0.0 returned normally, and code that
+  awaits `call` gets one where 4.0.0 waited for an answer that could not
+  come. An asker built without `answererNameSpace` now re-sends a request
+  whose notify reports a failure, so an answering half without
+  `enableRequestMutex` can run its handler for that request twice.
+- fix: a `SyncProgressListener` that removes itself while handling an event
+  no longer makes stopping sync fail part way, or turns that round's report
+  into a failure for the other listeners.
 
 ## 4.1.0-rc.2
 

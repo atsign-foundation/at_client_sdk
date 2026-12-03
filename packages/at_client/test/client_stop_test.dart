@@ -345,16 +345,112 @@ void main() {
           throwsA(isA<StoppedException>()));
     });
 
-    test('a listener added after stop, which can be undone, hears nothing',
-        () async {
-      final (sync, _) = await createMockSync();
-      await sync.stop();
-      var eventReceived = false;
-      sync.addProgressListener(_TestSyncProgressListener((_) {
-        eventReceived = true;
-      }));
-      await Future.delayed(Duration.zero);
-      expect(eventReceived, isFalse);
+    group('Given a sync service that was stopped but not closed', () {
+      test(
+          'when a caller begins waitUntilCaughtUp, then the wait fails at '
+          'once with StoppedException', () async {
+        final (sync, _) = await createMockSync();
+        await sync.stop();
+        Object? outcome;
+        final firstTimer = Completer<Object?>();
+        Timer.run(() => firstTimer.complete(outcome));
+        unawaited(sync.waitUntilCaughtUp().then((_) => outcome = 'caught up',
+            onError: (Object e) => outcome = e));
+
+        expect(await firstTimer.future, isA<StoppedException>(),
+            reason: 'a stopped service sends no further event, so a wait not '
+                'told before the next timer is never told');
+      });
+
+      test(
+          'when a progress listener is added, then that listener hears '
+          'exactly one event, and the event is marked stopped', () async {
+        final (sync, _) = await createMockSync();
+        await sync.stop();
+        final heard = <SyncProgress>[];
+
+        sync.addProgressListener(_TestSyncProgressListener(heard.add));
+        expect(heard, isEmpty,
+            reason: 'a late listener is told after addProgressListener '
+                'returns, never while its caller is still inside the call');
+        await Future.delayed(Duration.zero);
+
+        expect(heard, hasLength(1));
+        expect(heard.single.stopped, isTrue);
+        expect(sync.syncProgressListenerSize(), 0,
+            reason: 'a stopped service sends nothing more, so a listener it '
+                'kept could only hear what a round left running sends late');
+      });
+
+      test(
+          'when a listener that throws on the stopped event is added, then '
+          'the error is logged at warning and not raised', () async {
+        final (sync, _) = await createMockSync();
+        await sync.stop();
+        recorded.records.clear();
+
+        sync.addProgressListener(_TestSyncProgressListener(
+            (_) => throw StateError('late listener failed')));
+        await Future.delayed(Duration.zero);
+
+        expect(
+            recorded.at('WARNING'), contains(contains('late listener failed')));
+      });
+    });
+
+    group('Given a running sync service with a progress listener', () {
+      test(
+          'when the listener throws on the stopped event, then stop() logs '
+          'the error at warning and completes', () async {
+        final (sync, _) = await createMockSync();
+        sync.addProgressListener(_TestSyncProgressListener(
+            (_) => throw StateError('listener failed during stop')));
+        recorded.records.clear();
+
+        await sync.stop();
+
+        expect(recorded.at('WARNING'),
+            contains(contains('listener failed during stop')));
+      });
+
+      test(
+          'when the listener removes itself on the stopped event, then '
+          'stop() completes and tells every listener', () async {
+        final (sync, _) = await createMockSync();
+        late final SyncProgressListener leaving;
+        leaving = _TestSyncProgressListener(
+            (_) => sync.removeProgressListener(leaving));
+        final heard = <SyncProgress>[];
+        sync.addProgressListener(leaving);
+        sync.addProgressListener(_TestSyncProgressListener(heard.add));
+
+        await sync.stop();
+
+        expect(heard.map((p) => p.stopped), [true],
+            reason: 'one listener leaving the list must not stop the others '
+                'from being told');
+      });
+    });
+
+    group(
+        'Given a sync service whose stop() has told its listeners and not '
+        'yet returned', () {
+      test(
+          'when a caller begins waitUntilCaughtUp, then the wait fails with '
+          'StoppedException', () async {
+        final (sync, _) = await createMockSync();
+        final stopping = sync.stop();
+        Object? outcome;
+        unawaited(sync.waitUntilCaughtUp().then((_) => outcome = 'caught up',
+            onError: (Object e) => outcome = e));
+        await stopping;
+
+        await Future.delayed(Duration.zero);
+
+        expect(outcome, isA<StoppedException>(),
+            reason: 'the wait began after stop had told its listeners, so '
+                'only the late-listener path can tell it');
+      });
     });
   });
 

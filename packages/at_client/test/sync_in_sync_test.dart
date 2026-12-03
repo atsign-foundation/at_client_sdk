@@ -24,6 +24,16 @@ class _Progress implements SyncProgressListener {
       events.add(syncProgress);
 }
 
+class _Leaving implements SyncProgressListener {
+  final SyncService service;
+
+  _Leaving(this.service);
+
+  @override
+  void onSyncProgressEvent(SyncProgress syncProgress) =>
+      service.removeProgressListener(this);
+}
+
 /// A client that has pulled everything its filter admits, with nothing
 /// waiting to push, is in sync. A filtered client's server figure is the
 /// highest commit id among the entries its filter admits, which drops below
@@ -153,6 +163,20 @@ void main() {
       serverFigure = 120;
 
       expect(await roundMessages(), contains('server and local are in sync'));
+    });
+  });
+
+  group('Given a listener that removes itself when it hears a round report',
+      () {
+    test('when the round reports, then a listener added after it hears it',
+        () async {
+      cursor = 120;
+      serverFigure = 120;
+      sync.addProgressListener(_Leaving(sync));
+
+      expect(await roundMessages(), ['server and local are in sync'],
+          reason: 'one listener leaving the list must not keep the round\'s '
+              'report from the others');
     });
   });
 }
