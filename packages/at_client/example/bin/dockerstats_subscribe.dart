@@ -21,6 +21,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
 import 'package:at_client_examples/dockerstats/models.dart';
+import 'package:at_client_examples/example_particulars.dart';
 
 const String applicationNamespace = 'dockerstats.demos';
 
@@ -54,13 +55,17 @@ void main(List<String> args) async {
   final jsonMode = parsed['json'] as bool;
 
   stdout.writeln('Connecting...');
-  final cliBase = await CLIBase.fromCommandLineArgs(args, parser: ap);
+  final cliBase = await CLIBase.fromCommandLineArgs(
+    args,
+    parser: ap,
+    preference:
+        AtClientPreference()
+          ..notificationReplay = const NotificationReplay.connect()
+          ..monitorAutoStart = false
+          ..atClientParticulars = exampleParticulars(),
+  );
   final atClient = cliBase.atClient;
   stdout.writeln('Connected as ${atClient.atSign}');
-
-  // Force the notification listener up front so the first event
-  // doesn't race the lazy startup inside subscribe().
-  atClient.notificationService.startListening();
 
   // The publisher's notification key shape is:
   //   <recipient>:sample.<sanitised-container>.<sanitised-host>.dockerstats.demos<publisher>
@@ -144,6 +149,7 @@ void main(List<String> args) async {
         },
       );
 
+  atClient.notificationService.startListening();
   stdout.writeln('${DateTime.now()} | listening for stats matching $regex');
 
   if (expectCount != null) {
@@ -225,7 +231,8 @@ ArgParser _buildParser() {
       help:
           'Closed-loop verification: exit with status 0 once this many '
           'samples have been received, or status 1 on --expect-timeout. '
-          'Pair with the publisher\'s --cycles flag.',
+          'Pair with the publisher\'s --cycles flag, and start this first: '
+          'it replays nothing published before it started.',
     )
     ..addOption(
       'expect-timeout',
