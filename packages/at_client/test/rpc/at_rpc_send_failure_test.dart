@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:at_client/at_client.dart';
+import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -15,14 +16,22 @@ class _Callbacks implements AtRpcCallbacks {
   Future<void> handleResponse(AtRpcResp response) async {}
 }
 
-/// What AtRpc.sendRequest does when notify fails: the asker is told, whether
-/// or not it was built with answererNameSpace. The two arms differ in
-/// answererNameSpace alone.
+/// What AtRpc.sendRequest and AtRpcClient.call do when a request cannot be
+/// sent. The first three scenarios run in two arms that differ in
+/// answererNameSpace alone; the arm with it is the control.
+///
+/// Catalogue: features/at_client/rpc_send_failure.feature
 void main() {
+  const s1 = 'A failure notify reports is thrown once the attempts run out';
+  const s2 = 'A request notify refuses to encrypt is thrown at once';
+  const s3 = 'A request whose every attempt throws is thrown once the attempts '
+      'run out';
+  const s4 = 'An AtRpcClient call completes with the error when its request '
+      'cannot be sent';
   const key = '@bob:request.17.auth_check.__rpcs.pump.dev.x.atsc@alice';
   const arms = {
-    'an asker built without answererNameSpace': null,
-    'an asker built with answererNameSpace': 'dev.x.atsc',
+    'without answererNameSpace': null,
+    'with answererNameSpace (the control)': 'dev.x.atsc',
   };
 
   final logged = <String>[];
@@ -32,15 +41,27 @@ void main() {
   late int attempts;
 
   setUpAll(() {
-    AtRpc.logger.level = 'info';
-    AtRpc.logger.logger.onRecord.listen((r) => logged.add(r.message));
+    for (final logger in [AtRpc.logger, AtRpcClient.logger]) {
+      logger.level = 'info';
+      logger.logger.onRecord.listen((r) => logged.add(r.message));
+    }
     registerFallbackValue(NotificationParams());
   });
 
-  setUp(() {
-    logged.clear();
-    attempts = 0;
-    atClient = MockAtClient(posture: PqPosture.legacy);
+  /// A client at [posture]; at pqActive it seals under the post-quantum
+  /// providers over a key ring holding no key.
+  void client({PqPosture posture = PqPosture.legacy}) {
+    atClient = MockAtClient(posture: posture);
+    if (posture == PqPosture.pqActive) {
+      final ring = InMemoryNskeyKeyRing();
+      final cache = ContentKeyCache();
+      final data = SymmetricAesGcmProvider(
+          cache: cache, ckManager: CkManager(cache: cache, keyRing: ring));
+      atClient.getPreferences().crypto = CryptoConfig(
+          defaultProviderId: data.id,
+          providers: [data, NskeyProvider(keyRing: ring, cache: cache)],
+          keyRing: ring);
+    }
     notifications = MockNotificationService();
     when(() => atClient.getCurrentAtSign()).thenReturn('@alice');
     when(() => atClient.notificationService).thenReturn(notifications);
@@ -53,18 +74,40 @@ void main() {
             regex: any(named: 'regex'),
             shouldDecrypt: any(named: 'shouldDecrypt')))
         .thenAnswer((_) => StreamController<AtNotification>().stream);
+  }
+
+  setUp(() {
+    logged.clear();
+    attempts = 0;
+    client();
   });
 
-  /// Has every notify do [fail] with the attempt's number.
-  void notifyFails(Future<NotificationResult> Function(int attempt) fail) {
+  /// Has every notify answer with [answer], given the attempt's number and
+  /// what was notified.
+  void notifyAnswers(
+      Future<NotificationResult> Function(int attempt, NotificationParams p)
+          answer) {
     when(() => notifications.notify(any(),
         checkForFinalDeliveryStatus: any(named: 'checkForFinalDeliveryStatus'),
         waitForFinalDeliveryStatus: any(named: 'waitForFinalDeliveryStatus'),
         onSuccess: any(named: 'onSuccess'),
         onError: any(named: 'onError'),
-        onSentToSecondary: any(
-            named: 'onSentToSecondary'))).thenAnswer((_) => fail(++attempts));
+        onSentToSecondary:
+            any(named: 'onSentToSecondary'))).thenAnswer((inv) => answer(
+        ++attempts, inv.positionalArguments.first as NotificationParams));
   }
+
+  /// Has notify seal each notification as the notification service does,
+  /// reporting what sealing threw in the result as it does.
+  void notifySeals() => notifyAnswers((_, params) async {
+        final result = NotificationResult()..notificationID = params.id;
+        try {
+          await NotificationRequestTransformer(atClient).transform(params);
+        } on AtException catch (e) {
+          result.atClientException = AtExceptionManager.createException(e);
+        }
+        return result;
+      });
 
   AtRpc asker(String? answererNameSpace) => AtRpc(
       atClient: atClient,
@@ -88,33 +131,53 @@ void main() {
   }
 
   for (final MapEntry(key: arm, value: answererNameSpace) in arms.entries) {
-    test(
-        '$arm: a request whose notify result carries the atServer\'s refusal '
-        'throws that refusal and is not logged as sent', () async {
-      final refusal = AtExceptionManager.createException(UnAuthorizedException(
-          'UnAuthorized client in request : Connection with enrollment ID e-1 '
-          'is not authorized to notify key: $key'));
-      notifyFails((_) async => NotificationResult()
-        ..notificationID = 'n-$attempts'
-        ..notificationStatusEnum = NotificationStatusEnum.undelivered
-        ..atClientException = refusal);
-      final rpc = asker(answererNameSpace)..maxSendAttempts = 1;
+    test('$s1, $arm', () async {
+      final reported = <AtClientException>[];
+      notifyAnswers((attempt, params) async {
+        final failure = AtExceptionManager.createException(
+            AtTimeoutException('attempt $attempt timed out'));
+        reported.add(failure);
+        return NotificationResult()
+          ..notificationID = params.id
+          ..atClientException = failure;
+      });
+      final rpc = asker(answererNameSpace)..maxSendAttempts = 2;
 
       final thrown = await thrownBySend(rpc);
 
-      expect(attempts, 1, reason: 'the control: notify was called');
-      expect(thrown, same(refusal),
-          reason: 'sendRequest must not return normally when notify reports '
-              'a failure: it throws the refusal notify reported');
+      expect(attempts, 2,
+          reason: 'a failure notify reports is retried like one it throws');
+      expect(thrown, same(reported.last),
+          reason: 'sendRequest throws the failure the last attempt reported '
+              'rather than returning normally');
+      expect(logged, isNot(contains('Notification $key sent')),
+          reason: 'a request notify reported a failure for is not logged as '
+              'sent');
+      expect(
+          logged,
+          contains('Exception "Exception: attempt 2 timed out" sending '
+              'request 17 on attempt 2 - giving up'),
+          reason: "the failure's text is logged quoted");
+    });
+
+    test('$s2, $arm', () async {
+      client(posture: PqPosture.pqActive);
+      notifySeals();
+      final rpc = asker(answererNameSpace)..maxSendAttempts = 2;
+
+      final thrown = await thrownBySend(rpc);
+
+      expect(attempts, 1, reason: 'a refusal notify gives is not retried');
+      expect(thrown, isA<NamespaceKeyUnavailableException>(),
+          reason: 'sendRequest throws the refusal notify gave rather than '
+              'returning normally');
       expect(logged, isNot(contains('Notification $key sent')),
           reason: 'a request notify refused is not logged as sent');
     });
 
-    test(
-        '$arm: a request whose every send attempt throws throws the last '
-        'attempt\'s exception once the attempts run out', () async {
+    test('$s3, $arm', () async {
       final failures = <AtTimeoutException>[];
-      notifyFails((attempt) async {
+      notifyAnswers((attempt, _) async {
         final failure = AtTimeoutException('attempt $attempt timed out');
         failures.add(failure);
         throw failure;
@@ -123,12 +186,27 @@ void main() {
 
       final thrown = await thrownBySend(rpc);
 
-      expect(attempts, 2, reason: 'the control: both attempts were made');
+      expect(attempts, 2, reason: 'a failure that throws is retried');
       expect(thrown, same(failures.last),
-          reason: 'sendRequest must not return normally when every attempt '
-              'fails: it throws the last attempt\'s exception');
-      expect(logged, isNot(contains('Notification $key sent')),
-          reason: 'a request no attempt sent is not logged as sent');
+          reason: "sendRequest throws the last attempt's exception rather "
+              'than returning normally');
     });
   }
+
+  test(s4, () async {
+    client(posture: PqPosture.pqActive);
+    notifySeals();
+    final rpcClient = AtRpcClient(
+        serverAtsign: '@bob',
+        atClient: atClient,
+        baseNameSpace: 'pump.dev.x.atsc',
+        domainNameSpace: 'auth_check');
+
+    await expectLater(
+        rpcClient.call({'device': 'pump'}).timeout(const Duration(seconds: 5),
+            onTimeout: () => fail('the call waited for an answer')),
+        throwsA(isA<NamespaceKeyUnavailableException>()),
+        reason: 'the call completes with the refusal notify gave');
+    expect(rpcClient.completerMap, isEmpty, reason: 'no answer is waited for');
+  });
 }
