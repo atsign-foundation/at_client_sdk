@@ -6,6 +6,10 @@
 - fix: a request `Atsign.enroll` sent but could not file throws
   `AtEnrollmentException` naming the enrollment, for the Atsign's manager to
   deny.
+- fix: when any `AtRpc` asker cannot send its request, `sendRequest` throws
+  and `AtRpcClient.call` completes with the error, rather than waiting for
+  an answer that cannot come. Code that awaits either without a catch now
+  gets an exception where 4.0.0 returned.
 
 ## 4.1.0-rc.2
 

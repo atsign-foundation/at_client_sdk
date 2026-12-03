@@ -83,6 +83,13 @@ rpc.start();                   // subscribes to request notifications
   `error` responses with the main constructor (`respType:
   AtRpcRespType.success` / `.error`).
 - Sends retry automatically: up to `maxSendAttempts` (default 4) with backoff.
+- **A failed send completes the call.** A request that could not be sent
+  makes `sendRequest()` throw and `call()` complete with the error: at once
+  when `notify` refuses it for a reason `AtRpc.serveAskersBeneath`'s dartdoc
+  lists, such as no key at the namespace it is sealed to, and otherwise with
+  the last attempt's error once the attempts run out. Catch it where you
+  await. A throw means the send was not confirmed, not that the request
+  never arrived: a first attempt can time out after the atServer took it.
 - Requests expire after `AtRpc.defaultNotificationExpiry` (30 s) if not
   delivered.
 
@@ -102,8 +109,8 @@ RPC-based or not.
 When each asker's enrollment holds only a namespace one label beneath the
 service's, as device enrollments holding `pump.dev.x.atsc` and
 `valve.dev.x.atsc` do beneath a service whose enrollment holds `dev.x.atsc`,
-build both halves the new way. Built without these parameters, `AtRpc` is
-unchanged.
+build both halves the new way. Built without these parameters, `AtRpc`
+names, takes and answers requests as it always has.
 
 ```dart
 // The devices each Atsign may ask for
@@ -204,11 +211,10 @@ final answer = await client.call({'device': 'pump'});
   complete. Build the device's asking half with `isServer: false`: one left
   at the default `true` also answers the requests it sends to its own
   Atsign.
-- **A failed send completes the call.** If `notify` refuses the request
-  for one of those reasons, for example because the service has published
-  no key at `dev.x.atsc`, `call()` completes at once with that error; any
-  other failure completes it with the error the last attempt met once its
-  attempts run out. A client whose
+- **A refused request completes the call at once.** If `notify` refuses
+  the request for one of those reasons, for example because the service has
+  published no key at `dev.x.atsc`, `call()` completes at once with that
+  error, as any failed send does. A client whose
   preferences allow the legacy fallback (`allowLegacyCryptoFallback`), at a
   posture that allows legacy (not `pqActive`), sends a request the service
   has no key for under legacy encryption instead. A
