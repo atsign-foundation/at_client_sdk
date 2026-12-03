@@ -58,10 +58,10 @@ Feature: A lookup reads an atServer's error reply as its code, in every form
   Scenario: No reply, or a reply that names no code, is not marked as an error reply
     Given an atServer that does not answer a verb in time, or answers it with an error: reply that does not start with a code
     When a lookup runs that verb
-    Then it throws an AtLookUpException with code AT0014 whose isErrorReply is false
+    Then what it throws is not marked as an error reply: for a reply naming no code, an AtLookUpException with code AT0014; for no answer in time, an AtLookUpException with code AT0023 through executeVerb and an AtTimeoutException through executeCommand
 
   @forgery
   Scenario: A refusal met before the command's reply is not marked as the reply
     Given a lookup whose proxy answers the connection's from: preamble with error AT0009, or whose authenticator is refused, or whose connection is lost before the reply
     When a caller runs a verb with executeVerb, or sends a command with executeCommand
-    Then what it throws has isErrorReply false
+    Then what it throws is not an AtLookUpException with isErrorReply true

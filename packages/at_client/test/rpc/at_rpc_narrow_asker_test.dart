@@ -2331,8 +2331,8 @@ void main() {
     await rpc.handleResponseNotification(answerTo(19));
 
     expect(handler.responses, isEmpty,
-        reason: 'a request refused before anything of it was sent is '
-            'forgotten, so its answer is not handed on');
+        reason: 'a request refused on its first attempt is forgotten, so '
+            'its answer is not handed on');
     expect(warningsNaming('no request 19 this client remembers went to @alice'),
         hasLength(1));
   });

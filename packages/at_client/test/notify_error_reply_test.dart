@@ -49,7 +49,7 @@ void main() {
       'reported as before';
   const x1 = 'A notify the atServer answers with an error asks for no final '
       'status';
-  const x2 = 'A notify refused before anything is sent asks for no final '
+  const x2 = "A notify this client's validation refuses asks for no final "
       'status';
   const x3 = 'A notify the poll finds delivered carries no exception';
   const refusal = 'UnAuthorized client in request : not authorized to notify '

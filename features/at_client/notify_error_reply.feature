@@ -5,9 +5,9 @@ Feature: A notify the atServer answers with an error reports the reply's code
   code, the result's exception is an AtNotifyErrorReplyException carrying that
   code, and its isRefusedForGood says whether sending the same notify again
   could be answered differently. Its message is the atServer's text, as
-  before. The atServer did not take such a notify, so notify asks for no
-  final status of it. A failure met before the notify is sent, or with no such reply, is
-  reported as before.
+  before. The atServer did not take such a notify, and a notify this client's
+  validation refuses was never sent, so notify asks for no final status of
+  either. Any other failure is reported, and polled for, as before.
 
   Races: a reply is read on the connection its notify went out on, one command
   at a time, and a notify whose reply timed out closes that connection, so a
@@ -46,16 +46,16 @@ Feature: A notify the atServer answers with an error reports the reply's code
     Then the result's atClientException is not an AtNotifyErrorReplyException, and its message is what it was
 
   Scenario: A notify the atServer answers with an error asks for no final status
-    Given a client whose atServer answers its notify: with error AT0009, and a caller that leaves checkForFinalDeliveryStatus and waitForFinalDeliveryStatus at their defaults
+    Given a client whose atServer answers its notify: with error AT0009, and a caller that asks for the final status, waiting for it or not
     When it calls notify
     Then notify returns the result without sending notify:status, its atClientException is the AtNotifyErrorReplyException, and onError has been called once
 
-  Scenario: A notify refused before anything is sent asks for no final status
-    Given a client calling notify with a sharedBy that names another Atsign, and a caller that leaves checkForFinalDeliveryStatus and waitForFinalDeliveryStatus at their defaults
+  Scenario: A notify this client's validation refuses asks for no final status
+    Given a client calling notify with a sharedBy that names another Atsign, and a caller that asks for the final status, waiting for it or not
     When it calls notify
     Then notify returns a result carrying the refusal without sending notify: or notify:status, and onError has been called once
 
   Scenario: A notify the poll finds delivered carries no exception
     Given a client whose notify: reply is lost after its atServer took the notification, and whose notify:status then answers delivered
-    When it calls notify with checkForFinalDeliveryStatus left at its default, directly or through AtClientBindings.notify
-    Then the result's status is delivered and its atClientException is null, and AtClientBindings.notify sends it once
+    When it calls notify with checkForFinalDeliveryStatus true, directly or through AtClientBindings.notify
+    Then the result's status is delivered and its atClientException is null, and AtClientBindings.notify, waiting for the final status, sends it once

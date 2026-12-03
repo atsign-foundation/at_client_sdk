@@ -360,6 +360,15 @@ void main() {
     final marked = isA<AtLookUpException>()
         .having((e) => e.isErrorReply, 'isErrorReply', isTrue);
 
+    /// What each way of running a command throws when the atServer does not
+    /// answer in time.
+    final timedOut = <String, Matcher>{
+      'executeVerb': isA<AtLookUpException>()
+          .having((e) => e.errorCode, 'errorCode', 'AT0023')
+          .having((e) => e.cause, 'cause', isA<AtTimeoutException>()),
+      'executeCommand': isA<AtTimeoutException>(),
+    };
+
     test(m1, () async {
       for (final reply in [
         'error:AT0009-not authorised',
@@ -402,7 +411,7 @@ void main() {
 
           final thrown = await thrownBy(run, null, silent: true);
 
-          expect(thrown, isA<Exception>(),
+          expect(thrown, timedOut[how]!,
               reason: 'the control: the wait timed out');
           expect(thrown, isNot(marked),
               reason: 'a timeout is not a reply');

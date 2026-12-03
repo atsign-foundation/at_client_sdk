@@ -59,9 +59,10 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
   cannot block another's request by choosing the same id, since the mutex key
   names the asker. A request whose answer's name would be too long, or, with
   the request mutex on, whose lock name would be, is refused on receipt,
-  without the answer's retry loop. A request notify refuses before anything
-  of it was sent is forgotten at once, so refused requests cannot push a
-  waiting one out of the 1000 an asking half remembers.
+  without the answer's retry loop. A request notify refuses on its first
+  attempt is forgotten at once, unless an earlier send of it still waits, so
+  refused requests do not pile up among the 1000 an asking half remembers.
+  While it holds 1000, the first refused request still pushes out the oldest.
   Forgery: arrivedUnder is set by the answering half from the request's key
   name and never read from the request's payload. A request is taken only
   from exactly one label beneath the role namespace, so a name such as
@@ -200,7 +201,7 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
   Scenario: An answer naming a request notify refused is not handed on
     Given one asking half, built the new way, whose request 19 to @alice notify refused on its first attempt for one of the reasons the description names
     When @alice sends success.19
-    Then it is not handed on, and a warning names it, since a request refused before anything of it was sent is forgotten
+    Then it is not handed on, and a warning names it, since a request refused on its first attempt is forgotten
 
   @race
   Scenario: A request refused on a later attempt can still be answered
