@@ -97,7 +97,7 @@ class SyncServiceImpl implements SyncService {
   /// `sync()` calls, stats notifications, post-run drains) are still
   /// the hot path; this timer just guards against the case where any
   /// of those silently fail (a dropped notification, an unhandled
-  /// exception path, etc.). Cancelled in [stop].
+  /// exception path, etc.). Cancelled in [close].
   Timer? _periodicSyncTimer;
   static const Duration _periodicSyncInterval = Duration(seconds: 30);
 
@@ -312,7 +312,7 @@ class SyncServiceImpl implements SyncService {
     _syncProgressListeners.remove(listener);
   }
 
-  /// Ends an in-flight round at its next resumption point once [stop] has
+  /// Ends an in-flight round at its next resumption point once [close] has
   /// been called, so a stopped service touches storage no further.
   void _bailIfStopped() {
     if (isStopped) throw const _SyncAbandoned();
@@ -355,9 +355,9 @@ class SyncServiceImpl implements SyncService {
     try {
       final inSync = await _isInSync(syncRequest, forceFresh: anAppIsWaiting);
       if (isStopped) {
-        // NOTE: stop() can land after _isInSync's own check, while it reads
+        // NOTE: close() can land after _isInSync's own check, while it reads
         // local storage. Anything this run did from here would be sync
-        // activity after stop() returned.
+        // activity after close() returned.
         return;
       }
       if (inSync) {
@@ -583,7 +583,7 @@ class SyncServiceImpl implements SyncService {
     syncRequests.removeWhere((r) => answered.any((a) => identical(a, r)));
   }
 
-  /// Throws if [stop] has been called. Placed at the stage boundaries of
+  /// Throws if [close] has been called. Placed at the stage boundaries of
   /// a sync run so a run that was mid-flight when the service stopped
   /// bails at its next resume point instead of continuing to move data.
   void _throwIfStopped() {
@@ -858,7 +858,7 @@ class SyncServiceImpl implements SyncService {
       // `Sync complete` event in `processSyncRequests`. If anything
       // between `syncInternal` returning and that terminal emission
       // throws (network blip on `_getServerCommitId` / `_getLocalCommitId`,
-      // a stop() racing the completion), the push KeyInfos would
+      // a close() racing the completion), the push KeyInfos would
       // otherwise be silently dropped — listeners would never see
       // a `localToRemote` event for keys that DID land on the server.
       _informSyncProgress(
@@ -1323,8 +1323,8 @@ class SyncServiceImpl implements SyncService {
       return true;
     }
     var serverCommitId = await _getServerCommitId(forceFresh: forceFresh);
-    // NOTE: stop() may have landed during that network read and closed the
-    // store the next line reads.
+    // NOTE: close() may have landed during that network read, and the client
+    // may since have closed the store the next line reads.
     _bailIfStopped();
     var lastReceivedServerCommitId = await getLastReceivedServerCommitId();
     final pendingPushCount = await _atClient.getLocalSecondary()!.syncQueueSize;
@@ -1594,19 +1594,9 @@ class SyncServiceImpl implements SyncService {
   @visibleForTesting
   bool isStopped = false;
 
-  /// Halts sync for good; syncing again takes a new service.
-  ///
-  /// Cancels the stats-notification subscription and the periodic timer,
-  /// drops the queued sync requests, tells each progress listener that the
-  /// service stopped and removes it, and makes later [sync] calls no-ops.
-  /// Does not wait for a round in flight: it ends at its next step, and every
-  /// write whose push it had not recorded stays in the local push queue for
-  /// the next service, so one already sent may be pushed again. Callers
-  /// wanting that queue empty first wait until [isInSync] answers true.
-  /// Idempotent.
-  Future<void> stop() async {
+  Future<void> _halt() async {
     if (isStopped) {
-      _logger.finer('stop() called, but service is already stopped. Ignoring.');
+      _logger.finer('close() called on a stopped service; skipping the halt.');
       return;
     }
     isStopped = true;
@@ -1631,10 +1621,20 @@ class SyncServiceImpl implements SyncService {
     // returned.
   }
 
-  /// Stops this service, and closes the connection it opened for itself
-  /// before returning.
+  /// Halts sync for good, and closes the connection [create] built for this
+  /// service before returning; a connection it was handed is left open.
+  /// Syncing again takes a new service.
+  ///
+  /// Cancels the stats-notification subscription and the periodic timer,
+  /// drops the queued sync requests, tells each progress listener that the
+  /// service stopped and removes it, and makes later [sync] calls no-ops.
+  /// Does not wait for a round in flight: it ends at its next step, and every
+  /// write whose push it had not recorded stays in the local push queue for
+  /// the next service, so one already sent may be pushed again. Callers
+  /// wanting that queue empty first wait until [isInSync] answers true.
+  /// Idempotent.
   Future<void> close() async {
-    await stop();
+    await _halt();
     if (_ownsRemoteSecondary) await _remoteSecondary.closeConnection();
   }
 
@@ -1725,7 +1725,7 @@ class _BatchSource {
   });
 }
 
-/// Thrown inside a sync round once [SyncServiceImpl.stop] has been called.
+/// Thrown inside a sync round once [SyncServiceImpl.close] has been called.
 class _SyncAbandoned implements Exception {
   const _SyncAbandoned();
 }
