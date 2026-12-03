@@ -368,13 +368,17 @@ class AtClientSession implements Session {
     _pruneSent();
     _open();
     if (result.atClientException != null) {
-      throw NotifyFailedException(NotifyFailure.sendFailed);
+      final thrown = result.thrown;
+      throw NotifyFailedException(
+          (thrown == null ? null : _unreached(thrown)) ??
+              NotifyFailure.sendFailed);
     }
     return false;
   }
 
   /// The kind of a notify that failed with [error] because the atServer was
-  /// not reached or did not answer in time; null for any other failure.
+  /// not reached or its outcome was not known in time; null for any other
+  /// failure.
   static NotifyFailure? _unreached(AtException error) => switch (error) {
         SecondaryConnectException() => NotifyFailure.offline,
         AtTimeoutException() => NotifyFailure.timeout,

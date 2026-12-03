@@ -699,7 +699,7 @@ land. Until then no adapter operation validates data against a schema.
 |---|---|
 | `pkam_refused` | `AtOpenRefusedException`: the atServer refuses the open (a revoked or unauthenticated credential, an unapproved or expired enrollment) or there is no atServer for the atSign |
 | `offline` | `PortalSessionOfflineException`: the open did not come online and was not classed as a refusal; or `NotifyFailedException` on `notify`: the atServer could not be reached |
-| `timeout` | `NotifyFailedException` on `notify`: the atServer did not answer in time |
+| `timeout` | `NotifyFailedException` on `notify`, with no outcome in time: the atServer or the atDirectory did not answer, or the notification was still queued when the wait ended |
 | `onboarding_incomplete` | `AtEnrollmentPendingException`: the keys hold only a pending enrollment, with no credential to authenticate with |
 | `enrollment_conveyance_failed` | `EnrollmentConveyanceException`: the server-side `enroll:approve` succeeded and the enrollment is live on the atServer, but key conveyance failed |
 | `enrollment_denied` | `AtEnrollmentException`: `approve` or `deny` names an enrollment id that is not pending, the atServer refuses the verb, or the enrolment failed locally (an approval that landed and then lost its record, a missing key package, remaining approved enrollments). The code means the enrolment did not complete, not only that the atServer said no |
