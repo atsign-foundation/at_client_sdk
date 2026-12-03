@@ -49,3 +49,13 @@ Feature: AtRpc.sendRequest reports a request it could not send
     Given an AtRpcClient built without answererNameSpace whose request cannot be sent
     When it calls with a payload
     Then the call completes with the refusal, and no answer is waited for
+
+  Scenario: A request the atServer refuses for good is thrown at once
+    Given an asking half built without answererNameSpace, with maxSendAttempts 2, whose every notify's result carries an AtNotifyErrorReplyException with errorCode AT0009
+    When it sends request 17 with sendRequest
+    Then sendRequest makes 1 attempt and throws that exception, and no "sent" line is logged for the request
+
+  Scenario: An error reply a resend may change is thrown once the attempts run out
+    Given an asking half built without answererNameSpace, with maxSendAttempts 2, whose every notify's result carries an AtNotifyErrorReplyException with errorCode AT0024
+    When it sends request 17 with sendRequest
+    Then sendRequest makes 2 attempts and throws the exception the last one reported, and no "sent" line is logged for the request

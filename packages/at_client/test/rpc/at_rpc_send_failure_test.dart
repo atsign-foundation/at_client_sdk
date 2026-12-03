@@ -29,6 +29,9 @@ void main() {
       'run out';
   const s4 = 'An AtRpcClient call completes with the error when its request '
       'cannot be sent';
+  const s5 = 'A request the atServer refuses for good is thrown at once';
+  const s6 = 'An error reply a resend may change is thrown once the attempts '
+      'run out';
   const key = '@bob:request.17.auth_check.__rpcs.pump.dev.x.atsc@alice';
   const arms = {
     'without answererNameSpace': null,
@@ -191,6 +194,49 @@ void main() {
       expect(thrown, same(failures.last),
           reason: "sendRequest throws the last attempt's exception rather "
               'than returning normally');
+    });
+
+    /// Has every notify report the atServer's error reply with [code].
+    List<AtNotifyErrorReplyException> notifyRepliedWith(String code) {
+      final reported = <AtNotifyErrorReplyException>[];
+      notifyAnswers((attempt, params) async {
+        final failure = AtNotifyErrorReplyException(
+            'reply $attempt to the notify',
+            errorCode: code);
+        reported.add(failure);
+        return NotificationResult()
+          ..notificationID = params.id
+          ..atClientException = failure;
+      });
+      return reported;
+    }
+
+    test('$s5, $arm', () async {
+      final reported = notifyRepliedWith('AT0009');
+      final rpc = asker(answererNameSpace)..maxSendAttempts = 2;
+
+      final thrown = await thrownBySend(rpc);
+
+      expect(attempts, 1,
+          reason: 'a request the atServer refuses for good is not sent again');
+      expect(thrown, same(reported.single),
+          reason: 'sendRequest throws the refusal notify reported');
+      expect(logged, isNot(contains('Notification $key sent')),
+          reason: 'a request the atServer refused is not logged as sent');
+    });
+
+    test('$s6, $arm', () async {
+      final reported = notifyRepliedWith('AT0024');
+      final rpc = asker(answererNameSpace)..maxSendAttempts = 2;
+
+      final thrown = await thrownBySend(rpc);
+
+      expect(attempts, 2,
+          reason: 'an error reply a resend may change is sent again');
+      expect(thrown, same(reported.last),
+          reason: 'sendRequest throws the failure the last attempt reported');
+      expect(logged, isNot(contains('Notification $key sent')),
+          reason: 'a request the atServer refused is not logged as sent');
     });
   }
 

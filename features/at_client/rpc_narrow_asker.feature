@@ -33,8 +33,8 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
   conflicts with it. A send notify refuses because it cannot take the pin,
   the posture refuses legacy, the crypto provider is not registered, the
   namespace it seals to has no key, or the enrollment may not file the
-  content key is not retried; any other failure is retried as in the existing
-  construction. The
+  content key is not retried, and nor is one the atServer refuses for good;
+  any other failure is retried as in the existing construction. The
   request mutex key is a SHA-256 digest of the asker's Atsign, the namespace
   the request arrived under and the request id. The hand-written C and Arduino
   askers can do all of this when asking another Atsign: their key builders
@@ -178,3 +178,13 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
     Given the Atsign of the scenario above, except policy does not yet hold the private of pump's key
     When pump sends request 17, and the private reaches policy within six minutes
     Then policy handles request 17 once, and answers it as in the scenario above
+
+  Scenario: An answer the atServer refuses for good is not sent again
+    Given an answering half built with serveAskersBeneath, with maxSendAttempts 2, whose atServer answers the notify of its answer to request 17 with error AT0009
+    When it answers request 17
+    Then the answer is sent once, one warning names the refusal, quoted, and nothing more is sent for request 17
+
+  Scenario: An answer the atServer refuses for good is still retried by a half built without serveAskersBeneath
+    Given an answering half built without serveAskersBeneath, with maxSendAttempts 2, whose atServer answers the notify of its answer to request 17 with error AT0009
+    When it answers request 17
+    Then the answer is sent 2 times

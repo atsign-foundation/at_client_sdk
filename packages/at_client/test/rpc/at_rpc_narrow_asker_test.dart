@@ -246,6 +246,9 @@ void main() {
       'namespace-key provider';
   const r14 = 'An asking half at pqReady or above whose caller names the '
       'legacy crypto provider is refused';
+  const r15 = 'An answer the atServer refuses for good is not sent again';
+  const r16 = 'An answer the atServer refuses for good is still retried by a '
+      'half built without serveAskersBeneath';
 
   /// Every line either RPC logger emits at warning or above.
   final warnings = <String>[];
@@ -2232,5 +2235,49 @@ void main() {
 
       expect(handler.told, [(id: 17, from: _plant, arrivedUnder: _pump)]);
     });
+  });
+
+  /// The atServer's AT0009 reply to a notify of the answer to request 17.
+  AtNotifyErrorReplyException refusedForGood() => AtNotifyErrorReplyException(
+      'UnAuthorized client in request : not authorized to notify',
+      errorCode: 'AT0009');
+
+  test(r15, () async {
+    notifyReports(policy, [refusedForGood(), refusedForGood()]);
+
+    await answer17(answerer(policy)..maxSendAttempts = 2, arrivedUnder: _pump);
+
+    expect(policy.sent, hasLength(1),
+        reason: 'an answer the atServer refuses for good is sent once');
+    expect(
+        warningsNaming('"Exception: UnAuthorized client in request : not '
+            'authorized to notify"'),
+        hasLength(1),
+        reason: 'one warning names the refusal, quoted');
+    expect(warningsNaming('will retry'), isEmpty,
+        reason: 'nothing more is sent for request 17');
+  });
+
+  test(r16, () async {
+    notifyReports(policy, [refusedForGood(), refusedForGood()]);
+    final plain = AtRpc(
+        atClient: policy.client,
+        baseNameSpace: _role,
+        domainNameSpace: _domain,
+        callbacks: handler,
+        allowList: {_plant},
+        isClient: false,
+        isServer: true)
+      ..maxSendAttempts = 2;
+
+    await plain.sendResponse(
+        requestTo(17, under: _role, scheme: legacyCryptoProviderId),
+        AtRpcReq(reqId: 17, payload: {}),
+        AtRpcResp(
+            reqId: 17, respType: AtRpcRespType.success, payload: const {}));
+
+    expect(policy.sent, hasLength(2),
+        reason: 'a half built without serveAskersBeneath retries every '
+            'failed send, a refusal for good among them');
   });
 }
