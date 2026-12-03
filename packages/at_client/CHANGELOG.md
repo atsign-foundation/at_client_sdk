@@ -6,6 +6,9 @@
 - fix: a request `Atsign.enroll` sent but could not file throws
   `AtEnrollmentException` naming the enrollment, for the Atsign's manager to
   deny.
+- fix: a `SyncProgressListener` that removes itself while handling an event
+  no longer makes stopping sync fail part way, or turns that round's report
+  into a failure for the other listeners.
 
 ## 4.1.0-rc.2
 
