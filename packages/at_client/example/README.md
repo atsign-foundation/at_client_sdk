@@ -219,8 +219,9 @@ minted the `examples.demos` namespace key, it also adds an X-Wing key back
 to it.
 
 ### Signed envelopes
-Signs a payload as this Atsign's enrollment, then verifies it as a reader
-would: once as signed, and once with its payload changed, which is refused.
+Signs a payload as this Atsign's enrollment, then fetches the signer's
+`_apsk` from the atServer and verifies it as a reader would: once as
+signed, and once with its payload changed, which is refused.
 It needs one Atsign and no `--role`.
 ```bash
 dart run bin/verify_envelope.dart -a @alice

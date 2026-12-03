@@ -641,8 +641,9 @@ but not yet published. Calling `publishPublicSigningKey` first, as the
 sample does, publishes what the client's keys hold, and does nothing when
 that is already there.
 [`example/bin/verify_envelope.dart`](example/bin/verify_envelope.dart) signs
-an envelope, verifies it, and shows the same envelope with its payload
-changed refused as `badSignature`.
+an envelope, fetches its signer's `_apsk` from the atServer, verifies it,
+and shows the same envelope with its payload changed refused as
+`badSignature`.
 
 `selectEnvelopeKey` makes the same checks without the signature. In tests,
 `TestEnvelopeSigner`, from the platform package's `testing.dart`, signs
