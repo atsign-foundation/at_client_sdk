@@ -5,18 +5,14 @@ import 'dart:convert';
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/server_mutex.dart';
 import 'package:at_client/src/crypto/crypto.dart'
-    show
-        ContentKeyFilingRefusedException,
-        CryptoConfig,
-        LegacyEncryptionRefusedException,
-        NamespaceKeyUnavailableException,
-        legacyCryptoProviderId;
+    show CryptoConfig, legacyCryptoProviderId;
 import 'package:at_client/src/crypto/crypto_runtime.dart' show CryptoRuntime;
 import 'package:at_client/src/response/at_notification.dart';
 import 'package:at_client/src/rpc/at_rpc_types.dart';
 import 'package:at_client/src/rpc/rpc_logging_handler.dart'
     if (dart.library.io) 'package:at_client/src/rpc/rpc_logging_handler_io.dart';
 import 'package:at_client/src/service/notification_service.dart';
+import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_utils/at_utils.dart';
 import 'package:crypto/crypto.dart' show sha256;
@@ -1370,18 +1366,10 @@ class AtRpc {
   /// Whether [failure], met sending a notification, is one of notify's
   /// refusals that [sendRequest], and [sendResponse] with
   /// [serveAskersBeneath], do not retry: a pin or other argument it
-  /// refuses, a legacy send the posture refuses, a crypto provider the
-  /// client does not register, no key at the namespace it seals to, a
-  /// content key it may not file, or an error reply the atServer refuses for
-  /// good. Any other failure is retried, a public key the asker's atServer
-  /// did not return among them.
+  /// refuses, or any refusal [isNotifyRefusal] names. Any other failure is
+  /// retried, a public key the asker's atServer did not return among them.
   static bool _isRefusal(Object failure) =>
-      failure is ArgumentError ||
-      failure is LegacyEncryptionRefusedException ||
-      failure is CryptoProviderNotRegistered ||
-      failure is NamespaceKeyUnavailableException ||
-      failure is ContentKeyFilingRefusedException ||
-      (failure is AtNotifyErrorReplyException && failure.isRefusedForGood);
+      failure is ArgumentError || isNotifyRefusal(failure);
 
   /// Whether [atSign], an Atsign, is this client's own, both compared
   /// canonical.
