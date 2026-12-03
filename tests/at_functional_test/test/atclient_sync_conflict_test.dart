@@ -36,7 +36,7 @@ void main() async {
     // trigger an immediate microtask-driven sync run, pushing each
     // phone_X to the server as it lands and eliminating the conflict
     // we're trying to create on phone_0.
-    await (atClientManager.atClient.syncService as SyncServiceImpl).stop();
+    await (atClientManager.atClient.syncService as SyncServiceImpl).close();
 
     // Insert 5 keys into the keystore for uncommitted entries
     // among which, one is a conflict key - phone_0.wavi is a conflict key.
@@ -98,7 +98,7 @@ void main() async {
     // Same pattern as the first conflict test: stop sync while we
     // stage the conflict so the on-demand trigger doesn't push the
     // local entry before the remote-direct put creates the conflict.
-    await (atClientManager.atClient.syncService as SyncServiceImpl).stop();
+    await (atClientManager.atClient.syncService as SyncServiceImpl).close();
 
     // Insert a key into local secondary for an uncommitted entry
     var testKey =

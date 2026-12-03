@@ -262,7 +262,7 @@ void main() {
           warmStartSync: false) as SyncServiceImpl;
     });
 
-    tearDown(() async => syncService.stop());
+    tearDown(() async => syncService.close());
 
     test('the pull cursor advances from a 3.14.0 store', () async {
       await seedAsEncrypted(cursor, '593639');

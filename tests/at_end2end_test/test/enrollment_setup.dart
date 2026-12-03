@@ -35,7 +35,7 @@ import 'package:uuid/uuid.dart';
 Future<void> _stopSync() async {
   final syncService = AtClientManager.getInstance().atClient.syncService;
   if (syncService is SyncServiceImpl) {
-    await syncService.stop();
+    await syncService.close();
   }
 }
 
