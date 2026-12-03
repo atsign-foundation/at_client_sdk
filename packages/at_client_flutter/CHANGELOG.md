@@ -1,15 +1,43 @@
 # CHANGELOG
 
-## 2.1.0-rc.2
+## 2.1.0
+
+What changes for an app upgrading from 2.0.0. The 2.1.0-rc.1 section below
+lists every change before this release.
+
+- feat: `PkamDialog` offers Cancel while it waits on a pending enrollment, as
+  `ApkamActivationDialog` does, and `ApkamActivationDialog` resumes the
+  request its AtKeys store already holds, whatever app or device it was filed
+  under.
+- fix: the dialogs say what failed in plain words: a keys problem naming
+  where the keys are, an atServer refusal, a server that could not be
+  reached, or "Something went wrong with <Atsign>: <message>", never a stack
+  trace.
+- fix: the dialogs no longer close the screen beneath them when a failure,
+  an approval, a confirmed Cancel or the user leaving lands as they close.
+- fix: a keychain entry that is not valid JSON is reported as
+  `AtKeysFormatException`, as a keyfile is, and `AtsignFlows.activate` and
+  `open` refuse such a keychain.
+- fix: `KeychainStorage.removeAtsignFromKeychain` and
+  `appendAtKeysToKeychain` throw, changing nothing, when they cannot read the
+  keychain or its entry is not a JSON object.
+- fix: on Windows, a keychain write that fails partway is undone, and a
+  keychain read logs no key text.
+- fix: what the dialogs and `EnrollmentRequestList` show from a request or an
+  error has its control characters escaped and is clipped at 180 characters.
+- deprecated: `AtsignFlows.resumeEnrollment`'s `app` and `device`, which are
+  ignored.
+- feat: `package:at_client_flutter/testing.dart` re-exports at_client's
+  experimental `TestEnvelopeSigner`.
+- build: requires at_client 4.1.0 and at_auth 4.1.0.
+
+Since 2.1.0-rc.1:
 
 - fix: `ApkamActivationDialog` says so when it opens on an AtKeys store it
-  cannot use, such as a keychain it cannot read or keys recorded for another
-  Atsign, and keeps the passcode form. An `Error` from that check, such as a
-  `StateError` for a pending request with no key, now reaches the app's
-  uncaught-error handler.
+  cannot use, and keeps the passcode form. An `Error` from that check now
+  reaches the app's uncaught-error handler.
 - fix: `EnrollmentRequestList`'s approval and denial feedback goes when the
-  list does, and is removed only once, whether by a tap, its timer or the
-  list going.
+  list does.
 
 ## 2.1.0-rc.1
 
