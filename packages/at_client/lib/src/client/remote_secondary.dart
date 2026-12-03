@@ -123,8 +123,8 @@ class RemoteSecondary implements Secondary {
   /// client→server sync queue to skip enqueuing into.
   ///
   /// The atServer's `error:` reply to a [NotifyVerbBuilder] that names a code
-  /// other than AT0014 is thrown as an [AtNotifyErrorReplyException]; any
-  /// other reply naming a code is thrown as the exception its code stands for.
+  /// is thrown as an [AtNotifyErrorReplyException]; any other reply naming a
+  /// code is thrown as the exception its code stands for.
   @override
   Future<String> executeVerb(VerbBuilder builder,
       {bool cameFromServer = false}) async {
@@ -153,16 +153,12 @@ class RemoteSecondary implements Secondary {
   /// What [e], met executing [builder], is thrown to this secondary's
   /// callers as: the [UnAuthenticatedException] it wraps, as the
   /// authenticator threw it; for a [NotifyVerbBuilder], the atServer's reply
-  /// naming a code other than AT0014 as an [AtNotifyErrorReplyException]; or
-  /// the exception [e]'s code stands for.
+  /// naming a code as an [AtNotifyErrorReplyException]; or the exception
+  /// [e]'s code stands for.
   AtException _thrownFor(AtLookUpException e, VerbBuilder builder) {
     final cause = e.cause;
     if (cause is UnAuthenticatedException) return cause;
-    // NOTE: only an exception wrapping no cause, with a code other than
-    // AT0014, is the atServer's reply to this verb.
-    if (builder is NotifyVerbBuilder &&
-        cause == null &&
-        e.errorCode != 'AT0014') {
+    if (builder is NotifyVerbBuilder && e.isErrorReply) {
       return AtNotifyErrorReplyException(e.errorMessage,
           errorCode: e.errorCode);
     }
