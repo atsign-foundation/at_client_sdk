@@ -78,8 +78,9 @@ void main() {
     }
   });
 
-  test('a run parked on the network when close() lands does no work on resume',
-      () async {
+  test(
+      'Given a round parked on the network, when close() lands, then the '
+      'round does no work when it resumes', () async {
     final park = Completer<String>();
     when(() => remote.executeVerb(any())).thenAnswer((_) => park.future);
 
@@ -132,8 +133,8 @@ void main() {
   });
 
   test(
-      'a run reading local storage for its in-sync check when close() lands '
-      'does no work on resume', () async {
+      'Given a round parked on local storage, when close() lands, then the '
+      'round does no work when it resumes', () async {
     when(() => remote.executeVerb(any()))
         .thenAnswer((_) async => 'data:[{"value":"9"}]');
     final park = Completer<int>();

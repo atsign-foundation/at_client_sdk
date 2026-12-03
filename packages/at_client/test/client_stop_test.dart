@@ -321,7 +321,9 @@ void main() {
       return (sync, remote);
     }
 
-    test('leaves a remote it was handed open, and syncs no more', () async {
+    test(
+        'Given a sync service that was handed its connection, when it is '
+        'closed, then sync stops and that connection is left open', () async {
       final (sync, remote) = await createMockSync();
       final caughtUp = expectLater(
           sync.waitUntilCaughtUp(), throwsA(isA<StoppedException>()),
