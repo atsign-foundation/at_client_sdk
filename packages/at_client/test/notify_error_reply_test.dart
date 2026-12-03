@@ -177,6 +177,22 @@ void main() {
             'is what notify reports');
   });
 
+  test('$n1: a reply naming AT0014 is reported with that code', () async {
+    final server = FakeAtServer()
+      ..answerVerb = (command) =>
+          command.startsWith('notify:') ? 'error:AT0014-odd text' : null;
+
+    final reported = await notifyAt(server);
+
+    expect(
+        reported,
+        isA<AtNotifyErrorReplyException>()
+            .having((e) => e.errorCode, 'errorCode', 'AT0014')
+            .having((e) => e.isRefusedForGood, 'isRefusedForGood', isFalse),
+        reason: 'a reply naming AT0014 names a code, so it is the reply to '
+            'the notify');
+  });
+
   test(n2, () async {
     final reported = await notifyReplied('error:AT0024-Server is paused');
 
@@ -237,6 +253,20 @@ void main() {
       expect(reported, isNot(isA<AtNotifyErrorReplyException>()),
           reason: "a proxy's refusal of the preamble is not the reply to the "
               'notify');
+    });
+
+    test(
+        'a lookup an app supplies throws a plain AtLookUpException with code '
+        'AT0009 and no cause', () async {
+      final reported = await notifyAnswered((command) async =>
+          command.startsWith('notify:')
+              ? throw AtLookUpException('AT0009', refusal)
+              : 'data:ok');
+
+      expect(reported, isNotNull, reason: 'the control: notify refused it');
+      expect(reported, isNot(isA<AtNotifyErrorReplyException>()),
+          reason: 'only an exception the lookup marks as the reply is the '
+              "atServer's reply to the notify");
     });
   });
 
