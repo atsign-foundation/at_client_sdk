@@ -175,6 +175,8 @@ abstract class NotificationService {
   ///* [AtClientException] when keys to encrypt the data are not found.
   ///* [AtClientException] when [notificationParams.notifier] is null when [notificationParams.strategy] is set to latest.
   ///* [AtClientException] when fails to connect to cloud secondary server.
+  ///* [AtNotifyErrorReplyException] when the atServer answers the notify with
+  ///an `error:` reply that names a code.
   ///
   /// Usage
   ///

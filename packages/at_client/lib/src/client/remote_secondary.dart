@@ -11,6 +11,8 @@ import 'package:at_client/src/client/secondary.dart';
 import 'package:at_client/src/lifecycle/at_connection.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_client/src/preference/client_config.dart';
+import 'package:at_client/src/service/notification_service.dart'
+    show AtNotifyErrorReplyException;
 import 'package:at_client/src/util/at_client_util.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_commons/at_commons.dart';
@@ -119,6 +121,10 @@ class RemoteSecondary implements Secondary {
   /// `AtLookUp`. [cameFromServer] is accepted for [Secondary] interface
   /// compatibility and ignored — remote secondaries don't have a
   /// client→server sync queue to skip enqueuing into.
+  ///
+  /// The atServer's `error:` reply to a [NotifyVerbBuilder] that names a code
+  /// is thrown as an [AtNotifyErrorReplyException]; any other reply naming a
+  /// code is thrown as the exception its code stands for.
   @override
   Future<String> executeVerb(VerbBuilder builder,
       {bool cameFromServer = false}) async {
@@ -137,21 +143,31 @@ class RemoteSecondary implements Secondary {
             ExceptionScenario.remoteVerbExecutionFailed, e.message));
     } on AtLookUpException catch (e) {
       _reportFailure(e);
-      final exception = _thrownFor(e);
+      final exception = _thrownFor(e, builder);
       throw exception
         ..stack(AtChainedException(_getIntent(builder),
             ExceptionScenario.remoteVerbExecutionFailed, exception.message));
     }
   }
 
-  /// What [e] is thrown to this secondary's callers as: the
-  /// [UnAuthenticatedException] it wraps, as the authenticator threw it, or
-  /// the exception [e]'s code stands for.
-  AtException _thrownFor(AtLookUpException e) {
+  /// What [e], met executing [builder], is thrown to this secondary's
+  /// callers as: the [UnAuthenticatedException] it wraps, as the
+  /// authenticator threw it; for a [NotifyVerbBuilder], the atServer's reply
+  /// naming a code as an [AtNotifyErrorReplyException]; or the exception
+  /// [e]'s code stands for.
+  AtException _thrownFor(AtLookUpException e, VerbBuilder builder) {
     final cause = e.cause;
-    return cause is UnAuthenticatedException
-        ? cause
-        : AtExceptionUtils.get(e.errorCode, e.errorMessage);
+    if (cause is UnAuthenticatedException) return cause;
+    // NOTE: only an exception wrapping no cause is the atServer's reply to
+    // the verb, and AT0014 is the code given an empty reply or one naming no
+    // code.
+    if (builder is NotifyVerbBuilder &&
+        cause == null &&
+        e.errorCode != 'AT0014') {
+      return AtNotifyErrorReplyException(e.errorMessage,
+          errorCode: e.errorCode);
+    }
+    return AtExceptionUtils.get(e.errorCode, e.errorMessage);
   }
 
   Future<String> executeAndParse(VerbBuilder builder) async {
