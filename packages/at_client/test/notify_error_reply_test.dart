@@ -92,6 +92,8 @@ void main() {
       'reported as one';
   const n4 = 'A notify with no reply, or a reply that names no code, is '
       'reported as before';
+  const x1 = 'A notify the atServer answers with an error asks for no final '
+      'status';
   const refusal = 'UnAuthorized client in request : not authorized to notify '
       'key: @bob:phone.wavi@alice';
 
@@ -109,10 +111,15 @@ void main() {
             ..sharedWith('@bob'))
           .build();
 
-  /// The exception notify's result carries when it goes through [remote],
-  /// sealing with [provider].
-  Future<AtClientException?> notifyThrough(RemoteSecondary remote,
-      {CryptoProvider? provider, AtKey? atKey}) async {
+  /// The result notify returns when it goes through [remote], sealing with
+  /// [provider], asking for the final status as [poll] and [wait] say and
+  /// handing failures to [onError].
+  Future<NotificationResult> notifyResult(RemoteSecondary remote,
+      {CryptoProvider? provider,
+      AtKey? atKey,
+      bool poll = false,
+      bool wait = true,
+      void Function(NotificationResult)? onError}) async {
     final sealing = provider ?? CipherProvider();
     when(() => client.getPreferences()).thenAnswer((_) => AtClientPreference()
       ..namespace = 'wavi'
@@ -121,11 +128,23 @@ void main() {
     when(() => client.getRemoteSecondary()).thenReturn(remote);
     final service = await NotificationServiceImpl.create(client,
         monitor: monitor, secondaryAddressFinder: finder);
-    final result = await service.notify(
+    return service.notify(
         NotificationParams.forUpdate(atKey ?? phone(), value: 'v'),
-        checkForFinalDeliveryStatus: false);
-    return result.atClientException;
+        checkForFinalDeliveryStatus: poll,
+        waitForFinalDeliveryStatus: wait,
+        onError: onError);
   }
+
+  /// The exception [notifyResult] carries, asking for no final status.
+  Future<AtClientException?> notifyThrough(RemoteSecondary remote,
+          {CryptoProvider? provider, AtKey? atKey}) async =>
+      (await notifyResult(remote, provider: provider, atKey: atKey))
+          .atClientException;
+
+  /// A secondary whose lookup answers each command with [reply].
+  RemoteSecondary scripted(Future<String?> Function(String command) reply) =>
+      RemoteSecondary('@alice', loopbackPreference(),
+          atLookUp: ScriptedAtLookUp(reply), lookUps: loopbackLookUps());
 
   /// [notifyThrough] a secondary whose lookup answers each command with
   /// [reply], given the command.
@@ -133,11 +152,7 @@ void main() {
           Future<String?> Function(String command) reply,
           {CryptoProvider? provider,
           AtKey? atKey}) =>
-      notifyThrough(
-          RemoteSecondary('@alice', loopbackPreference(),
-              atLookUp: ScriptedAtLookUp(reply), lookUps: loopbackLookUps()),
-          provider: provider,
-          atKey: atKey);
+      notifyThrough(scripted(reply), provider: provider, atKey: atKey);
 
   /// [notifyThrough] a secondary on a real lookup to [server], through a
   /// proxy when [rootDomain] names one.
@@ -293,6 +308,73 @@ void main() {
       expect(reported, isNot(isA<AtNotifyErrorReplyException>()),
           reason: 'a reply that names no code is reported as before');
       expect(reported?.message, 'Unknown server error: something odd');
+    });
+  });
+
+  group(x1, () {
+    /// The calls to `notify:status` the client has made since the last
+    /// [statusAnswers] call, each answered by [answer].
+    List<String> statusAnswers(Future<String> Function() answer) {
+      final asked = <String>[];
+      when(() => client.notifyStatus(any())).thenAnswer((i) {
+        asked.add(i.positionalArguments.single as String);
+        return answer();
+      });
+      return asked;
+    }
+
+    for (final wait in [true, false]) {
+      test('waitForFinalDeliveryStatus $wait', () async {
+        final asked = statusAnswers(() async =>
+            throw AtClientException.message('the status call failed'));
+        final errors = <NotificationResult>[];
+
+        final result = await notifyResult(
+            scripted((command) async => command.startsWith('notify:')
+                ? 'error:AT0009-$refusal'
+                : 'data:ok'),
+            poll: true,
+            wait: wait,
+            onError: errors.add);
+        // Past the poll's first pause.
+        await Future.delayed(const Duration(milliseconds: 800));
+
+        expect(asked, isEmpty,
+            reason: 'a notify the atServer answered with an error is not '
+                'asked about');
+        expect(result.atClientException, isA<AtNotifyErrorReplyException>(),
+            reason: 'nothing replaces the reply in the result');
+        expect(errors, hasLength(1), reason: 'onError is called once');
+      });
+    }
+
+    test('the control: a notify the atServer takes is asked about', () async {
+      final asked = statusAnswers(() async => 'data:delivered');
+
+      final result = await notifyResult(
+          scripted((command) async => 'data:ok'),
+          poll: true);
+
+      expect(asked, hasLength(1), reason: 'a sent notify is still polled');
+      expect(result.notificationStatusEnum, NotificationStatusEnum.delivered);
+    });
+
+    test(
+        'the control: an atServer unreachable while sealing is still reported '
+        'by the poll', () async {
+      final asked = statusAnswers(
+          () async => throw SecondaryConnectException('unreachable'));
+
+      await expectLater(
+          notifyResult(
+              scripted((command) async =>
+                  throw SecondaryConnectException('unreachable')),
+              provider: _LookingUpProvider(),
+              poll: true),
+          throwsA(isA<SecondaryConnectException>()),
+          reason: 'a failure that is not the reply to the notify still '
+              'reaches the caller through the poll');
+      expect(asked, hasLength(1));
     });
   });
 }

@@ -5,7 +5,8 @@ Feature: A notify the atServer answers with an error reports the reply's code
   code, the result's exception is an AtNotifyErrorReplyException carrying that
   code, and its isRefusedForGood says whether sending the same notify again
   could be answered differently. Its message is the atServer's text, as
-  before. A failure met before the notify is sent, or with no such reply, is
+  before. The atServer did not take such a notify, so notify asks for no
+  final status of it. A failure met before the notify is sent, or with no such reply, is
   reported as before.
 
   Races: a reply is read on the connection its notify went out on, one command
@@ -43,3 +44,8 @@ Feature: A notify the atServer answers with an error reports the reply's code
     Given a client whose atServer does not answer its notify: in time, or answers it with an error: reply that names no code
     When it calls notify
     Then the result's atClientException is not an AtNotifyErrorReplyException, and its message is what it was
+
+  Scenario: A notify the atServer answers with an error asks for no final status
+    Given a client whose atServer answers its notify: with error AT0009, and a caller that leaves checkForFinalDeliveryStatus and waitForFinalDeliveryStatus at their defaults
+    When it calls notify
+    Then notify returns the result without sending notify:status, its atClientException is the AtNotifyErrorReplyException, and onError has been called once
