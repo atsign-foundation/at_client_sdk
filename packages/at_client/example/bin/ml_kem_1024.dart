@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:at_client_cli/at_client_cli.dart';
+import 'package:at_client_examples/example_particulars.dart';
 import 'package:at_client_examples/init_example_context.dart'
     show applicationNamespace;
 
@@ -57,7 +58,9 @@ Future<void> main(List<String> args) async {
         (await CLIBase.fromCommandLineArgs(
           args,
           parser: parser,
-          preference: mlKemOnly ? mlKem1024Only() : offerBoth(),
+          preference:
+              (mlKemOnly ? mlKem1024Only() : offerBoth())
+                ..atClientParticulars = exampleParticulars(),
         )).atClient;
   } catch (e) {
     stderr.writeln(parser.usage);
