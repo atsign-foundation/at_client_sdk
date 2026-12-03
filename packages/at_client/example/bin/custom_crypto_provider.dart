@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
 
+import 'package:at_client_examples/example_particulars.dart';
 import 'package:at_client_examples/init_example_context.dart';
 
 // ---------------------------------------------------------------------------
@@ -72,6 +73,7 @@ class XorCryptoProvider implements CryptoProvider {
 // ---------------------------------------------------------------------------
 AtClientPreference buildPreference() {
   return AtClientPreference()
+    ..atClientParticulars = exampleParticulars()
     ..crypto = CryptoConfig(
       defaultProviderId: XorCryptoProvider.providerId,
       providers: [XorCryptoProvider()],
@@ -134,11 +136,18 @@ void main(List<String> args) async {
       const plaintext = 'hello from the xor provider!';
       stdout.writeln('Writing key: ${key.toString()}');
       stdout.writeln('Writing: "$plaintext"');
-      final putResult = await atClient.put(key, plaintext);
+      // NOTE: the reader reads from the atServer, and this process exits next.
+      final putResult = await atClient.put(
+        key,
+        plaintext,
+        putRequestOptions: PutRequestOptions()..useRemoteAtServer = true,
+      );
       stdout.writeln('put() returned: $putResult');
 
-      // Read it back immediately to confirm it round-trips locally
-      final verify = await atClient.get(key);
+      final verify = await atClient.get(
+        key,
+        getRequestOptions: GetRequestOptions()..useRemoteAtServer = true,
+      );
       stdout.writeln('Read-back metadata: ${verify.metadata}');
       stdout.writeln(
         'Read-back appMetadata: ${verify.metadata?.appMetadata?.toJson()}',

@@ -54,6 +54,27 @@ is the main entry point once authentication is complete.
 - `put(AtKey, value)` / `get(AtKey)` / `delete(AtKey)` — low level CRUD against
   the keystore. You should almost never need to do this if you are using 
   AtCollections.
+- `getMeta(AtKey, {getRequestOptions})` — a record's metadata without its
+  value. Nothing is decrypted, so a record this client cannot open still
+  answers; a record held but not visible now (not yet available, or expired
+  and not yet removed) answers null.
+- Where a call goes: a get, getMeta, put, putMeta, delete or key scan whose
+  request options leave `useRemoteAtServer` unset follows
+  `AtClientPreference.remoteLocalPref`, local storage (`localOnly`, the
+  default) or the atServer (`remoteOnly`). Set, `useRemoteAtServer` is
+  enforced, except that a `local:` key stays on the device and an uncached
+  key another Atsign owns is looked up on the atServer. Unset reads as
+  false, so copying it into another options object sets the copy.
+- `AtRpc` and `AtRpcClient` — requests and answers over notifications
+  ([`lib/src/rpc/at_rpc.dart`](lib/src/rpc/at_rpc.dart)). A service can
+  answer askers that each hold only a namespace one label beneath its own,
+  such as devices holding `pump.dev.x.atsc` asking a service at
+  `dev.x.atsc`: build the answering half with `serveAskersBeneath: true`,
+  read each asker's namespace from `AtRpcReq.arrivedUnder`, and build each
+  asker with `answererNameSpace`. The service and its devices can be
+  enrollments of one Atsign. The sender chooses that label, so authorise on
+  the sender's Atsign together with the namespace, never on the namespace
+  alone.
 - `tryAcquireServerMutex(key, ttl:)` — a short-lived lock that every client of
   the atSign shares, held on the atServer for at most 15 minutes; `AtRpc`'s
   `enableRequestMutex` uses it
@@ -80,7 +101,8 @@ tutorials or blog posts:
 - **Dart / CLI examples:** [`example/README.md`](example/README.md)
   walks through every program in [`example/bin/`](example/bin/) —
   primitives, domain objects, polymorphic / binary collections, a
-  full interactive TUI todos app, raw notifications, RPCs, and the
+  full interactive TUI todos app, raw notifications, RPCs, offering
+  ML-KEM-1024 beside or instead of X-Wing, verifying a signed envelope, and the
   [dockerstats CLI publisher / subscriber](example/README.md#dockerstats--notification-based-live-telemetry).
 
 - **Flutter examples:**
@@ -162,6 +184,7 @@ final client = await Atsign('@alice').open(
     lookUps: lookUps,
     secondaryAddressFinder: atDirectory);
 client.connection.current;                  // online | offline | refused
+client.connection.current.cause;            // why it is not online
 client.connection.changes.listen((state) => print(state));
 await client.connection.awaitOnline();      // wait, with a budget
 
@@ -240,6 +263,38 @@ never in the clear. A backend of your own
 needs types at_client doesn't export, so raise a
 [feature request](https://github.com/atsign-foundation/at_client_sdk/issues)
 for it.
+
+When a verb cannot go on, it says why:
+
+- **Keys it cannot use.** `open` reads `keys` first, and keys it cannot use
+  throw `AtKeysUnusableException` before anything is written or any
+  connection is opened. Its `cause` says why: `absent`, `unreadable`,
+  `noAuthenticationKeypair`, `anotherAtsign`, `pendingEnrollment` (thrown as
+  `AtEnrollmentPendingException`, which `resumeEnrollment` picks up) or
+  `noCredential` (thrown as `AtNoCredentialException`, as a denial, a cancel
+  or an expiry leaves the keys).
+- **An enrollment that ends.** `pending.client` waits for the manager's
+  decision with no time limit. A denial or the request's expiry removes the
+  request from `keys` and throws `AtEnrollmentDeniedException` or
+  `AtEnrollmentExpiredException`. If another wait removed the pending keys
+  first, the approval files nothing and this one throws
+  `AtEnrollmentCancelledException`. `resumeEnrollment` returns the one
+  request a keys store holds, whatever app and device it was filed under, or
+  null.
+- **A connection it cannot make.** `connection.current.cause` says why a
+  client is not online: `unattempted` before any verb has gone out; offline
+  because the atServer is `unreachable` or the atDirectory has `noAtServer`
+  for the Atsign; refused as `revoked`, `unauthenticated`,
+  `invalidEnrollment`, `enrollmentNotApproved` or `enrollmentDenied`; or
+  `stopped` once the client is stopped. `awaitOnline` returns at once on a
+  refusal or on `noAtServer`, since waiting changes neither, and `attempt`
+  tries once more. The first open of an Atsign on a device, with nothing
+  held locally for its keys, throws `AtOpenRefusedException` on a refusal or
+  `noAtServer` instead of handing back a client, since it would have
+  nothing to serve.
+- **A request from elsewhere.** `enrollments.requests` reports only a
+  request notification its own Atsign sent; any other is dropped with a
+  warning.
 
 `Atsign.authenticatesAs(keys: ..., rootDomain: ..., lookUps: ...,
 secondaryAddressFinder: ..., particulars: ...)` answers which enrollment a
@@ -464,6 +519,14 @@ For Flutter, the canonical reference app is
 through the mobile / desktop widget stack the way a shipping app
 would use it.
 
+**Item ids.** An id you supply is folded to lower case. A new item's id,
+whether from `create` or from `upsert` of an id not yet held, must then be 1
+to 64 characters of a-z, 0-9, `-` and `_`, starting with a letter or digit.
+No id may be empty or hold `.`, `:`, `@`, whitespace or a control
+character, and none may start with `_` when it is written. A refused id
+throws `ArgumentError` before anything is written, and an id you leave out
+of `create` is a random 8-character one.
+
 **Key-length note.** An atServer key is at most 248 characters, and the
 cached copy a recipient's atServer keeps at most 255. An Atsign is at most
 56 characters including its `@`. The longest shape an item's key takes is
@@ -478,6 +541,56 @@ Plenty of room in practice: with 1-char collection / sub-collection names
 and a 15-char application namespace, the ceiling is **11 levels (root + 10
 nested sub-collections)**.
 
+## Notifications: where replay starts
+
+When a client's notification service connects, it asks its atServer for the
+notifications sent since a start point. `AtClientPreference.notificationReplay`
+chooses that point. The service reads it once, so set it before the client's
+notification service first connects.
+
+```dart
+final preference = AtClientPreference()
+  ..namespace = 'telemetry'
+  ..notificationReplay = const NotificationReplay.connect();
+```
+
+| Policy                                   | Replays from                                                                                           | Suits                                                     |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `NotificationReplay.resume()` (default)  | the last notification this client's storage holds, or the service's creation when it holds none       | messages sent while the client was stopped                |
+| `NotificationReplay.connect()`           | the service's creation, so nothing sent before it                                                      | live data, where a sample missed across a restart is better dropped |
+| `NotificationReplay.window([within])`    | the later of the last notification the storage holds and `within` before now (an hour by default)     | a backlog of at most `within`, even on a first run        |
+| `NotificationReplay.full()`              | everything the atServer still holds, on every start                                                    | rebuilding state from the whole retained backlog          |
+
+No policy replays a notification the atServer no longer holds: each expires,
+by default 15 minutes after `NotificationService.send` sent it, or 24 hours
+after `notify` did, unless the sender chose otherwise (`send`'s `expiration`,
+`NotificationParams`' `notificationExpiry`). `resume` and `window` carry
+their start across a restart only when the client's storage does: on
+in-memory storage, `resume` behaves as `connect`, and `window` replays the
+same window on every start. Notifications are not a history, so keep history
+in records. `fetchOfflineNotifications` is deprecated in favour of this
+setting; setting it to false selects `connect`.
+
+A notification goes only to the subscriptions there when it arrives, and the
+start moves past it either way. So a client that must see what is replayed
+subscribes before the listener starts: set `monitorAutoStart` to false,
+subscribe, then call `notificationService.startListening()`.
+
+Within one run, the service delivers a notification once per sender and id,
+remembering the last 1024. A replay of one already delivered is dropped
+quietly. One that reuses an id with another key or timestamp is logged at
+`warning` and reported on `notificationService.droppedEvents`, with
+everything else the service gives up on, such as a notification it cannot
+decrypt. A dropped notification is otherwise indistinguishable from one
+never sent, so an app that must know listens there.
+
+The notifications and RPC examples, and the collections examples other
+than the todos app, take `--replay`, and the notifications example shows
+the difference
+([`example/README.md`](example/README.md#notifications)). The dockerstats
+subscriber and the Flutter dockerstats dashboard run `connect`, since they
+show live samples.
+
 ## Verifying a signed envelope offline
 
 `verifySignedEnvelope`, which is experimental, checks an application
@@ -487,6 +600,51 @@ It returns `EnvelopeVerified`, naming the key, algorithm and key status, or
 `EnvelopeRefused`, naming an `EnvelopeRefusal` and a reason. Read envelope
 text with `SignedEnvelope.parse(text, maxLength: ...)`, and fetch the
 `_apsk` with `fetchPublishedApsk` or hold one read earlier.
+
+```dart
+final signer = AtClientEnvelopeSigner(atClient);
+
+// Signing, as this client's enrollment:
+await signer.publishPublicSigningKey();
+final text = await signer.wrapAndSignAndJsonEncode({'reading': 21.5});
+
+// Verifying, as an envelope expectedSigner signed:
+final envelope = SignedEnvelope.parse(text, maxLength: 64 * 1024);
+final enrollmentId = envelope.signerEnrollmentId;
+if (enrollmentId == null) return; // nothing to check it against
+final apsk = await signer.fetchPublishedApsk(expectedSigner, enrollmentId);
+switch (await verifySignedEnvelope(envelope, signer: apsk)) {
+  case EnvelopeVerified(issuerConfirmed: true, :final kid):
+    print('signed with $kid: ${envelope.payload}');
+  case EnvelopeVerified():
+    print('refused: it names no Atsign');
+  case EnvelopeRefused(:final refusal, :final reason):
+    print('refused, ${refusal.name}: $reason');
+}
+```
+
+Fetch the `_apsk` under the Atsign you expect, never under the one the
+envelope names: anyone's envelope verifies against their own `_apsk`. An
+envelope that names no Atsign, as at_client 4.0.0 signed them, verifies
+with `issuerConfirmed` false. That shows only that a key the fetched `_apsk`
+lists signed it, and anyone can list another Atsign's key in their own
+`_apsk`, so the sample refuses it. Read `payload` only once the envelope
+verifies. An envelope carries no time and no audience, so the same text
+verifies again later and for anyone: put what the app needs, such as a
+timestamp, a nonce or the intended reader, in the payload and check it.
+`parse` and `fetchPublishedApsk` throw an `AtException` for text they
+refuse, an enrollment id that names no `_apsk`, and a key the atServer has
+withdrawn.
+
+A client that has just opened can sign with a key its start-up has filed
+but not yet published. Calling `publishPublicSigningKey` first, as the
+sample does, publishes what the client's keys hold, and does nothing when
+that is already there.
+[`example/bin/verify_envelope.dart`](example/bin/verify_envelope.dart) signs
+an envelope, fetches its signer's `_apsk` from the atServer, verifies it,
+and shows the same envelope with its payload changed refused as
+`badSignature`.
+
 `selectEnvelopeKey` makes the same checks without the signature. In tests,
 `TestEnvelopeSigner`, from the platform package's `testing.dart`, signs
 offline and gives the `PublishedApsk` that verifies it.
@@ -663,7 +821,9 @@ What each posture switches on:
   follows whatever the recipient advertised, ordered by
   `AtClientPreference.sealsToKeyAlgorithms`. The X-Wing hybrid (ML-KEM-768 +
   X25519) is the default; pure ML-KEM-1024 is selected with
-  `keyEstablishmentAlgorithms`, and every build opens both.
+  `keyEstablishmentAlgorithms` and `sealsToKeyAlgorithms` (see
+  [ML-KEM-1024 beside or instead of X-Wing](#ml-kem-1024-beside-or-instead-of-x-wing)),
+  and every build opens both.
 - **Writing in an atSign's own namespace.** Each value is encrypted under a
   key of its own, derived from the content key and a fresh salt. A client
   writes in its own namespace once it holds that namespace key's private half.
@@ -692,6 +852,13 @@ What each posture switches on:
   namespace-key provider, `symmetricAesGcmCryptoProviderId`, wherever the
   client's config registers it, as `pqReady` and above do, and is refused,
   naming the posture or the config, where it does not.
+- **Sharing from a narrower grant.** At `pqActive`, a client that seeds
+  namespace keys but may not write at the level of its recipient's key,
+  such as one holding `pump.dev.x.atsc:rw` sharing with a service keyed at
+  `dev.x.atsc`, files the content key at its own level instead. A share no
+  grant lets it file throws `ContentKeyFilingRefusedException`, which no
+  legacy fallback takes. Upgrade readers first: a recipient on 4.1.0-rc.1 or
+  earlier cannot open such a value.
 - **A write right after opening.** A client's start-up publishes its
   namespace keys after `open` returns. A write to the client's own atSign
   that finds no key while start-up is still to publish one for its
@@ -758,6 +925,127 @@ written in a namespace, it goes on writing there offline, across restarts.
 The design,
 the acceptance catalogue and the decision log are under
 [`docs/projects/pq/`](../../docs/projects/pq/design.md).
+
+### ML-KEM-1024 beside or instead of X-Wing
+
+X-Wing is the default key-establishment algorithm. Pure ML-KEM-1024 is
+CNSA 2.0's parameter set. Used alone it has no hedge against ML-KEM falling
+to classical cryptanalysis, which X-Wing's X25519 half gives, and it always
+runs in pure Dart, even where X-Wing goes through OpenSSL. Two lists on the
+preference choose between them:
+
+- `keyEstablishmentAlgorithms` is what this Atsign mints and advertises, in
+  this client's key package and in the namespace keys it seeds, so it is
+  what peers can seal to.
+- `sealsToKeyAlgorithms` is this client's preference when it seals,
+  strongest first. A sender uses the first algorithm on its own list that the
+  recipient offers, so the sender chooses among what the recipient
+  advertises. The default list is X-Wing, then ML-KEM-1024.
+
+Both are deployment choices rather than rollout stages, so they go on the
+preference beside the posture. Neither changes anything at
+`PqPosture.legacy`, where the post-quantum start-up does not run, unless
+the client's keys hold post-quantum material: that raises it to a
+post-quantum posture, and the lists apply there. The
+examples here run at `PqPosture.pqActive`, where new writes seal to
+namespace keys and so meet the refusals described below; at `pqReady`,
+writes stay on the legacy provider by default.
+
+**Offer both, and let each sender choose.**
+
+```dart
+final preference = AtClientPreference(
+  posture: PqPosture.pqActive,
+  keyEstablishmentAlgorithms: [
+    SecretSharingAlgos.xWing,
+    SecretSharingAlgos.mlKem1024,
+  ],
+)..namespace = 'todos';
+```
+
+The Atsign then offers both. A peer on the default settings goes on sealing
+to it under X-Wing, and this client goes on sealing as the defaults do. A
+sender that prefers ML-KEM-1024 lists it first:
+
+```dart
+final preference = AtClientPreference(
+  posture: PqPosture.pqActive,
+  sealsToKeyAlgorithms: [
+    SecretSharingAlgos.mlKem1024,
+    SecretSharingAlgos.xWing,
+  ],
+)..namespace = 'todos';
+```
+
+That sender seals under ML-KEM-1024 wherever the recipient offers it, its
+own namespace included, giving up X-Wing's hedge there, and under X-Wing to
+a recipient that offers only X-Wing.
+
+- On an Atsign that already has X-Wing keys nothing is retired: the
+  client's next start adds an ML-KEM-1024 key beside the X-Wing one.
+- A device enrolled under these lists starts with only the first listed
+  algorithm in its key package, and its first start adds the rest. Listing
+  X-Wing first keeps that device reachable by every sender on the defaults
+  meanwhile.
+- Every client of the Atsign needs the same `keyEstablishmentAlgorithms`.
+  One left on the defaults offers only X-Wing in its own key package, and a
+  namespace key rotation it runs mints X-Wing alone, until a start of a
+  client listing both adds ML-KEM-1024 back.
+
+**ML-KEM-1024 only, the stricter option.**
+
+```dart
+final preference = AtClientPreference(
+  posture: PqPosture.pqActive,
+  keyEstablishmentAlgorithms: [SecretSharingAlgos.mlKem1024],
+  sealsToKeyAlgorithms: [SecretSharingAlgos.mlKem1024],
+)..namespace = 'todos';
+```
+
+- Once the Atsign offers only ML-KEM-1024, a peer on the default settings
+  seals to it under ML-KEM-1024, and a peer that seals only to X-Wing is
+  refused: its share throws `AtEncryptionException`.
+- This client refuses any key that offers only X-Wing. A share to an Atsign
+  that offers only X-Wing throws `AtEncryptionException`, and so does a
+  write in this client's own namespace until that namespace key carries an
+  ML-KEM-1024 key. A namespace key's private is not conveyed to another
+  enrollment of this Atsign whose key package offers only X-Wing, and a
+  warning names it. Keeping X-Wing second in `sealsToKeyAlgorithms` reaches
+  all of these instead.
+- On an Atsign that already has X-Wing keys, the client's next start retires
+  the X-Wing key in its key package. A retired key stays listed, so nothing
+  new is sealed to it, and its private half is kept, so what was sealed to it
+  still opens. The namespace keys it seeds gain an ML-KEM-1024 key but keep
+  offering X-Wing until a client whose list omits X-Wing rotates each (see
+  **Rotation** above), so a peer on the default settings goes on sealing to
+  X-Wing until then. A rotation mints only the rotating client's list, and
+  keeps the earlier generation's private halves.
+- To stop offering X-Wing before a namespace key's year is up, rotate it
+  from a client with these lists, once every enrollment of the Atsign has
+  started with them, since a namespace key's private reaches none whose key
+  package offers only X-Wing:
+
+  ```dart
+  await NskeyRotation.forClient(atClient).rotateNamespaceKey('todos');
+  ```
+
+  It throws `StateError` while the namespace key's lock is held. Peers
+  learn of the new generation when they next fetch the advertisement;
+  `rotateNamespaceKey`'s dartdoc says how long they can go on sealing to
+  the old one.
+- Every client of the Atsign needs the same lists: one that still lists
+  X-Wing adds an X-Wing key back to a namespace key at its next start.
+
+What a start changes needs a client with a key package of its own that may
+write in the namespace (see **Who mints a namespace key** above), and that
+runs until its start-up is done: start-up goes on after `open` returns, and
+a process that exits first leaves the rest to its next start. A start that
+finds the namespace key's lock held, by any client of the Atsign, its own
+earlier start included, adds nothing there. The lock lasts two minutes or
+more from when it was taken, longer with more enrollments, and the next
+start after that adds the key.
+[`example/bin/ml_kem_1024.dart`](example/bin/ml_kem_1024.dart)
+starts a client either way and prints the keys its Atsign advertises.
 
 ## Known traps in sync
 

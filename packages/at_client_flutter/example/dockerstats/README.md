@@ -205,7 +205,7 @@ sample across the network.
 | Per-record server cost        | one keystore entry + sync per write                     | one notification, dropped after `ttln`             |
 | Per-record client storage     | follows server; sync queue maintains it                 | application chooses (here: raw kept 90 d, tier-rollups kept forever) |
 | Filter / aggregate over time  | scan local copy of dataset                              | SQL over the local store                           |
-| When samples are lost         | doesn't happen — sync recovers                          | publisher-offline ≤ `ttln`: delivered; > `ttln`: gone, next sample flows |
+| When samples are lost         | doesn't happen — sync recovers                          | reconnect within `ttln`: delivered; a restart, or > `ttln`: gone, next sample flows |
 
 `AtCollection<T>` is the right tool when you want a typed,
 end-to-end-encrypted shared *dataset* (todos, contacts, documents)

@@ -582,6 +582,12 @@ drops `atClient` and takes only the client in `notificationService` and
 `syncService`. A class that implements `WrittenAtKeysIo`, rather than
 extending it, adds `describeSource` and `checkWritable`.
 
+From at_client 4.1.0, `AtClient.getMeta` takes a named
+`GetRequestOptions? getRequestOptions`, and `AtClient.collection` and
+`AtCollection.subCollection` take a named `String? writeTypeTag`. A class
+implementing `AtClient` or `AtCollection` adds the parameter to each of these
+it overrides.
+
 ### Changes the analyzer won't show
 
 These compile and then fail when the code runs, usually first in a test:
@@ -879,3 +885,66 @@ says what each posture switches on.
 At `pqActive`, a write made right after the client opens can wait, up to 30
 seconds, while the client's start-up publishes the namespace key it seals
 to. An app that writes as soon as it opens needs no change for this.
+
+### A new key-establishment algorithm in two steps
+
+`AtClientPreference` takes two lists of key-establishment algorithms beside
+the posture, named by `SecretSharingAlgos`:
+`keyEstablishmentAlgorithms`, the algorithms a client mints keys under and
+advertises, and `sealsToKeyAlgorithms`, which of a recipient's advertised
+keys it will seal to, in order of preference. Every posture defaults them to
+X-Wing alone and to X-Wing then ML-KEM-1024. A sender seals to the first
+algorithm on its own list that the recipient advertises, and a write that
+finds none is refused with an `AtEncryptionException` naming both sides.
+
+An app moves to another algorithm in two releases, each rolled out to every
+client of the app, like the posture above. Rollout 1 mints keys under both
+and keeps preferring the old one: it adds the new algorithm to
+`keyEstablishmentAlgorithms` after the old, since a device enrolled under it
+starts with only the first listed algorithm in its key package, and leaves
+`sealsToKeyAlgorithms` as it was, which for a move from X-Wing to ML-KEM-1024
+is the default, X-Wing first, so it seals to the new one only where a
+recipient offers nothing else. Rollout 2, once every client runs rollout 1,
+mints and seals to the new one alone:
+
+```dart after
+// Rollout 1: mint both, and keep preferring X-Wing.
+final rolloutOne = AtClientPreference(
+    posture: PqPosture.pqActive,
+    keyEstablishmentAlgorithms: [
+      SecretSharingAlgos.xWing,
+      SecretSharingAlgos.mlKem1024,
+    ])
+  ..namespace = 'my_app';
+
+// Rollout 2: once every client runs rollout 1.
+final rolloutTwo = AtClientPreference(
+    posture: PqPosture.pqActive,
+    keyEstablishmentAlgorithms: [SecretSharingAlgos.mlKem1024],
+    sealsToKeyAlgorithms: [SecretSharingAlgos.mlKem1024])
+  ..namespace = 'my_app';
+```
+
+A company's official language is English, and it wants to change to French.
+Rollout 1 teaches everyone to speak and understand French, and they go on
+speaking English. Rollout 2 is when everyone speaks French. Doing them the
+other way round means talking to people who have not learnt it yet.
+
+Between X-Wing and ML-KEM-1024 no reader needs the order: every at_client
+from 4.0.0 at `pqReady` or `pqActive` registers conveyance providers for
+both, whatever it mints itself, unless the app names its own `CryptoConfig`,
+and the client that mints or adds a namespace key's entry for an algorithm
+conveys its private to the Atsign's other enrollments. The senders need it.
+A namespace key is rotated once it is a year old, by
+default, or after an enrollment granted its namespace is revoked. The new
+one is minted only under the algorithms of the client that rotated it, and
+the Atsign's other clients each add what they mint and it lacks at their
+next start; until then, a client sealing only to algorithms the new key
+lacks has its writes refused. Without rollout 1 that happens whenever a
+client still on the previous release rotates the key; with it, whichever
+client rotates mints both. After rollout 2, a write to an Atsign whose
+clients never took rollout 1 is refused as well, since it advertises no
+ML-KEM-1024 key, and that refusal is the right answer rather than a defect.
+For an algorithm that older builds cannot open, the same order also
+protects the readers still on the old build, since nothing seals to the new
+algorithm until every client runs rollout 1.

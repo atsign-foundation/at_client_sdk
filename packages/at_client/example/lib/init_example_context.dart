@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:at_client_cli/at_client_cli.dart';
+import 'package:at_client_examples/example_particulars.dart';
 
 const String applicationNamespace = 'examples.demos';
 const Duration exampleDefaultExpiration = Duration(minutes: 1);
@@ -9,6 +10,14 @@ const Duration exampleDefaultExpiration = Duration(minutes: 1);
 /// How long a sender waits for the other atSigns to publish their key for
 /// [applicationNamespace].
 const Duration peerKeyWait = Duration(minutes: 5);
+
+/// The notification replay policy each `--replay` value names.
+const Map<String, NotificationReplay> replayPolicies = {
+  'resume': NotificationReplay.resume(),
+  'connect': NotificationReplay.connect(),
+  'window': NotificationReplay.window(),
+  'full': NotificationReplay.full(),
+};
 
 enum ExampleRole { sender, receiver }
 
@@ -23,7 +32,14 @@ typedef ExampleContext =
 /// To help with running examples, parse the command line args and determine
 /// - whether we are acting as [ExampleRole.sender] or [ExampleRole.receiver]
 /// - what the "other" atSigns are, if specified
-Future<ExampleContext> getExampleContext(List<String> args) async {
+///
+/// With [startsListeningItself], the client's notification listener waits for
+/// the example's own `notificationService.startListening()`, so a receiver can
+/// subscribe before anything is replayed to it.
+Future<ExampleContext> getExampleContext(
+  List<String> args, {
+  bool startsListeningItself = false,
+}) async {
   stdout.writeln('');
   final ap =
       CLIBase.createArgsParser(namespace: applicationNamespace)
@@ -39,6 +55,18 @@ Future<ExampleContext> getExampleContext(List<String> args) async {
           abbr: 'R',
           mandatory: true,
           help: 'Role (sender / receiver)',
+        )
+        ..addOption(
+          'replay',
+          help:
+              'Where notification replay starts: resume (from the last '
+              'notification these examples received for this Atsign, or from '
+              'the start of a first run), connect (nothing sent before it '
+              'started), window (from that last notification or an hour back, '
+              'whichever is later) or full (everything the atServer still '
+              'holds)',
+          allowed: replayPolicies.keys,
+          defaultsTo: 'resume',
         );
 
   try {
@@ -65,7 +93,11 @@ Future<ExampleContext> getExampleContext(List<String> args) async {
         (await CLIBase.fromCommandLineArgs(
           args,
           parser: ap,
-          preference: AtClientPreference(posture: PqPosture.pqActive),
+          preference:
+              AtClientPreference(posture: PqPosture.pqActive)
+                ..notificationReplay = replayPolicies[ar['replay']]!
+                ..monitorAutoStart = !startsListeningItself
+                ..atClientParticulars = exampleParticulars(),
         )).atClient;
     if (role == ExampleRole.sender) {
       await _untilPublished(atClient, otherAtSigns!);

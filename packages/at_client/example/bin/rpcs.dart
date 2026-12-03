@@ -8,7 +8,7 @@ const String rpcName = 'some_method.some_interface';
 
 void main(List<String> args) async {
   stdout.writeln('Messaging');
-  ExampleContext c = await getExampleContext(args);
+  ExampleContext c = await getExampleContext(args, startsListeningItself: true);
   switch (c.role) {
     case ExampleRole.sender:
       await sender(c.atClient, c.otherAtSigns);
@@ -30,14 +30,20 @@ Future<void> sender(AtClient atClient, Set<Atsign>? otherAtSigns) async {
     baseNameSpace: applicationNamespace,
     domainNameSpace: rpcName,
   );
+  atClient.notificationService.startListening();
 
   Map<String, dynamic> responseBody;
 
   // 1. Send an rpc with a reasonable timeout of 30 seconds
-  responseBody = await rpcClient
-      .call({'param1': 'foo', 'param2': true})
-      .timeout(Duration(seconds: 30));
-  stdout.writeln('    -> Received RPC response body: $responseBody');
+  try {
+    responseBody = await rpcClient
+        .call({'param1': 'foo', 'param2': true})
+        .timeout(Duration(seconds: 30));
+    stdout.writeln('    -> Received RPC response body: $responseBody');
+  } catch (e) {
+    stderr.writeln('    -> RPC failed: $e');
+    exitCode = 1;
+  }
 
   // 2. Send rpc with an unfeasibly short timeout - should throw exception
   stdout.writeln('-> Sending rpc with 1-microsecond timeout');
@@ -50,6 +56,9 @@ Future<void> sender(AtClient atClient, Set<Atsign>? otherAtSigns) async {
       '    -> Sent RPC with timeout of 1 microsecond;'
       ' got timeout exception as expected',
     );
+  } catch (e) {
+    stderr.writeln('    -> RPC failed: $e');
+    exitCode = 1;
   }
 
   // 3. Send rpc with our magic `'throw':true` value; the server should
@@ -76,6 +85,7 @@ Future<void> receiver(AtClient atClient, Set<Atsign>? otherAtSigns) async {
     allowAll: otherAtSigns == null,
     enableRequestMutex: true,
   ).start();
+  atClient.notificationService.startListening();
 }
 
 Future<AtRpcResp> requestHandler(AtRpcReq request, String fromAtSign) async {
