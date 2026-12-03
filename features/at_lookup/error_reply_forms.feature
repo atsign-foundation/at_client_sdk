@@ -10,7 +10,10 @@ Feature: A lookup reads an atServer's error reply as its code, in every form
   DoS: the reply is already read and bounded; taking its code is one
        anchored match or one JSON decode.
   Forgery and impersonation: the reply comes from the client's own atServer
-  over its TLS connection; taking the code it wrote grants nothing.
+  over its TLS connection; taking the code it wrote grants nothing. A lookup
+  sets isErrorReply only on the reply to the command it sent, so a caller can
+  tell the atServer's answer to its command from a refusal met earlier on the
+  connection, such as a proxy's.
 
   Scenario: A colon-form reply is read as its code
     Given an atServer that answers a verb with error:AT0027:The enrollment id: 9821c174-cd2a-4a96-b3a9-ea4eb8e13db9 is revoked
@@ -46,3 +49,19 @@ Feature: A lookup reads an atServer's error reply as its code, in every form
     Given a reply error:{"errorCode":"AT0015","errorDescription":"x"} followed by other text, or cut short
     When errorResponseCode reads it
     Then it reads as no code, and a code that appears only in an errorDescription, or with no string errorCode, is never read
+
+  Scenario: The atServer's error reply to a command is marked as an error reply
+    Given an atServer that answers a verb with error:AT0009-not authorised, or with the same code and text in the colon or the JSON form
+    When a lookup runs that verb with executeVerb, or sends it with executeCommand
+    Then it throws an AtLookUpException with code AT0009, that text, no cause, and isErrorReply true
+
+  Scenario: No reply, or a reply that names no code, is not marked as an error reply
+    Given an atServer that does not answer a verb in time, or answers it with an error: reply that does not start with a code
+    When a lookup runs that verb
+    Then it throws an AtLookUpException with code AT0014 whose isErrorReply is false
+
+  @forgery
+  Scenario: A refusal met before the command's reply is not marked as the reply
+    Given a lookup whose proxy answers the connection's from: preamble with error AT0009, or whose authenticator is refused, or whose connection is lost before the reply
+    When a caller runs a verb with executeVerb, or sends a command with executeCommand
+    Then what it throws has isErrorReply false
