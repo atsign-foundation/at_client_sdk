@@ -99,7 +99,9 @@ class AtRpcClient implements AtRpcCallbacks {
   /// response arrives. Throws the error notify gave when notify refuses the
   /// request for a reason [AtRpc.serveAskersBeneath] lists, and otherwise what
   /// the last attempt to send it met when no attempt succeeded, as
-  /// [AtRpc.sendRequest] says.
+  /// [AtRpc.sendRequest] says, unless an answer arrived meanwhile: a request
+  /// whose first attempt timed out after the atServer took it can be
+  /// answered, and then completes with that answer.
   Future<Map<String, dynamic>> call(Map<String, dynamic> payload,
       {String? cryptoProviderId}) async {
     if (rpc.atClient.isStopped) {
@@ -118,6 +120,7 @@ class AtRpcClient implements AtRpcCallbacks {
           request: request,
           cryptoProviderId: cryptoProviderId);
     } catch (_) {
+      if (completer.isCompleted) return completer.future;
       completerMap.remove(request.reqId);
       rethrow;
     }

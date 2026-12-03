@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:at_client/at_client.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
@@ -208,5 +209,45 @@ void main() {
         throwsA(isA<NamespaceKeyUnavailableException>()),
         reason: 'the call completes with the refusal notify gave');
     expect(rpcClient.completerMap, isEmpty, reason: 'no answer is waited for');
+  });
+
+  test(
+      'An AtRpcClient call whose answer arrives while its send is still '
+      'failing completes with the answer', () async {
+    final rpcClient = AtRpcClient(
+        serverAtsign: '@bob',
+        atClient: atClient,
+        baseNameSpace: 'pump.dev.x.atsc',
+        domainNameSpace: 'auth_check')
+      ..rpc.maxSendAttempts = 2;
+    notifyAnswers((attempt, params) async {
+      if (attempt == 2) {
+        final id = jsonDecode(params.value!)['reqId'] as int;
+        await rpcClient.rpc.handleResponseNotification(AtNotification.empty()
+          ..id = 'a-$id'
+          ..key = '@alice:success.$id.auth_check.__rpcs.pump.dev.x.atsc@bob'
+          ..from = '@bob'
+          ..to = '@alice'
+          ..value = '{"reqId":$id,"respType":"success","payload":{"a":42},'
+              '"message":null}');
+      }
+      return NotificationResult()
+        ..notificationID = params.id
+        ..atClientException = AtExceptionManager.createException(
+            AtTimeoutException('attempt $attempt timed out'));
+    });
+
+    Object? outcome;
+    try {
+      outcome = await rpcClient
+          .call({'device': 'pump'}).timeout(const Duration(seconds: 5));
+    } catch (e) {
+      outcome = e;
+    }
+
+    expect(attempts, 2, reason: 'the control: both attempts failed');
+    expect(outcome, {'a': 42},
+        reason: 'an answer that arrived while the send was failing is the '
+            "call's result, not the send's error");
   });
 }
