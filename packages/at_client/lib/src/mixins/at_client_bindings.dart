@@ -16,7 +16,9 @@ mixin AtClientBindings {
     required bool waitForFinalDeliveryStatus,
     required Duration ttln,
 
-    /// maxTries must be a non-zero positive integer
+    /// The most times the notification is sent while each try fails, a
+    /// non-zero positive integer. A notify the atServer refuses for good, as
+    /// [AtNotifyErrorReplyException.isRefusedForGood] says, is sent once.
     int maxTries = 3,
 
     /// The provider to seal [value] under, as `NotificationParams.forUpdate`
@@ -54,9 +56,13 @@ mixin AtClientBindings {
         },
       );
     } while (result.atClientException != null &&
+        !_refusedForGood(result) &&
         attempts < maxTries &&
         !atClient.isStopped);
-    if (result.atClientException != null && atClient.isStopped) {
+    if (_refusedForGood(result)) {
+      logger.warning('Stopped sending ${atKey.toString()} notification: the '
+          'atServer refused it, so it was not sent again');
+    } else if (result.atClientException != null && atClient.isStopped) {
       logger.warning('Stopped sending ${atKey.toString()} notification: the '
           'client stopped');
     } else if (result.atClientException != null) {
@@ -75,3 +81,10 @@ mixin AtClientBindings {
     );
   }
 }
+
+/// Whether [result] reports a notify the atServer refuses for good.
+bool _refusedForGood(NotificationResult result) =>
+    switch (result.atClientException) {
+      AtNotifyErrorReplyException(:final isRefusedForGood) => isRefusedForGood,
+      _ => false,
+    };
