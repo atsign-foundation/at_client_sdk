@@ -71,6 +71,17 @@
   request counted among the 1000 an `AtRpc` built with `answererNameSpace`
   remembers, so such requests no longer push out one that is still waiting
   for its answer.
+- feat: `NotificationResult.thrown` holds what a failed notify threw, so a
+  caller can tell a timeout or a connection failure from a refusal without
+  reading the message.
+- fix: a `notify` that waits for the final status throws
+  `AtTimeoutException` after 60 seconds if the notification is still queued,
+  rather than waiting until it expires; the notification may still be
+  delivered.
+- fix: a final-status poll nobody awaits asks once a minute after its first
+  minute, rather than every 2 seconds until the notification expires.
+- fix: `onError` is called, once, for a notification the atServer reports
+  expired or errored, or no longer holds.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0
