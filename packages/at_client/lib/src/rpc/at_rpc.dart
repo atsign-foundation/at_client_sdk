@@ -345,7 +345,8 @@ class AtRpc {
   /// comes from the Atsign its request went to, under [baseNameSpace], and
   /// names a request id of at most 16 digits and at most 2^53 - 1; any other
   /// is dropped with a warning. This half forgets a request once it takes a
-  /// success, error or nack for it, so a repeat of that answer is dropped the
+  /// success, error or nack for it, or once notify refuses it on a first
+  /// attempt, so a repeat of that answer, or an answer to it, is dropped the
   /// same way. It keeps at most 1000 unanswered requests, dropping the
   /// oldest first, so a later answer to a dropped request is not handed on,
   /// and an [AtRpcClient] call waiting for it does not complete.
@@ -629,6 +630,7 @@ class AtRpc {
 
     // Need to be able to receive responses from the atSigns we're sending requests to
     allowList.add(toAtSign);
+    final alreadyAsked = _asked.contains((request.reqId, toAtSign));
     if (answererNameSpace != null) {
       _rememberRequest(request.reqId, toAtSign);
     }
@@ -674,6 +676,9 @@ class AtRpc {
         if (_isRefusal(e)) {
           logger.warning('Not sending request ${request.reqId} to $toAtSign: '
               'notify refused it, so it is not sent again: $shown');
+          if (attemptNumber == 1 && !alreadyAsked) {
+            _forgetRequest(request.reqId, toAtSign);
+          }
           rethrow;
         }
         if (attemptNumber < maxSendAttempts) {
@@ -1141,6 +1146,10 @@ class AtRpc {
       _asked.remove(_asked.first);
     }
   }
+
+  /// Forgets that request [requestId] went to [toAtSign], given canonical.
+  void _forgetRequest(int requestId, String toAtSign) =>
+      _asked.remove((requestId, toAtSign));
 
   /// The id of the request [notification] answers, when it comes from the
   /// Atsign that request went to, under [baseNameSpace]; otherwise null, after
