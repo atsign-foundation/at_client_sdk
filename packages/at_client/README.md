@@ -102,7 +102,7 @@ tutorials or blog posts:
   walks through every program in [`example/bin/`](example/bin/) —
   primitives, domain objects, polymorphic / binary collections, a
   full interactive TUI todos app, raw notifications, RPCs, offering
-  ML-KEM-1024 beside or instead of X-Wing, and the
+  ML-KEM-1024 beside or instead of X-Wing, verifying a signed envelope, and the
   [dockerstats CLI publisher / subscriber](example/README.md#dockerstats--notification-based-live-telemetry).
 
 - **Flutter examples:**
