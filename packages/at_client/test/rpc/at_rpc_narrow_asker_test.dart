@@ -249,6 +249,12 @@ void main() {
   const r15 = 'An answer the atServer refuses for good is not sent again';
   const r16 = 'An answer the atServer refuses for good is still retried by a '
       'half built without serveAskersBeneath';
+  const r17 = 'A request notify refuses does not take the place of one still '
+      'waiting';
+  const r18 = 'An answer naming a request notify refused is not handed on';
+  const r19 = 'A request refused on a later attempt can still be answered';
+  const r20 = 'A request sent again and refused keeps the place its first send '
+      'holds';
 
   /// Every line either RPC logger emits at warning or above.
   final warnings = <String>[];
@@ -2279,5 +2285,81 @@ void main() {
     expect(policy.sent, hasLength(2),
         reason: 'a half built without serveAskersBeneath retries every '
             'failed send, a refusal for good among them');
+  });
+
+  /// The refusals notify can give a request, one of each kind the
+  /// description names that a stubbed notify can report.
+  List<AtClientException> refusals() => [
+        NamespaceKeyUnavailableException(_alice, _role),
+        ContentKeyFilingRefusedException(
+            _alice, _pump, 'no grant lets this enrollment file it'),
+        refusedForGood(),
+      ];
+
+  /// Sends request [id] to `@alice` from [rpc], returning what it threw, or
+  /// null when it was sent.
+  Future<Object?> sendCaught(AtRpc rpc, int id) => rpc
+      .sendRequest(toAtSign: _alice, request: AtRpcReq(reqId: id, payload: {}))
+      .then<Object?>((_) => null, onError: (Object e) => e);
+
+  test(r17, () async {
+    final kinds = refusals();
+    notifyReports(plant, [
+      null,
+      null,
+      for (var i = 0; i < 1000; i++) kinds[i % kinds.length],
+    ]);
+    final rpc = await askedAliceAndCarol();
+
+    final thrown = [
+      for (var id = 100; id < 1100; id++) await sendCaught(rpc, id),
+    ];
+    await rpc.handleResponseNotification(answerTo(17));
+
+    expect(thrown, everyElement(isNotNull),
+        reason: 'the control: notify refused every further request');
+    expect(handler.responses.map((r) => r.reqId), [17],
+        reason: 'refused requests do not push request 17 out of the 1000');
+  });
+
+  test(r18, () async {
+    notifyReports(plant, [refusedForGood()]);
+    final rpc = asker();
+
+    expect(await sendCaught(rpc, 19), isA<AtNotifyErrorReplyException>(),
+        reason: 'the control: notify refused request 19');
+    await rpc.handleResponseNotification(answerTo(19));
+
+    expect(handler.responses, isEmpty,
+        reason: 'a request refused before anything of it was sent is '
+            'forgotten, so its answer is not handed on');
+    expect(warningsNaming('no request 19 this client remembers went to @alice'),
+        hasLength(1));
+  });
+
+  test(r19, () async {
+    notifyReports(plant,
+        [AtClientException.message('Request timed out'), refusedForGood()]);
+    final rpc = asker()..maxSendAttempts = 2;
+
+    expect(await sendCaught(rpc, 17), isA<AtNotifyErrorReplyException>(),
+        reason: 'the control: the second attempt was refused');
+    expect(plant.sent, hasLength(2));
+    await rpc.handleResponseNotification(answerTo(17));
+
+    expect(handler.responses.map((r) => r.reqId), [17],
+        reason: 'the atServer may have taken the first attempt');
+  });
+
+  test(r20, () async {
+    notifyReports(plant, [null, null, refusedForGood()]);
+    final rpc = await askedAliceAndCarol();
+
+    expect(await sendCaught(rpc, 17), isA<AtNotifyErrorReplyException>(),
+        reason: 'the control: notify refused request 17 sent again');
+    await rpc.handleResponseNotification(answerTo(17));
+
+    expect(handler.responses.map((r) => r.reqId), [17],
+        reason: 'the first send of request 17 still waits for its answer');
   });
 }

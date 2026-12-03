@@ -59,7 +59,9 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
   cannot block another's request by choosing the same id, since the mutex key
   names the asker. A request whose answer's name would be too long, or, with
   the request mutex on, whose lock name would be, is refused on receipt,
-  without the answer's retry loop.
+  without the answer's retry loop. A request notify refuses before anything
+  of it was sent is forgotten at once, so refused requests cannot push a
+  waiting one out of the 1000 an asking half remembers.
   Forgery: arrivedUnder is set by the answering half from the request's key
   name and never read from the request's payload. A request is taken only
   from exactly one label beneath the role namespace, so a name such as
@@ -188,3 +190,26 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
     Given an answering half built without serveAskersBeneath, with maxSendAttempts 2, whose atServer answers the notify of its answer to request 17 with error AT0009
     When it answers request 17
     Then the answer is sent 2 times
+
+  @dos
+  Scenario: A request notify refuses does not take the place of one still waiting
+    Given one asking half, built the new way, that has sent request 17 to @alice and is waiting for its answer
+    When it sends 1000 further requests, each of which notify refuses for one of the reasons the description names
+    Then @alice's success.17 still completes request 17
+
+  Scenario: An answer naming a request notify refused is not handed on
+    Given one asking half, built the new way, whose request 19 to @alice notify refused on its first attempt for one of the reasons the description names
+    When @alice sends success.19
+    Then it is not handed on, and a warning names it, since a request refused before anything of it was sent is forgotten
+
+  @race
+  Scenario: A request refused on a later attempt can still be answered
+    Given one asking half, built the new way, with maxSendAttempts 2, whose request 17 to @alice timed out on its first attempt and was refused by notify on its second
+    When @alice sends success.17
+    Then request 17 is completed by it, since the atServer may have taken the first attempt
+
+  @race
+  Scenario: A request sent again and refused keeps the place its first send holds
+    Given one asking half, built the new way, that has sent request 17 to @alice and is waiting for its answer
+    When it sends request 17 to @alice again and notify refuses it, and @alice then sends success.17
+    Then request 17 is completed by it
