@@ -139,8 +139,7 @@ void main() {
         expect(sent, hasLength(1),
             reason: 'a notify refused while sealing is tried once');
         expect(result.atClientException, same(sent.single));
-        expect(
-            logs.at('WARNING').where((m) => m.contains('phone')),
+        expect(logs.at('WARNING').where((m) => m.contains('phone')),
             [allOf(contains('notify refused it'), contains('not sent again'))],
             reason: 'one warning says notify refused it and it was not sent '
                 'again');
@@ -177,8 +176,7 @@ void main() {
         waitForFinalDeliveryStatus: false,
         ttln: const Duration(minutes: 1));
 
-    expect(service.calls, 1,
-        reason: 'a value too long to send is tried once');
+    expect(service.calls, 1, reason: 'a value too long to send is tried once');
     expect(notifies, isEmpty, reason: 'the control: nothing was sent');
     expect(result.atClientException?.message,
         contains('exceeds the maximum allowed length'));

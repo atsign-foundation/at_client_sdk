@@ -429,8 +429,7 @@ void main() {
 
   /// A secondary that records each command sent in [commands] and answers it
   /// as sent.
-  RemoteSecondary recording(List<String> commands) =>
-      scripted((command) async {
+  RemoteSecondary recording(List<String> commands) => scripted((command) async {
         commands.add(command);
         return 'data:ok';
       });
