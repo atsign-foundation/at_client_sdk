@@ -1,3 +1,19 @@
+## 4.1.1
+- fix: a browser `wss` connect first sends an HTTPS pre-flight request to the
+  atServer's origin, waiting at most 2 seconds (or half of a caller timeout)
+  for it, because Chromium cancels a cold WebSocket handshake to a TLS listener
+  that asks for a client certificate but opens it once any HTTPS request to
+  that origin has been answered with "no certificate".
+- fix: a browser WebSocket connect that fails to open is retried on a fresh
+  socket, three attempts in all, after one second and then two; an `error`, a
+  `close` before open and an attempt not opening within five seconds are
+  retried, a URL the browser refuses fails at once, and closing the lookup
+  ends the ladder at once with no further socket. A connect given no timeout
+  is bounded, as before, by the network default
+  (`AtClientPreference.networkTimeout`) across the whole ladder. `WebSocketTransport.flush`
+  on a destroyed or peer-closed transport throws `AtIOException` even with
+  nothing buffered.
+
 ## 4.1.0
 
 No code change since 4.1.0-rc.1, which lists every change. What changes for
