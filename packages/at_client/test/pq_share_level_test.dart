@@ -1355,8 +1355,10 @@ void main() {
       await publish(c.ring, _bob, 'dom.__rpcs.base');
       final rpc = rpcOver(c);
 
-      await rpc.sendRequest(toAtSign: _bob, request: AtRpcReq.create({'q': 1}));
-
+      await expectLater(
+          rpc.sendRequest(toAtSign: _bob, request: AtRpcReq.create({'q': 1})),
+          throwsA(isA<NamespaceKeyUnavailableException>()),
+          reason: 'sendRequest throws the refusal notify gave');
       expect(failures.single, isA<NamespaceKeyUnavailableException>(),
           reason: 'refused at pqActive');
       expect(store.keys.where((k) => k.startsWith('$_bob:')), isEmpty,

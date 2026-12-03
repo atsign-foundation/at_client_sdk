@@ -96,10 +96,10 @@ class AtRpcClient implements AtRpcCallbacks {
   /// is refused there, as [AtRpc.answererNameSpace] describes.
   ///
   /// Throws [StoppedException] when the client is stopped, or stops before the
-  /// response arrives. Built with `answererNameSpace`, it throws the error
-  /// notify gave when notify refuses the request for a reason
-  /// [AtRpc.serveAskersBeneath] lists, and otherwise what the last attempt
-  /// to send it met when no attempt succeeded, as [AtRpc.sendRequest] says.
+  /// response arrives. Throws the error notify gave when notify refuses the
+  /// request for a reason [AtRpc.serveAskersBeneath] lists, and otherwise what
+  /// the last attempt to send it met when no attempt succeeded, as
+  /// [AtRpc.sendRequest] says.
   Future<Map<String, dynamic>> call(Map<String, dynamic> payload,
       {String? cryptoProviderId}) async {
     if (rpc.atClient.isStopped) {
@@ -255,7 +255,7 @@ class AtRpc {
   /// milliseconds before its first retry, 1 second before its second retry
   /// and 5 seconds before its third (and every subsequent) retry. The
   /// default value of 4 means a total maximum of 4 attempts - i.e. a first
-  /// attempt and 3 retries
+  /// attempt and 3 retries. When [sendRequest] gives up, it throws.
   int maxSendAttempts = 4;
 
   /// Allow requests which are not on the allow list.
@@ -586,11 +586,13 @@ class AtRpc {
   ///
   /// With [answererNameSpace], a request whose id lies outside 0 to 2^53 - 1,
   /// which an answering half built with [serveAskersBeneath] does not take,
-  /// is refused with [ArgumentError] before anything is sent; a notification
-  /// whose result carries an exception counts as a failed attempt, as one
-  /// that throws does; a refusal [serveAskersBeneath] lists is rethrown at
-  /// once, and any other failure once the attempts run out. Its warnings
-  /// show the failure quoted, escaped and clipped.
+  /// is refused with [ArgumentError] before anything is sent.
+  ///
+  /// A notification whose result carries an exception counts as a failed
+  /// attempt, as one that throws does. A refusal [serveAskersBeneath] lists
+  /// is thrown at once, and any other failure once the attempts run out; a
+  /// throw says the send was not confirmed, not that the atServer never took
+  /// the request. The warnings show the failure quoted, escaped and clipped.
   Future<void> sendRequest(
       {required String toAtSign,
       required AtRpcReq request,
@@ -646,7 +648,7 @@ class AtRpc {
             checkForFinalDeliveryStatus: false,
             waitForFinalDeliveryStatus: false);
         final failure = result.atClientException;
-        if (answererNameSpace != null && failure != null) throw failure;
+        if (failure != null) throw failure;
         sent = true;
         logger.info('Notification ${requestRecordID.toString()} sent');
       } catch (e) {
@@ -657,10 +659,10 @@ class AtRpc {
               '${atClient.getCurrentAtSign()} stopped before request '
               '${request.reqId} was sent');
         }
-        // NOTE: with answererNameSpace, the failure's text can carry key
-        // algorithm names the answerer published.
-        final shown = answererNameSpace == null ? '$e' : _quoted('$e');
-        if (answererNameSpace != null && _isRefusal(e)) {
+        // NOTE: the failure's text can carry key algorithm names the answerer
+        // published.
+        final shown = _quoted('$e');
+        if (_isRefusal(e)) {
           logger.warning('Not sending request ${request.reqId} to $toAtSign: '
               'notify refused it, so it is not sent again: $shown');
           rethrow;
@@ -671,7 +673,7 @@ class AtRpc {
         } else {
           logger.severe(
               'Exception $shown sending request ${request.reqId} on attempt $attemptNumber - giving up');
-          if (answererNameSpace != null) rethrow;
+          rethrow;
         }
         await Future.delayed(Duration(milliseconds: delayMillis));
         if (delayMillis < 5000) {
@@ -1346,7 +1348,8 @@ class AtRpc {
   }
 
   /// Whether [failure], met sending a notification, is one of notify's
-  /// refusals this construction does not retry: a pin or other argument it
+  /// refusals that [sendRequest], and [sendResponse] with
+  /// [serveAskersBeneath], do not retry: a pin or other argument it
   /// refuses, a legacy send the posture refuses, a crypto provider the
   /// client does not register, no key at the namespace it seals to, or a
   /// content key it may not file. Any other failure is retried, a public key
