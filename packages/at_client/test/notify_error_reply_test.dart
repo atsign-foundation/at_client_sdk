@@ -13,6 +13,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import 'support/lookup_fakes.dart';
+import 'test_utils/fake_at_server.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/test_crypto_provider.dart';
 import 'test_utils/transport.dart';
@@ -108,20 +109,15 @@ void main() {
             ..sharedWith('@bob'))
           .build();
 
-  /// The exception notify's result carries when the atServer's lookup
-  /// answers each command with [reply], given the command, sealing with
-  /// [provider].
-  Future<AtClientException?> notifyAnswered(
-      Future<String?> Function(String command) reply,
-      {CryptoProvider? provider,
-      AtKey? atKey}) async {
+  /// The exception notify's result carries when it goes through [remote],
+  /// sealing with [provider].
+  Future<AtClientException?> notifyThrough(RemoteSecondary remote,
+      {CryptoProvider? provider, AtKey? atKey}) async {
     final sealing = provider ?? CipherProvider();
     when(() => client.getPreferences()).thenAnswer((_) => AtClientPreference()
       ..namespace = 'wavi'
       ..crypto =
           CryptoConfig(defaultProviderId: sealing.id, providers: [sealing]));
-    final remote = RemoteSecondary('@alice', loopbackPreference(),
-        atLookUp: ScriptedAtLookUp(reply), lookUps: loopbackLookUps());
     when(() => client.getRemoteSecondary()).thenReturn(remote);
     final service = await NotificationServiceImpl.create(client,
         monitor: monitor, secondaryAddressFinder: finder);
@@ -130,6 +126,28 @@ void main() {
         checkForFinalDeliveryStatus: false);
     return result.atClientException;
   }
+
+  /// [notifyThrough] a secondary whose lookup answers each command with
+  /// [reply], given the command.
+  Future<AtClientException?> notifyAnswered(
+          Future<String?> Function(String command) reply,
+          {CryptoProvider? provider,
+          AtKey? atKey}) =>
+      notifyThrough(
+          RemoteSecondary('@alice', loopbackPreference(),
+              atLookUp: ScriptedAtLookUp(reply), lookUps: loopbackLookUps()),
+          provider: provider,
+          atKey: atKey);
+
+  /// [notifyThrough] a secondary on a real lookup to [server], through a
+  /// proxy when [rootDomain] names one.
+  Future<AtClientException?> notifyAt(FakeAtServer server,
+          {String? rootDomain}) =>
+      notifyThrough(RemoteSecondary(
+          '@alice',
+          loopbackPreference()
+            ..rootDomain = rootDomain ?? loopbackPreference().rootDomain,
+          lookUps: server.lookUps));
 
   /// [notifyAnswered] with the notify answered [notifyReply] and any other
   /// command answered as sent.
@@ -161,6 +179,29 @@ void main() {
       expect(reported.message, refusal,
           reason: "the message is the reply's text: $reply");
     }
+  });
+
+  test('$n1, as a real lookup reads the reply', () async {
+    final notifies = <String>[];
+    final server = FakeAtServer()
+      ..answerVerb = (command) {
+        if (!command.startsWith('notify:')) return null;
+        notifies.add(command);
+        return 'error:AT0009-$refusal';
+      };
+
+    final reported = await notifyAt(server);
+
+    expect(notifies, hasLength(1),
+        reason: 'the control: the notify reached the atServer');
+    expect(
+        reported,
+        isA<AtNotifyErrorReplyException>()
+            .having((e) => e.errorCode, 'errorCode', 'AT0009')
+            .having((e) => e.isRefusedForGood, 'isRefusedForGood', isTrue)
+            .having((e) => e.message, 'message', refusal),
+        reason: "the lookup's reading of the atServer's reply to the notify "
+            'is what notify reports');
   });
 
   test(n2, () async {
@@ -207,15 +248,22 @@ void main() {
     test(
         "a proxy it connects through answers the connection's preamble with "
         'error AT0009', () async {
-      final preamble = errorResponseException('error:AT0009-$refusal');
-      final reported = await notifyAnswered((command) async =>
-          throw AtLookUpException(preamble.errorCode, '$preamble',
-              cause: preamble));
+      final server = FakeAtServer()
+        ..answerVerb = (command) =>
+            command.startsWith('from:') ? 'error:AT0009-$refusal' : null;
 
+      final reported =
+          await notifyAt(server, rootDomain: 'proxy:proxy.example.com');
+
+      expect(server.froms, allOf(isNotEmpty, everyElement('from:@alice\n')),
+          reason: 'the control: the proxy refused the preamble');
+      expect(server.sockets.expand((s) => s.written),
+          isNot(contains(startsWith('notify:'))),
+          reason: 'the control: the notify was never sent');
       expect(reported, isNotNull);
       expect(reported, isNot(isA<AtNotifyErrorReplyException>()),
-          reason: "a proxy's refusal of the preamble arrives with a cause, "
-              'and is not the reply to the notify');
+          reason: "a proxy's refusal of the preamble is not the reply to the "
+              'notify');
     });
   });
 
