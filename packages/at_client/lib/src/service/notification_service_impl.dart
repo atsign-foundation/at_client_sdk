@@ -1092,6 +1092,7 @@ class NotificationServiceImpl extends NotificationService {
     var notificationResult = NotificationResult()
       ..notificationID = notificationParams.id
       ..atKey = notificationParams.atKey;
+    var validated = false;
 
     try {
       notificationParams.atKey.metadata.isEncrypted = encryptValue;
@@ -1108,6 +1109,7 @@ class NotificationServiceImpl extends NotificationService {
           notificationParams,
           atClient.getPreferences()!,
           atClient.getCurrentAtSign()!);
+      validated = true;
       // Get the NotifyVerbBuilder from NotificationParams
       var builder = await NotificationRequestTransformer(atClient)
           .transform(notificationParams);
@@ -1129,8 +1131,10 @@ class NotificationServiceImpl extends NotificationService {
         onError(notificationResult);
       }
     }
+    final failure = notificationResult.atClientException;
     if (!checkForFinalDeliveryStatus ||
-        notificationResult.atClientException is AtNotifyErrorReplyException) {
+        (failure != null && !validated) ||
+        failure is AtNotifyErrorReplyException) {
       return notificationResult;
     } else {
       if (waitForFinalDeliveryStatus) {

@@ -13,7 +13,8 @@
 - fix: `AtClientBindings.notify` no longer sends again a notify the atServer
   refuses for good; 4.1.0 sent it `maxTries` times.
 - fix: `notify` no longer asks for the final status of a notify the
-  atServer answered with an error.
+  atServer answered with an error, or one the client refused before sending
+  it, such as one whose `sharedBy` names another Atsign.
 - fix: an `AtRpc` asking half built with `answererNameSpace` no longer lets
   requests `notify` refuses push a request still waiting for its answer out
   of the 1000 it remembers.
