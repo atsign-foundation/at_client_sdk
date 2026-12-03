@@ -98,6 +98,15 @@ class AtRpcClient implements AtRpcCallbacks {
   /// [AtRpc.sendRequest] says, unless an answer arrived meanwhile: a request
   /// whose first attempt timed out after the atServer took it can be
   /// answered, and then completes as that answer says.
+  ///
+  /// Given [timeout], once the request has been sent it waits that long for
+  /// the response, then forgets the request, so a later response to it is not
+  /// taken, and throws [AtTimeoutException]. The clock starts after the send:
+  /// the wait for the notification listener, bounded by
+  /// [AtRpc.listenerReadyTimeout], and the send attempts come first. Given
+  /// none, it waits until the response arrives or the client stops. A
+  /// caller's own `.timeout` on the returned future ends only the caller's
+  /// wait: the client still holds the request.
   Future<Map<String, dynamic>> call(Map<String, dynamic> payload,
       {String? cryptoProviderId, Duration? timeout}) async {
     if (rpc.atClient.isStopped) {
@@ -120,7 +129,14 @@ class AtRpcClient implements AtRpcCallbacks {
       completerMap.remove(request.reqId);
       rethrow;
     }
-    return completer.future;
+    if (timeout == null) return completer.future;
+    return completer.future.timeout(timeout, onTimeout: () {
+      completerMap.remove(request.reqId);
+      rpc._forgetRequest(request.reqId, serverAtsign);
+      throw AtTimeoutException(
+          'No answer to request ${request.reqId} from $serverAtsign in '
+          '$timeout');
+    });
   }
 
   @override
@@ -346,13 +362,13 @@ class AtRpc {
   /// comes from the Atsign its request went to, under [baseNameSpace], and
   /// names a request id of at most 16 digits and at most 2^53 - 1; any other
   /// is dropped with a warning. This half forgets a request once it takes a
-  /// success, error or nack for it, or once notify refuses its first
-  /// attempt, unless an earlier send of it still waits, so a repeat of that
-  /// answer, or an answer to it, is dropped the same way. It keeps at most
-  /// 1000 unanswered requests, dropping the oldest first as it remembers a
-  /// new one, before notify sends it, so a later answer to a dropped request
-  /// is not handed on, and an [AtRpcClient] call waiting for it does not
-  /// complete.
+  /// success, error or nack for it, once its [AtRpcClient] call times out,
+  /// or once notify refuses its first attempt, unless an earlier send of it
+  /// still waits, so a repeat of that answer, or an answer to it, is dropped
+  /// the same way. It keeps at most 1000 unanswered requests, dropping the
+  /// oldest first as it remembers a new one, before notify sends it, so a
+  /// later answer to a dropped request is not handed on, and an [AtRpcClient]
+  /// call waiting for it does not complete.
   ///
   /// When the answerer is this client's own Atsign, neither the request nor
   /// the answer is pinned: each is written as data the Atsign writes to
