@@ -373,6 +373,9 @@ class NotificationResult {
   NotificationStatusEnum notificationStatusEnum =
       NotificationStatusEnum.undelivered;
 
+  /// Why the notification failed, or null when it did not; null too once a
+  /// final-status poll finds it delivered, even after a send whose reply was
+  /// lost.
   AtClientException? atClientException;
 
   @override

@@ -1177,6 +1177,7 @@ class NotificationServiceImpl extends NotificationService {
       case 'delivered':
         notificationResult.notificationStatusEnum =
             NotificationStatusEnum.delivered;
+        notificationResult.atClientException = null;
         // If onSuccess callback is registered, invoke callback method.
         if (onSuccess != null) {
           onSuccess(notificationResult);

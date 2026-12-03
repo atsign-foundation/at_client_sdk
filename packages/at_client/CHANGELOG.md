@@ -18,6 +18,9 @@
 - fix: an `AtRpc` asking half built with `answererNameSpace` no longer lets
   requests `notify` refuses push a request still waiting for its answer out
   of the 1000 it remembers.
+- fix: a notify the final-status poll finds delivered no longer carries an
+  exception after a send whose reply was lost, so
+  `AtClientBindings.notify` no longer sends it again.
 - note: `RemoteSecondary.executeVerb` throws `AtNotifyErrorReplyException`
   for an atServer's error reply naming a code to a `NotifyVerbBuilder`,
   where it threw the at_commons exception for the reply's code, so a caller
