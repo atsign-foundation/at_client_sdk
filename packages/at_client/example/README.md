@@ -21,6 +21,15 @@ dart run bin/collections_primitives.dart --help
 
 `--role` and `--other-at-signs` can be abbreviated as `-R` and `-O`.
 
+The notifications and RPC examples, and the collections examples other
+than the todos app, also take `--replay`, which chooses where a client's
+notification replay starts: `resume` (the default), `connect`, `window` or
+`full`. The at_client README's
+[Notifications: where replay starts](../README.md#notifications-where-replay-starts)
+section says what each does. These examples share one local store for an
+Atsign, so `resume` and `window` start from the last notification any of
+them received for it.
+
 The collections, notifications and RPC examples run at `PqPosture.pqActive`,
 as a new app should, so both sides of an example must run it to read what
 the other shares. The at_client
@@ -152,9 +161,13 @@ dart run bin/dockerstats_publish.dart \
 # Subscriber — prints one line per arriving sample:
 dart run bin/dockerstats_subscribe.dart -a @bob
 ```
-`-P` is the polling interval. Notifications expire after 5 minutes
-(`ttln`) so receivers that reconnect after a longer outage just
-resume from the next live sample rather than replaying stale ones.
+`-P` is the polling interval. The subscriber runs with
+`NotificationReplay.connect()`, as the Flutter dashboard does, so a
+restarted subscriber starts from the next live sample rather than
+replaying the ones it missed; start it before a publisher whose samples
+it counts with `--expect`. A subscriber that stays running and reconnects
+still receives the samples it missed, as long as they are within their
+5-minute expiry (`ttln`).
 
 The subscriber is the CLI counterpart to the Flutter dashboard —
 prints one line per arriving sample, useful for verifying
@@ -169,6 +182,12 @@ Fire-and-forget messaging via `NotificationService`.
 dart run bin/notifications.dart -R sender   -O @receiver
 dart run bin/notifications.dart -R receiver -O @sender
 ```
+To see what `--replay` changes, run the receiver once with the default and
+stop it, run the sender, then start the receiver again within 15 minutes,
+the default expiry of a notification. With `--replay resume`, the default,
+it delivers what was sent while it was stopped; with `--replay connect`, it
+does not. Run no other of these examples as the receiver's Atsign in
+between: they share its store, so one would take the backlog instead.
 
 ### RPCs
 RPC-style method invocation between atSigns.
@@ -176,6 +195,40 @@ RPC-style method invocation between atSigns.
 dart run bin/rpcs.dart -R sender   -O @receiver
 dart run bin/rpcs.dart -R receiver -O @sender
 ```
+
+### ML-KEM-1024 beside or instead of X-Wing
+Starts a client that offers ML-KEM-1024 beside the X-Wing default, or with
+`--ml-kem-only` instead of it, and prints the keys its Atsign advertises for
+`examples.demos`. The at_client README's
+[ML-KEM-1024 beside or instead of X-Wing](../README.md#ml-kem-1024-beside-or-instead-of-x-wing)
+section says what each choice does. The program exits once it has its
+answer, so a change start-up makes to the client's key package after that
+can wait for its next start.
+```bash
+dart run bin/ml_kem_1024.dart -a @alice
+dart run bin/ml_kem_1024.dart -a @alice --ml-kem-only
+```
+The program mints keys and files their private halves in the keys file it
+runs against, and `--ml-kem-only` changes that enrollment's key package for
+every namespace, not only `examples.demos`, so run it with a keys file you
+can spare, or back the file up first. The collections, notifications and
+RPC examples share `examples.demos` and run at `PqPosture.pqActive` with
+the X-Wing default. Run one of them with the same keys file afterwards and
+its client's key package goes back to X-Wing alone; where `--ml-kem-only`
+minted the `examples.demos` namespace key, it also adds an X-Wing key back
+to it.
+
+### Signed envelopes
+Signs a payload as this Atsign's enrollment, then fetches the signer's
+`_apsk` from the atServer and verifies it as a reader would: once as
+signed, and once with its payload changed, which is refused.
+It needs one Atsign and no `--role`.
+```bash
+dart run bin/verify_envelope.dart -a @alice
+```
+The at_client README's
+[Verifying a signed envelope offline](../README.md#verifying-a-signed-envelope-offline)
+section says what each step checks.
 
 ## Key concepts
 

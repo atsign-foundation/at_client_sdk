@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
 
@@ -42,10 +44,26 @@ Future<void> main(List<String> args) async {
       '${keys.describeSource(atSign)}');
   pending.progress.listen((event) => print('${event.group}: ${event.msg}'));
 
-  final client = await pending.client(preference,
-      storage:
-          CliKeys.storageFor(atSign, program: 'buzz', id: pending.enrollmentId),
-      retryInterval: Duration(seconds: 10));
+  final AtClient client;
+  try {
+    client = await pending.client(preference,
+        storage: CliKeys.storageFor(atSign,
+            program: 'buzz', id: pending.enrollmentId),
+        retryInterval: Duration(seconds: 10));
+  } on AtEnrollmentDeniedException catch (e) {
+    print('denied: ${e.message}');
+    exitCode = 1;
+    return;
+  } on AtEnrollmentExpiredException catch (e) {
+    print('expired before anyone decided; enroll again with a fresh '
+        'passcode. ${e.message}');
+    exitCode = 1;
+    return;
+  } on AtEnrollmentCancelledException catch (e) {
+    print('given up elsewhere before it was approved. ${e.message}');
+    exitCode = 1;
+    return;
+  }
   print('approved: this device runs as enrollment ${client.enrollmentId}');
   await client.stop();
 }

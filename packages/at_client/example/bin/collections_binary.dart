@@ -8,7 +8,7 @@ import 'package:at_client_examples/init_example_context.dart';
 
 void main(List<String> args) async {
   stdout.writeln('Collections - binary data');
-  ExampleContext c = await getExampleContext(args);
+  ExampleContext c = await getExampleContext(args, startsListeningItself: true);
 
   c.progressController.stream.listen(
     (s) => stdout.writeln('${DateTime.now()} | $s'),
@@ -22,6 +22,8 @@ void main(List<String> args) async {
         exampleDefaultExpiration,
         eventSource: EventSource.data,
       );
+
+  c.atClient.notificationService.startListening();
 
   switch (c.role) {
     case ExampleRole.sender:
