@@ -98,7 +98,7 @@ void main() {
   });
 
   tearDown(() async {
-    await sync.stop();
+    await sync.close();
     await stats.close();
   });
 

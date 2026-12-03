@@ -61,7 +61,7 @@ void main() {
         remoteSecondary: remote, warmStartSync: false) as SyncServiceImpl;
   });
 
-  tearDown(() => sync.stop());
+  tearDown(() => sync.close());
 
   test(
       'a request the round fails is reported once, and the round is not run '

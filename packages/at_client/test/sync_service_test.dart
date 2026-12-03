@@ -75,25 +75,19 @@ void main() async {
         warmStartSync: false) as SyncServiceImpl;
   });
 
-  group('Validate SyncService stop() behaviour', () {
-    test('stop() should stop the sync service', () async {
-      await syncServiceImpl.stop();
+  group('Validate SyncService close() behaviour', () {
+    test('close() should stop the sync service', () async {
+      await syncServiceImpl.close();
       expect(syncServiceImpl.isStopped, true);
     });
 
-    test('stop() should not stop the sync service if it is already stopped',
-        () async {
-      await syncServiceImpl.stop();
-      expect(syncServiceImpl.isStopped, true);
-    });
-
-    test('stop() should drain the pending requests', () async {
+    test('close() should drain the pending requests', () async {
       syncServiceImpl.sync();
       syncServiceImpl.sync();
       syncServiceImpl.sync();
       expect(syncServiceImpl.syncRequests.length, 3);
 
-      await syncServiceImpl.stop();
+      await syncServiceImpl.close();
       expect(syncServiceImpl.isStopped, true);
       expect(syncServiceImpl.syncRequests.length, 0);
     });
@@ -214,7 +208,7 @@ void main() async {
       expect(written.toString(), 'local:lastreceivedservercommitid.wavi@alice',
           reason: 'a cursor that moved with the preference would be lost, and '
               'the next sync would start over from the beginning');
-      await service.stop();
+      await service.close();
     });
 
     test('swallows a write failure instead of replacing the sync error',
