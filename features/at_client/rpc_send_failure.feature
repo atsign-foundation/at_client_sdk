@@ -16,7 +16,8 @@ Feature: AtRpc.sendRequest reports a request it could not send
   Replay: a retry re-sends the same request id as a new notification, so an
   answering half can see a request twice; with enableRequestMutex it runs
   its handler once while the request's 30-second lock holds. A request
-  expires after 30 seconds, and nothing secret is reused between attempts.
+  expires after 30 seconds, and each attempt is encrypted under a fresh IV
+  or nonce.
   DoS: one sendRequest makes at most maxSendAttempts notifies, pausing 0.2,
   1 and 5 seconds between them, and a listed refusal makes one. The asker's
   own callers drive it.
@@ -24,7 +25,8 @@ Feature: AtRpc.sendRequest reports a request it could not send
   but it can already repeat or withhold any notification it relays. A
   failure's text can carry key algorithm names another Atsign published, so
   the log lines for a failed attempt show it quoted, escaped and clipped. A
-  failed send never reads as delivered: it throws.
+  failed send never reads as delivered: it throws, given a maxSendAttempts
+  of at least 1.
   Impersonation: none arises; no key name, allow list, namespace or answer
   matching changes.
 

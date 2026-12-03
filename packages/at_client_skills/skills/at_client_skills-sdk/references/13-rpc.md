@@ -87,8 +87,9 @@ rpc.start();                   // subscribes to request notifications
   makes `sendRequest()` throw and `call()` complete with the error: at once
   when `notify` refuses it for a reason `AtRpc.serveAskersBeneath`'s dartdoc
   lists, such as no key at the namespace it is sealed to, and otherwise with
-  the last attempt's error once the attempts run out. Catch it where you
-  await. A throw means the send was not confirmed, not that the request
+  the last attempt's error once the attempts run out. If the answer arrived
+  while the send was still failing, `call()` completes with the answer
+  instead. Catch the error where you await. A throw means the send was not confirmed, not that the request
   never arrived: a first attempt can time out after the atServer took it.
 - **An answering half can see a request twice**, when a first attempt the
   atServer took is retried; turn on `enableRequestMutex` so the handler
@@ -113,7 +114,8 @@ When each asker's enrollment holds only a namespace one label beneath the
 service's, as device enrollments holding `pump.dev.x.atsc` and
 `valve.dev.x.atsc` do beneath a service whose enrollment holds `dev.x.atsc`,
 build both halves the new way. Built without these parameters, `AtRpc`
-names, takes and answers requests as it always has.
+names and takes requests under its own `baseNameSpace`, and matches an
+answer by request id alone.
 
 ```dart
 // The devices each Atsign may ask for

@@ -7,8 +7,8 @@
   `AtEnrollmentException` naming the enrollment, for the Atsign's manager to
   deny.
 - fix: when any `AtRpc` asker cannot send its request, `sendRequest` throws
-  and `AtRpcClient.call` completes with the error, rather than waiting for
-  an answer that cannot come. Code that awaits `sendRequest` without a
+  and `AtRpcClient.call` completes with the error, or with its answer if
+  that already arrived, rather than waiting for an answer that cannot come. Code that awaits `sendRequest` without a
   catch now gets an exception where 4.0.0 returned normally, and code that
   awaits `call` gets one where 4.0.0 waited for an answer that could not
   come. An asker built without `answererNameSpace` now re-sends a request

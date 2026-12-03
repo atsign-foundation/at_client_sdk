@@ -101,7 +101,7 @@ class AtRpcClient implements AtRpcCallbacks {
   /// the last attempt to send it met when no attempt succeeded, as
   /// [AtRpc.sendRequest] says, unless an answer arrived meanwhile: a request
   /// whose first attempt timed out after the atServer took it can be
-  /// answered, and then completes with that answer.
+  /// answered, and then completes as that answer says.
   Future<Map<String, dynamic>> call(Map<String, dynamic> payload,
       {String? cryptoProviderId}) async {
     if (rpc.atClient.isStopped) {
@@ -381,7 +381,7 @@ class AtRpc {
   /// not complete. A request notify refuses for a reason [serveAskersBeneath]
   /// lists makes [sendRequest] throw at once, and any other failure makes it
   /// throw once its attempts run out, so an [AtRpcClient] call completes with
-  /// that error. Refused at construction unless [isClient] is true and
+  /// that error unless its answer has already arrived. Refused at construction unless [isClient] is true and
   /// [baseNameSpace], compared folded, equals it or lies one label beneath it.
   /// Where [baseNameSpace] equals it, each request goes under that namespace
   /// itself, which an answering half built with [serveAskersBeneath] is never
