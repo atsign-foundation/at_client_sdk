@@ -14,6 +14,10 @@
 - A request any `AtRpc` asker cannot send makes `sendRequest()` throw and
   `call()` complete with the error, unless its answer has already arrived,
   so catch it where you await (`references/13`).
+- An `AtRpc` request, or an answer from a `serveAskersBeneath` half, that the
+  atServer refuses for good is not sent again, and the refusal is an
+  `AtNotifyErrorReplyException` carrying `errorCode` and `isRefusedForGood`
+  (`references/13`).
 - An approval whose keys cannot be collected throws whatever collecting them
   threw, mostly not an `AtEnrollmentException`, so a final `catch` waits
   again rather than cancelling (`references/15`).
