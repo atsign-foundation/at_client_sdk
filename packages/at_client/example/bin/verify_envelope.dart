@@ -23,7 +23,8 @@ void main(List<String> args) async {
       )).atClient;
   final signer = AtClientEnvelopeSigner(atClient);
 
-  // NOTE: start-up can have filed a signing key it has not yet published.
+  // NOTE: start-up can have filed a client data signing key it has not yet
+  // published at `_apsk`.
   await signer.publishPublicSigningKey();
   final text = await signer.wrapAndSignAndJsonEncode({
     'reading': 21.5,
