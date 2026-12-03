@@ -23,6 +23,7 @@ import 'package:at_client/src/preference/client_config.dart';
 import 'package:at_client/src/preference/notification_replay.dart';
 import 'package:at_client/src/response/at_notification.dart';
 import 'package:at_client/src/service/notification_service.dart';
+import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/util/at_client_util.dart';
 import 'package:at_commons/at_commons.dart' hide StringBuffer;
 import 'package:at_client/src/manager/monitor.dart';
@@ -1134,7 +1135,8 @@ class NotificationServiceImpl extends NotificationService {
     final failure = notificationResult.atClientException;
     if (!checkForFinalDeliveryStatus ||
         (failure != null && !validated) ||
-        failure is AtNotifyErrorReplyException) {
+        failure is AtNotifyErrorReplyException ||
+        isNotifyRefusal(failure)) {
       return notificationResult;
     } else {
       if (waitForFinalDeliveryStatus) {

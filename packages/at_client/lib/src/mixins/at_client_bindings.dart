@@ -1,6 +1,7 @@
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/response/at_notification.dart';
 import 'package:at_client/src/service/notification_service.dart';
+import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_utils/at_logger.dart';
 
@@ -56,12 +57,15 @@ mixin AtClientBindings {
         },
       );
     } while (result.atClientException != null &&
-        !_refusedForGood(result) &&
+        !isNotifyRefusal(result.atClientException) &&
         attempts < maxTries &&
         !atClient.isStopped);
-    if (_refusedForGood(result)) {
-      logger.warning('Stopped sending ${atKey.toString()} notification: the '
-          'atServer refused it, so it was not sent again');
+    final failure = result.atClientException;
+    if (isNotifyRefusal(failure)) {
+      final refuser =
+          failure is AtNotifyErrorReplyException ? 'the atServer' : 'notify';
+      logger.warning('Stopped sending ${atKey.toString()} notification: '
+          '$refuser refused it, so it was not sent again');
     } else if (result.atClientException != null && atClient.isStopped) {
       logger.warning('Stopped sending ${atKey.toString()} notification: the '
           'client stopped');
@@ -81,10 +85,3 @@ mixin AtClientBindings {
     );
   }
 }
-
-/// Whether [result] reports a notify the atServer refuses for good.
-bool _refusedForGood(NotificationResult result) =>
-    switch (result.atClientException) {
-      AtNotifyErrorReplyException(:final isRefusedForGood) => isRefusedForGood,
-      _ => false,
-    };
