@@ -394,6 +394,26 @@ void main() {
     });
 
     group(m2, () {
+      test('an empty result, through executeVerb', () async {
+        final lookUp = lookUpAt();
+        addTearDown(lookUp.close);
+
+        final thrown = await lookUp
+            .executeVerb(MonitorVerbBuilder())
+            .then<Object?>((_) => null, onError: (Object e) => e);
+
+        expect(
+            thrown,
+            isA<AtLookUpException>()
+                .having((e) => e.errorCode, 'errorCode', 'AT0014')
+                .having((e) => e.errorMessage, 'errorMessage',
+                    'Request timed out'),
+            reason: 'the control: a verb executeVerb sends nothing for has '
+                'an empty result');
+        expect(thrown, isNot(marked),
+            reason: 'an empty result is not a reply naming a code');
+      });
+
       for (final MapEntry(key: how, value: run) in runs.entries) {
         test('an error: reply that names no code, through $how', () async {
           expect(
