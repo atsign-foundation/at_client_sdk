@@ -2,7 +2,8 @@
 
 - feat: `AtLookUpException.isErrorReply` tells the atServer's `error:` reply
   naming a code, to the command a lookup sent, from any other failure, such
-  as a proxy refusing the connection.
+  as a proxy refusing the connection. A caller building one itself uses
+  `AtLookUpException.errorReply`.
 
 ## 4.1.0
 

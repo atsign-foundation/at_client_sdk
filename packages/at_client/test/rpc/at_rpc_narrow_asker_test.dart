@@ -2287,8 +2287,9 @@ void main() {
             'failed send, a refusal for good among them');
   });
 
-  /// The refusals notify can give a request, one of each kind the
-  /// description names that a stubbed notify can report.
+  /// Three of the refusals notify can give a request: no key at the
+  /// namespace, a content key it may not file, and the atServer's refusal
+  /// for good.
   List<AtClientException> refusals() => [
         NamespaceKeyUnavailableException(_alice, _role),
         ContentKeyFilingRefusedException(

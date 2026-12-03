@@ -1,6 +1,6 @@
 # Changelog — at_client_skills
 
-## 1.4.0 — 2026-09-13
+## 1.4.0
 
 - `Atsign.enroll` now throws `AtKeysUnusableException`, as `open` does, for
   keys it cannot read or that record another Atsign, and refuses a keyfile it

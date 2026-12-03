@@ -324,7 +324,6 @@ void main() {
             poll: true,
             wait: wait,
             onError: errors.add);
-        // Past the poll's first pause.
         await Future.delayed(const Duration(milliseconds: 800));
 
         expect(asked, isEmpty,
@@ -381,7 +380,6 @@ void main() {
             poll: true,
             wait: wait,
             onError: errors.add);
-        // Past the poll's first pause.
         await Future.delayed(const Duration(milliseconds: 800));
 
         expect(commands, isNot(contains(startsWith('notify:'))),
