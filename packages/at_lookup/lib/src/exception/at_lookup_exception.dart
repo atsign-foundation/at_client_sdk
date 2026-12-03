@@ -9,7 +9,18 @@ class AtLookUpException implements Exception {
   /// or null when it wraps none, as for an atServer's `error:` reply.
   final Object? cause;
 
-  AtLookUpException(this.errorCode, this.errorMessage, {this.cause});
+  /// Whether this is an atServer's `error:` reply, naming a code, to the
+  /// command the lookup sent.
+  final bool isErrorReply;
+
+  AtLookUpException(this.errorCode, this.errorMessage, {this.cause})
+      : isErrorReply = false;
+
+  /// The atServer's `error:` reply naming [errorCode] to the command a lookup
+  /// sent, with [errorMessage] its text; it wraps no cause.
+  AtLookUpException.errorReply(this.errorCode, this.errorMessage)
+      : cause = null,
+        isErrorReply = true;
 
   @override
   String toString() {
