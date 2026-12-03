@@ -1,3 +1,18 @@
+## 4.2.0
+
+- feat: `AtNotifyErrorReplyException`, an `AtClientException`, is what
+  `NotificationResult.atClientException` holds when the atServer answers a
+  `notify:` with an `error:` reply that names a code. `errorCode` is the
+  code, and `isRefusedForGood` is true when sending the same notify again
+  cannot be answered differently, as for AT0009. The message is unchanged.
+- fix: `AtRpc` no longer sends again a request, or an answer from a half
+  built with `serveAskersBeneath`, that the atServer refuses for good.
+  `sendRequest` throws the refusal after one send; 4.1.0 sent it up to
+  `maxSendAttempts` times first.
+- note: `RemoteSecondary.executeVerb` throws `AtNotifyErrorReplyException`
+  for an atServer's error reply naming a code to a `NotifyVerbBuilder`, where
+  it threw the at_commons exception for the reply's code.
+
 ## 4.1.0
 
 What changes for an app upgrading from 4.0.0. The 4.1.0-rc.1 and 4.1.0-rc.2
