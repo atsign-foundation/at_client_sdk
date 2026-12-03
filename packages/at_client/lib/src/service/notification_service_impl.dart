@@ -1129,8 +1129,8 @@ class NotificationServiceImpl extends NotificationService {
         onError(notificationResult);
       }
     }
-    if (!checkForFinalDeliveryStatus) {
-      // don't do polling if we don't need to
+    if (!checkForFinalDeliveryStatus ||
+        notificationResult.atClientException is AtNotifyErrorReplyException) {
       return notificationResult;
     } else {
       if (waitForFinalDeliveryStatus) {

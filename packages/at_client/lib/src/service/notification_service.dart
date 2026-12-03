@@ -158,7 +158,9 @@ abstract class NotificationService {
   ///
   /// If you set the optional [checkForFinalDeliveryStatus] parameter to false, then you can prevent the polling for
   /// final delivery status to be done at all by this method, and instead if you need to, you can do the periodic
-  /// checking for final delivery status elsewhere in your code.
+  /// checking for final delivery status elsewhere in your code. A notify the
+  /// atServer answers with an `error:` reply is not polled for, whatever these
+  /// two flags say: the atServer did not take it.
   ///
   /// When run asynchronously, register to onSentToSecondary, onSuccess and onError callbacks to get [NotificationResult].
   ///

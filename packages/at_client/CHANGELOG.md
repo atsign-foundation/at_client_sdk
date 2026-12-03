@@ -12,6 +12,8 @@
   `maxSendAttempts` times first.
 - fix: `AtClientBindings.notify` no longer sends again a notify the atServer
   refuses for good; 4.1.0 sent it `maxTries` times.
+- fix: `notify` no longer asks for the final status of a notify the
+  atServer answered with an error.
 - note: `RemoteSecondary.executeVerb` throws `AtNotifyErrorReplyException`
   for an atServer's error reply naming a code to a `NotifyVerbBuilder`,
   where it threw the at_commons exception for the reply's code, so a caller
