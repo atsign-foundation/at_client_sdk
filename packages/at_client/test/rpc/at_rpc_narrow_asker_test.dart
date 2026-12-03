@@ -1988,9 +1988,7 @@ void main() {
 
   test(
       '$r6: an asking half built without the new parameters sends a request '
-      'of any id, and returns once notify reports its result, whatever that '
-      'carries', () async {
-    plant.sealing = true;
+      'of any id', () async {
     final plain = AtRpc(
         atClient: plant.client,
         baseNameSpace: _pump,
@@ -2005,8 +2003,12 @@ void main() {
         toAtSign: _alice,
         request: AtRpcReq(reqId: 9007199254740992, payload: {}));
 
-    expect(plant.results.single.atClientException, isNotNull,
-        reason: 'the control: the notification reported a failure');
+    expect(
+        plant.sent.map((p) => '${p.atKey}'),
+        [
+          '@alice:request.9007199254740992.auth_check.__rpcs.pump.dev.x.atsc@plant'
+        ],
+        reason: 'an id above 2^53 - 1 is sent, not refused');
   });
 
   /// Pump's asking half built without the new parameters, sending request 17
