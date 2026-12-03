@@ -35,10 +35,15 @@ Future<void> sender(AtClient atClient, Set<Atsign>? otherAtSigns) async {
   Map<String, dynamic> responseBody;
 
   // 1. Send an rpc with a reasonable timeout of 30 seconds
-  responseBody = await rpcClient
-      .call({'param1': 'foo', 'param2': true})
-      .timeout(Duration(seconds: 30));
-  stdout.writeln('    -> Received RPC response body: $responseBody');
+  try {
+    responseBody = await rpcClient
+        .call({'param1': 'foo', 'param2': true})
+        .timeout(Duration(seconds: 30));
+    stdout.writeln('    -> Received RPC response body: $responseBody');
+  } catch (e) {
+    stderr.writeln('    -> RPC failed: $e');
+    exitCode = 1;
+  }
 
   // 2. Send rpc with an unfeasibly short timeout - should throw exception
   stdout.writeln('-> Sending rpc with 1-microsecond timeout');
@@ -51,6 +56,9 @@ Future<void> sender(AtClient atClient, Set<Atsign>? otherAtSigns) async {
       '    -> Sent RPC with timeout of 1 microsecond;'
       ' got timeout exception as expected',
     );
+  } catch (e) {
+    stderr.writeln('    -> RPC failed: $e');
+    exitCode = 1;
   }
 
   // 3. Send rpc with our magic `'throw':true` value; the server should
