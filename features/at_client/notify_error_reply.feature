@@ -49,3 +49,8 @@ Feature: A notify the atServer answers with an error reports the reply's code
     Given a client whose atServer answers its notify: with error AT0009, and a caller that leaves checkForFinalDeliveryStatus and waitForFinalDeliveryStatus at their defaults
     When it calls notify
     Then notify returns the result without sending notify:status, its atClientException is the AtNotifyErrorReplyException, and onError has been called once
+
+  Scenario: A notify refused before anything is sent asks for no final status
+    Given a client calling notify with a sharedBy that names another Atsign, and a caller that leaves checkForFinalDeliveryStatus and waitForFinalDeliveryStatus at their defaults
+    When it calls notify
+    Then notify returns a result carrying the refusal without sending notify: or notify:status, and onError has been called once

@@ -94,6 +94,8 @@ void main() {
       'reported as before';
   const x1 = 'A notify the atServer answers with an error asks for no final '
       'status';
+  const x2 = 'A notify refused before anything is sent asks for no final '
+      'status';
   const refusal = 'UnAuthorized client in request : not authorized to notify '
       'key: @bob:phone.wavi@alice';
 
@@ -311,18 +313,18 @@ void main() {
     });
   });
 
-  group(x1, () {
-    /// The calls to `notify:status` the client has made since the last
-    /// [statusAnswers] call, each answered by [answer].
-    List<String> statusAnswers(Future<String> Function() answer) {
-      final asked = <String>[];
-      when(() => client.notifyStatus(any())).thenAnswer((i) {
-        asked.add(i.positionalArguments.single as String);
-        return answer();
-      });
-      return asked;
-    }
+  /// The calls to `notify:status` the client makes from now on, each
+  /// answered by [answer].
+  List<String> statusAnswers(Future<String> Function() answer) {
+    final asked = <String>[];
+    when(() => client.notifyStatus(any())).thenAnswer((i) {
+      asked.add(i.positionalArguments.single as String);
+      return answer();
+    });
+    return asked;
+  }
 
+  group(x1, () {
     for (final wait in [true, false]) {
       test('waitForFinalDeliveryStatus $wait', () async {
         final asked = statusAnswers(() async =>
@@ -376,5 +378,38 @@ void main() {
               'reaches the caller through the poll');
       expect(asked, hasLength(1));
     });
+  });
+
+  group(x2, () {
+    for (final wait in [true, false]) {
+      test('waitForFinalDeliveryStatus $wait', () async {
+        final asked = statusAnswers(() async =>
+            throw AtClientException.message('the status call failed'));
+        final commands = <String>[];
+        final errors = <NotificationResult>[];
+
+        final result = await notifyResult(
+            scripted((command) async {
+              commands.add(command);
+              return 'data:ok';
+            }),
+            atKey: phone(sharedBy: '@carol'),
+            poll: true,
+            wait: wait,
+            onError: errors.add);
+        // Past the poll's first pause.
+        await Future.delayed(const Duration(milliseconds: 800));
+
+        expect(commands, isNot(contains(startsWith('notify:'))),
+            reason: 'the control: the notify was never sent');
+        expect(asked, isEmpty,
+            reason: 'a notify refused before anything was sent is not asked '
+                'about');
+        expect(result.atClientException?.message,
+            contains('not authorized to send notification as @alice'),
+            reason: 'the result carries the refusal');
+        expect(errors, hasLength(1), reason: 'onError is called once');
+      });
+    }
   });
 }
