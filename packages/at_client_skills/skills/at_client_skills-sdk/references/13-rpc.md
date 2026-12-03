@@ -44,6 +44,16 @@ final Map<String, dynamic> answer =
   completes the future with an error — wrap in try-catch.
 - `ack` responses are informational ("received, working on it"); `call()` keeps
   waiting for the final result.
+- **`timeout:` bounds the wait for the answer.**
+  `call(payload, timeout: Duration(seconds: 30))` waits that long once the
+  request has been sent, then throws `AtTimeoutException` and drops the
+  request, so a late answer is not taken. The wait for the notification
+  listener (`listenerReadyTimeout`, 30 s) and the send attempts come first;
+  a listener that never comes up throws `AtTimeoutException` too. Without
+  `timeout:`, `call()` waits until the answer arrives or the client stops. A
+  `.timeout(...)` on the returned future ends only your wait: the client
+  still holds the request, and an asking half built with
+  `answererNameSpace` still counts it among the 1000 it remembers.
 
 > **Gotcha:** `AtRpcClient` is one-way — its `handleRequest` throws
 > `UnimplementedError`. One process cannot use the same `AtRpcClient` to serve
