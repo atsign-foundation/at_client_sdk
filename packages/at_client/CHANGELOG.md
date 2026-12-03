@@ -1,22 +1,99 @@
-## 4.1.0-rc.3
+## 4.1.0
 
-- fix: `Atsign.enroll` now throws `AtKeysUnusableException`, as `Atsign.open`
-  does, for keys it cannot read or that are recorded for another Atsign, and
-  refuses a keyfile it cannot create, before it sends anything.
-- fix: a request `Atsign.enroll` sent but could not file throws
-  `AtEnrollmentException` naming the enrollment, for the Atsign's manager to
-  deny.
-- fix: when any `AtRpc` asker cannot send its request, `sendRequest` throws
-  and `AtRpcClient.call` completes with the error, or with its answer if
-  that already arrived, rather than waiting for an answer that cannot come. Code that awaits `sendRequest` without a
-  catch now gets an exception where 4.0.0 returned normally, and code that
-  awaits `call` gets one where 4.0.0 waited for an answer that could not
-  come. An asker built without `answererNameSpace` now re-sends a request
-  whose notify reports a failure, so an answering half without
-  `enableRequestMutex` can run its handler for that request twice.
+What changes for an app upgrading from 4.0.0. The 4.1.0-rc.1 and 4.1.0-rc.2
+sections below list every change before this release.
+
+Upgrade readers first: a recipient on 4.0.0 cannot open a value whose sender
+filed the content key beneath the recipient's key level, as a `pqActive`
+client seeding namespace keys now can.
+
+Changes an upgrade may need code for:
+
+- fix: under a `remoteOnly` `AtClientPreference.remoteLocalPref`, a get,
+  put, putMeta or delete whose request options leave `useRemoteAtServer`
+  unset goes to the atServer. To keep such a write local, set
+  `useRemoteAtServer = false`.
+- fix: when an `AtRpc` asker cannot send its request, `sendRequest` throws,
+  where 4.0.0 returned normally, and `AtRpcClient.call` completes with the
+  error, where 4.0.0 waited for an answer that could not come. An asker
+  built without `answererNameSpace` re-sends a request whose notify reports a
+  failure, so an answering half without `enableRequestMutex` can run its
+  handler for that request twice.
+- fix: `collection` folds a namespace, and `AtCollection` an item id or
+  `subName`, to lower case, and refuses with `ArgumentError` an id that is
+  empty or holds `.`, `:`, `@`, whitespace or a control character. A new
+  item's id must be 1 to 64 characters of a-z, 0-9, `-` and `_`.
+- fix: opening a namespace already open on the client with another type tag
+  throws `ArgumentError`, rather than returning the first collection.
+- feat: `AtClient.getMeta` reads metadata without the value, so it no longer
+  decrypts, and returns null for a record that is held but not visible now.
+- fix: `Atsign.open` throws `AtKeysUnusableException` before connecting for
+  keys it cannot use, and `AtNoCredentialException` and
+  `AtEnrollmentPendingException` are `AtKeysUnusableException`s too.
+- fix: when an `AtLookUp` of your own returns an `error:` reply, at_client
+  throws the exception the reply's code stands for, such as
+  `AtKeyNotFoundException` from `get` for AT0015, where it threw
+  `AtClientException`.
+- fix: a PKAM reply that is not a refusal, such as AT0011, no longer reads as
+  one: connecting reports offline, carrying the error.
+- fix: `Atsign.activate` stopped while it authenticates or first connects
+  throws `StoppedException`.
+- note: an `AtClient` implementation adds `writeTypeTag` to `collection` and
+  `subCollection` and `getRequestOptions` to `getMeta`, and refuses a second
+  type tag as `collection` does.
+- deprecated: `fetchOfflineNotifications`, for
+  `AtClientPreference.notificationReplay`; `Atsign.resumeEnrollment`'s `app`
+  and `device`, which are ignored; and `AtEnrollmentPendingException.several`.
+
+New:
+
+- feat: `package:at_client/passkey.dart` onboards and opens an Atsign with a
+  passkey, keeping its sealed `@keys` document on the atServer. The names of
+  its records change after this release only with a compatibility path.
+- feat: `AtClientPreference.notificationReplay` chooses where the monitor
+  replays notifications from: connect, resume, a window (1 hour by default)
+  or full. A notification is delivered once per (from, id), even after a
+  reconnect.
+- feat: every `from:` names the app, from
+  `AtClientPreference.atClientParticulars`, and at_client as the SDK. An app
+  that sets no `appName` is named after its program file, with one warning.
+- feat: `AtRpc` serves askers that each hold only a namespace one label
+  beneath the service's, through `serveAskersBeneath` and
+  `answererNameSpace`.
+- feat: at `pqActive`, a client whose enrollment may not write at a
+  recipient's key level files the content key at its own level, and a share
+  no grant lets it file throws `ContentKeyFilingRefusedException`.
+- feat: every envelope at_client signs names its signer's Atsign, and
+  at_client's verifiers refuse one naming another Atsign. Experimental
+  `verifySignedEnvelope` checks an application envelope with no `AtClient`.
+- feat: `Atsign.activate` takes an optional `apkamKeyPair` to enroll in place
+  of a minted one.
+- fix: `Atsign.enroll` refuses an AtKeys store already waiting on an
+  enrollment, naming it for `resumeEnrollment`, and of two enrolls into one
+  store at once only one files its request.
+- feat: a pending enrollment's wait ends with `AtEnrollmentDeniedException`
+  when the atServer denies it and `AtEnrollmentExpiredException` when it has
+  expired, removing the pending keys.
+- feat: `client.connection` reads refused, with its cause, while the
+  atServer refuses the notification connection, which keeps retrying up to 5
+  minutes apart.
+- feat: `AtKeysUnusableException`, `AtKeysPassphraseException`,
+  `AtEnrollmentDeniedException`, `AtEnrollmentExpiredException`,
+  `AtAuthErrorReplyException` and `AtClientParticulars` are exported.
+- build: requires at_auth 4.1.0, at_chops 3.8.0, at_lookup 4.1.0 and
+  at_commons 5.26.0.
+
+Since 4.1.0-rc.2:
+
+- fix: `Atsign.enroll` throws `AtKeysUnusableException` for keys it cannot
+  read, as `Atsign.open` does, before sending anything, and a request it
+  sent but could not file throws `AtEnrollmentException` naming it.
+- fix: the `AtRpc` change above now covers an asker built without
+  `answererNameSpace`, and `AtRpcClient.call` completes with its answer if
+  that arrived before the send failed.
 - fix: a `SyncProgressListener` that removes itself while handling an event
-  no longer makes stopping sync fail part way, or turns that round's report
-  into a failure for the other listeners.
+  no longer makes stopping sync fail part way, and one added after sync
+  stops hears one stopped event and is not kept.
 
 ## 4.1.0-rc.2
 
