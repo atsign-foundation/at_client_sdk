@@ -376,6 +376,25 @@ class NotificationResult {
   }
 }
 
+/// The atServer's `error:` reply to this client's `notify:`, as
+/// [NotificationResult.atClientException] reports it. Its message is the
+/// reply's text.
+class AtNotifyErrorReplyException extends AtClientException {
+  /// The codes whose notify, sent again unchanged, is answered the same way.
+  static const Set<String> _refusedForGoodCodes = {'AT0009'};
+
+  /// The code the reply names, or null when it names none.
+  final String? errorCode;
+
+  /// A reply whose text is [message] and whose code is [errorCode].
+  AtNotifyErrorReplyException(String super.message, {required this.errorCode})
+      : super.message();
+
+  /// Whether sending the same notify again cannot be answered differently,
+  /// as for AT0009, a notify the atServer does not authorise.
+  bool get isRefusedForGood => _refusedForGoodCodes.contains(errorCode);
+}
+
 /// The configurations for the Notification listeners
 class NotificationConfig {
   /// To filter notification keys matching the regex
