@@ -299,12 +299,12 @@ class SyncServiceImpl implements SyncService {
 
   @override
   void addProgressListener(SyncProgressListener listener) {
-    _syncProgressListeners.add(listener);
-    if (_closed) {
-      scheduleMicrotask(() {
-        listener.onSyncProgressEvent(_buildStoppedProgress());
-      });
+    if (isStopped) {
+      final progress = _buildStoppedProgress();
+      scheduleMicrotask(() => _tellStopped(listener, progress));
+      return;
     }
+    _syncProgressListeners.add(listener);
   }
 
   @override
@@ -470,7 +470,7 @@ class SyncServiceImpl implements SyncService {
         // Defensive — never let the snapshot read derail event emission.
       }
     }
-    for (var listener in _syncProgressListeners) {
+    for (var listener in List.of(_syncProgressListeners)) {
       try {
         listener.onSyncProgressEvent(syncProgress);
       } on Exception catch (e) {
@@ -1625,20 +1625,15 @@ class SyncServiceImpl implements SyncService {
           'Error while cancelling stats notification subscription: $e');
     }
 
-    removeAllProgressListeners();
-
     // NOTE: a run parked on one of its awaits when isStopped flipped above is
     // not cancelled by the flip — it resumes when its await resolves and bails
     // at its next isStopped check, which can be after this method has
     // returned.
   }
 
-  bool _closed = false;
-
   /// Stops this service, and closes the connection it opened for itself
   /// before returning.
   Future<void> close() async {
-    _closed = true;
     await stop();
     if (_ownsRemoteSecondary) await _remoteSecondary.closeConnection();
   }
@@ -1656,14 +1651,18 @@ class SyncServiceImpl implements SyncService {
   void _drainSyncQueue() {
     syncRequests.clear();
     final progress = _buildStoppedProgress();
-    for (var listener in _syncProgressListeners) {
-      try {
-        listener.onSyncProgressEvent(progress);
-      } catch (e) {
-        _logger.warning('Error notifying progress listener during stop: $e');
-      }
+    for (var listener in List.of(_syncProgressListeners)) {
+      _tellStopped(listener, progress);
     }
     _syncProgressListeners.clear();
+  }
+
+  void _tellStopped(SyncProgressListener listener, SyncProgress progress) {
+    try {
+      listener.onSyncProgressEvent(progress);
+    } catch (e) {
+      _logger.warning('Error notifying progress listener during stop: $e');
+    }
   }
 
   @visibleForTesting

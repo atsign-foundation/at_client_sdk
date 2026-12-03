@@ -14,6 +14,9 @@
   come. An asker built without `answererNameSpace` now re-sends a request
   whose notify reports a failure, so an answering half without
   `enableRequestMutex` can run its handler for that request twice.
+- fix: a `SyncProgressListener` that removes itself while handling an event
+  no longer makes stopping sync fail part way, or turns that round's report
+  into a failure for the other listeners.
 
 ## 4.1.0-rc.2
 
