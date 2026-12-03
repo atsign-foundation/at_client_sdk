@@ -10,12 +10,14 @@ sections below list every change before this release.
   which gains `registerAtsign`, a request timeout and a 64 KiB response cap,
   and `RegistrarException`, whose `reason` says what failed.
 - fix: the `RegistrarAdminService` constructor refuses a `registrarUrl`
-  carrying user info, and a `superApiKey` holding a byte outside
-  `0x20`-`0x7E`, both of which 4.0.0 sent. `RegistrarAdminService.superApiKey`
-  is deprecated, for removal in 5.0.0.
+  carrying user info and a `superApiKey` holding a byte outside
+  `0x20`-`0x7E`. 4.0.0 sent a request for a URL with user info, and for a
+  key holding a tab or DEL. `RegistrarAdminService.superApiKey` is
+  deprecated, for removal in 5.0.0.
 - feat: `AtKeysUnusableException` says why an Atsign's keys cannot be used
   and where they were looked for. `AtAuth.onboard`, and so `activateAtSign`,
-  throws it before sending anything.
+  throws it for keys it cannot read, and a `FileSystemException` for a
+  keyfile it cannot write, before sending anything.
 - feat: a class that implements `WrittenAtKeysIo` rather than extending it
   must add `describeSource` and `checkWritable`.
 - feat: an atServer's `error:` reply to a `from:`, `pkam:` or `cram:` throws
@@ -23,9 +25,8 @@ sections below list every change before this release.
 - feat: a wait for enrollment approval ends with
   `AtEnrollmentDeniedException` when the atServer denies it, and
   `AtEnrollmentExpiredException` when it has expired.
-- feat: `AtEnrollmentRequest`, `AtOnboardingRequest`, `activateAtSign` and
-  `mintOnboardingKeys` take an optional `apkamKeyPair` to enroll in place of a
-  freshly minted one.
+- feat: `AtEnrollmentRequest`, `AtOnboardingRequest` and `activateAtSign`
+  take an optional `apkamKeyPair` to enroll in place of a freshly minted one.
 - feat: every `from:` names the app and the SDK in its clientConfig;
   `activateAtSign` and `AtEnrollment.create` take a `clientConfig`, and
   `clientConfigFor` builds one.

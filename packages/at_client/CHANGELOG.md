@@ -39,8 +39,8 @@ Changes an upgrade may need code for:
 - fix: `Atsign.activate` stopped while it authenticates or first connects
   throws `StoppedException`.
 - note: an `AtClient` implementation adds `writeTypeTag` to `collection` and
-  `subCollection` and `getRequestOptions` to `getMeta`, and refuses a second
-  type tag as `collection` does.
+  `getRequestOptions` to `getMeta`, and refuses a second type tag as
+  `collection` does. `AtCollection.subCollection` takes `writeTypeTag` too.
 - deprecated: `fetchOfflineNotifications`, for
   `AtClientPreference.notificationReplay`; `Atsign.resumeEnrollment`'s `app`
   and `device`, which are ignored; and `AtEnrollmentPendingException.several`.
@@ -53,7 +53,7 @@ New:
 - feat: `AtClientPreference.notificationReplay` chooses where the monitor
   replays notifications from: connect, resume, a window (1 hour by default)
   or full. A notification is delivered once per (from, id), even after a
-  reconnect.
+  reconnect, among the latest 1024 its notification service remembers.
 - feat: every `from:` names the app, from
   `AtClientPreference.atClientParticulars`, and at_client as the SDK. An app
   that sets no `appName` is named after its program file, with one warning.
@@ -69,8 +69,9 @@ New:
 - feat: `Atsign.activate` takes an optional `apkamKeyPair` to enroll in place
   of a minted one.
 - fix: `Atsign.enroll` refuses an AtKeys store already waiting on an
-  enrollment, naming it for `resumeEnrollment`, and of two enrolls into one
-  store at once only one files its request.
+  enrollment, naming it for `resumeEnrollment`. Of two enrolls into one
+  keyfile at once, or into one keychain from one isolate, only one files its
+  request.
 - feat: a pending enrollment's wait ends with `AtEnrollmentDeniedException`
   when the atServer denies it and `AtEnrollmentExpiredException` when it has
   expired, removing the pending keys.

@@ -16,8 +16,8 @@ an app upgrading from 3.7.1:
   buffer that held a private key, seed or shared secret before freeing it.
 - fix: `AtChopsImpl.encryptBytes`, `decryptBytes` and `sign`, and
   `RsaSignatureAlgo` for an unreadable private key, name the underlying
-  error's type rather than quoting its text. `sign` reports the failure as an
-  `AtSigningException`.
+  error's type rather than quoting its text, keeping an `AtException`'s
+  message. `sign` reports the failure as an `AtSigningException`.
 - perf: AES-GCM and ChaCha20-Poly1305 encryption build the ciphertext and tag
   in one buffer. The output is unchanged.
 
