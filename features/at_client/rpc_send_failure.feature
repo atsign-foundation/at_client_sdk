@@ -8,6 +8,26 @@ Feature: AtRpc.sendRequest reports a request it could not send
   out. A request that was not sent is not logged as sent. A throw says the
   send was not confirmed, not that the atServer never took the request.
 
+  Races: an answer can arrive while a later attempt is still failing, when
+  a first attempt timed out after the atServer took the request. An
+  AtRpcClient call that holds its answer by then completes with it; a
+  direct caller of sendRequest sees the throw. A client that stops during
+  the attempts throws StoppedException.
+  Replay: a retry re-sends the same request id as a new notification, so an
+  answering half can see a request twice; with enableRequestMutex it runs
+  its handler once while the request's 30-second lock holds. A request
+  expires after 30 seconds, and nothing secret is reused between attempts.
+  DoS: one sendRequest makes at most maxSendAttempts notifies, pausing 0.2,
+  1 and 5 seconds between them, and a listed refusal makes one. The asker's
+  own callers drive it.
+  Forgery: the asker's own atServer can make a delivered send look failed,
+  but it can already repeat or withhold any notification it relays. A
+  failure's text can carry key algorithm names another Atsign published, so
+  the log lines for a failed attempt show it quoted, escaped and clipped. A
+  failed send never reads as delivered: it throws.
+  Impersonation: none arises; no key name, allow list, namespace or answer
+  matching changes.
+
   Scenario: A failure notify reports is thrown once the attempts run out
     Given an asking half built without answererNameSpace, with maxSendAttempts 2, whose every notify's result carries a timeout
     When it sends request 17 with sendRequest

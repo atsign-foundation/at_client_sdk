@@ -595,7 +595,8 @@ class AtRpc {
   /// attempt, as one that throws does. A refusal [serveAskersBeneath] lists
   /// is thrown at once, and any other failure once the attempts run out; a
   /// throw says the send was not confirmed, not that the atServer never took
-  /// the request. The warnings show the failure quoted, escaped and clipped.
+  /// the request. The log lines for a failed attempt show the failure quoted,
+  /// escaped and clipped.
   Future<void> sendRequest(
       {required String toAtSign,
       required AtRpcReq request,

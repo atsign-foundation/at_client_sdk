@@ -8,8 +8,12 @@
   deny.
 - fix: when any `AtRpc` asker cannot send its request, `sendRequest` throws
   and `AtRpcClient.call` completes with the error, rather than waiting for
-  an answer that cannot come. Code that awaits either without a catch now
-  gets an exception where 4.0.0 returned.
+  an answer that cannot come. Code that awaits `sendRequest` without a
+  catch now gets an exception where 4.0.0 returned normally, and code that
+  awaits `call` gets one where 4.0.0 waited for an answer that could not
+  come. An asker built without `answererNameSpace` now re-sends a request
+  whose notify reports a failure, so an answering half without
+  `enableRequestMutex` can run its handler for that request twice.
 
 ## 4.1.0-rc.2
 

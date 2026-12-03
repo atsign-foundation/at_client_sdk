@@ -90,6 +90,9 @@ rpc.start();                   // subscribes to request notifications
   the last attempt's error once the attempts run out. Catch it where you
   await. A throw means the send was not confirmed, not that the request
   never arrived: a first attempt can time out after the atServer took it.
+- **An answering half can see a request twice**, when a first attempt the
+  atServer took is retried; turn on `enableRequestMutex` so the handler
+  runs once.
 - Requests expire after `AtRpc.defaultNotificationExpiry` (30 s) if not
   delivered.
 
