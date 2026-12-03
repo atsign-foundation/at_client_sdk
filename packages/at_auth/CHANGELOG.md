@@ -1,6 +1,52 @@
-## 4.1.0-rc.3
+## 4.1.0
 
-- refactor: `AtKeysFormatException.isJson` is renamed `parsed`.
+What changes for an app upgrading from 4.0.0. The 4.1.0-rc.1 and 4.1.0-rc.2
+sections below list every change before this release.
+
+- feat: `package:at_auth/passkey.dart` is a new library for passkey-held
+  keys. Its HKDF labels and sealed record layout change after this release
+  only with a compatibility path.
+- feat: `package:at_auth/at_registrar.dart` exports `RegistrarAdminService`,
+  which gains `registerAtsign`, a request timeout and a 64 KiB response cap,
+  and `RegistrarException`, whose `reason` says what failed.
+- fix: the `RegistrarAdminService` constructor refuses a `registrarUrl`
+  carrying user info and a `superApiKey` holding a byte outside
+  `0x20`-`0x7E`. 4.0.0 sent a request for a URL with user info, and for a
+  key holding a tab or DEL. `RegistrarAdminService.superApiKey` is
+  deprecated, for removal in 5.0.0.
+- feat: `AtKeysUnusableException` says why an Atsign's keys cannot be used
+  and where they were looked for. `AtAuth.onboard`, and so `activateAtSign`,
+  throws it for keys it cannot read, and a `FileSystemException` for a
+  keyfile it cannot write, before sending anything.
+- feat: a class that implements `WrittenAtKeysIo` rather than extending it
+  must add `describeSource` and `checkWritable`.
+- feat: an atServer's `error:` reply to a `from:`, `pkam:` or `cram:` throws
+  `AtAuthErrorReplyException`, whose `errorCode` is the reply's code.
+- feat: a wait for enrollment approval ends with
+  `AtEnrollmentDeniedException` when the atServer denies it, and
+  `AtEnrollmentExpiredException` when it has expired.
+- feat: `AtEnrollmentRequest`, `AtOnboardingRequest` and `activateAtSign`
+  take an optional `apkamKeyPair` to enroll in place of a freshly minted one.
+- feat: every `from:` names the app and the SDK in its clientConfig;
+  `activateAtSign` and `AtEnrollment.create` take a `clientConfig`, and
+  `clientConfigFor` builds one.
+- feat: `completeActivationOf` finishes an activation started with
+  `completeActivation: false`, and `AtAuth.completeActivation()` no longer
+  throws when the atServer reports the CRAM secret as not found.
+- feat: a passphrase envelope refused for its passphrase throws
+  `AtKeysPassphraseException`, and `AtKeysFormatException` gains `badField`
+  and `parsed`.
+- fix: an activation whose connection is stopped while it authenticates
+  throws `StoppedException`.
+- fix: a self-enrollment keeps a key another writer adds to the AtKeys store
+  while it waits on the atServer.
+- build: requires at_lookup 4.1.0, at_chops 3.8.0, at_commons 5.26.0 and
+  `http` ^1.5.0.
+
+Since 4.1.0-rc.2:
+
+- breaking: `AtKeysFormatException.isJson`, new in 4.1.0-rc.1, is renamed
+  `parsed`. 4.0.0 has neither.
 
 ## 4.1.0-rc.2
 

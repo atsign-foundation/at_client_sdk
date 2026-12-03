@@ -1,6 +1,6 @@
 name: at_auth
 description: Package that implements common logic for onboarding/authenticating an atsign to a secondary server
-version: 4.1.0-rc.2
+version: 4.1.0
 repository: https://github.com/atsign-foundation/at_client_sdk/tree/trunk/packages/at_auth
 homepage: https://atsign.com
 documentation: https://docs.atsign.com/
@@ -11,8 +11,8 @@ resolution: workspace
 
 dependencies:
   at_commons: ^5.26.0
-  at_lookup: ^4.1.0-rc.1
-  at_chops: ^3.8.0-rc.1
+  at_lookup: ^4.1.0
+  at_chops: ^3.8.0
   crypton: ^2.2.1
   ffi: ^2.1.0
   at_utils: ^4.0.0
