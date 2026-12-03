@@ -327,9 +327,9 @@ class AtRpc {
   /// for good, as [AtNotifyErrorReplyException.isRefusedForGood] says, is
   /// logged once at warning and not sent again. Any other failure is retried
   /// as any failed send is, a refusal for want of a key algorithm both sides
-  /// support among them. The
-  /// handler reads that namespace from [AtRpcReq.arrivedUnder], and is called
-  /// whether or not the ack was sent, as in an [AtRpc] built without it.
+  /// support among them. The handler reads that namespace from
+  /// [AtRpcReq.arrivedUnder], and is called whether or not the ack was sent,
+  /// as in an [AtRpc] built without it.
   ///
   /// Refused at construction unless [isServer] is true and [isClient] false.
   final bool serveAskersBeneath;

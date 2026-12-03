@@ -382,18 +382,19 @@ class NotificationResult {
 /// [NotificationResult.atClientException] reports it. Its message is the
 /// reply's text.
 class AtNotifyErrorReplyException extends AtClientException {
-  /// The codes whose notify, sent again unchanged, is answered the same way.
+  /// The codes [isRefusedForGood] is true for.
   static const Set<String> _refusedForGoodCodes = {'AT0009'};
 
-  /// The code the reply names, or null when it names none.
+  /// The code the reply names, or null for one built without a code.
   final String? errorCode;
 
   /// A reply whose text is [message] and whose code is [errorCode].
   AtNotifyErrorReplyException(String super.message, {required this.errorCode})
       : super.message();
 
-  /// Whether sending the same notify again cannot be answered differently,
-  /// as for AT0009, a notify the atServer does not authorise.
+  /// Whether the same notify, sent again unchanged, is refused again unless
+  /// the enrollment's grants change: true for AT0009, a notify the atServer
+  /// does not authorise.
   bool get isRefusedForGood => _refusedForGoodCodes.contains(errorCode);
 }
 
