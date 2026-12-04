@@ -565,6 +565,27 @@ void main() {
       expect(received.map((n) => n.id), ['other']);
     });
 
+    test(
+        'drops the echo of a notification this session sent, when its send '
+        'reply was lost and the poll found it delivered', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+      service
+        ..reportsSent = false
+        ..status = NotificationStatusEnum.delivered;
+
+      expect(await session.notify('@alice:k.wavi@alice', 'v'), isTrue,
+          reason: 'the control: the notification was delivered');
+      service.events
+        ..add(_echo('n0'))
+        ..add(_event('other'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.id), ['other'],
+          reason: 'the id is remembered from the result, so its echo is '
+              'dropped');
+    });
+
     test('delivers a peer notification that reuses an id this session sent',
         () async {
       final received = <ReceivedNotification>[];

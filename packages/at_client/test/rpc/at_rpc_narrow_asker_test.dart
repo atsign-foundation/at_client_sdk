@@ -2324,6 +2324,24 @@ void main() {
         reason: 'nothing more is tried for request 17');
   });
 
+  test(
+      'An answer whose sealed value is longer than maxDataSize is not sent '
+      'again', () async {
+    notifyReports(policy, [
+      NotifyValueTooLargeException(
+          'The length of value exceeds the maximum allowed length.'),
+      NotifyValueTooLargeException(
+          'The length of value exceeds the maximum allowed length.')
+    ]);
+
+    await answer17(answerer(policy)..maxSendAttempts = 2, arrivedUnder: _pump);
+
+    expect(policy.sent, hasLength(1),
+        reason: 'an answer too long to send is tried once');
+    expect(warningsNaming('will retry'), isEmpty,
+        reason: 'nothing more is tried for request 17');
+  });
+
   test(r22, () async {
     final fallback = _Side(_alice,
         posture: PqPosture.pqActive.copyWith(disallowLegacyEncryption: false));
