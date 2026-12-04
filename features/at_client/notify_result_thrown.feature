@@ -3,13 +3,17 @@ Feature: A failed notify's result says what was thrown
   NotificationService.notify reports a failed send as an AtClientException in
   its result. A failure raised as some other AtException, a timeout or a
   connection failure among them, is reported as a plain AtClientException with
-  the same message. The result now also holds the exception as it was thrown,
-  in thrown, so a caller can tell a timeout from a refusal without reading the
+  the same message, except that a key not found is an AtKeyNotFoundException
+  and a refusal met before validation passes is an unexported AtClientException
+  subtype. The result now also holds the exception as it was thrown, in
+  thrown, so a caller can tell a timeout from a refusal without reading the
   message. thrown is null when the result holds no failure, or holds one
   notify made itself, with one exception: when notify stops asking for a final
-  status, thrown is the exception the result carries, and it is a timeout. The
-  atServer answered every ask, so it is not a connection failure. It is for
-  reporting: nothing decides from it whether to send again.
+  status, thrown is the exception the result carries, a timeout. A send that
+  timed out leaves a timeout in thrown too, so the stop is told by the
+  result's atClientException being an AtTimeoutException, which nothing else
+  leaves there. thrown is for reporting: nothing decides from it whether to
+  send again.
 
   Races: a poll nobody waits for writes thrown and atClientException
   together, so neither is read without the other.
@@ -39,7 +43,12 @@ Feature: A failed notify's result says what was thrown
     When it calls notify with checkForFinalDeliveryStatus true
     Then the result's atClientException and its thrown are both null
 
-  Scenario: A notify that stopped asking for the final status reports a timeout in thrown
+  Scenario: A notify that stopped asking for the final status reports a timeout in atClientException and thrown
     Given a client whose atServer took its notification and answers every notify:status with queued
     When it calls notify, and the limit passes
-    Then the result's thrown is its atClientException, and is an AtTimeoutException
+    Then the result's atClientException is an AtTimeoutException, and its thrown is that same exception
+
+  Scenario: A send whose reply timed out does not look like the stop
+    Given a client whose notify: reply does not arrive in time, and whose atServer holds no notification with its id
+    When it calls notify
+    Then the result's thrown is an AtTimeoutException, and its atClientException is not one

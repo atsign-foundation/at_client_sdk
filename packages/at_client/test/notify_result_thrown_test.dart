@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
+import 'package:at_lookup/at_lookup.dart' show AtLookUpException;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -34,7 +35,8 @@ void main() {
   const t2 = 'A failure raised as an AtClientException is what thrown holds';
   const t3 = 'A result with no failure has no thrown';
   const t4 = 'A notify that stopped asking for the final status reports a '
-      'timeout in thrown';
+      'timeout in atClientException and thrown';
+  const t5 = 'A send whose reply timed out does not look like the stop';
 
   final client = NotifyingClient();
   final finder = MockSecondaryAddressFinder();
@@ -69,10 +71,12 @@ void main() {
   }
 
   /// A service sealing with [provider] whose atServer answers each `notify:`
-  /// with [notifyReply], recording each command sent in [commands], and
-  /// whose recipient is looked up through [addressFinder].
+  /// with [notifyReply], or whose lookup throws [notifyThrows] for it,
+  /// recording each command sent in [commands], and whose recipient is
+  /// looked up through [addressFinder].
   Future<NotificationServiceImpl> serviceReplying(
       {String notifyReply = 'data:ok',
+      Object? notifyThrows,
       CryptoProvider? provider,
       List<String>? commands,
       SecondaryAddressFinder? addressFinder}) async {
@@ -85,7 +89,9 @@ void main() {
         RemoteSecondary('@alice', loopbackPreference(),
             atLookUp: ScriptedAtLookUp((command) async {
       commands?.add(command);
-      return command.startsWith('notify:') ? notifyReply : 'data:ok';
+      if (!command.startsWith('notify:')) return 'data:ok';
+      if (notifyThrows != null) throw notifyThrows;
+      return notifyReply;
     }), lookUps: loopbackLookUps()));
     final service = await NotificationServiceImpl.create(client,
             monitor: monitor, secondaryAddressFinder: addressFinder ?? finder)
@@ -158,10 +164,30 @@ void main() {
 
     expect(result.atClientException?.message, contains('was not known'),
         reason: 'the control: notify stopped asking');
+    expect(result.atClientException, isA<AtTimeoutException>(),
+        reason: "the result's atClientException is an AtTimeoutException");
     expect(result.thrown, same(result.atClientException),
-        reason: "the result's thrown is its atClientException");
+        reason: "and its thrown is that same exception");
+  });
+
+  test(t5, () async {
+    final asked = statusAnswers(() async => 'data:null');
+    final service = await serviceReplying(
+        notifyThrows: AtLookUpException(
+            'AT0023', 'Waited for 10000 millis. No response',
+            cause: AtTimeoutException('no response')));
+
+    final result = await service
+        .notify(NotificationParams.forUpdate(phone(), value: 'v'))
+        .timeout(const Duration(seconds: 10));
+
     expect(result.thrown, isA<AtTimeoutException>(),
-        reason: 'and is an AtTimeoutException');
+        reason: 'the control: the send timed out, as a lost reply does');
+    expect(asked, hasLength(1), reason: 'and its final status was asked');
+    expect(result.atClientException, isNotNull);
+    expect(result.atClientException, isNot(isA<AtTimeoutException>()),
+        reason: "only the stop leaves an AtTimeoutException in the result's "
+            'atClientException');
   });
 
   group(
