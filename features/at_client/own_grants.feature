@@ -13,7 +13,9 @@ Feature: A client reads its own grants, from its keys store first
   asks the atServer for the enrollment record only when the keys store
   records none. A post-quantum start records grants only where none are
   recorded, only from the atServer's well-formed answer, and never replaces
-  them.
+  them. A retrofit whose recorded grants name no app or device takes those
+  two names, and nothing else, from the atServer's record, and writes them
+  nowhere.
 
   A revoked or expired enrollment whose keys store records its grants is
   therefore not told so by its first local operation: the refusal comes from
@@ -22,15 +24,19 @@ Feature: A client reads its own grants, from its keys store first
   Races: reads that arrive together share one fetch, and the answer kept is
   kept for one enrollment id; scenarios below.
   Replay: nothing new is sent. A read with grants recorded sends nothing; one
-  without sends the enroll:fetch the client sends today, on a connection
-  authenticated with a fresh challenge.
+  without, or a due retrofit missing a name, sends the enroll:fetch the
+  client sends today, on a connection authenticated with a fresh challenge.
   DoS: only the client's own atServer can delay a read, and only when the keys
   store records no grants, for the network timeout; a failure is not kept,
-  so a retry loop is the caller's. A scenario below.
+  so a retry loop is the caller's. A scenario below. A due retrofit missing a
+  name waits the same timeout on the atServer it is about to enroll with.
   Forgery: recorded grants are written by whoever holds the keys store, who
   holds the keys already; a false value changes only what this client
   believes, and the atServer decides every operation. A malformed record is
-  refused, never read as a grant or as no limit. A scenario below.
+  refused, never read as a grant or as no limit. A scenario below. A retrofit
+  takes only the app and device names from the atServer's record, never its
+  grants; that atServer approves the retrofit, so it holds more than the
+  names.
   Impersonation: the read takes no id; it reads the client's own enrollment,
   and the answer kept for one id is not given for another. Scenarios below.
 
@@ -153,6 +159,23 @@ Feature: A client reads its own grants, from its keys store first
     And the record it reads is the one local storage answers while no atServer is in reach, or one with an access that is not text
     When it starts
     Then the keys store records no grants for its enrollment
+
+  Scenario: A retrofit takes the app and device name its keys store does not record from the atServer
+    Given an enrolled client whose keys store records its grants but no app or device name, and a retrofit is due
+    When it starts and the atServer answers enroll:fetch
+    Then the retrofit requests the new enrollment with the app and device name from the atServer's record and the recorded grants
+    And the keys store's recorded grants are unchanged
+
+  Scenario: A retrofit whose atServer cannot name the app and device comes up on the current enrollment
+    Given an enrolled client whose keys store records its grants but no app or device name, and a retrofit is due
+    When it starts and the atServer's enroll:fetch fails
+    Then it logs that the record names no app and device to carry over, comes up on its current enrollment, and nothing is written
+
+  Scenario: A retrofit whose keys store records the app and device name asks the atServer nothing for them
+    Given an enrolled client whose keys store records its grants and its app and device name, and a retrofit is due
+    When it starts
+    Then no enrollment record is fetched
+    And the retrofit requests the new enrollment with the recorded names and grants
 
   @forgery
   Scenario: An approver whose own enrollment record is missing conveys nothing
