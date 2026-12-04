@@ -12,6 +12,18 @@ class NotifyValueTooLargeException extends AtClientException {
   NotifyValueTooLargeException(String super.message) : super.message();
 }
 
+/// A notify whose key names something its validation refuses: a name the
+/// key validator does not take, or a sharedBy that is not this client's
+/// Atsign. Its message, intent and scenario are the refusal's.
+class NotifyRequestRefusedException extends AtClientException {
+  NotifyRequestRefusedException(AtException refusal)
+      : super.message(refusal.message,
+            intent: refusal.intent,
+            exceptionScenario: refusal.exceptionScenario) {
+    fromException(refusal);
+  }
+}
+
 /// Whether [failure] is the atServer's reply to a notify it refused before
 /// storing anything: AT0009, AT0003 or AT0401.
 bool isRefusedBeforeStoring(Object? failure) =>
