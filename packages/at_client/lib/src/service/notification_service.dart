@@ -167,10 +167,8 @@ abstract class NotificationService {
   /// than [AtClientPreference.maxDataSize], or one the atServer answers with
   /// AT0009, AT0003 or AT0401, is not polled for, whatever these two flags say:
   /// it was never sent, or the atServer refused it before storing it, so there
-  /// is no status to ask for. Nor is any failure met before validation passes,
-  /// such as a timeout looking up the recipient in the atDirectory. A notify
-  /// the atServer answers with any other code, or that fails while sealing for
-  /// any other reason, is polled for.
+  /// is no status to ask for. A notify the atServer answers with any other
+  /// code, or that fails while sealing for any other reason, is polled for.
   ///
   /// When run asynchronously, register to onSentToSecondary, onSuccess and onError callbacks to get [NotificationResult].
   ///

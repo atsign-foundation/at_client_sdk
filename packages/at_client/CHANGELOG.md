@@ -23,9 +23,7 @@
   send, its crypto provider is not registered, the namespace it seals to has
   no key, its enrollment may not file the content key, or its sealed value
   is longer than `maxDataSize`. Such a notify, waited for, now
-  returns its refusal where a failing status call could throw. Any failure
-  met before validation passes, a timeout looking up the recipient in the
-  atDirectory among them, is now reported as met, with no poll after it.
+  returns its refusal where a failing status call could throw.
 - fix: an `AtRpc` asking half built with `answererNameSpace` forgets a
   request `notify` refuses on its first attempt, unless an earlier send of
   it still waits, so refused requests no longer pile up among the 1000 it
