@@ -18,6 +18,7 @@ import 'package:at_commons/at_builders.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_lookup/at_lookup.dart';
 import 'package:at_utils/at_utils.dart';
+import 'package:meta/meta.dart';
 
 /// Contains methods used to execute verbs on remote secondary server of the atSign.
 class RemoteSecondary implements Secondary {
@@ -127,7 +128,18 @@ class RemoteSecondary implements Secondary {
   /// code is thrown as the exception its code stands for.
   @override
   Future<String> executeVerb(VerbBuilder builder,
-      {bool cameFromServer = false}) async {
+          {bool cameFromServer = false}) =>
+      _execute(builder, typedReply: true);
+
+  /// Sends [builder]'s `notify:` as [executeVerb] does, and throws the
+  /// atServer's `error:` reply that names a code as an
+  /// [AtNotifyErrorReplyException].
+  @internal
+  Future<String> executeNotify(NotifyVerbBuilder builder) =>
+      _execute(builder, typedReply: true);
+
+  Future<String> _execute(VerbBuilder builder,
+      {required bool typedReply}) async {
     _throwIfStopped();
     try {
       String verbResult;
@@ -143,7 +155,7 @@ class RemoteSecondary implements Secondary {
             ExceptionScenario.remoteVerbExecutionFailed, e.message));
     } on AtLookUpException catch (e) {
       _reportFailure(e);
-      final exception = _thrownFor(e, builder);
+      final exception = _thrownFor(e, builder, typedReply: typedReply);
       throw exception
         ..stack(AtChainedException(_getIntent(builder),
             ExceptionScenario.remoteVerbExecutionFailed, exception.message));
@@ -155,10 +167,11 @@ class RemoteSecondary implements Secondary {
   /// authenticator threw it; for a [NotifyVerbBuilder], the atServer's reply
   /// naming a code as an [AtNotifyErrorReplyException]; or the exception
   /// [e]'s code stands for.
-  AtException _thrownFor(AtLookUpException e, VerbBuilder builder) {
+  AtException _thrownFor(AtLookUpException e, VerbBuilder builder,
+      {required bool typedReply}) {
     final cause = e.cause;
     if (cause is UnAuthenticatedException) return cause;
-    if (builder is NotifyVerbBuilder && e.isErrorReply) {
+    if (typedReply && builder is NotifyVerbBuilder && e.isErrorReply) {
       return AtNotifyErrorReplyException(e.errorMessage,
           errorCode: e.errorCode);
     }
