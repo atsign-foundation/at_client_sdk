@@ -71,7 +71,7 @@ Feature: AtRpc.sendRequest reports a request it could not send
     Then sendRequest makes 2 attempts and throws the exception the last one reported
 
   Scenario: A request whose key name validation refuses is thrown at once
-    Given an asking half built without answererNameSpace, with maxSendAttempts 2, whose every notify's result carries the refusal notify's validation gives a key name it does not take
+    Given an asking half built without answererNameSpace, with maxSendAttempts 2, whose every notify's result carries the refusal notify's validation gives a key name it does not take, or a recipient that is not a well-formed Atsign
     When it sends request 17 with sendRequest
     Then sendRequest makes 1 attempt and throws that exception, an AtClientException with the message it had before, and no "sent" line is logged for the request
 

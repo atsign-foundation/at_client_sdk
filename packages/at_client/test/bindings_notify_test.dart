@@ -316,6 +316,27 @@ void main() {
       });
     }
 
+    test('a recipient that is not a well-formed Atsign', () async {
+      final (result, calls, commands) = await notifyThroughService(
+          provider: CipherProvider(),
+          key: (AtKey.shared('phone', namespace: 'wavi', sharedBy: '@alice')
+                ..sharedWith('@bob@carol'))
+              .build(),
+          value: 'v');
+
+      expect(calls, 1, reason: 'validation refuses the same recipient again');
+      expect(commands, isNot(contains(startsWith('notify:'))),
+          reason: 'the control: no notify: was sent');
+      expect(result.atClientException, isA<AtClientException>());
+      expect(result.atClientException?.message,
+          InvalidAtSignException(AtMessage.moreThanOneAt.text).message,
+          reason: 'the message it had before');
+      expect(logs.at('WARNING').where((m) => m.contains('phone')),
+          [allOf(contains('notify refused it'), contains('not sent again'))],
+          reason: 'one warning says notify refused it and it was not sent '
+              'again');
+    });
+
     test('a key name with whitespace', () async {
       final (result, calls, _) = await notifyThroughService(
           provider: CipherProvider(),

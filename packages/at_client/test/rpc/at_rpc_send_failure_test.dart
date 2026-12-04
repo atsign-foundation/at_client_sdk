@@ -313,6 +313,8 @@ void main() {
     for (final failure in <AtClientException Function()>[
       () => NotifyRequestRefusedException(
           InvalidAtKeyException('@bob:pho#ne.wavi@alice is not a valid key')),
+      () => NotifyRequestRefusedException(
+          InvalidAtSignException(AtMessage.moreThanOneAt.text)),
       () => AtKeyException('Key cannot contain whitespaces'),
     ]) {
       test('${failure().runtimeType}', () => expectThrownAfter(1, failure));

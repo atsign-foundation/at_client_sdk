@@ -7,8 +7,9 @@ Feature: AtClientBindings.notify does not send again a notify the atServer refus
   refuses for good, as AtNotifyErrorReplyException.isRefusedForGood says, is
   sent once: sent again unchanged it is refused again. A notify that notify
   itself refuses is tried once, for the same reason: its validation refuses
-  what its key names (a name the key validator does not take, or a sharedBy
-  that is not this client's Atsign), the posture refuses the legacy send, the
+  what its key names (a name the key validator does not take, a sharedBy
+  that is not this client's Atsign, or a recipient that is not a well-formed
+  Atsign), the posture refuses the legacy send, the
   crypto provider is not registered, the crypto provider the caller named
   cannot handle the key, the recipient advertises no key under an algorithm
   this client seals to, the namespace it seals to has no key, the enrollment
@@ -76,7 +77,7 @@ Feature: AtClientBindings.notify does not send again a notify the atServer refus
     Then notify is called 3 times, and the result returned carries the last try's exception
 
   Scenario: A notify validation refuses for what its key names is tried once
-    Given a class with AtClientBindings, calling notify with maxTries left at its default, with a key name the key validator does not take or a sharedBy that names another Atsign
+    Given a class with AtClientBindings, calling notify with maxTries left at its default, with a key name the key validator does not take, a sharedBy that names another Atsign, or a recipient that is not a well-formed Atsign
     When it calls notify
     Then notify is called 1 time, no notify: is sent, the result returned carries an AtClientException with the message it had before, and one warning says notify refused it and it was not sent again
 
