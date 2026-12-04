@@ -87,6 +87,8 @@ void main() {
   const b2 = 'An error reply a resend may change is sent again';
   const b3 = 'Any other failed notify is sent again up to maxTries';
   const b4 = 'A notify refused while sealing is tried once';
+  const b6 = 'A notification still queued when notify stops asking is not '
+      'sent again';
   const b5 = 'A notify whose sealed value is longer than maxDataSize is tried '
       'once';
   const d1 = 'A notify no scheme can seal is tried once';
@@ -187,7 +189,9 @@ void main() {
   /// [provider], or the one [cryptoProviderId] names among it and
   /// [alongside], under [maxDataSize], whose atServer answers each command
   /// with [reply] and whose atDirectory answers with [directory]; returns the
-  /// result, the calls to notify and the commands sent.
+  /// result, the calls to notify and the commands sent. Given
+  /// [stopAskingAfter], the caller waits for the final status, every
+  /// notify:status is answered queued, and the poll stops asking after it.
   Future<(NotificationResult, int, List<String>)> notifyThroughService(
       {required CryptoProvider provider,
       required String value,
@@ -196,7 +200,8 @@ void main() {
       AtKey? key,
       int? maxDataSize,
       Future<SecondaryAddress> Function()? directory,
-      Future<String?> Function(String command)? reply}) async {
+      Future<String?> Function(String command)? reply,
+      Duration? stopAskingAfter}) async {
     final client = NotifyingClient();
     final finder = MockSecondaryAddressFinder();
     when(() => finder.findSecondary(any())).thenAnswer((_) => directory == null
@@ -216,13 +221,20 @@ void main() {
       return reply == null ? 'data:ok' : reply(command);
     }), lookUps: loopbackLookUps()));
     when(() => client.isStopped).thenReturn(false);
-    final service = _Counting(await NotificationServiceImpl.create(client,
-        monitor: IdleMonitor(), secondaryAddressFinder: finder));
+    final impl = await NotificationServiceImpl.create(client,
+        monitor: IdleMonitor(),
+        secondaryAddressFinder: finder) as NotificationServiceImpl;
+    if (stopAskingAfter != null) {
+      impl.finalStatusWaitLimit = stopAskingAfter;
+      when(() => client.notifyStatus(any()))
+          .thenAnswer((_) async => 'data:queued');
+    }
+    final service = _Counting(impl);
     when(() => client.notificationService).thenReturn(service);
 
     final result = await _Bound(client).notify(key ?? atKey, value,
-        checkForFinalDeliveryStatus: false,
-        waitForFinalDeliveryStatus: false,
+        checkForFinalDeliveryStatus: stopAskingAfter != null,
+        waitForFinalDeliveryStatus: stopAskingAfter != null,
         ttln: const Duration(minutes: 1),
         cryptoProviderId: cryptoProviderId);
     return (result, service.calls, commands);
@@ -425,6 +437,24 @@ void main() {
         reason: "another Atsign's atServer cannot make a lookup's error pass "
             'for a value too large');
     expect(commands.where((c) => c.startsWith('plookup:')), hasLength(3));
+  });
+
+  test(b6, () async {
+    final (result, calls, commands) = await notifyThroughService(
+        provider: CipherProvider(),
+        value: 'v',
+        stopAskingAfter: const Duration(seconds: 1));
+
+    expect(commands.where((c) => c.startsWith('notify:')), hasLength(1),
+        reason: 'a notification still queued when notify stops asking is '
+            'sent 1 time');
+    expect(calls, 1, reason: 'notify is called once');
+    expect(result.atClientException?.message, contains('was not known'),
+        reason: 'the result returned says the final status was not known');
+    expect(logs.at('WARNING').where((m) => m.contains('phone')),
+        [allOf(contains('may still be delivered'), contains('not sent again'))],
+        reason: 'one warning says it may still be delivered and was not sent '
+            'again');
   });
 
   test(b2, () async {

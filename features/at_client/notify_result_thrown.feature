@@ -2,12 +2,14 @@ Feature: A failed notify's result says what was thrown
 
   NotificationService.notify reports a failed send as an AtClientException in
   its result. A failure raised as some other AtException, a timeout or a
-  connection failure among them, is reported as a plain AtClientException
-  with the same message. The result now also holds the exception as it was
-  thrown, in thrown, so a caller can tell a timeout from a refusal without
-  reading the message. thrown is null when the result holds no failure, or
-  holds one notify made itself. It is for reporting: nothing decides from it
-  whether to send again.
+  connection failure among them, is reported as a plain AtClientException with
+  the same message. The result now also holds the exception as it was thrown,
+  in thrown, so a caller can tell a timeout from a refusal without reading the
+  message. thrown is null when the result holds no failure, or holds one
+  notify made itself, with one exception: when notify stops asking for a final
+  status, thrown is the exception the result carries, and it is a timeout. The
+  atServer answered every ask, so it is not a connection failure. It is for
+  reporting: nothing decides from it whether to send again.
 
   Races: a poll nobody waits for writes thrown and atClientException
   together, so neither is read without the other.
@@ -18,6 +20,8 @@ Feature: A failed notify's result says what was thrown
   atServer can choose what thrown says of a send it can already make fail.
   Whether a notify is sent again is decided only from failures this client's
   own checks raise and from its own atServer's reply to the notify.
+  A notify's own atServer, by answering queued until notify stops asking, has
+  thrown say timeout; it can already withhold the notification.
   Impersonation: none arises; no key name, recipient or namespace changes.
 
   Scenario: A failure notify reports as a plain AtClientException keeps what was thrown
@@ -34,3 +38,8 @@ Feature: A failed notify's result says what was thrown
     Given a client whose notify: reply is lost after its atServer took the notification, and whose notify:status then answers delivered
     When it calls notify with checkForFinalDeliveryStatus true
     Then the result's atClientException and its thrown are both null
+
+  Scenario: A notify that stopped asking for the final status reports a timeout in thrown
+    Given a client whose atServer took its notification and answers every notify:status with queued
+    When it calls notify, and the limit passes
+    Then the result's thrown is its atClientException, and is an AtTimeoutException

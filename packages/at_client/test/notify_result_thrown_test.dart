@@ -33,6 +33,8 @@ void main() {
       'was thrown';
   const t2 = 'A failure raised as an AtClientException is what thrown holds';
   const t3 = 'A result with no failure has no thrown';
+  const t4 = 'A notify that stopped asking for the final status reports a '
+      'timeout in thrown';
 
   final client = NotifyingClient();
   final finder = MockSecondaryAddressFinder();
@@ -144,9 +146,27 @@ void main() {
         reason: 'a result with no failure has no thrown');
   });
 
+  test(t4, () async {
+    statusAnswers(() async => 'data:queued');
+    final service = await serviceReplying();
+    service.finalStatusWaitLimit = const Duration(seconds: 1);
+
+    final result = await service
+        .notify(NotificationParams.forUpdate(phone(), value: 'v'))
+        .timeout(const Duration(seconds: 10));
+
+    expect(result.atClientException?.message, contains('was not known'),
+        reason: 'the control: notify stopped asking');
+    expect(result.thrown, same(result.atClientException),
+        reason: "the result's thrown is its atClientException");
+    expect(result.thrown, isA<AtTimeoutException>(),
+        reason: 'and is an AtTimeoutException');
+  });
+
   group(
       'thrown is set only beside atClientException, and is null where notify '
-      'made the failure itself', () {
+      'made the failure itself, except when it stops asking for a final '
+      'status', () {
     /// Checks that [result]'s thrown is set only when its atClientException
     /// is.
     void expectPaired(NotificationResult result) {

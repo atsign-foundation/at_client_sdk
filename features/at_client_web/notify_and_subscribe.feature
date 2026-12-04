@@ -228,6 +228,11 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     When notify sends a valid key
     Then it rejects with timeout for the timeout and offline for the connection failure
 
+  Scenario: a notification still queued when notify stops asking is reported as a timeout
+    Given a session whose notification service reports a sent notification undelivered, with a thrown that is a timeout
+    When notify sends a valid key
+    Then it rejects with timeout
+
   Scenario: a failure where an atServer answered is not an offline failure
     Given a session whose notification service throws an unauthorized, unauthenticated, handshake or no-atServer failure
     When notify sends a valid key

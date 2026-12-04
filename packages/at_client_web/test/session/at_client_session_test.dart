@@ -7,6 +7,12 @@ import 'package:at_client_web/src/session/at_client_session.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
+/// What notify's result holds when it stops asking for a final status: one
+/// exception that is both an AtClientException and a timeout.
+class _StoppedAsking extends AtClientException implements AtTimeoutException {
+  _StoppedAsking(String super.message) : super.message();
+}
+
 class _FakeNotifications extends Fake implements NotificationService {
   final events = StreamController<AtNotification>.broadcast();
   final params = <NotificationParams>[];
@@ -412,6 +418,22 @@ void main() {
             reason: 'a failed send whose thrown is ${cause.runtimeType} is '
                 'reported as ${kind.name}');
       }
+    });
+
+    test(
+        'a notification still queued when notify stops asking is reported as '
+        'a timeout', () async {
+      service
+        ..reportsSent = true
+        ..status = NotificationStatusEnum.undelivered
+        ..exception = _StoppedAsking('the final status was not known');
+
+      await expectLater(
+          session.notify('@bob:k.wavi@alice', 'v'),
+          throwsA(isA<NotifyFailedException>()
+              .having((e) => e.kind, 'kind', NotifyFailure.timeout)),
+          reason: 'a sent notification reported undelivered, whose thrown is '
+              'a timeout, is reported as timeout');
     });
 
     test('a failure where an atServer answered is not an offline failure',

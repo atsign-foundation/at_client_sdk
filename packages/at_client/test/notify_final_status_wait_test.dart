@@ -12,23 +12,34 @@ import 'test_utils/mocks.dart';
 import 'test_utils/test_crypto_provider.dart';
 import 'test_utils/transport.dart';
 
-/// How long NotificationService.notify waits for a queued notification's
-/// final status, how often it asks, and when it calls onError. Each notify
-/// goes through a real RemoteSecondary whose atServer takes the notify:, and
-/// each notify:status is answered by the test.
+/// How NotificationService.notify asks for a queued notification's final
+/// status, when it stops asking, and when it calls onError. Each notify goes
+/// through a real RemoteSecondary whose atServer takes the notify:, and each
+/// notify:status is answered by the test.
 ///
 /// Catalogue: features/at_client/notify_final_status_wait.feature
 void main() {
-  const w1 = 'An awaited notify whose notification stays queued throws at the '
-      'limit';
-  const w2 = 'A notification delivered before the limit is reported delivered';
-  const w3 = 'A notify that is not awaited asks less often after the limit';
-  const w4 = 'A notify that is not awaited is told of a delivery made after '
+  const s1 = 'A notify with the flags left at their defaults stops asking at '
       'the limit';
-  const w5 = 'A notification the atServer reports expired or errored, or no '
+  const s2 = 'notify:status is asked after half a second, then after pauses '
+      'of 2, 3, 5, 8, 13, 20 and 30 seconds, then every 30 seconds';
+  const s3 = 'The last ask is made at the limit, and none after it';
+  const s4 = 'An ask answered after the limit is the last';
+  const s5 = 'A notification delivered before the limit is reported delivered';
+  const s6 = 'A notification the last ask finds delivered is reported '
+      'delivered';
+  const s7 = 'A poll that stops at the limit calls onError once, whether or '
+      'not the caller waits';
+  const s8 = 'A notification the atServer reports expired or errored, or no '
       'longer holds, is reported to onError';
-  const w6 = 'A notify whose failure was already reported calls onError once';
-  const w7 = 'getStatus reports a notification still queued as undelivered';
+  const s9 = 'A notify whose failure was already reported calls onError once';
+  const s10 = 'getStatus reports a notification still queued as undelivered';
+
+  /// What the result of a notify that stopped asking says.
+  final saysNotKnown = isA<AtClientException>().having(
+      (e) => e.message,
+      'message',
+      allOf(contains('was not known'), contains('may still be delivered')));
 
   final client = NotifyingClient();
   final finder = MockSecondaryAddressFinder();
@@ -87,34 +98,116 @@ void main() {
   List<Duration> gaps(List<Duration> times) =>
       [for (var i = 1; i < times.length; i++) times[i] - times[i - 1]];
 
-  test(w1, () async {
+  test(s1, () async {
     const limit = Duration(seconds: 1);
     final clock = Stopwatch()..start();
     final asked = statusAnswers(clock, () async => 'data:queued');
     final service = await serviceReplying();
     service.finalStatusWaitLimit = limit;
-    var successes = 0, errors = 0;
 
-    await expectLater(
-        service
-            .notify(NotificationParams.forUpdate(phone(), value: 'v'),
-                onSuccess: (_) => successes++, onError: (_) => errors++)
-            .timeout(const Duration(seconds: 10)),
-        throwsA(isA<AtTimeoutException>().having(
-            (e) => e.message,
-            'message',
-            allOf(contains('still queued'),
-                contains('final status is not known')))),
-        reason: 'an awaited notify whose notification is still queued at the '
-            'limit throws AtTimeoutException saying so');
-    expect(clock.elapsed, greaterThanOrEqualTo(limit),
-        reason: 'it throws once it has waited the limit');
-    expect(asked, isNotEmpty, reason: 'the control: the atServer was asked');
-    expect(successes, 0, reason: 'onSuccess is not called');
-    expect(errors, 0, reason: 'onError is not called');
+    final result = await service
+        .notify(NotificationParams.forUpdate(phone(), value: 'v'))
+        .timeout(const Duration(seconds: 10));
+    final returnedAt = clock.elapsed;
+    final asksWhenReturned = asked.length;
+    await Future.delayed(const Duration(milliseconds: 2500));
+
+    expect(returnedAt, greaterThanOrEqualTo(limit),
+        reason: 'notify returns once it has waited the limit');
+    expect(returnedAt, lessThan(limit + const Duration(milliseconds: 600)),
+        reason: 'and not long after it');
+    expect(result.notificationStatusEnum, NotificationStatusEnum.undelivered);
+    expect(result.atClientException, saysNotKnown,
+        reason: 'the result says the final status was not known and that '
+            'the notification may still be delivered');
+    expect(asked, hasLength(asksWhenReturned),
+        reason: 'nothing is asked once notify has stopped asking');
   });
 
-  test(w2, () async {
+  group(s2, () {
+    test('the pause before each ask', () {
+      expect([
+        for (var asks = 0; asks < 10; asks++)
+          NotificationServiceImpl.statusPause(asks)
+      ], [
+        const Duration(milliseconds: 500),
+        for (final seconds in [2, 3, 5, 8, 13, 20, 30, 30, 30])
+          Duration(seconds: seconds),
+      ]);
+      expect(
+          NotificationServiceImpl.statusPause(100), const Duration(seconds: 30),
+          reason: 'every 30 seconds from then on');
+    });
+
+    test('the poll keeps to it', () async {
+      const limit = Duration(seconds: 7);
+      final clock = Stopwatch()..start();
+      final asked = statusAnswers(clock, () async => 'data:queued');
+      final service = await serviceReplying();
+      service.finalStatusWaitLimit = limit;
+
+      await service
+          .notify(NotificationParams.forUpdate(phone(), value: 'v'))
+          .timeout(const Duration(seconds: 15));
+
+      expect(asked.length, greaterThanOrEqualTo(3),
+          reason: 'the control: the atServer was asked: $asked');
+      expect(asked.first.inMilliseconds, inInclusiveRange(450, 1000),
+          reason: 'the first ask is half a second after the send: $asked');
+      final between = gaps(asked);
+      expect(between[0].inMilliseconds, inInclusiveRange(1950, 2450),
+          reason: 'then after 2 seconds: $between');
+      expect(between[1].inMilliseconds, inInclusiveRange(2950, 3450),
+          reason: 'then after 3 seconds: $between');
+    });
+  });
+
+  test(s3, () async {
+    const limit = Duration(seconds: 3);
+    final clock = Stopwatch()..start();
+    final asked = statusAnswers(clock, () async => 'data:queued');
+    final service = await serviceReplying();
+    service.finalStatusWaitLimit = limit;
+
+    await service
+        .notify(NotificationParams.forUpdate(phone(), value: 'v'))
+        .timeout(const Duration(seconds: 15));
+    await Future.delayed(const Duration(seconds: 3));
+
+    expect(asked, hasLength(3),
+        reason: 'asked at half a second, 2.5 seconds and the limit, and not '
+            'again: $asked');
+    expect(asked[1], lessThan(limit),
+        reason: 'the control: the limit falls inside the 3-second pause');
+    expect(asked.last.inMilliseconds,
+        inInclusiveRange(limit.inMilliseconds - 50, limit.inMilliseconds + 450),
+        reason: 'the pause ends at the limit and notify:status is asked then: '
+            '$asked');
+  });
+
+  test(s4, () async {
+    const limit = Duration(seconds: 1);
+    final clock = Stopwatch()..start();
+    final asked = statusAnswers(clock, () async {
+      await Future.delayed(const Duration(milliseconds: 1200));
+      return 'data:queued';
+    });
+    final service = await serviceReplying();
+    service.finalStatusWaitLimit = limit;
+
+    final result = await service
+        .notify(NotificationParams.forUpdate(phone(), value: 'v'))
+        .timeout(const Duration(seconds: 10));
+    await Future.delayed(const Duration(milliseconds: 2500));
+
+    expect(asked, hasLength(1),
+        reason: 'an ask answered after the limit is the last: $asked');
+    expect(clock.elapsed, greaterThan(limit),
+        reason: 'the control: the answer came after the limit');
+    expect(result.atClientException, saysNotKnown);
+  });
+
+  test(s5, () async {
     final answers = ['data:queued', 'data:queued', 'data:delivered'];
     final asked =
         statusAnswers(Stopwatch()..start(), () async => answers.removeAt(0));
@@ -136,85 +229,65 @@ void main() {
     expect(errors, 0, reason: 'onError is not called');
   });
 
-  test(w3, () async {
+  test(s6, () async {
     const limit = Duration(seconds: 3);
     final clock = Stopwatch()..start();
-    final fifthAsk = Completer<void>();
-    late final List<Duration> asked;
-    asked = statusAnswers(clock, () async {
-      if (asked.length == 5 && !fifthAsk.isCompleted) fifthAsk.complete();
-      return 'data:queued';
-    });
+    final answers = ['data:queued', 'data:queued', 'data:delivered'];
+    final asked = statusAnswers(clock, () async => answers.removeAt(0));
     final service = await serviceReplying();
     service.finalStatusWaitLimit = limit;
     var successes = 0, errors = 0;
 
-    await service.notify(NotificationParams.forUpdate(phone(), value: 'v'),
-        waitForFinalDeliveryStatus: false,
-        onSuccess: (_) => successes++,
-        onError: (_) => errors++);
-    await fifthAsk.future
-        .timeout(const Duration(seconds: 20), onTimeout: () {});
+    final result = await service
+        .notify(NotificationParams.forUpdate(phone(), value: 'v'),
+            onSuccess: (_) => successes++, onError: (_) => errors++)
+        .timeout(const Duration(seconds: 15));
 
-    expect(asked.length, greaterThanOrEqualTo(5),
-        reason: 'the poll nobody awaits goes on asking after the limit: '
-            '$asked');
-
-    final between = gaps(asked.take(5).toList());
-    expect(asked[1], lessThan(limit),
-        reason: 'the control: the second ask came before the limit');
-    for (final gap in between.take(2)) {
-      expect(gap.inMilliseconds, inInclusiveRange(1900, 2600),
-          reason: 'notify:status is asked every 2 seconds until the limit: '
-              '$between');
-    }
-    for (final gap in between.skip(2)) {
-      expect(
-          gap.inMilliseconds,
-          inInclusiveRange(
-              limit.inMilliseconds - 100, limit.inMilliseconds + 600),
-          reason: "notify:status is asked once for each limit's length after "
-              'the limit: $between');
-    }
-    expect(successes, 0, reason: 'onSuccess is not called');
-    expect(errors, 0, reason: 'onError is not called');
-  });
-
-  test(w4, () async {
-    const limit = Duration(seconds: 1);
-    final clock = Stopwatch()..start();
-    final delivered = Completer<int>();
-    late final List<Duration> asked;
-    asked = statusAnswers(
-        clock, () async => asked.length > 3 ? 'data:delivered' : 'data:queued');
-    final service = await serviceReplying();
-    service.finalStatusWaitLimit = limit;
-    var successes = 0, errors = 0;
-
-    await service.notify(NotificationParams.forUpdate(phone(), value: 'v'),
-        waitForFinalDeliveryStatus: false,
-        onSuccess: (_) {
-          successes++;
-          if (!delivered.isCompleted) delivered.complete(asked.length);
-        },
-        onError: (_) => errors++);
-    final asksWhenTold = await delivered.future
-        .timeout(const Duration(seconds: 10), onTimeout: () => -1);
-    await Future.delayed(const Duration(milliseconds: 1500));
-
-    expect(asked.length, greaterThanOrEqualTo(3),
-        reason: 'the poll nobody awaits goes on asking after the limit');
-    expect(asked[2], greaterThan(limit),
-        reason: 'the control: the notification was still queued after the '
-            'limit had passed');
-    expect(asksWhenTold, 4,
-        reason: 'onSuccess is called at the first ask after the delivery');
+    expect(asked, hasLength(3), reason: 'the control: $asked');
+    expect(asked.last.inMilliseconds,
+        greaterThanOrEqualTo(limit.inMilliseconds - 50),
+        reason: 'the control: delivered was the answer to the ask made at '
+            'the limit');
+    expect(result.notificationStatusEnum, NotificationStatusEnum.delivered,
+        reason: 'a notification the last ask finds delivered is reported '
+            'delivered');
+    expect(result.atClientException, isNull);
     expect(successes, 1, reason: 'onSuccess is called once');
     expect(errors, 0, reason: 'onError is not called');
-    expect(asked, hasLength(4), reason: 'nothing is asked once delivered');
   });
 
-  group(w5, () {
+  group(s7, () {
+    for (final wait in [true, false]) {
+      test('waitForFinalDeliveryStatus $wait', () async {
+        const limit = Duration(seconds: 1);
+        statusAnswers(Stopwatch()..start(), () async => 'data:queued');
+        final service = await serviceReplying();
+        service.finalStatusWaitLimit = limit;
+        final reported = Completer<NotificationResult>();
+        var successes = 0, errors = 0;
+
+        final result = await service
+            .notify(NotificationParams.forUpdate(phone(), value: 'v'),
+                waitForFinalDeliveryStatus: wait,
+                onSuccess: (_) => successes++,
+                onError: (r) {
+                  errors++;
+                  if (!reported.isCompleted) reported.complete(r);
+                })
+            .timeout(const Duration(seconds: 10));
+        final heard = await reported.future.timeout(const Duration(seconds: 5));
+        await Future.delayed(const Duration(milliseconds: 300));
+
+        expect(errors, 1, reason: 'onError is called once at the stop');
+        expect(successes, 0, reason: 'onSuccess is not called');
+        expect(heard, same(result),
+            reason: 'onError is given the result notify returned');
+        expect(heard.atClientException, saysNotKnown);
+      });
+    }
+  });
+
+  group(s8, () {
     for (final status in ['expired', 'errored', 'null']) {
       for (final wait in [true, false]) {
         test('$status, waitForFinalDeliveryStatus $wait', () async {
@@ -253,29 +326,36 @@ void main() {
     }
   });
 
-  group(w6, () {
-    for (final status in ['expired', 'null']) {
+  group(s9, () {
+    for (final status in ['expired', 'null', 'queued']) {
       test(status, () async {
         final asked =
             statusAnswers(Stopwatch()..start(), () async => 'data:$status');
         final service = await serviceReplying(notifyReply: '');
+        service.finalStatusWaitLimit = const Duration(seconds: 1);
         var errors = 0;
 
-        final result = await service.notify(
-            NotificationParams.forUpdate(phone(), value: 'v'),
-            onError: (_) => errors++);
+        final result = await service
+            .notify(NotificationParams.forUpdate(phone(), value: 'v'),
+                onError: (_) => errors++)
+            .timeout(const Duration(seconds: 10));
         await Future.delayed(const Duration(milliseconds: 300));
 
         expect(result.atClientException, isNotNull,
             reason: 'the control: the lost reply is the failure reported');
-        expect(asked, hasLength(1),
+        expect(asked, isNotEmpty,
             reason: 'the control: the atServer was asked');
         expect(errors, 1, reason: 'onError has been called once in all');
+        if (status == 'queued') {
+          expect(result.atClientException, saysNotKnown,
+              reason: 'after queued until the limit the result says the '
+                  'final status was not known');
+        }
       });
     }
   });
 
-  test(w7, () async {
+  test(s10, () async {
     statusAnswers(Stopwatch()..start(), () async => 'data:queued');
     final service = await serviceReplying();
 

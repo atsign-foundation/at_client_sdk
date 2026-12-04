@@ -14,9 +14,11 @@ Feature: AtClientBindings.notify does not send again a notify the atServer refus
   cannot handle the key, the recipient advertises no key under an algorithm
   this client seals to, the namespace it seals to has no key, the enrollment
   may not file the content key, or the sealed value is longer than
-  maxDataSize. The result returned is the last try's. A notify whose private
-  key this enrollment does not yet hold, or whose recipient's public key could
-  not be fetched, is still tried maxTries times. A notify whose recipient the
+  maxDataSize. A notification whose final status was not known when notify
+  stopped asking for it is sent once too: its atServer took it and still holds
+  it. The result returned is the last try's. A notify whose private key this
+  enrollment does not yet hold, or whose recipient's public key could not be
+  fetched, is still tried maxTries times. A notify whose recipient the
   atDirectory could not be asked about, or does not list, is still tried
   maxTries times.
 
@@ -28,7 +30,9 @@ Feature: AtClientBindings.notify does not send again a notify the atServer refus
   published it: the call is not tried again, and a later notify succeeds once
   it is published.
   Replay: every try re-sends one notification id, and a refused notify was
-  never stored, so sending it once loses and repeats nothing.
+  never stored, so sending it once loses and repeats nothing. A notification
+  still queued when notify stops asking is not sent again while its atServer
+  holds the first.
   DoS: a refused notify costs one send where it cost maxTries. The client's
   own atServer can end the tries by answering AT0009; it can already drop
   every command. A notify that notify itself refuses is sealed once where it
@@ -91,3 +95,8 @@ Feature: AtClientBindings.notify does not send again a notify the atServer refus
     Given a class with AtClientBindings, calling notify with maxTries left at its default, whose key lookup made while sealing is answered with error AT0009 each time
     When it calls notify
     Then notify is called 3 times, and the result's exception is the plain AtClientException it was before
+
+  Scenario: A notification still queued when notify stops asking is not sent again
+    Given a class with AtClientBindings, calling notify with maxTries left at its default and waiting for the final status, whose atServer took the notification and answers every notify:status with queued
+    When it calls notify, and the limit passes
+    Then the notification is sent 1 time, the result returned says the final status was not known, and one warning says it may still be delivered and was not sent again
