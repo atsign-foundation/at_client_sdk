@@ -82,7 +82,7 @@ Feature: notify stops asking for a queued notification's final status after 5 mi
     Then the result's status is undelivered and its atClientException is null, and onError has been called once
 
   Scenario: A notify whose failure was already reported calls onError once
-    Given a client whose notify: reply is lost, so onError has been called, and whose notify:status then answers expired, or null, or queued until the limit
+    Given a client whose notify: reply is lost, or answered with a code the atServer may have stored it under, so onError has been called, and whose notify:status then answers expired, null, undelivered, or queued until the limit, or whose poll ends because its notify:status call throws or the service stops
     When it calls notify with the flags left at their defaults
     Then onError has been called once in all, and after queued until the limit the result's atClientException says the final status was not known
 

@@ -235,15 +235,13 @@ void main() {
     ]) {
       test('a poll nobody awaits fails with $name', () async {
         statusAnswers(() async => throw failure);
-        final service = await serviceReplying(notifyReply: '');
+        final service = await serviceReplying();
         final reported = Completer<void>();
-        var errors = 0;
 
         final result = await service.notify(
             NotificationParams.forUpdate(phone(), value: 'v'),
-            waitForFinalDeliveryStatus: false, onError: (_) {
-          if (++errors == 2) reported.complete();
-        });
+            waitForFinalDeliveryStatus: false,
+            onError: (_) => reported.complete());
         await reported.future.timeout(const Duration(seconds: 5));
 
         expectPaired(result);

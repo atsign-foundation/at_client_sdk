@@ -327,32 +327,127 @@ void main() {
   });
 
   group(s9, () {
-    for (final status in ['expired', 'null', 'queued']) {
-      test(status, () async {
-        final asked =
-            statusAnswers(Stopwatch()..start(), () async => 'data:$status');
-        final service = await serviceReplying(notifyReply: '');
-        service.finalStatusWaitLimit = const Duration(seconds: 1);
-        var errors = 0;
+    /// The two failures reported before the poll: a lost reply, and a code
+    /// the atServer may have stored the notification under.
+    const failures = {'a lost reply': '', 'AT0024': 'error:AT0024-paused'};
 
-        final result = await service
-            .notify(NotificationParams.forUpdate(phone(), value: 'v'),
-                onError: (_) => errors++)
-            .timeout(const Duration(seconds: 10));
-        await Future.delayed(const Duration(milliseconds: 300));
+    for (final MapEntry(key: failure, value: reply) in failures.entries) {
+      for (final status in ['expired', 'null', 'undelivered', 'queued']) {
+        test('$failure, then $status', () async {
+          final asked =
+              statusAnswers(Stopwatch()..start(), () async => 'data:$status');
+          final service = await serviceReplying(notifyReply: reply);
+          service.finalStatusWaitLimit = const Duration(seconds: 1);
+          var errors = 0;
 
-        expect(result.atClientException, isNotNull,
-            reason: 'the control: the lost reply is the failure reported');
-        expect(asked, isNotEmpty,
-            reason: 'the control: the atServer was asked');
-        expect(errors, 1, reason: 'onError has been called once in all');
-        if (status == 'queued') {
-          expect(result.atClientException, saysNotKnown,
-              reason: 'after queued until the limit the result says the '
-                  'final status was not known');
-        }
-      });
+          final result = await service
+              .notify(NotificationParams.forUpdate(phone(), value: 'v'),
+                  onError: (_) => errors++)
+              .timeout(const Duration(seconds: 10));
+          await Future.delayed(const Duration(milliseconds: 300));
+
+          expect(result.atClientException, isNotNull,
+              reason: 'the control: the send failed');
+          expect(asked, isNotEmpty,
+              reason: 'the control: the atServer was asked');
+          expect(errors, 1, reason: 'onError has been called once in all');
+          if (status == 'queued') {
+            expect(result.atClientException, saysNotKnown,
+                reason: 'after queued until the limit the result says the '
+                    'final status was not known');
+          }
+        });
+      }
+
+      for (final wait in [true, false]) {
+        test(
+            '$failure, then the notify:status call throws, '
+            'waitForFinalDeliveryStatus $wait', () async {
+          final asked = statusAnswers(Stopwatch()..start(),
+              () async => throw SecondaryConnectException('unreachable'));
+          final service = await serviceReplying(notifyReply: reply);
+          var errors = 0;
+
+          try {
+            await service
+                .notify(NotificationParams.forUpdate(phone(), value: 'v'),
+                    waitForFinalDeliveryStatus: wait, onError: (_) => errors++)
+                .timeout(const Duration(seconds: 10));
+          } on SecondaryConnectException {
+            expect(wait, isTrue,
+                reason: 'only an awaited poll throws the failure');
+          }
+          await Future.delayed(const Duration(milliseconds: 1500));
+
+          expect(asked, isNotEmpty,
+              reason: 'the control: the atServer was asked');
+          expect(errors, 1, reason: 'onError has been called once in all');
+        });
+
+        test(
+            '$failure, then the service stops, '
+            'waitForFinalDeliveryStatus $wait', () async {
+          final asking = Completer<void>();
+          statusAnswers(Stopwatch()..start(), () async {
+            if (!asking.isCompleted) asking.complete();
+            return 'data:queued';
+          });
+          final service = await serviceReplying(notifyReply: reply);
+          var errors = 0;
+
+          final outcome = service.notify(
+              NotificationParams.forUpdate(phone(), value: 'v'),
+              waitForFinalDeliveryStatus: wait,
+              onError: (_) => errors++);
+          await asking.future.timeout(const Duration(seconds: 5));
+          await service.stop();
+          await outcome.timeout(const Duration(seconds: 5));
+          await Future.delayed(const Duration(milliseconds: 300));
+
+          expect(errors, 1, reason: 'onError has been called once in all');
+        });
+      }
     }
+
+    group('the controls: a send whose reply arrived reports the poll once', () {
+      Future<int> errorsAfter(Future<String> Function() answer,
+          {bool wait = true, bool stop = false}) async {
+        final asking = Completer<void>();
+        statusAnswers(Stopwatch()..start(), () {
+          if (!asking.isCompleted) asking.complete();
+          return answer();
+        });
+        final service = await serviceReplying();
+        var errors = 0;
+        final outcome = service.notify(
+            NotificationParams.forUpdate(phone(), value: 'v'),
+            waitForFinalDeliveryStatus: wait,
+            onError: (_) => errors++);
+        if (stop) {
+          await asking.future.timeout(const Duration(seconds: 5));
+          await service.stop();
+        }
+        await outcome.timeout(const Duration(seconds: 10));
+        await Future.delayed(const Duration(milliseconds: 1500));
+        return errors;
+      }
+
+      test('undelivered', () async {
+        expect(await errorsAfter(() async => 'data:undelivered'), 1);
+      });
+
+      test('the notify:status call throws, not awaited', () async {
+        expect(
+            await errorsAfter(
+                () async => throw SecondaryConnectException('unreachable'),
+                wait: false),
+            1);
+      });
+
+      test('the service stops', () async {
+        expect(await errorsAfter(() async => 'data:queued', stop: true), 1);
+      });
+    });
   });
 
   test(s10, () async {
