@@ -733,12 +733,12 @@ class PqClientBootstrap {
     }
   }
 
-  /// Records what the atServer's enrollment record says about this
-  /// enrollment — its `namespaces`, `appName` and `deviceName` — on the
-  /// keyfile.
+  /// Records this enrollment's `namespaces`, `appName` and `deviceName` on
+  /// the keyfile from its enrollment record, when the keyfile records no
+  /// grants for it.
   ///
-  /// Runs on **every** start rather than once, because a grant can change
-  /// after the file was written.
+  /// An approved enrollment's namespaces never change, so grants the keyfile
+  /// already records are the atServer's and are never replaced.
   ///
   /// ⚠️ **Only for an enrollment the keyfile already holds.** Recording a
   /// snapshot *creates* the slot when it is missing, and an enrollment slot
@@ -767,11 +767,7 @@ class PqClientBootstrap {
       if (record == null) return;
 
       final namespaces = _namespaceGrantsOf(record.namespace);
-      Map<String, String>? replaced;
       await keysIo.update(_atSign.toAtsign(), (keys) {
-        // NOTE: update may run this again on a fresh read; only the last run
-        // counts.
-        replaced = null;
         if (!keys.enrollmentIds.contains(enrollmentId)) {
           _logger.finer('Not recording an enrollment snapshot for '
               '$enrollmentId: this keyfile holds no material for it, and '
@@ -779,14 +775,10 @@ class PqClientBootstrap {
           return false;
         }
         final held = keys.enrollmentInfo(enrollmentId);
-        if (_snapshotAgrees(
-            held, namespaces, record.appName, record.deviceName)) {
+        if (held?.namespaces != null ||
+            _snapshotAgrees(
+                held, namespaces, record.appName, record.deviceName)) {
           return false;
-        }
-        if (held?.namespaces != null &&
-            namespaces != null &&
-            !_sameGrants(held!.namespaces!, namespaces)) {
-          replaced = held.namespaces;
         }
         keys.recordEnrollmentSnapshot(
           enrollmentId,
@@ -796,11 +788,6 @@ class PqClientBootstrap {
         );
         return true;
       });
-      if (replaced != null) {
-        _logger.warning('The grants on enrollment $enrollmentId have changed: '
-            'this keyfile recorded $replaced, and the atServer now says '
-            '$namespaces');
-      }
     } catch (e, st) {
       if (_causedByStop(e)) rethrow;
       _logger.warning('Could not reconcile the enrollment snapshot for '
@@ -829,20 +816,7 @@ class PqClientBootstrap {
     // disagree.
     if (appName != null && held.appName != appName) return false;
     if (deviceName != null && held.deviceName != deviceName) return false;
-    if (namespaces != null &&
-        (held.namespaces == null ||
-            !_sameGrants(held.namespaces!, namespaces))) {
-      return false;
-    }
-    return true;
-  }
-
-  static bool _sameGrants(Map<String, String> a, Map<String, String> b) {
-    if (a.length != b.length) return false;
-    for (final entry in a.entries) {
-      if (b[entry.key] != entry.value) return false;
-    }
-    return true;
+    return namespaces == null;
   }
 
   /// The step names in run order, for tests that pin the ordering contract.
