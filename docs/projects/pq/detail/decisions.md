@@ -9365,13 +9365,18 @@ it has to know as whom. Together with [98](#98-rollout-1-moves-the-authenticatio
 ruling that the flat block is permanent, this makes the whole flat group one
 coherent thing — legacy key material and the id it belongs to.
 
-**8. `namespaces`, `appName` and `deviceName` are a snapshot, reconciled on
-every start.** They exist so an app can say which device a keyfile is for
-*before* authenticating, which the atServer cannot answer. On authentication
-the record is fetched and the copy refreshed; a changed `namespaces` is logged,
-because that is a grant change the user may care about. ⚠️ **That writer must
-go through `WrittenAtKeysIo.update`** — this tree has already lost key material
-to two unawaited start-time writers doing read-mutate-write on this file.
+**8. `namespaces`, `appName` and `deviceName` are a snapshot, recorded where
+none is.** They exist so an app can say which device a keyfile is for
+*before* authenticating, which the atServer cannot answer. An approved
+enrollment's namespaces never change, so recorded grants are the atServer's:
+a post-quantum start records them from the enrollment record only when none
+are recorded, and never replaces them. ⚠️ **That writer must go through
+`WrittenAtKeysIo.update`** — this tree has already lost key material to two
+unawaited start-time writers doing read-mutate-write on this file.
+**Amended 2026-12-04**: this item said the snapshot was reconciled on every
+start, the copy refreshed on authentication, and a changed `namespaces`
+logged; Gary ruled that an approved enrollment's namespaces never change and
+that recorded grants are by definition the atServer's.
 
 **9. `status` stays explicit at rest, on every part, including `active`.** The
 keyfile is the store of record and has no byte-identity constraint; `_apsk`
@@ -15798,8 +15803,9 @@ found no key, and failed.
    never for a mint, and a namespace start-up will not seed is then refused as before. The
    atSign's own credential seeds its preference namespace alone, known at once.
    **Amended 2026-11-01**: an enrollment's start-up now says what it seeds at once, from the
-   grants its keyfile recorded at enrollment and refreshes every authenticated start, with no
-   read from the atServer; the grant read then refines that. A keyfile that records no grants,
+   grants its keyfile recorded at enrollment, with no read from the atServer; the grant read
+   then refines that. **Amended 2026-12-04**: this said the keyfile's grants were refreshed
+   every authenticated start; recorded grants are never replaced. A keyfile that records no grants,
    such as a retrofit's, still waits for the grant read, and until then a write that finds a
    broader key does not wait. This item used to have every enrollment wait for the grant read
    (gkc: "C now (Rec.)").
@@ -16114,6 +16120,10 @@ share failed, and a device could not share with a service whose key sits above i
    with after a dot, else `*`). Callers arriving while the read is in flight share one
    `enroll:fetch`, and the atServer's answer is kept, so a client asks once; offline, the
    keyfile's snapshot and then the onboarding record stand in, and the next share asks again.
+   **Amended 2026-12-04**: the keyfile's grants, when it records them, answer first, online or
+   not, and the atServer is asked only when it records none; offline, the onboarding record
+   then stands in until the atServer answers. This item used to have the atServer asked first
+   and the keyfile stand in only offline.
    The read waits at most the bound an own write waits within (item 8). The primary enrollment
    (`*:rw`), and any other `*:rw` enrollment, may write anywhere and so never file at a level of
    their own. A client whose start-up seeds nothing files at the recipient's level without

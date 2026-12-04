@@ -10,13 +10,15 @@ import 'package:at_auth/src/exception/at_auth_exceptions.dart';
 /// snapshot an app reads to say which device a keyfile is for *before*
 /// authenticating, which the atServer cannot answer.
 ///
-/// Refreshed from the enrollment record on every authenticated start, so a
-/// value here is what was true at the last one. Fields are null on a keyfile
-/// written where no enrollment request supplied them — a retrofit, or an
-/// onboard handed its keys by the caller — and stay null until that
-/// reconciliation runs. An absent `namespaces` therefore means "not yet
-/// known", which is why it is not written as an empty map: that would state
-/// "no grants".
+/// Written when the enrollment is requested, from the request. An approved
+/// enrollment's namespaces never change, so recorded grants are the
+/// atServer's. A client at a post-quantum posture records them from the
+/// enrollment record after an authenticated start when none are recorded,
+/// and no start replaces them. Fields are null on a keyfile written where no
+/// enrollment request supplied them — a retrofit, or an onboard handed its
+/// keys by the caller — and stay null unless that recording runs. An absent
+/// `namespaces` therefore means "not recorded", which is why it is not
+/// written as an empty map: that would state "no grants".
 final class AtKeysEnrollment {
   final String enrollmentId;
   final Map<String, String>? namespaces;
@@ -153,7 +155,7 @@ class AtKeys {
   /// A null argument leaves that field as it was, so a caller holding only
   /// part of the snapshot does not erase the rest. Writing a field it does
   /// not have is what an empty-placeholder scheme would do, and an empty
-  /// `namespaces` states "no grants" rather than "not yet known".
+  /// `namespaces` states "no grants" rather than "not recorded".
   void recordEnrollmentSnapshot(
     String enrollmentId, {
     Map<String, String>? namespaces,
@@ -979,7 +981,7 @@ class AtKeys {
   }
 
   /// An enrollment's `namespaces` map, or null when it is absent — which
-  /// means "not yet reconciled", a different thing from an empty map's "no
+  /// means "not recorded", a different thing from an empty map's "no
   /// grants".
   static Map<String, String>? _namespacesOf(Object? value, String prefix) {
     if (value == null) return null;
@@ -1036,9 +1038,9 @@ class AtKeys {
           for (final slot in _enrollments.values)
             {
               'enrollmentId': slot.enrollmentId,
-              // Omitted rather than emitted empty: absent means "not yet
-              // reconciled from the enrollment record", and an empty
-              // namespaces map would state "no grants" instead.
+              // Omitted rather than emitted empty: absent means "not
+              // recorded", and an empty namespaces map would state "no
+              // grants" instead.
               if (slot.namespaces != null) 'namespaces': slot.namespaces,
               if (slot.appName != null) 'appName': slot.appName,
               if (slot.deviceName != null) 'deviceName': slot.deviceName,

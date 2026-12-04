@@ -1593,8 +1593,8 @@ class PublishedNskeyKeyRing
   }
 
   /// Whether the keyfile's snapshot of this enrollment's record names
-  /// [namespace] in its grants: as the enrollment request named them, and
-  /// as each start reconciles them with the atServer's record.
+  /// [namespace] in its grants, which are the atServer's: an approved
+  /// enrollment's namespaces never change.
   ///
   /// `*` and the primary enrollment name no namespace here, since neither
   /// bounds the namespaces a record could name.

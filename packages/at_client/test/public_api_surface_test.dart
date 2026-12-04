@@ -284,6 +284,9 @@ const Set<String> _atClientBarrelExports = {
   'package:at_utils/at_logger.dart',
   'package:at_client/src/response/at_notification.dart',
   'package:at_client/src/response/enrollment.dart',
+  // show-narrowed to grantCovering: which of an enrollment's grants covers a
+  // key, asked with the namespaces client.ownGrants() gives.
+  'package:at_client/src/enroll/authorised_namespaces.dart',
   // show-narrowed to EnrollmentConveyanceException: approve() throws it after
   // a server-side approval whose conveyance refused the advertised package.
   'package:at_client/src/enroll/enrollment_conveyance.dart',

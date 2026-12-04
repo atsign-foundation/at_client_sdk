@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:convert' show base64Encode;
+import 'dart:convert' show base64Encode, jsonDecode, jsonEncode;
 
 import 'package:at_auth/at_auth.dart'
     show
@@ -22,7 +22,7 @@ import 'package:at_client/src/response/at_notification.dart'
 import 'package:at_client/src/service/notification_service.dart'
     show NotificationParams, NotificationResult;
 import 'package:at_commons/at_commons.dart'
-    show AtException, AtKey, AtKeyNotFoundException, StoppedException;
+    show AtException, AtKey, AtKeyNotFoundException, Atsign, StoppedException;
 import 'package:at_commons/atsign.dart' show AtsignString;
 import 'package:at_utils/at_utils.dart' show AtSignLogger;
 import 'package:at_client/src/crypto/crypto.dart';
@@ -37,7 +37,6 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/recorded_logs.dart';
-import 'test_utils/rerunning_at_keys_io.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
 import 'test_utils/nskey_generation.dart';
 import 'test_utils/test_keypairs.dart';
@@ -1145,9 +1144,13 @@ void main() {
       return io;
     }
 
-    MockLocalSecondary localSecondaryReturning(Enrollment? record) {
+    /// A local store whose read answers [record], and keeps it unless
+    /// [kept] is false.
+    MockLocalSecondary localSecondaryReturning(Enrollment? record,
+        {bool kept = true}) {
       final local = MockLocalSecondary();
       when(() => local.getEnrollmentDetails()).thenAnswer((_) async => record);
+      when(() => local.keptEnrollment).thenReturn(kept ? record : null);
       return local;
     }
 
@@ -1201,25 +1204,15 @@ void main() {
       expect((await io.read(atSign)).enrollmentInfo(enrollmentId), isNull);
     });
 
-    test('a changed grant is recorded, and said out loud', () async {
-      final io = await keyfileHolding(enrollmentId);
+    test('A post-quantum start leaves recorded grants as they are', () async {
+      final io = _WriteCountingAtKeysIo();
+      await keyfileHolding(enrollmentId, into: io);
       await io.update(atSign.toAtsign(), (keys) {
         keys.recordEnrollmentSnapshot(enrollmentId,
-            namespaces: {'buzz': 'rw'}, appName: 'wavi');
+            namespaces: {'sshnp': 'rw'}, appName: 'wavi');
         return true;
       });
-
-      await runStartup(
-          io, localSecondaryReturning(recordWith(namespace: {'buzz': 'r'})));
-
-      expect((await io.read(atSign)).enrollmentInfo(enrollmentId)!.namespaces,
-          {'buzz': 'r'},
-          reason: 'the atServer is the authority on what this enrollment '
-              'may reach');
-    });
-
-    /// Records what is logged from here to the end of the test, at finer.
-    RecordedLogs recordLogs() {
+      io.writes = 0;
       final logs = RecordedLogs();
       final previousHandler = AtSignLogger.defaultLoggingHandler;
       final previousLevel = AtSignLogger.root_level;
@@ -1229,63 +1222,44 @@ void main() {
         AtSignLogger.defaultLoggingHandler = previousHandler;
         AtSignLogger.root_level = previousLevel;
       });
-      return logs;
-    }
 
-    /// A keyfile that runs every update twice and records [grants] for the
-    /// enrollment first.
-    Future<RerunningAtKeysIo> rerunningHolding(
-        Map<String, String> grants) async {
-      final io = RerunningAtKeysIo();
-      await keyfileHolding(enrollmentId, into: io);
-      await io.update(atSign.toAtsign(), (keys) {
-        keys.recordEnrollmentSnapshot(enrollmentId,
-            namespaces: grants, appName: 'wavi');
-        return true;
-      });
-      return io..rerunning = true;
-    }
-
-    test('a changed grant is said once when the update runs twice', () async {
-      final io = await rerunningHolding({'buzz': 'rw'});
-      final logs = recordLogs();
-
+      // NOTE: a record that disagrees, which the contract rules out, so that
+      // a replacement would show.
       await runStartup(
-          io, localSecondaryReturning(recordWith(namespace: {'buzz': 'r'})));
+          io,
+          localSecondaryReturning(recordWith(
+              namespace: {'sshnp': 'r'}, appName: 'other', deviceName: 'x')));
 
-      expect(io.reruns, greaterThan(0));
-      expect(logs.at('WARNING').where((m) => m.contains('have changed')),
-          hasLength(1));
-      expect((await io.read(atSign)).enrollmentInfo(enrollmentId)!.namespaces,
-          {'buzz': 'r'});
-    });
-
-    test(
-        'a changed grant another writer records between the runs is not said '
-        'by this start', () async {
-      final io = await rerunningHolding({'buzz': 'rw'});
-      var otherWrote = false;
-      io.between = (dropped) async {
-        if (otherWrote ||
-            dropped.enrollmentInfo(enrollmentId)?.namespaces?['buzz'] != 'r') {
-          return;
-        }
-        otherWrote = true;
-        final keys = await io.read(atSign);
-        keys.recordEnrollmentSnapshot(enrollmentId,
-            namespaces: {'buzz': 'r'}, appName: 'wavi');
-        await io.flush(atSign.toAtsign(), keys);
-      };
-      final logs = recordLogs();
-
-      await runStartup(
-          io, localSecondaryReturning(recordWith(namespace: {'buzz': 'r'})));
-
-      expect(otherWrote, isTrue,
-          reason: 'the other writer recorded the grant between the runs');
+      expect(io.writes, 0);
+      final held = (await io.read(atSign)).enrollmentInfo(enrollmentId)!;
+      expect(held.namespaces, {'sshnp': 'rw'});
       expect(logs.records, isNotEmpty, reason: 'the recorder is capturing');
       expect(
           logs.at('WARNING').where((m) => m.contains('have changed')), isEmpty);
+    });
+
+    test('A post-quantum start records grants where none are recorded',
+        () async {
+      final io = _WriteCountingAtKeysIo();
+      await keyfileHolding(enrollmentId, into: io);
+
+      await runStartup(
+          io,
+          localSecondaryReturning(recordWith(
+              namespace: {'sshnp': 'rw'},
+              appName: 'wavi',
+              deviceName: 'pixel')));
+
+      expect(io.writes, 1, reason: 'the control: this start writes');
+      final written = (await io.read(atSign)).toJson();
+      final entry = (written['enrollments'] as List)
+          .cast<Map>()
+          .singleWhere((e) => e['enrollmentId'] == enrollmentId);
+      expect(entry['keys'], isA<List>(),
+          reason: "at_auth's reader refuses an enrollments entry with no keys");
+      final reread = AtKeys.fromJson(
+          jsonDecode(jsonEncode(written)) as Map<String, dynamic>);
+      expect(reread.enrollmentInfo(enrollmentId)!.namespaces, {'sshnp': 'rw'});
     });
 
     test('a client authenticating with the atSign\'s own keys records nothing',
@@ -1304,17 +1278,22 @@ void main() {
       verifyNever(() => local.getEnrollmentDetails());
     });
 
-    test('a non-String grant value is skipped rather than stringified',
-        () async {
-      final io = await keyfileHolding(enrollmentId);
+    test(
+        'A post-quantum start records only grants its local store keeps as '
+        'the atServer\'s', () async {
+      final io = _WriteCountingAtKeysIo();
+      await keyfileHolding(enrollmentId, into: io);
+
+      // NOTE: well formed, as local storage's record read offline is, so
+      // only the kept check stops it.
       await runStartup(
           io,
-          localSecondaryReturning(
-              recordWith(namespace: {'buzz': 'rw', 'broken': 42})));
+          localSecondaryReturning(recordWith(namespace: {'buzz': 'rw'}),
+              kept: false));
 
-      expect((await io.read(atSign)).enrollmentInfo(enrollmentId)!.namespaces,
-          {'buzz': 'rw'},
-          reason: "'42' recorded as an access level would read as a grant");
+      expect(io.writes, 0);
+      expect((await io.read(atSign)).enrollmentInfo(enrollmentId)?.namespaces,
+          isNull);
     });
   });
 
@@ -1341,8 +1320,9 @@ void main() {
       'requestMissingPrivates',
       'anchorOwnKeys',
       'sweepUnanchoredEnrollments',
-      // Last: nothing reads the enrollment snapshot, so this step can only
-      // delay a step that heals key material, never enable one.
+      // Last: what it records is the grants every step before it reads for
+      // itself, so this step can only delay a step that heals key material,
+      // never enable one.
       'reconcileEnrollmentSnapshot',
     ]);
   });
@@ -1469,4 +1449,18 @@ void main() {
       expect(wire.scans, isNotEmpty);
     });
   });
+}
+
+/// An in-memory key store counting the updates that wrote.
+class _WriteCountingAtKeysIo extends InMemoryAtKeysIo {
+  var writes = 0;
+
+  @override
+  Future<void> update(
+          Atsign atsign, FutureOr<bool> Function(AtKeys keys) mutate) =>
+      super.update(atsign, (keys) async {
+        final wrote = await mutate(keys);
+        if (wrote) writes++;
+        return wrote;
+      });
 }

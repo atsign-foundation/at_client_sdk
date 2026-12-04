@@ -53,6 +53,10 @@ void main() {
         remoteMetadata: remoteMetadata,
         enrollLink: enrollLink,
         enrollLinkLog: linkCalls);
+    final local = MockLocalSecondary();
+    when(() => atClient.getLocalSecondary()).thenReturn(local);
+    when(() => local.getEnrollmentDetails())
+        .thenAnswer((_) async => enrollmentHolding(const {'*': 'rw'}));
     when(() => atClient.delete(any())).thenAnswer((inv) {
       remoteData.remove('${inv.positionalArguments[0]}');
       return Future.value(true);

@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import 'package:at_auth/at_auth.dart'
-    show AtKeys, AtKeysEnrollment, AtKeysIo, WrittenAtKeysIo;
+import 'package:at_auth/at_auth.dart' show AtKeys, AtKeysIo, WrittenAtKeysIo;
 import 'package:at_client/src/enroll/at_sign_credential.dart';
 import 'package:at_client/src/client/at_client_spec.dart' show AtClient;
 import 'package:at_client/src/crypto/crypto.dart' show CryptoConfig;
@@ -126,7 +125,8 @@ class PqStartupGates {
   /// on the atSign's other approved enrollments that lacks a sound root link.
   final bool sweepUnanchoredEnrollments;
 
-  /// Writes the atServer's view of this enrollment's grants onto the keyfile.
+  /// Records the atServer's record of this enrollment's grants on the
+  /// keyfile, when it records none.
   final bool reconcileEnrollmentSnapshot;
 
   /// Active: the read path's self-heal — a miss on an own generation reads
@@ -733,12 +733,14 @@ class PqClientBootstrap {
     }
   }
 
-  /// Records what the atServer's enrollment record says about this
-  /// enrollment — its `namespaces`, `appName` and `deviceName` — on the
-  /// keyfile.
+  /// Records this enrollment's `namespaces`, `appName` and `deviceName` on
+  /// the keyfile from the atServer's record of it, when the keyfile records
+  /// no grants for it.
   ///
-  /// Runs on **every** start rather than once, because a grant can change
-  /// after the file was written.
+  /// An approved enrollment's namespaces never change, so grants the keyfile
+  /// already records are the atServer's and are never replaced. Only a record
+  /// the local store keeps is recorded: one whose every access is text, never
+  /// the record local storage answers while the atServer is unreachable.
   ///
   /// ⚠️ **Only for an enrollment the keyfile already holds.** Recording a
   /// snapshot *creates* the slot when it is missing, and an enrollment slot
@@ -762,31 +764,21 @@ class PqClientBootstrap {
     if (enrollmentId == null || isAtSignCredential(enrollmentId)) return;
 
     try {
-      final record =
-          await _atClient.getLocalSecondary()?.getEnrollmentDetails();
+      final local = _atClient.getLocalSecondary();
+      await local?.getEnrollmentDetails();
+      final record = local?.keptEnrollment;
       if (record == null) return;
 
-      final namespaces = _namespaceGrantsOf(record.namespace);
-      Map<String, String>? replaced;
+      final namespaces = Map<String, String>.from(record.namespace!);
       await keysIo.update(_atSign.toAtsign(), (keys) {
-        // NOTE: update may run this again on a fresh read; only the last run
-        // counts.
-        replaced = null;
         if (!keys.enrollmentIds.contains(enrollmentId)) {
           _logger.finer('Not recording an enrollment snapshot for '
               '$enrollmentId: this keyfile holds no material for it, and '
               'creating a slot would make a legacy file a typed one');
           return false;
         }
-        final held = keys.enrollmentInfo(enrollmentId);
-        if (_snapshotAgrees(
-            held, namespaces, record.appName, record.deviceName)) {
+        if (keys.enrollmentInfo(enrollmentId)?.namespaces != null) {
           return false;
-        }
-        if (held?.namespaces != null &&
-            namespaces != null &&
-            !_sameGrants(held!.namespaces!, namespaces)) {
-          replaced = held.namespaces;
         }
         keys.recordEnrollmentSnapshot(
           enrollmentId,
@@ -796,53 +788,12 @@ class PqClientBootstrap {
         );
         return true;
       });
-      if (replaced != null) {
-        _logger.warning('The grants on enrollment $enrollmentId have changed: '
-            'this keyfile recorded $replaced, and the atServer now says '
-            '$namespaces');
-      }
     } catch (e, st) {
       if (_causedByStop(e)) rethrow;
-      _logger.warning('Could not reconcile the enrollment snapshot for '
-          '$_atSign; the keyfile keeps whatever it already recorded and the '
-          'next start retries: $e, $st');
+      _logger.warning('Could not record the enrollment grants for '
+          '$_atSign on its keyfile, which records none; the next start '
+          'retries: $e, $st');
     }
-  }
-
-  /// The enrollment record's namespace grants as the keyfile stores them.
-  ///
-  /// An entry whose value is not a string is **skipped rather than
-  /// stringified**: `'null'` or `'{}'` recorded as an access level reads as a
-  /// grant, and a missing entry reads as what it is.
-  static Map<String, String>? _namespaceGrantsOf(Map<String, dynamic>? wire) {
-    if (wire == null) return null;
-    return {
-      for (final entry in wire.entries)
-        if (entry.value is String) entry.key: entry.value as String
-    };
-  }
-
-  static bool _snapshotAgrees(AtKeysEnrollment? held,
-      Map<String, String>? namespaces, String? appName, String? deviceName) {
-    if (held == null) return false;
-    // NOTE: a null incoming field leaves the held one alone, so it cannot
-    // disagree.
-    if (appName != null && held.appName != appName) return false;
-    if (deviceName != null && held.deviceName != deviceName) return false;
-    if (namespaces != null &&
-        (held.namespaces == null ||
-            !_sameGrants(held.namespaces!, namespaces))) {
-      return false;
-    }
-    return true;
-  }
-
-  static bool _sameGrants(Map<String, String> a, Map<String, String> b) {
-    if (a.length != b.length) return false;
-    for (final entry in a.entries) {
-      if (b[entry.key] != entry.value) return false;
-    }
-    return true;
   }
 
   /// The step names in run order, for tests that pin the ordering contract.
