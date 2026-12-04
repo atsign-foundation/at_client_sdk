@@ -50,7 +50,9 @@ final Map<String, dynamic> answer =
   request, so a late answer is not taken. The wait for the notification
   listener (`listenerReadyTimeout`, 30 s) and the send attempts come first;
   a listener that never comes up throws `AtTimeoutException` too. Without
-  `timeout:`, `call()` waits until the answer arrives or the client stops. A
+  `timeout:`, a listener that never comes up throws dart:async
+  `TimeoutException`, and otherwise `call()` waits until the answer arrives
+  or the client stops. A
   `.timeout(...)` on the returned future ends only your wait: the client
   still holds the request, and an asking half built with
   `answererNameSpace` still counts it among the 1000 it remembers.

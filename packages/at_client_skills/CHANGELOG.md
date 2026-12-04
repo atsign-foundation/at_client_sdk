@@ -27,8 +27,9 @@
   delivered (`references/15`).
 - `AtRpcClient.call` takes `timeout:`, which ends the wait for the answer
   with `AtTimeoutException` and drops the request; a `.timeout` on the
-  returned future leaves it held. A listener that never comes up throws
-  `AtTimeoutException` too (`references/13`).
+  returned future leaves it held. Given `timeout:`, a listener that never
+  comes up throws `AtTimeoutException` too; without it, `TimeoutException`
+  as before (`references/13`).
 - An approval whose keys cannot be collected throws whatever collecting them
   threw, mostly not an `AtEnrollmentException`, so a final `catch` waits
   again rather than cancelling (`references/15`).

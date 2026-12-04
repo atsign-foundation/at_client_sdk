@@ -64,11 +64,8 @@
 - feat: `AtRpcClient.call` takes `timeout`: once the request has been sent,
   the call waits that long for the answer, then throws `AtTimeoutException`
   and drops the request, which a caller's own `.timeout` on the returned
-  future does not do.
-- note: `AtRpc.ready`, and so `sendRequest` and `AtRpcClient.call`, throw
-  `AtTimeoutException` when the notification listener is not up in time,
-  where they threw dart:async `TimeoutException`; catch `AtTimeoutException`
-  instead.
+  future does not do. A call given `timeout` whose notification listener is
+  not up in time throws `AtTimeoutException` too.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0
