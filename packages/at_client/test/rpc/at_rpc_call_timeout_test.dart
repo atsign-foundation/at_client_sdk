@@ -220,8 +220,9 @@ void main() {
       );
       expect(
         ended.at - returnedAt.last,
-        lessThan(_timeout + _late),
-        reason: 'the call ends once the timeout has passed',
+        lessThan(_timeout * 1.5),
+        reason: 'the call ends once the timeout has passed, well before '
+            'twice the timeout',
       );
       await expectHoldsNothing(client, id);
     }
@@ -412,25 +413,33 @@ void main() {
     }
   });
 
-  test('$s7: a listener up for the call is not waited for again', () async {
-    var reads = 0;
-    when(() => notifications.currentListenerState).thenAnswer((_) =>
-        ++reads == 1
-            ? NotificationListenerState.listening
-            : NotificationListenerState.notConnected);
-    final client = asker(answererNameSpace: _role);
-    client.rpc.listenerReadyTimeout = Duration(milliseconds: 300);
+  for (final answerTimeout in [
+    Duration(milliseconds: 100),
+    Duration.zero,
+    Duration(milliseconds: -1),
+  ]) {
+    test(
+        '$s7: a listener up for the call is not waited for again, given '
+        '$answerTimeout', () async {
+      var reads = 0;
+      when(() => notifications.currentListenerState).thenAnswer((_) =>
+          ++reads == 1
+              ? NotificationListenerState.listening
+              : NotificationListenerState.notConnected);
+      final client = asker(answererNameSpace: _role);
+      client.rpc.listenerReadyTimeout = Duration(milliseconds: 300);
 
-    final ended = await outcomeOf(
-        client.call({'q': 7}, answerTimeout: Duration(milliseconds: 100)));
+      final ended =
+          await outcomeOf(client.call({'q': 7}, answerTimeout: answerTimeout));
 
-    expect(reads, 1, reason: 'the listener is waited for once');
-    expect(ended.thrown, isA<AtTimeoutException>(),
-        reason: 'a call given a timeout throws AtTimeoutException, never '
-            'TimeoutException');
-    expect(sent, hasLength(1),
-        reason: 'the control: the request was sent once the listener was up');
-  });
+      expect(reads, 1, reason: 'the listener is waited for once');
+      expect(ended.thrown, isA<AtTimeoutException>(),
+          reason: 'a call given a timeout throws AtTimeoutException, never '
+              'TimeoutException');
+      expect(sent, hasLength(1),
+          reason: 'the control: the request was sent once the listener was up');
+    });
+  }
 
   test(s8, () async {
     final client = asker(answererNameSpace: _role);
