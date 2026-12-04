@@ -2,6 +2,7 @@ import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
+import 'package:at_commons/at_builders.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -19,6 +20,24 @@ class _Bound with AtClientBindings {
   @override
   final AtSignLogger logger = AtSignLogger('bindings_notify_test');
   _Bound(this.atClient);
+}
+
+/// A provider that, before sealing, looks up the recipient's public key
+/// through the client's atServer, as sealing to a recipient does.
+class _LookingUpProvider extends CipherProvider {
+  _LookingUpProvider() : super('looking-up');
+
+  @override
+  Future<String> encrypt(
+      CryptoContext context, AtKey atKey, String value) async {
+    await context.atClient
+        .getRemoteSecondary()!
+        .executeVerb(PLookupVerbBuilder()
+          ..atKey = (AtKey()
+            ..key = 'publickey'
+            ..sharedBy = atKey.sharedWith));
+    return super.encrypt(context, atKey, value);
+  }
 }
 
 /// A notification service that counts the calls to its notify before
@@ -147,39 +166,78 @@ void main() {
     }
   });
 
-  test(b5, () async {
+  /// Calls notify through a real notification service that seals [value] with
+  /// [provider] under [maxDataSize], whose atServer answers each command with
+  /// [reply]; returns the result, the calls to notify and the commands sent.
+  Future<(NotificationResult, int, List<String>)> notifyThroughService(
+      {required CryptoProvider provider,
+      required String value,
+      int? maxDataSize,
+      Future<String?> Function(String command)? reply}) async {
     final client = NotifyingClient();
     final finder = MockSecondaryAddressFinder();
     when(() => finder.findSecondary(any()))
         .thenAnswer((_) async => SecondaryAddress('127.0.0.1', 1));
-    final sealing = CipherProvider();
+    final defaults = AtClientPreference();
     when(() => client.getPreferences()).thenAnswer((_) => AtClientPreference()
       ..namespace = 'wavi'
-      ..maxDataSize = 4
+      ..maxDataSize = maxDataSize ?? defaults.maxDataSize
       ..crypto =
-          CryptoConfig(defaultProviderId: sealing.id, providers: [sealing]));
-    final notifies = <String>[];
+          CryptoConfig(defaultProviderId: provider.id, providers: [provider]));
+    final commands = <String>[];
     when(() => client.getRemoteSecondary()).thenReturn(
         RemoteSecondary('@alice', loopbackPreference(),
             atLookUp: ScriptedAtLookUp((command) async {
-      if (command.startsWith('notify:')) notifies.add(command);
-      return 'data:ok';
+      commands.add(command);
+      return reply == null ? 'data:ok' : reply(command);
     }), lookUps: loopbackLookUps()));
     when(() => client.isStopped).thenReturn(false);
     final service = _Counting(await NotificationServiceImpl.create(client,
         monitor: IdleMonitor(), secondaryAddressFinder: finder));
     when(() => client.notificationService).thenReturn(service);
 
-    final result = await _Bound(client).notify(
-        atKey, 'a value of more than four',
+    final result = await _Bound(client).notify(atKey, value,
         checkForFinalDeliveryStatus: false,
         waitForFinalDeliveryStatus: false,
         ttln: const Duration(minutes: 1));
+    return (result, service.calls, commands);
+  }
 
-    expect(service.calls, 1, reason: 'a value too long to send is tried once');
-    expect(notifies, isEmpty, reason: 'the control: nothing was sent');
+  test(b5, () async {
+    final (result, calls, commands) = await notifyThroughService(
+        provider: CipherProvider(),
+        value: 'a value of more than four',
+        maxDataSize: 4);
+
+    expect(calls, 1, reason: 'a value too long to send is tried once');
+    expect(commands, isNot(contains(startsWith('notify:'))),
+        reason: 'the control: no notify: was sent');
     expect(result.atClientException?.message,
         contains('exceeds the maximum allowed length'));
+    expect(logs.at('WARNING').where((m) => m.contains('phone')),
+        [allOf(contains('notify refused it'), contains('not sent again'))],
+        reason: 'one warning says notify refused it and it was not sent '
+            'again');
+  });
+
+  test(
+      'the control: a key lookup answered with the code of a value too large '
+      'is tried maxTries times', () async {
+    final provider = _LookingUpProvider();
+    final (result, calls, commands) = await notifyThroughService(
+        provider: provider,
+        value: 'v',
+        reply: (command) async => command.startsWith('plookup:')
+            ? 'error:AT0005-The length of value exceeds the maximum allowed '
+                'length'
+            : 'data:ok');
+
+    expect(result.atClientException, isNotNull,
+        reason: 'the control: the lookup failed');
+    expect(calls, 3,
+        reason: "another Atsign's atServer cannot make a lookup's error pass "
+            'for a value too large');
+    expect(commands.where((c) => c.startsWith('plookup:')), hasLength(3));
   });
 
   test(b2, () async {

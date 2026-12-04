@@ -15,7 +15,10 @@ Feature: AtClientBindings.notify does not send again a notify the atServer refus
   Races: a grant widened between tries is no longer picked up by the same
   call; the caller's next notify sees it. Only the Atsign's own approver
   changes a grant. A namespace key published between tries is no longer
-  picked up by the same call; the caller's next notify finds it.
+  picked up by the same call; the caller's next notify finds it. The same
+  holds for this client's own namespace key while its start-up has not yet
+  published it: the call is not tried again, and a later notify succeeds once
+  it is published.
   Replay: every try re-sends one notification id, and a refused notify was
   never stored, so sending it once loses and repeats nothing.
   DoS: a refused notify costs one send where it cost maxTries. The client's
@@ -43,7 +46,7 @@ Feature: AtClientBindings.notify does not send again a notify the atServer refus
   Scenario: A notify whose sealed value is longer than maxDataSize is tried once
     Given a class with AtClientBindings, calling notify with maxTries left at its default, on a client whose maxDataSize is smaller than the notify's sealed value
     When it calls notify
-    Then notify is called 1 time, nothing is sent, and the result returned carries the failure
+    Then notify is called 1 time, no notify: is sent, and the result returned carries the failure
 
   Scenario: An error reply a resend may change is sent again
     Given a class with AtClientBindings, calling notify with maxTries left at its default, whose every notify's result carries an AtNotifyErrorReplyException with errorCode AT0024

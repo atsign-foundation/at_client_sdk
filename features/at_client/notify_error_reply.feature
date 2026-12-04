@@ -5,11 +5,14 @@ Feature: A notify the atServer answers with an error reports the reply's code
   code, the result's exception is an AtNotifyErrorReplyException carrying that
   code, and its isRefusedForGood says whether sending the same notify again
   could be answered differently. Its message is the atServer's text, as
-  before. The atServer did not take such a notify, and a notify this client
-  refuses was never sent, whether its validation refuses it, sealing it is
-  refused, or its sealed value is longer than maxDataSize, so notify asks for
-  no final status of either. Any other failure is reported, and polled for,
-  as before.
+  before. The atServer did not take a notify it refuses with AT0009, AT0003
+  or AT0401, and a notify this client refuses was never sent, whether its
+  validation refuses it, its posture refuses the legacy send, its crypto
+  provider is not registered, the namespace it seals to has no key, its
+  enrollment may not file the content key, or its sealed value is longer
+  than maxDataSize, so notify asks for no final status of either. A notify
+  refused while sealing for any other reason is still polled for, as before.
+  Any other failure is reported, and polled for, as before.
 
   Races: a reply is read on the connection its notify went out on, one command
   at a time, and a notify whose reply timed out closes that connection, so a
@@ -18,7 +21,7 @@ Feature: A notify the atServer answers with an error reports the reply's code
   send is added.
   DoS: none arises; the same reply is read once and no work is added. A caller
   that stops on isRefusedForGood sends less. A notify this client refuses
-  costs its atServer no notify:status.
+  for one of those reasons costs its atServer no notify:status.
   Forgery: only the reply to the notify: verb itself, read on this client's
   authenticated connection to its own atServer, is reported this way. A
   refusal met while validating or encrypting is not, though another Atsign's

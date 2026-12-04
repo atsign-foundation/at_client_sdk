@@ -32,8 +32,9 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
   notify encrypts each send as the client's posture allows, and refuses what
   conflicts with it. A send notify refuses because it cannot take the pin,
   the posture refuses legacy, the crypto provider is not registered, the
-  namespace it seals to has no key, or the enrollment may not file the
-  content key is not retried, and nor is one the atServer refuses for good;
+  namespace it seals to has no key, the enrollment may not file the content
+  key, or the sealed value is longer than maxDataSize, is not retried, and
+  nor is one the atServer refuses for good;
   any other failure is retried as in the existing construction. The
   request mutex key is a SHA-256 digest of the asker's Atsign, the namespace
   the request arrived under and the request id. The hand-written C and Arduino

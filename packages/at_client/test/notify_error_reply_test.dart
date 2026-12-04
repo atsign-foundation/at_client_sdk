@@ -367,6 +367,25 @@ void main() {
       });
     }
 
+    test('a reply naming AT0003, which is not refused for good', () async {
+      final asked = statusAnswers(() async => 'data:delivered');
+
+      final result = await notifyResult(
+          scripted((command) async => command.startsWith('notify:')
+              ? 'error:AT0003-Invalid syntax'
+              : 'data:ok'),
+          poll: true);
+
+      expect(asked, isEmpty,
+          reason: 'a notify the atServer answered with AT0003 is not asked '
+              'about');
+      expect(
+          result.atClientException,
+          isA<AtNotifyErrorReplyException>()
+              .having((e) => e.isRefusedForGood, 'isRefusedForGood', isFalse),
+          reason: 'the control: a coded reply not refused for good');
+    });
+
     test('the control: a notify the atServer takes is asked about', () async {
       final asked = statusAnswers(() async => 'data:delivered');
 
@@ -435,7 +454,8 @@ void main() {
       });
 
   group(s1, () {
-    for (final MapEntry(key: kind, value: refusal) in sealingRefusals.entries) {
+    for (final MapEntry(key: kind, value: makeRefusal)
+        in sealingRefusals.entries) {
       for (final wait in [true, false]) {
         test('$kind, waitForFinalDeliveryStatus $wait', () async {
           final asked = statusAnswers(() async =>
@@ -444,7 +464,7 @@ void main() {
           final errors = <NotificationResult>[];
 
           final result = await notifyResult(recording(commands),
-              provider: _RefusingProvider(refusal),
+              provider: _RefusingProvider(makeRefusal),
               poll: true,
               wait: wait,
               onError: errors.add);
@@ -465,7 +485,8 @@ void main() {
   });
 
   group(s2, () {
-    for (final MapEntry(key: kind, value: refusal) in sealingRefusals.entries) {
+    for (final MapEntry(key: kind, value: makeRefusal)
+        in sealingRefusals.entries) {
       test(kind, () async {
         final asked = statusAnswers(
             () async => throw SecondaryConnectException('unreachable'));
@@ -473,7 +494,7 @@ void main() {
         final result = await notifyResult(
             scripted((command) async =>
                 throw SecondaryConnectException('unreachable')),
-            provider: _RefusingProvider(refusal),
+            provider: _RefusingProvider(makeRefusal),
             poll: true);
 
         expect(result.atClientException.runtimeType.toString(), kind,

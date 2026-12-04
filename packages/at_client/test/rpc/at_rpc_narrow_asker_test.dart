@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:at_chops/at_chops.dart' show XWingKeyPair;
 import 'package:at_client/at_client.dart';
+import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:mocktail/mocktail.dart';
@@ -1906,6 +1907,22 @@ void main() {
     await expectLater(
         client.call({'device': 'pump'}).timeout(const Duration(seconds: 5)),
         throwsA(isA<ContentKeyFilingRefusedException>()));
+    expect(plant.sent, hasLength(1), reason: 'one attempt, not four');
+    expect(client.completerMap, isEmpty);
+  });
+
+  test(
+      '$r8: a request whose sealed value is longer than maxDataSize: the call '
+      'completes at once with the error notify gave', () async {
+    notifyReports(plant, [
+      NotifyValueTooLargeException(
+          'The length of value exceeds the maximum allowed length.')
+    ]);
+    final client = askingClient(plant)..rpc.maxSendAttempts = 4;
+
+    await expectLater(
+        client.call({'device': 'pump'}).timeout(const Duration(seconds: 5)),
+        throwsA(isA<NotifyValueTooLargeException>()));
     expect(plant.sent, hasLength(1), reason: 'one attempt, not four');
     expect(client.completerMap, isEmpty);
   });
