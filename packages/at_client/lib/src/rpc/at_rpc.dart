@@ -5,18 +5,14 @@ import 'dart:convert';
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/server_mutex.dart';
 import 'package:at_client/src/crypto/crypto.dart'
-    show
-        ContentKeyFilingRefusedException,
-        CryptoConfig,
-        LegacyEncryptionRefusedException,
-        NamespaceKeyUnavailableException,
-        legacyCryptoProviderId;
+    show CryptoConfig, legacyCryptoProviderId;
 import 'package:at_client/src/crypto/crypto_runtime.dart' show CryptoRuntime;
 import 'package:at_client/src/response/at_notification.dart';
 import 'package:at_client/src/rpc/at_rpc_types.dart';
 import 'package:at_client/src/rpc/rpc_logging_handler.dart'
     if (dart.library.io) 'package:at_client/src/rpc/rpc_logging_handler_io.dart';
 import 'package:at_client/src/service/notification_service.dart';
+import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_utils/at_utils.dart';
 import 'package:crypto/crypto.dart' show sha256;
@@ -258,7 +254,10 @@ class AtRpc {
   /// milliseconds before its first retry, 1 second before its second retry
   /// and 5 seconds before its third (and every subsequent) retry. The
   /// default value of 4 means a total maximum of 4 attempts - i.e. a first
-  /// attempt and 3 retries. When [sendRequest] gives up, it throws.
+  /// attempt and 3 retries. When [sendRequest] gives up, it throws. A
+  /// refusal [serveAskersBeneath] lists stops [sendRequest], and
+  /// [sendResponse] in a half built with [serveAskersBeneath], after one
+  /// attempt.
   int maxSendAttempts = 4;
 
   /// Allow requests which are not on the allow list.
@@ -318,16 +317,23 @@ class AtRpc {
   /// request arrived under and, when the asker is another Atsign,
   /// `sealToNamespace` set to that namespace. It asks nothing about keys
   /// itself: notify encrypts the answer as this client's posture allows, and
-  /// refuses one it cannot encrypt as asked; where the client allows the
-  /// legacy fallback, notify instead sends a pinned answer to an asker with
-  /// no key there with legacy encryption. An answer notify refuses because
-  /// it cannot take the pin, the posture refuses legacy, the crypto provider
-  /// is not registered, the namespace it seals to has no key, or this
-  /// enrollment may not file the content key is logged once at warning and
-  /// not sent again. Any other failure is retried as any failed send is, a
-  /// refusal for want of a key algorithm both sides support among them. The
-  /// handler reads that namespace from [AtRpcReq.arrivedUnder], and is called
-  /// whether or not the ack was sent, as in an [AtRpc] built without it.
+  /// refuses one it cannot encrypt as asked; where the client allows the legacy
+  /// fallback, notify instead sends a pinned answer to an asker with no key
+  /// there with legacy encryption. An answer notify refuses because its
+  /// validation refuses the key's name or recipient, it fails with an
+  /// [AtKeyException], it cannot take the pin, the posture refuses legacy, the
+  /// crypto provider is not registered, the crypto provider it names cannot
+  /// handle the key, the other Atsign advertises, or this Atsign's own copy of
+  /// the content key names, no key under an algorithm this client seals to,
+  /// the namespace it seals to has no key, this enrollment may not file the
+  /// content key, or its sealed value is longer than
+  /// `AtClientPreference.maxDataSize`, and one
+  /// the atServer refuses for good, as
+  /// [AtNotifyErrorReplyException.isRefusedForGood] says, is logged once at
+  /// warning and not sent again. Any other failure is retried as
+  /// any failed send is. The handler reads that namespace from
+  /// [AtRpcReq.arrivedUnder], and is called whether or not the ack was sent,
+  /// as in an [AtRpc] built without it.
   ///
   /// Refused at construction unless [isServer] is true and [isClient] false.
   final bool serveAskersBeneath;
@@ -340,10 +346,13 @@ class AtRpc {
   /// comes from the Atsign its request went to, under [baseNameSpace], and
   /// names a request id of at most 16 digits and at most 2^53 - 1; any other
   /// is dropped with a warning. This half forgets a request once it takes a
-  /// success, error or nack for it, so a repeat of that answer is dropped the
-  /// same way. It keeps at most 1000 unanswered requests, dropping the
-  /// oldest first, so a later answer to a dropped request is not handed on,
-  /// and an [AtRpcClient] call waiting for it does not complete.
+  /// success, error or nack for it, or once notify refuses its first
+  /// attempt, unless an earlier send of it still waits, so a repeat of that
+  /// answer, or an answer to it, is dropped the same way. It keeps at most
+  /// 1000 unanswered requests, dropping the oldest first as it remembers a
+  /// new one, before notify sends it, so a later answer to a dropped request
+  /// is not handed on, and an [AtRpcClient] call waiting for it does not
+  /// complete.
   ///
   /// When the answerer is this client's own Atsign, neither the request nor
   /// the answer is pinned: each is written as data the Atsign writes to
@@ -624,6 +633,7 @@ class AtRpc {
 
     // Need to be able to receive responses from the atSigns we're sending requests to
     allowList.add(toAtSign);
+    final alreadyAsked = _asked.contains((request.reqId, toAtSign));
     if (answererNameSpace != null) {
       _rememberRequest(request.reqId, toAtSign);
     }
@@ -669,6 +679,9 @@ class AtRpc {
         if (_isRefusal(e)) {
           logger.warning('Not sending request ${request.reqId} to $toAtSign: '
               'notify refused it, so it is not sent again: $shown');
+          if (attemptNumber == 1 && !alreadyAsked) {
+            _forgetRequest(request.reqId, toAtSign);
+          }
           rethrow;
         }
         if (attemptNumber < maxSendAttempts) {
@@ -1137,6 +1150,10 @@ class AtRpc {
     }
   }
 
+  /// Forgets that request [requestId] went to [toAtSign], given canonical.
+  void _forgetRequest(int requestId, String toAtSign) =>
+      _asked.remove((requestId, toAtSign));
+
   /// The id of the request [notification] answers, when it comes from the
   /// Atsign that request went to, under [baseNameSpace]; otherwise null, after
   /// a warning naming the answer and its sender.
@@ -1354,16 +1371,10 @@ class AtRpc {
   /// Whether [failure], met sending a notification, is one of notify's
   /// refusals that [sendRequest], and [sendResponse] with
   /// [serveAskersBeneath], do not retry: a pin or other argument it
-  /// refuses, a legacy send the posture refuses, a crypto provider the
-  /// client does not register, no key at the namespace it seals to, or a
-  /// content key it may not file. Any other failure is retried, a public key
-  /// the asker's atServer did not return among them.
+  /// refuses, or any refusal [isNotifyRefusal] names. Any other failure is
+  /// retried, a public key the asker's atServer did not return among them.
   static bool _isRefusal(Object failure) =>
-      failure is ArgumentError ||
-      failure is LegacyEncryptionRefusedException ||
-      failure is CryptoProviderNotRegistered ||
-      failure is NamespaceKeyUnavailableException ||
-      failure is ContentKeyFilingRefusedException;
+      failure is ArgumentError || isNotifyRefusal(failure);
 
   /// Whether [atSign], an Atsign, is this client's own, both compared
   /// canonical.

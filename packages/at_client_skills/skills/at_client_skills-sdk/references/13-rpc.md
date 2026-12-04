@@ -83,14 +83,20 @@ rpc.start();                   // subscribes to request notifications
   `error` responses with the main constructor (`respType:
   AtRpcRespType.success` / `.error`).
 - Sends retry automatically: up to `maxSendAttempts` (default 4) with backoff.
+  A request `notify` refuses is not sent again.
 - **A failed send completes the call.** A request that could not be sent
   makes `sendRequest()` throw and `call()` complete with the error: at once
   when `notify` refuses it for a reason `AtRpc.serveAskersBeneath`'s dartdoc
-  lists, such as no key at the namespace it is sealed to, and otherwise with
+  lists, such as no key at the namespace it is sealed to, or the atServer
+  refusing it for good, and otherwise with
   the last attempt's error once the attempts run out. If the answer arrived
   while the send was still failing, `call()` completes with the answer
   instead. Catch the error where you await. A throw means the send was not confirmed, not that the request
   never arrived: a first attempt can time out after the atServer took it.
+  The atServer's refusal is an `AtNotifyErrorReplyException`: `errorCode` is
+  the code its `error:` reply names, and `isRefusedForGood` is true for
+  `AT0009`, a notify the enrollment is not authorised to send, which is
+  refused again until the enrollment's grants change.
 - **An answering half can see a request twice**, when a first attempt the
   atServer took is retried; turn on `enableRequestMutex` so the handler
   runs once.
@@ -185,10 +191,13 @@ final answer = await client.call({'device': 'pump'});
   with legacy encryption instead. An answer it refuses because
   it cannot take the pin (under a crypto provider that seals to no
   namespace key, such as an app's own), the posture refuses legacy, the
-  crypto provider is not registered, the asker has no key there, or the
-  enrollment may not file the content key is logged once and not sent
-  again, and the asker is sent nothing; any other failure is retried. The
-  handler reads that namespace from
+  crypto provider is not registered, the asker has no key there, the
+  enrollment may not file the content key, no scheme both sides support can
+  seal it, its key's name or recipient is one validation refuses, it fails
+  with an `AtKeyException`, or its sealed value is longer than
+  `maxDataSize`, and one the atServer refuses for good, is
+  logged once and not sent again, and the asker is sent nothing; any other
+  failure is retried. The handler reads that namespace from
   `AtRpcReq.arrivedUnder`, never from the payload. The sender chooses it, so
   authorise on `fromAtSign` together with it.
 - **The asking half** (`answererNameSpace`) pins its requests to the
@@ -199,7 +208,9 @@ final answer = await client.call({'device': 'pump'});
   an answer only from
   the Atsign it asked, under its own namespace, and remembers its last 1000
   unanswered requests; it forgets one once it takes a success, error or
-  nack for it.
+  nack for it, or once `notify` refuses its first attempt, unless an
+  earlier send of it still waits; while it holds 1000, a request `notify`
+  then refuses has still pushed out the oldest.
 - **Both halves on one Atsign** work too: a device enrollment holding
   `pump.dev.x.atsc` can ask a service enrollment of its own Atsign holding
   `dev.x.atsc`, with that Atsign on the service's `allowList`. Neither the

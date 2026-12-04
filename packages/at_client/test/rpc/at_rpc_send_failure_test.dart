@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:at_client/at_client.dart';
+import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
+import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -29,6 +31,14 @@ void main() {
       'run out';
   const s4 = 'An AtRpcClient call completes with the error when its request '
       'cannot be sent';
+  const s5 = 'A request the atServer refuses for good is thrown at once';
+  const s6 = 'An error reply a resend may change is thrown once the attempts '
+      'run out';
+  const s7 = 'A request no scheme can seal is thrown at once';
+  const s8 = 'A sealing failure that may clear is still retried';
+  const s9 = 'A request whose key name validation refuses is thrown at once';
+  const s10 = 'A request whose recipient the atDirectory cannot answer for is '
+      'still retried';
   const key = '@bob:request.17.auth_check.__rpcs.pump.dev.x.atsc@alice';
   const arms = {
     'without answererNameSpace': null,
@@ -192,7 +202,131 @@ void main() {
           reason: "sendRequest throws the last attempt's exception rather "
               'than returning normally');
     });
+
+    /// Has every notify report the atServer's error reply with [code].
+    List<AtNotifyErrorReplyException> notifyRepliedWith(String code) {
+      final reported = <AtNotifyErrorReplyException>[];
+      notifyAnswers((attempt, params) async {
+        final failure = AtNotifyErrorReplyException(
+            'reply $attempt to the notify',
+            errorCode: code);
+        reported.add(failure);
+        return NotificationResult()
+          ..notificationID = params.id
+          ..atClientException = failure;
+      });
+      return reported;
+    }
+
+    test('$s5, $arm', () async {
+      final reported = notifyRepliedWith('AT0009');
+      final rpc = asker(answererNameSpace)..maxSendAttempts = 2;
+
+      final thrown = await thrownBySend(rpc);
+
+      expect(attempts, 1,
+          reason: 'a request the atServer refuses for good is not sent again');
+      expect(thrown, same(reported.single),
+          reason: 'sendRequest throws the refusal notify reported');
+      expect(logged, isNot(contains('Notification $key sent')),
+          reason: 'a request the atServer refused is not logged as sent');
+    });
+
+    test('$s6, $arm', () async {
+      final reported = notifyRepliedWith('AT0024');
+      final rpc = asker(answererNameSpace)..maxSendAttempts = 2;
+
+      final thrown = await thrownBySend(rpc);
+
+      expect(attempts, 2,
+          reason: 'an error reply a resend may change is sent again');
+      expect(thrown, same(reported.last),
+          reason: 'sendRequest throws the failure the last attempt reported');
+      expect(logged, isNot(contains('Notification $key sent')),
+          reason: 'a request the atServer refused is not logged as sent');
+    });
   }
+
+  /// Has every notify's result carry the next exception [failure] makes, and
+  /// returns every one made, in order.
+  List<AtClientException> notifyReports(AtClientException Function() failure) {
+    final reported = <AtClientException>[];
+    notifyAnswers((_, params) async {
+      final made = failure();
+      reported.add(made);
+      return NotificationResult()
+        ..notificationID = params.id
+        ..atClientException = made;
+    });
+    return reported;
+  }
+
+  /// Expects [failure] reported by notify to be thrown after [tries] attempts
+  /// of request 17, with no "sent" line logged.
+  Future<void> expectThrownAfter(
+      int tries, AtClientException Function() failure) async {
+    final reported = notifyReports(failure);
+    final rpc = asker(null)..maxSendAttempts = 2;
+
+    final thrown = await thrownBySend(rpc);
+
+    expect(attempts, tries, reason: '${reported.last.runtimeType}');
+    expect(thrown, same(reported.last),
+        reason: 'sendRequest throws the exception the last attempt reported');
+    expect(logged, isNot(contains('Notification $key sent')),
+        reason: 'a request not sent is not logged as sent');
+  }
+
+  group(s7, () {
+    for (final (why, failure) in [
+      (
+        'the crypto provider cannot handle the key',
+        () => SealingSchemeMismatchException('Crypto provider "selective" '
+            'cannot handle phone — it was requested explicitly, so no '
+            'fallback was applied.')
+      ),
+      (
+        'the answerer advertises no key under an algorithm it seals to',
+        () => SealingSchemeMismatchException('@bob:wavi advertises x-wing and '
+            'this client will seal to ml-kem-1024 - no algorithm in common')
+      ),
+    ]) {
+      test(why, () async {
+        await expectThrownAfter(1, failure);
+        expect(failure(), isA<AtEncryptionException>(),
+            reason: 'an AtEncryptionException, as before');
+      });
+    }
+  });
+
+  group(s8, () {
+    for (final failure in <AtClientException Function()>[
+      () => NskeyPrivateNotHeldException('@alice', 'wavi', 'kid-1'),
+      () => AtPublicKeyNotFoundException('Failed to fetch public key of @bob'),
+      () => AtEncryptionException('some other sealing failure'),
+    ]) {
+      test('${failure().runtimeType}', () => expectThrownAfter(2, failure));
+    }
+  });
+
+  group(s9, () {
+    for (final failure in <AtClientException Function()>[
+      () => NotifyRequestRefusedException(
+          InvalidAtKeyException('@bob:pho#ne.wavi@alice is not a valid key')),
+      () => NotifyRequestRefusedException(
+          InvalidAtSignException(AtMessage.moreThanOneAt.text)),
+      () => AtKeyException('Key cannot contain whitespaces'),
+    ]) {
+      test('${failure().runtimeType}', () => expectThrownAfter(1, failure));
+    }
+  });
+
+  test(
+      s10,
+      () => expectThrownAfter(
+          2,
+          () => AtExceptionManager.createException(
+              AtTimeoutException('AtLookup.findAtServer for bob timed out'))));
 
   test(s4, () async {
     client(posture: PqPosture.pqActive);

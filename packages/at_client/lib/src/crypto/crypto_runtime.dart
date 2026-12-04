@@ -1,6 +1,7 @@
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/crypto/crypto.dart';
 import 'package:at_client/src/crypto/legacy/legacy_crypto_provider.dart';
+import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_client/src/preference/posture_floor.dart' show postureName;
 import 'package:at_commons/at_commons.dart';
@@ -168,7 +169,7 @@ class CryptoRuntime {
     if (provider is HandlesSelectively &&
         !(provider as HandlesSelectively).canHandle(atKey)) {
       if (requested != null) {
-        throw AtEncryptionException(
+        throw SealingSchemeMismatchException(
             'Crypto provider "$id" cannot handle ${atKey.key} — it was '
             'requested explicitly, so no fallback was applied.');
       }

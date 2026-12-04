@@ -23,6 +23,7 @@ import 'package:at_client/src/preference/client_config.dart';
 import 'package:at_client/src/preference/notification_replay.dart';
 import 'package:at_client/src/response/at_notification.dart';
 import 'package:at_client/src/service/notification_service.dart';
+import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/util/at_client_util.dart';
 import 'package:at_commons/at_commons.dart' hide StringBuffer;
 import 'package:at_client/src/manager/monitor.dart';
@@ -1092,6 +1093,7 @@ class NotificationServiceImpl extends NotificationService {
     var notificationResult = NotificationResult()
       ..notificationID = notificationParams.id
       ..atKey = notificationParams.atKey;
+    var validated = false;
 
     try {
       notificationParams.atKey.metadata.isEncrypted = encryptValue;
@@ -1108,13 +1110,14 @@ class NotificationServiceImpl extends NotificationService {
           notificationParams,
           atClient.getPreferences()!,
           atClient.getCurrentAtSign()!);
+      validated = true;
       // Get the NotifyVerbBuilder from NotificationParams
       var builder = await NotificationRequestTransformer(atClient)
           .transform(notificationParams);
 
       notificationValueValidation(notificationParams, builder);
       // Run the notify verb on the remote secondary instance.
-      await atClient.getRemoteSecondary()?.executeVerb(builder);
+      await atClient.getRemoteSecondary()?.executeNotify(builder);
       if (onSentToSecondary != null) {
         onSentToSecondary(notificationResult);
       }
@@ -1122,15 +1125,21 @@ class NotificationServiceImpl extends NotificationService {
       // Setting notificationStatusEnum to errored
       notificationResult.notificationStatusEnum =
           NotificationStatusEnum.undelivered;
-      notificationResult.atClientException =
-          AtExceptionManager.createException(e);
+      notificationResult.atClientException = !validated &&
+              (e is InvalidAtKeyException ||
+                  e is UnAuthorizedException ||
+                  e is InvalidAtSignException)
+          ? NotifyRequestRefusedException(e)
+          : AtExceptionManager.createException(e);
       // Invoke onErrorCallback
       if (onError != null) {
         onError(notificationResult);
       }
     }
-    if (!checkForFinalDeliveryStatus) {
-      // don't do polling if we don't need to
+    final failure = notificationResult.atClientException;
+    if (!checkForFinalDeliveryStatus ||
+        isRefusedBeforeStoring(failure) ||
+        isNotifyRefusal(failure)) {
       return notificationResult;
     } else {
       if (waitForFinalDeliveryStatus) {
@@ -1148,14 +1157,14 @@ class NotificationServiceImpl extends NotificationService {
   }
 
   /// Checks the size the notification value. If the size exceeds the [AtClientPreference.maxDataSize]
-  /// [BufferOverFlowException] is thrown.
+  /// [NotifyValueTooLargeException] is thrown.
   ///
   @visibleForTesting
   void notificationValueValidation(
       NotificationParams notificationParams, NotifyVerbBuilder builder) {
     if (builder.value != null &&
         builder.value.length > atClient.getPreferences()!.maxDataSize) {
-      throw BufferOverFlowException(
+      throw NotifyValueTooLargeException(
           'The length of value exceeds the maximum allowed length. Maximum buffer size is ${atClient.getPreferences()!.maxDataSize} bytes. Found ${builder.value.toString().length} bytes');
     }
   }
@@ -1173,6 +1182,7 @@ class NotificationServiceImpl extends NotificationService {
       case 'delivered':
         notificationResult.notificationStatusEnum =
             NotificationStatusEnum.delivered;
+        notificationResult.atClientException = null;
         // If onSuccess callback is registered, invoke callback method.
         if (onSuccess != null) {
           onSuccess(notificationResult);

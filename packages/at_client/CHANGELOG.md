@@ -1,5 +1,66 @@
 ## 4.2.0
 
+- feat: `AtNotifyErrorReplyException`, an `AtClientException`, is what
+  `NotificationResult.atClientException` holds when the atServer answers a
+  `notify:` with an `error:` reply that names a code. `errorCode` is the
+  code, and `isRefusedForGood` is true for AT0009, a notify the atServer
+  does not authorise, which sent again unchanged is refused again unless the
+  enrollment's grants change. The message is unchanged, and for AT0015 it is
+  also the `AtKeyNotFoundException` it was.
+- fix: `AtRpc` no longer sends again a request, or an answer from a half
+  built with `serveAskersBeneath`, that the atServer refuses for good, or
+  whose sealed value is longer than `maxDataSize`. `sendRequest` throws the
+  refusal after one try; 4.1.0 tried it up to `maxSendAttempts` times first.
+- fix: `AtClientBindings.notify` no longer sends again a notify the atServer
+  refuses for good, or one `notify` refuses because its posture refuses the
+  legacy send, its crypto provider is not registered, the namespace it seals
+  to has no key, its enrollment may not file the content key, or its sealed
+  value is longer than `maxDataSize`; 4.1.0 tried it `maxTries` times.
+- fix: `AtClientBindings.notify`, given a notify the atServer answers with
+  AT0003 or AT0401 while the caller waits for the final status, tries it
+  `maxTries` times and returns the last result, as it did when the status
+  call succeeded; when the status call failed, 4.1.0 threw that failure
+  after one try.
+- fix: `notify` no longer asks for the final status of a notify the
+  atServer answered with AT0009, AT0003 or AT0401, or one the client
+  refused before sending it: its validation refused it, such as one whose
+  `sharedBy` names another Atsign, it failed with an `AtKeyException`, its
+  posture refused the legacy send, its crypto provider is not registered,
+  no scheme can seal it, the namespace it seals to has no key, its
+  enrollment may not file the content key, or its sealed value is longer
+  than `maxDataSize`. Such a notify, waited for, now returns its refusal
+  where a failing status call could throw. For all of these `onSuccess` is
+  not called, and `onError` is called once, where the poll could call
+  `onSuccess`, or `onError` a second time.
+- fix: an `AtRpc` asking half built with `answererNameSpace` forgets a
+  request `notify` refuses on its first attempt, unless an earlier send of
+  it still waits, so refused requests no longer pile up among the 1000 it
+  remembers and push waiting requests out. While it holds 1000, the first
+  refused request still pushes out the oldest.
+- fix: a notify the final-status poll finds delivered no longer carries
+  the exception of the send that failed, whatever it was, so
+  `AtClientBindings.notify`, when the caller waits for the final status,
+  no longer sends it again.
+- fix: `AtClientBindings.notify` and `AtRpc` try once, and `notify` asks no
+  final status of, a notify no scheme can seal: the crypto provider its
+  caller named cannot handle the key, or the recipient advertises, or the
+  sender's own copy of the content key names, no key under an algorithm
+  this client seals to, or the recipient's key opens only constructions
+  this client's provider does not produce. Both also try once a notify whose validation
+  refuses what its key names, a recipient that is not a well-formed Atsign
+  among them, and one that fails with an `AtKeyException`. Each result's
+  message is unchanged, and the scheme refusal is still an
+  `AtEncryptionException`. The result's type for a key name the key
+  validator does not take, a `sharedBy` that is not a well-formed Atsign or
+  not this client's, a recipient that is not a well-formed Atsign or is too
+  long, and a sealed value longer than `maxDataSize` is now an unexported
+  `AtClientException` subtype; a key name that fails with an
+  `AtKeyException` keeps that type. 4.1.0 tried each up to `maxTries` or
+  `maxSendAttempts` times; each now logs one warning that it was refused and
+  not sent again.
+- note: `notify` now sends through `RemoteSecondary.executeNotify`, marked
+  `@internal`, so a mock or subclass of `RemoteSecondary` that stubs only
+  `executeVerb` no longer sees a notify's `notify:` command.
 - feat: `grantCovering(grants, key)` is exported: it answers which of an
   enrollment's grants covers a key, spelt in any case, and the access it
   gives.
@@ -22,6 +83,7 @@
   `AtEnrollmentException`. It read a record missing from the atServer's
   enrollment list as no limit. It now reads its grants as `ownGrants()`
   does.
+- build: requires at_lookup 4.2.0.
 
 ## 4.1.0
 

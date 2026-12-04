@@ -274,8 +274,13 @@ class AtLookupImpl implements AtLookUp, AtCommandExecutor, AtLookupMuxable {
     return verbResult;
   }
 
+  /// Throws the atServer's `error:` [verbResult] to the command this lookup
+  /// sent, marked as an error reply when it names a code.
   void _errorResponseHandler(String verbResult) {
-    throw errorResponseException(verbResult);
+    final e = errorResponseException(verbResult);
+    throw errorResponseCode(verbResult) == null
+        ? e
+        : AtLookUpException.errorReply(e.errorCode, e.errorMessage);
   }
 
   Future<String> _update(UpdateVerbBuilder builder) async {

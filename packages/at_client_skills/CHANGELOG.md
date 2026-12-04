@@ -1,6 +1,6 @@
 # Changelog — at_client_skills
 
-## 1.4.0 — 2026-09-13
+## 1.4.0
 
 - `Atsign.enroll` now throws `AtKeysUnusableException`, as `open` does, for
   keys it cannot read or that record another Atsign, and refuses a keyfile it
@@ -14,6 +14,17 @@
 - A request any `AtRpc` asker cannot send makes `sendRequest()` throw and
   `call()` complete with the error, unless its answer has already arrived,
   so catch it where you await (`references/13`).
+- An `AtRpc` request, or an answer from a `serveAskersBeneath` half, that the
+  atServer refuses for good, that no scheme both sides support can seal,
+  whose key name or recipient validation refuses, that fails with an
+  `AtKeyException`, or whose sealed value is longer than `maxDataSize`, is
+  not sent again, and the atServer's refusal is an
+  `AtNotifyErrorReplyException` carrying `errorCode` and `isRefusedForGood`
+  (`references/13`).
+- `notify`'s result: the atServer's typed error reply, no final-status poll
+  for a notify the client refuses before sending it or the atServer answers
+  with AT0009, AT0003 or AT0401, and no exception once the poll finds it
+  delivered (`references/15`).
 - An approval whose keys cannot be collected throws whatever collecting them
   threw, mostly not an `AtEnrollmentException`, so a final `catch` waits
   again rather than cancelling (`references/15`).

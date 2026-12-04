@@ -8,6 +8,7 @@ import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/manager/monitor.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
+import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:at_client/src/transformer/response_transformer/notification_response_transformer.dart';
 import 'package:at_commons/at_builders.dart';
@@ -1106,12 +1107,12 @@ void main() {
       expect(
           () => notificationServiceImpl.notificationValueValidation(
               notificationParams, notifyVerbBuilder),
-          throwsA(predicate((dynamic e) => e is BufferOverFlowException)));
+          throwsA(predicate((dynamic e) => e is NotifyValueTooLargeException)));
     });
 
     test(
         'A notification value of exactly maxDataSize is sent, and one longer '
-        'is refused with BufferOverFlowException', () async {
+        'is refused with NotifyValueTooLargeException', () async {
       var notificationServiceImpl = await NotificationServiceImpl.create(
               mockAtClientImpl,
               monitor: fakeMonitor,
@@ -1134,7 +1135,7 @@ void main() {
           () => notificationServiceImpl.notificationValueValidation(
               NotificationParams.forUpdate(atKey, value: '0123456789a'),
               builderCarrying('0123456789a')),
-          throwsA(isA<BufferOverFlowException>()));
+          throwsA(isA<NotifyValueTooLargeException>()));
     });
 
     test(

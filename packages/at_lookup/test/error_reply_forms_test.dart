@@ -296,6 +296,193 @@ void main() {
         throwsA(isA<AtLookUpException>()
             .having((e) => e.cause, 'cause', same(lost))));
   });
+
+  group('isErrorReply', () {
+    const m1 = "The atServer's error reply to a command is marked as an error "
+        'reply';
+    const m2 = 'No reply, or a reply that names no code, is not marked as an '
+        'error reply';
+    const m3 = "A refusal met before the command's reply is not marked as the "
+        'reply';
+    final llookup = LLookupVerbBuilder()
+      ..atKey = (AtKey()
+        ..key = 'phone'
+        ..sharedBy = '@alice');
+    final runs = <String, Future<Object?> Function(AtLookupMuxable)>{
+      'executeVerb': (lookUp) => lookUp.executeVerb(llookup),
+      'executeCommand': (lookUp) =>
+          lookUp.executeCommand('llookup:phone@alice\n', auth: true),
+    };
+
+    /// A lookup at [root], as `@alice`, that authenticates with
+    /// [authenticator].
+    AtLookupMuxable lookUpAt(
+            {String root = '127.0.0.1', AtAuthenticator? authenticator}) =>
+        AtLookUp.withTransport(
+          atSign: '@alice',
+          rootDomain: AtRootDomain(root, 64),
+          authenticator: authenticator ?? (_) async => true,
+          secondaryAddressFinder: addressFinder,
+          transport: AtLookupTransport(transportFactory: transports),
+        );
+
+    /// What [run] throws on [lookUp] once the atServer has answered the
+    /// first line written with [reply], closed the connection when [reply]
+    /// is null, or, when [silent], sent nothing.
+    Future<Object> thrownBy(
+        Future<Object?> Function(AtLookupMuxable) run, String? reply,
+        {AtLookupMuxable? lookUp, bool silent = false}) async {
+      final atLookup = lookUp ?? lookUpAt();
+      final opened = transports.created.length;
+      final outcome =
+          run(atLookup).then<Object?>((_) => null, onError: (Object e) => e);
+      for (var i = 0;
+          i < 100 &&
+              (transports.created.length == opened ||
+                  transports.last.written.isEmpty);
+          i++) {
+        await Future.delayed(const Duration(milliseconds: 10));
+      }
+      expect(transports.last.written, isNotEmpty,
+          reason: 'the control: a line reached the atServer');
+      if (silent) {
+      } else if (reply == null) {
+        await transports.last.serverCloses();
+      } else {
+        await transports.last.serverSends('$reply\n@alice@');
+      }
+      final thrown = await outcome.timeout(const Duration(seconds: 10));
+      await atLookup.close();
+      return thrown ?? fail('the command answered $reply succeeded');
+    }
+
+    final marked = isA<AtLookUpException>()
+        .having((e) => e.isErrorReply, 'isErrorReply', isTrue);
+
+    /// What each way of running a command throws when the atServer does not
+    /// answer in time.
+    final timedOut = <String, Matcher>{
+      'executeVerb': isA<AtLookUpException>()
+          .having((e) => e.errorCode, 'errorCode', 'AT0023')
+          .having((e) => e.cause, 'cause', isA<AtTimeoutException>()),
+      'executeCommand': isA<AtTimeoutException>(),
+    };
+
+    test(m1, () async {
+      for (final reply in [
+        'error:AT0009-not authorised',
+        'error:AT0009:not authorised',
+        'error:${jsonEncode({
+              'errorCode': 'AT0009',
+              'errorDescription': 'not authorised'
+            })}',
+      ]) {
+        for (final MapEntry(key: how, value: run) in runs.entries) {
+          expect(
+              await thrownBy(run, reply),
+              isA<AtLookUpException>()
+                  .having((e) => e.errorCode, 'errorCode', 'AT0009')
+                  .having(
+                      (e) => e.errorMessage, 'errorMessage', 'not authorised')
+                  .having((e) => e.cause, 'cause', isNull)
+                  .having((e) => e.isErrorReply, 'isErrorReply', isTrue),
+              reason: 'the reply to the command, $reply, is marked, '
+                  'through $how');
+        }
+      }
+    });
+
+    group(m2, () {
+      test('an empty result, through executeVerb', () async {
+        final lookUp = lookUpAt();
+        addTearDown(lookUp.close);
+
+        final thrown = await lookUp
+            .executeVerb(MonitorVerbBuilder())
+            .then<Object?>((_) => null, onError: (Object e) => e);
+
+        expect(
+            thrown,
+            isA<AtLookUpException>()
+                .having((e) => e.errorCode, 'errorCode', 'AT0014')
+                .having(
+                    (e) => e.errorMessage, 'errorMessage', 'Request timed out'),
+            reason: 'the control: a verb executeVerb sends nothing for has '
+                'an empty result');
+        expect(thrown, isNot(marked),
+            reason: 'an empty result is not a reply naming a code');
+      });
+
+      for (final MapEntry(key: how, value: run) in runs.entries) {
+        test('an error: reply that names no code, through $how', () async {
+          expect(
+              await thrownBy(run, 'error:no route to the atServer'),
+              isA<AtLookUpException>()
+                  .having((e) => e.errorCode, 'errorCode', 'AT0014')
+                  .having((e) => e.isErrorReply, 'isErrorReply', isFalse),
+              reason: 'a reply naming no code is not marked');
+        });
+
+        test('a line that is not a reply, through $how', () async {
+          expect(
+              await thrownBy(run, 'not a reply'),
+              isA<AtLookUpException>()
+                  .having((e) => e.errorCode, 'errorCode', 'AT0014')
+                  .having((e) => e.errorMessage, 'errorMessage',
+                      endsWith('Unexpected response found'))
+                  .having((e) => e.isErrorReply, 'isErrorReply', isFalse),
+              reason: 'a stray line is not marked');
+        });
+
+        test('no reply in time, through $how', () async {
+          final previous = AtNetworkTimeouts.defaultTimeout;
+          AtNetworkTimeouts.defaultTimeout = const Duration(milliseconds: 200);
+          addTearDown(() => AtNetworkTimeouts.defaultTimeout = previous);
+
+          final thrown = await thrownBy(run, null, silent: true);
+
+          expect(thrown, timedOut[how]!,
+              reason: 'the control: the wait timed out');
+          expect(thrown, isNot(marked), reason: 'a timeout is not a reply');
+        });
+      }
+    });
+
+    group(m3, () {
+      for (final MapEntry(key: how, value: run) in runs.entries) {
+        test("a proxy's refusal of the from: preamble, through $how", () async {
+          final thrown = await thrownBy(run, 'error:AT0009-not authorised',
+              lookUp: lookUpAt(root: 'proxy:proxy.example.com'));
+
+          expect(transports.last.written, ['from:@alice\n'],
+              reason: 'the control: the refusal answered the preamble');
+          expect(thrown, isNot(marked),
+              reason: "a proxy's refusal of the preamble is not the reply "
+                  'to the command');
+        });
+
+        test('a refused authenticator, through $how', () async {
+          final lookUp = lookUpAt(
+              authenticator: (_) async =>
+                  throw UnAuthenticatedException('error:AT0009-refused'));
+          addTearDown(lookUp.close);
+
+          final thrown = await run(lookUp)
+              .then<Object?>((_) => null, onError: (Object e) => e);
+
+          expect(thrown, isNotNull, reason: 'the control: it was refused');
+          expect(thrown, isNot(marked),
+              reason: "an authenticator's refusal is not the reply to the "
+                  'command');
+        });
+
+        test('a connection lost before the reply, through $how', () async {
+          expect(await thrownBy(run, null), isNot(marked),
+              reason: 'a lost connection is not a reply');
+        });
+      }
+    });
+  });
 }
 
 class _RefusalWithCode extends UnAuthenticatedException {

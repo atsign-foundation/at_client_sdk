@@ -1,6 +1,7 @@
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/response/at_notification.dart';
 import 'package:at_client/src/service/notification_service.dart';
+import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_utils/at_logger.dart';
 
@@ -16,7 +17,19 @@ mixin AtClientBindings {
     required bool waitForFinalDeliveryStatus,
     required Duration ttln,
 
-    /// maxTries must be a non-zero positive integer
+    /// The most times the notification is sent while each try fails, a non-zero
+    /// positive integer. A notify the atServer refuses for good, as
+    /// [AtNotifyErrorReplyException.isRefusedForGood] says, is sent once, and
+    /// one notify itself refuses is tried once: its validation refuses what its
+    /// key names, such as a recipient that is not a well-formed Atsign, it
+    /// fails with an [AtKeyException], the posture refuses the legacy send,
+    /// the crypto provider is not registered, the crypto provider the caller
+    /// named cannot handle the key, the recipient advertises, or the sender's
+    /// own copy of the content key names, no key under an algorithm this
+    /// client seals to, the namespace it seals to has no key, the enrollment
+    /// may not file the
+    /// content key, or the sealed value is longer than
+    /// `AtClientPreference.maxDataSize`.
     int maxTries = 3,
 
     /// The provider to seal [value] under, as `NotificationParams.forUpdate`
@@ -54,9 +67,16 @@ mixin AtClientBindings {
         },
       );
     } while (result.atClientException != null &&
+        !isNotifyRefusal(result.atClientException) &&
         attempts < maxTries &&
         !atClient.isStopped);
-    if (result.atClientException != null && atClient.isStopped) {
+    final failure = result.atClientException;
+    if (isNotifyRefusal(failure)) {
+      final refuser =
+          failure is AtNotifyErrorReplyException ? 'the atServer' : 'notify';
+      logger.warning('Stopped sending ${atKey.toString()} notification: '
+          '$refuser refused it, so it was not sent again');
+    } else if (result.atClientException != null && atClient.isStopped) {
       logger.warning('Stopped sending ${atKey.toString()} notification: the '
           'client stopped');
     } else if (result.atClientException != null) {
