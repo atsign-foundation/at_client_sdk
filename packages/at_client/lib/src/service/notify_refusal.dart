@@ -14,8 +14,9 @@ class NotifyValueTooLargeException extends AtClientException {
 }
 
 /// A notify whose key names something its validation refuses: a name the
-/// key validator does not take, or a sharedBy that is not this client's
-/// Atsign. Its message, intent and scenario are the refusal's.
+/// key validator does not take, a sharedBy that is not this client's Atsign,
+/// or a recipient that is not a well-formed Atsign. Its message, intent and
+/// scenario are the refusal's.
 class NotifyRequestRefusedException extends AtClientException {
   NotifyRequestRefusedException(AtException refusal)
       : super.message(refusal.message,

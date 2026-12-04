@@ -1126,7 +1126,9 @@ class NotificationServiceImpl extends NotificationService {
       notificationResult.notificationStatusEnum =
           NotificationStatusEnum.undelivered;
       notificationResult.atClientException = !validated &&
-              (e is InvalidAtKeyException || e is UnAuthorizedException)
+              (e is InvalidAtKeyException ||
+                  e is UnAuthorizedException ||
+                  e is InvalidAtSignException)
           ? NotifyRequestRefusedException(e)
           : AtExceptionManager.createException(e);
       // Invoke onErrorCallback
