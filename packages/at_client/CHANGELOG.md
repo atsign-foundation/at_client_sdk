@@ -61,11 +61,15 @@
 - note: `notify` now sends through `RemoteSecondary.executeNotify`, marked
   `@internal`, so a mock or subclass of `RemoteSecondary` that stubs only
   `executeVerb` no longer sees a notify's `notify:` command.
-- feat: `AtRpcClient.call` takes `timeout`: once the request has been sent,
-  the call waits that long for the answer, then throws `AtTimeoutException`
-  and drops the request, which a caller's own `.timeout` on the returned
-  future does not do. A call given `timeout` whose notification listener is
-  not up in time throws `AtTimeoutException` too.
+- feat: `AtRpcClient.call` takes `answerTimeout`: once the request has been
+  sent, the call waits that long for the answer, then throws
+  `AtTimeoutException` and drops the request, which a caller's own
+  `.timeout` on the returned future does not do. Zero or less throws as soon
+  as the request is sent. A call given `answerTimeout` whose notification
+  listener is not up in time throws `AtTimeoutException` too.
+- fix: an `AtRpc` asking half built with `answererNameSpace` forgets a
+  request whose every send failed, so such requests no longer pile up among
+  the 1000 it remembers.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0

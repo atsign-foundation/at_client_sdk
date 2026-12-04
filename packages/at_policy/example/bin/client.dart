@@ -37,11 +37,12 @@ void main(List<String> args) async {
       try {
         var response = await rpc.call(
             {'reqType': RequestType.values[reqType - 1].name},
-            timeout: Duration(seconds: 15));
+            answerTimeout: Duration(seconds: 15));
 
         stdout.writeln(chalk.green(response));
       } on AtTimeoutException {
-        stderr.writeln(chalk.brightRed('timed out waiting for response'));
+        stderr.writeln(chalk.brightRed(
+            'no response in time, or the notification listener was not up'));
       } catch (e) {
         stderr.writeln(chalk.brightRed(e));
       }

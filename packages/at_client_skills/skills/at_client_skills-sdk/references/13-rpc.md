@@ -44,16 +44,17 @@ final Map<String, dynamic> answer =
   completes the future with an error — wrap in try-catch.
 - `ack` responses are informational ("received, working on it"); `call()` keeps
   waiting for the final result.
-- **`timeout:` bounds the wait for the answer.**
-  `call(payload, timeout: Duration(seconds: 30))` waits that long once the
-  request has been sent, then throws `AtTimeoutException` and drops the
-  request, so a late answer is not taken. The wait for the notification
-  listener (`listenerReadyTimeout`, 30 s) and the send attempts come first;
-  a listener that never comes up throws `AtTimeoutException` too. Without
-  `timeout:`, a listener that never comes up throws dart:async
-  `TimeoutException`, and otherwise `call()` waits until the answer arrives
-  or the client stops. A
-  `.timeout(...)` on the returned future ends only your wait: the client
+- **`answerTimeout:` bounds the wait for the answer.**
+  `call(payload, answerTimeout: Duration(seconds: 30))` waits that long once
+  the request has been sent, then throws `AtTimeoutException` and drops the
+  request, so a late answer is not taken; zero or less throws as soon as it
+  is sent. The wait for the notification listener (`listenerReadyTimeout`,
+  30 s) and the send attempts come first; a listener that never comes up
+  throws `AtTimeoutException` too. Without `answerTimeout:`, a listener that
+  never comes up throws dart:async `TimeoutException`, and once the request
+  has been sent `call()` waits until the answer arrives or the client stops.
+  A request whose every send fails is dropped as well. A `.timeout(...)` on
+  the returned future ends only your wait: the client
   still holds the request, and an asking half built with
   `answererNameSpace` still counts it among the 1000 it remembers.
 

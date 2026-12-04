@@ -66,7 +66,7 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
   attempt is forgotten at once, unless an earlier send of it still waits, so
   refused requests do not pile up among the 1000 an asking half remembers.
   While it holds 1000, the first refused request still pushes out the oldest.
-  A call that times out forgets its request too.
+  A call that times out, or whose every send fails, forgets its request too.
   Forgery: arrivedUnder is set by the answering half from the request's key
   name and never read from the request's payload. A request is taken only
   from exactly one label beneath the role namespace, so a name such as

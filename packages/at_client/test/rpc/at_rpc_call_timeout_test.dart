@@ -196,7 +196,8 @@ void main() {
     for (final answerer in [null, _role]) {
       final client = asker(answererNameSpace: answerer);
 
-      final ended = await outcomeOf(client.call({'q': 1}, timeout: _timeout));
+      final ended =
+          await outcomeOf(client.call({'q': 1}, answerTimeout: _timeout));
 
       final id = idSent();
       expect(
@@ -250,7 +251,7 @@ void main() {
   test(s3, () async {
     final client = asker(answererNameSpace: _role);
 
-    final call = client.call({'q': 3}, timeout: _timeout);
+    final call = client.call({'q': 3}, answerTimeout: _timeout);
     await Future<void>.delayed(Duration.zero);
     final id = idSent();
     await Future<void>.delayed(Duration(milliseconds: 100));
@@ -275,7 +276,8 @@ void main() {
   test(s4, () async {
     for (final answerer in [null, _role]) {
       final client = asker(answererNameSpace: answerer);
-      final ended = await outcomeOf(client.call({'q': 4}, timeout: _timeout));
+      final ended =
+          await outcomeOf(client.call({'q': 4}, answerTimeout: _timeout));
       expect(
         ended.thrown,
         isA<AtTimeoutException>(),
@@ -297,7 +299,9 @@ void main() {
     var sentWhenEnded = 0;
 
     final ended = await outcomeOf(
-      client.call({'q': 5}, timeout: Duration(milliseconds: 100)).whenComplete(
+      client.call({'q': 5},
+          answerTimeout:
+              Duration(milliseconds: 100)).whenComplete(
           () => sentWhenEnded = sent.length),
     );
 
@@ -339,7 +343,7 @@ void main() {
     client.rpc.maxSendAttempts = 2;
 
     final ended = await outcomeOf(
-      client.call({'q': 6}, timeout: Duration(milliseconds: 100)),
+      client.call({'q': 6}, answerTimeout: Duration(milliseconds: 100)),
     );
 
     expect(failures, hasLength(2));
@@ -362,7 +366,7 @@ void main() {
       client.rpc.listenerReadyTimeout = listenerReadyTimeout;
       final began = clock.elapsed;
 
-      final call = client.call({'q': 7}, timeout: timeout);
+      final call = client.call({'q': 7}, answerTimeout: timeout);
       final id = client.completerMap.keys.single;
       final ended = await outcomeOf(call);
 
@@ -415,7 +419,7 @@ void main() {
     client.rpc.listenerReadyTimeout = Duration(milliseconds: 300);
 
     final ended = await outcomeOf(
-        client.call({'q': 7}, timeout: Duration(milliseconds: 100)));
+        client.call({'q': 7}, answerTimeout: Duration(milliseconds: 100)));
 
     expect(reads, 1, reason: 'the listener is waited for once');
     expect(ended.thrown, isA<AtTimeoutException>(),
@@ -433,7 +437,7 @@ void main() {
 
     for (var i = 0; i < 1000; i++) {
       final ended = await outcomeOf(
-        client.call({'q': i}, timeout: Duration(milliseconds: 1)),
+        client.call({'q': i}, answerTimeout: Duration(milliseconds: 1)),
       );
       expect(ended.thrown, isA<AtTimeoutException>(),
           reason: 'each call given a timeout ends with AtTimeoutException');
