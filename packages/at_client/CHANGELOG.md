@@ -51,8 +51,11 @@
   refusal is still an `AtEncryptionException`; the result's type for a
   refused key name or `sharedBy`, and for a sealed value longer than
   `maxDataSize`, or a malformed recipient, is now an unexported
-  `AtClientException` subtype. 4.1.0
-  tried each up to `maxTries` or `maxSendAttempts` times.
+  `AtClientException` subtype. 4.1.0 tried each up to `maxTries` or
+  `maxSendAttempts` times.
+- note: `notify` now sends through `RemoteSecondary.executeNotify`, marked
+  `@internal`, so a mock or subclass of `RemoteSecondary` that stubs only
+  `executeVerb` no longer sees a notify's `notify:` command.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0
