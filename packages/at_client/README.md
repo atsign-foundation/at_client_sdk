@@ -859,6 +859,13 @@ What each posture switches on:
   grant lets it file throws `ContentKeyFilingRefusedException`, which no
   legacy fallback takes. Upgrade readers first: a recipient on 4.1.0-rc.1 or
   earlier cannot open such a value.
+- **What a client's own grants cover.** `await client.ownGrants()` gives
+  the grants of the credential a client authenticates with: `isPrimary` for
+  its Atsign's own keys, which answer `*: rw` and `__manage: rw`, and the
+  namespaces and access its enrollment holds. It throws an `AtException`
+  when it cannot tell. `grantCovering(grants, key)` answers which of those
+  grants covers a key, with its atSign, and the access it gives:
+  `grantCovering((await client.ownGrants()).namespaces, 'x.sshnp@alice')`.
 - **A write right after opening.** A client's start-up publishes its
   namespace keys after `open` returns. A write to the client's own atSign
   that finds no key while start-up is still to publish one for its
