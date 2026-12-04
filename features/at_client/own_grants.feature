@@ -3,7 +3,9 @@ Feature: A client reads its own grants, from its keys store first
   client.ownGrants(), on the exported AtClientEnrollments extension, gives
   the grants of the credential a client authenticates with: whether they are
   its Atsign's primary keys, and the namespaces and access its enrollment
-  holds. It answers, or it throws an AtException; it never guesses.
+  holds. It answers, or it throws an AtException; it never guesses. The one
+  exception it throws that is not an AtException is StoppedException, for a
+  client that has stopped.
 
   An approved enrollment's namespaces never change, so grants the keys store
   records for the client's enrollment are the atServer's. The client reads
@@ -128,3 +130,4 @@ Feature: A client reads its own grants, from its keys store first
     And an atServer whose record for it holds "sshnp: rw"
     When it starts
     Then the keys store records "sshnp: rw" for its enrollment
+    And at_auth's keys store reader reads the written entry, its keys included, and finds "sshnp: rw"

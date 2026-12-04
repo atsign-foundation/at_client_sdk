@@ -14,7 +14,8 @@ Feature: An app asks which of an enrollment's grants covers a key
   approved. It decides an update, lookup or notify on the key as sent, so a
   program that sends an upper-case key without this package can be refused
   where this function says covered.
-  The client's own local access check is unchanged.
+  The client's own local access check uses the same function, so it
+  lower-cases the key too.
 
   Races: none arise; the answer comes from the two arguments alone.
   Replay: none arises; nothing is sent or accepted.
@@ -64,6 +65,11 @@ Feature: An app asks which of an enrollment's grants covers a key
     Given grants {cmp.rotation: r}
     When an app asks which grant covers X.CMP.Rotation@ALICE
     Then the answer is the grant cmp.rotation and the access r
+
+  Scenario: The client's local access check lower-cases the key as well
+    Given an enrolled client granted {cmp.rotation: rw}
+    When its local access check is asked whether it may put X.CMP.Rotation@alice
+    Then it may
 
   Scenario: A grant spelt in another case covers nothing
     Given grants {Pump.SSHNP: rw}
