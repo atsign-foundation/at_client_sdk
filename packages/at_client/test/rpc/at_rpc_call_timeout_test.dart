@@ -405,6 +405,26 @@ void main() {
     }
   });
 
+  test('$s7: a listener up for the call is not waited for again', () async {
+    var reads = 0;
+    when(() => notifications.currentListenerState).thenAnswer((_) =>
+        ++reads == 1
+            ? NotificationListenerState.listening
+            : NotificationListenerState.notConnected);
+    final client = asker(answererNameSpace: _role);
+    client.rpc.listenerReadyTimeout = Duration(milliseconds: 300);
+
+    final ended = await outcomeOf(
+        client.call({'q': 7}, timeout: Duration(milliseconds: 100)));
+
+    expect(reads, 1, reason: 'the listener is waited for once');
+    expect(ended.thrown, isA<AtTimeoutException>(),
+        reason: 'a call given a timeout throws AtTimeoutException, never '
+            'TimeoutException');
+    expect(sent, hasLength(1),
+        reason: 'the control: the request was sent once the listener was up');
+  });
+
   test(s8, () async {
     final client = asker(answererNameSpace: _role);
     final first = client.call({'q': 8});
