@@ -1,3 +1,5 @@
+## 4.2.0
+
 ## 4.1.0
 
 What changes for an app upgrading from 4.0.0. The 4.1.0-rc.1 and 4.1.0-rc.2
