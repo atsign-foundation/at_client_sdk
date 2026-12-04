@@ -163,6 +163,41 @@ void main() {
       expect(between[1].inMilliseconds, inInclusiveRange(2950, 3450),
           reason: 'then after 3 seconds: $between');
     });
+
+    test('the poll keeps to it past its third ask', () async {
+      var asks = 0;
+      when(() => client.notifyStatus(any())).thenAnswer(
+          (_) async => ++asks < 10 ? 'data:queued' : 'data:delivered');
+      final service = await serviceReplying();
+      final timers = <Duration>[];
+
+      final result = await runZoned(
+          () =>
+              service.notify(NotificationParams.forUpdate(phone(), value: 'v')),
+          zoneSpecification: ZoneSpecification(
+              createTimer: (self, parent, zone, duration, callback) {
+        timers.add(duration);
+        return parent.createTimer(zone, duration ~/ 100, callback);
+      }));
+
+      expect(asks, 10, reason: 'the control: the atServer was asked ten times');
+      expect(result.notificationStatusEnum, NotificationStatusEnum.delivered,
+          reason: 'the control: the tenth ask found it delivered');
+      expect(
+          timers,
+          [
+            for (var asked = 0; asked < 10; asked++)
+              NotificationServiceImpl.statusPause(asked)
+          ],
+          reason: 'each pause before an ask, the fourth and later included, '
+              'is the one statusPause gives');
+      expect(
+          timers.sublist(3, 7),
+          [
+            for (final seconds in [5, 8, 13, 20]) Duration(seconds: seconds)
+          ],
+          reason: 'the control: the later pauses are not the third');
+    });
   });
 
   test('$s1: the limit is 5 minutes unless changed, and the message says so',
@@ -456,6 +491,52 @@ void main() {
       }
     }
   });
+
+  for (final wait in [true, false]) {
+    test(
+        'an onSuccess that throws is called once, and onError not at all, '
+        'waitForFinalDeliveryStatus $wait', () async {
+      statusAnswers(Stopwatch()..start(), () async => 'data:delivered');
+      final service = await serviceReplying();
+      final bug = StateError('handler bug');
+      final uncaught = <Object>[];
+      var successes = 0, errors = 0;
+      Object? thrown;
+      NotificationResult? result;
+
+      await runZonedGuarded(() async {
+        try {
+          result = await service.notify(
+              NotificationParams.forUpdate(phone(), value: 'v'),
+              waitForFinalDeliveryStatus: wait,
+              onError: (_) => errors++,
+              onSuccess: (_) {
+                successes++;
+                throw bug;
+              });
+        } catch (e) {
+          thrown = e;
+        }
+        await Future.delayed(const Duration(milliseconds: 1500));
+      }, (e, _) => uncaught.add(e));
+
+      expect(successes, 1, reason: 'onSuccess has been called once');
+      expect(errors, 0,
+          reason: "onSuccess's error is not taken for a failure to learn the "
+              'final status');
+      expect(uncaught, isEmpty,
+          reason: "onSuccess's error does not escape into the zone");
+      expect(thrown, wait ? same(bug) : isNull,
+          reason: wait
+              ? 'an awaited notify throws what onSuccess threw, as in 4.1.0'
+              : 'a notify nobody awaits throws nothing');
+      if (!wait) {
+        expect(
+            result?.notificationStatusEnum, NotificationStatusEnum.delivered);
+        expect(result?.atClientException, isNull);
+      }
+    });
+  }
 
   group(s9, () {
     /// The two failures reported before the poll: a lost reply, and a code
