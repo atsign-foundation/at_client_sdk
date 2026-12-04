@@ -131,17 +131,23 @@ class AtRpcClient implements AtRpcCallbacks {
           listenerUp: answerTimeout != null);
     } catch (_) {
       if (completer.isCompleted) return completer.future;
-      completerMap.remove(request.reqId);
+      _abandon(request.reqId);
       rethrow;
     }
     if (answerTimeout == null) return completer.future;
     return completer.future.timeout(answerTimeout, onTimeout: () {
-      completerMap.remove(request.reqId);
-      rpc._forgetRequest(request.reqId, serverAtsign);
+      _abandon(request.reqId);
       throw AtTimeoutException(
           'No answer to request ${request.reqId} from $serverAtsign in '
           '$answerTimeout');
     });
+  }
+
+  /// Stops waiting for request [requestId]: no call completes with its answer,
+  /// and an asking half forgets it.
+  void _abandon(int requestId) {
+    completerMap.remove(requestId);
+    rpc._forgetRequest(requestId, serverAtsign);
   }
 
   Future<void> _listenerUp() async {
