@@ -66,7 +66,6 @@ class _Client {
       : manager = CkManager(cache: cache, keyRing: ring, resolver: resolver);
 }
 
-/// The callbacks of an RPC that answers every request with an ack.
 /// A ring whose advertisement for `@bob` names [suites] no x-wing sealer
 /// produces.
 class _UnopenableRing extends _Ring {
@@ -97,6 +96,7 @@ class _MlKemSealer extends _Client {
   NskeyProvider get nskey => _mlKem;
 }
 
+/// The callbacks of an RPC that answers every request with an ack.
 class _RpcCallbacks implements AtRpcCallbacks {
   @override
   Future<AtRpcResp> handleRequest(AtRpcReq request, String fromAtSign) async =>
@@ -1037,8 +1037,8 @@ void main() {
   ///
   /// Catalogue: features/at_client/notify_error_reply.feature
   group(
-      'A notify no scheme can seal asks for no final status, through the '
-      'content-key put', () {
+      'A notify no scheme can seal is refused as a notify refusal, through '
+      'the content-key put', () {
     Future<NotifyVerbBuilder> notify(_Client c) {
       configure(c);
       wire(c);

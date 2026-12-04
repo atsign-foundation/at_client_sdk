@@ -148,7 +148,8 @@ void main() {
       'a JSON object naming a code only in its description':
           '{"errorDescription":"AT0015 key not found"}',
       'a JSON object with a number for errorCode and a code in its '
-          'description': '{"errorCode":15,"errorDescription":"AT0015"}',
+              'description':
+          '{"errorCode":15,"errorDescription":"AT0015"}',
       'a code that does not lead the body': 'Exception: AT0015-key not found',
       'malformed JSON': '{"errorCode":"AT0015",',
       'JSON followed by other text':
