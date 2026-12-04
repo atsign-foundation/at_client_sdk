@@ -189,7 +189,7 @@ void main() {
 
     await expectLater(
         rpc.sendRequest(toAtSign: '@bob', request: AtRpcReq.create({'q': 4})),
-        throwsA(isA<AtTimeoutException>()));
+        throwsA(isA<TimeoutException>()));
     expect(notified, isEmpty,
         reason: 'giving up must not fall through into sending anyway');
   });

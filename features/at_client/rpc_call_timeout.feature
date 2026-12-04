@@ -8,7 +8,9 @@ Feature: AtRpcClient.call stops waiting for an answer when its caller says how l
   it. A call given no timeout waits as before. The timeout does not cover
   what comes before the send: a call still waits for the notification
   listener to come up, at most listenerReadyTimeout, 30 seconds unless
-  changed, and throws AtTimeoutException if it does not; and a failure to
+  changed, and if it does not, throws AtTimeoutException when the caller
+  passed timeout and dart:async TimeoutException, as before, when it passed
+  none; and a failure to
   send is thrown as the send's own failure, with or without a timeout. A
   caller's own .timeout on the returned future ends only the caller's wait:
   the client still holds the request, and an asking half built with
@@ -63,10 +65,15 @@ Feature: AtRpcClient.call stops waiting for an answer when its caller says how l
     When it calls with a timeout shorter than the attempts take
     Then the call throws the failure the last attempt reported
 
-  Scenario: A call whose listener never comes up throws AtTimeoutException at listenerReadyTimeout
+  Scenario Outline: A call whose listener never comes up throws once listenerReadyTimeout has passed
     Given an asking AtRpcClient whose notification listener never comes up
-    When it calls, with a timeout shorter than listenerReadyTimeout or with none
-    Then the call throws AtTimeoutException once listenerReadyTimeout has passed and not before, nothing has been sent, and the client holds nothing for the request
+    When it calls <with>
+    Then the call throws <thrown> once listenerReadyTimeout has passed and not before, nothing has been sent, and the client holds nothing for the request
+
+    Examples:
+      | with                                             | thrown                      |
+      | with a timeout shorter than listenerReadyTimeout | AtTimeoutException          |
+      | with none                                        | TimeoutException, as before |
 
   @dos
   Scenario: Timed-out calls do not pile up among the 1000 an asking half remembers

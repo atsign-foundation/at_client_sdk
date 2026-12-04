@@ -39,8 +39,8 @@ void main() {
   const s5 = 'The timeout starts once the request has been sent';
   const s6 =
       "A request that cannot be sent throws the send's failure, not a timeout";
-  const s7 = 'A call whose listener never comes up throws AtTimeoutException '
-      'at listenerReadyTimeout';
+  const s7 = 'A call whose listener never comes up throws once '
+      'listenerReadyTimeout has passed';
   const s8 = 'Timed-out calls do not pile up among the 1000 an asking half '
       'remembers';
 
@@ -366,17 +366,26 @@ void main() {
       final id = client.completerMap.keys.single;
       final ended = await outcomeOf(call);
 
-      expect(
-        ended.thrown,
-        isA<AtTimeoutException>(),
-        reason: 'a listener that never comes up ends the call with '
-            'AtTimeoutException (timeout $timeout)',
-      );
-      expect(
-        (ended.thrown as AtTimeoutException).message,
-        allOf(contains(_plant), contains('$listenerReadyTimeout')),
-        reason: 'it names the Atsign and the wait',
-      );
+      if (timeout == null) {
+        expect(
+          ended.thrown,
+          isA<TimeoutException>(),
+          reason: 'a call given no timeout throws TimeoutException, as '
+              'before, when the listener never comes up',
+        );
+      } else {
+        expect(
+          ended.thrown,
+          isA<AtTimeoutException>(),
+          reason: 'a call given a timeout throws AtTimeoutException when the '
+              'listener never comes up',
+        );
+        expect(
+          (ended.thrown as AtTimeoutException).message,
+          allOf(contains(_plant), contains('$listenerReadyTimeout')),
+          reason: 'it names the Atsign and the wait',
+        );
+      }
       expect(
         ended.at - began,
         greaterThan(listenerReadyTimeout - _early),
