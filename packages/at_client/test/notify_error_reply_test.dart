@@ -5,6 +5,7 @@ import 'package:at_client/at_client_mixins.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
+import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_lookup/at_lookup.dart';
 import 'package:mocktail/mocktail.dart';
@@ -587,6 +588,26 @@ void main() {
         expect(errors, hasLength(1), reason: 'onError is called once');
       });
     }
+
+    test(
+        "the refusal keeps the plain exception's message, intent, scenario "
+        'and trace', () {
+      final refusal = UnAuthorizedException('@carol is not authorized')
+        ..intent = Intent.notifyData
+        ..exceptionScenario = ExceptionScenario.invalidValueProvided
+        ..stack(AtChainedException(Intent.validateAtSign,
+            ExceptionScenario.invalidValueProvided, 'validating @carol'));
+      final plain = AtExceptionManager.createException(refusal);
+
+      final typed = NotifyRequestRefusedException(refusal);
+
+      expect(typed.message, plain.message);
+      expect(typed.intent, plain.intent);
+      expect(typed.exceptionScenario, plain.exceptionScenario);
+      expect(typed.getTraceMessage(), plain.getTraceMessage());
+      expect(typed.getTraceMessage(), contains('validating @carol'),
+          reason: 'the control: the trace carries the chained step');
+    });
   });
 
   group(o1, () {

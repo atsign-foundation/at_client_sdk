@@ -148,8 +148,7 @@ void main() {
       'a JSON object naming a code only in its description':
           '{"errorDescription":"AT0015 key not found"}',
       'a JSON object with a number for errorCode and a code in its '
-              'description':
-          '{"errorCode":15,"errorDescription":"AT0015"}',
+          'description': '{"errorCode":15,"errorDescription":"AT0015"}',
       'a code that does not lead the body': 'Exception: AT0015-key not found',
       'malformed JSON': '{"errorCode":"AT0015",',
       'JSON followed by other text':
@@ -317,8 +316,7 @@ void main() {
     /// A lookup at [root], as `@alice`, that authenticates with
     /// [authenticator].
     AtLookupMuxable lookUpAt(
-            {String root = '127.0.0.1',
-            AtAuthenticator? authenticator}) =>
+            {String root = '127.0.0.1', AtAuthenticator? authenticator}) =>
         AtLookUp.withTransport(
           atSign: '@alice',
           rootDomain: AtRootDomain(root, 64),
@@ -383,8 +381,8 @@ void main() {
               await thrownBy(run, reply),
               isA<AtLookUpException>()
                   .having((e) => e.errorCode, 'errorCode', 'AT0009')
-                  .having((e) => e.errorMessage, 'errorMessage',
-                      'not authorised')
+                  .having(
+                      (e) => e.errorMessage, 'errorMessage', 'not authorised')
                   .having((e) => e.cause, 'cause', isNull)
                   .having((e) => e.isErrorReply, 'isErrorReply', isTrue),
               reason: 'the reply to the command, $reply, is marked, '
@@ -406,8 +404,8 @@ void main() {
             thrown,
             isA<AtLookUpException>()
                 .having((e) => e.errorCode, 'errorCode', 'AT0014')
-                .having((e) => e.errorMessage, 'errorMessage',
-                    'Request timed out'),
+                .having(
+                    (e) => e.errorMessage, 'errorMessage', 'Request timed out'),
             reason: 'the control: a verb executeVerb sends nothing for has '
                 'an empty result');
         expect(thrown, isNot(marked),
@@ -424,6 +422,17 @@ void main() {
               reason: 'a reply naming no code is not marked');
         });
 
+        test('a line that is not a reply, through $how', () async {
+          expect(
+              await thrownBy(run, 'not a reply'),
+              isA<AtLookUpException>()
+                  .having((e) => e.errorCode, 'errorCode', 'AT0014')
+                  .having((e) => e.errorMessage, 'errorMessage',
+                      endsWith('Unexpected response found'))
+                  .having((e) => e.isErrorReply, 'isErrorReply', isFalse),
+              reason: 'a stray line is not marked');
+        });
+
         test('no reply in time, through $how', () async {
           final previous = AtNetworkTimeouts.defaultTimeout;
           AtNetworkTimeouts.defaultTimeout = const Duration(milliseconds: 200);
@@ -433,16 +442,14 @@ void main() {
 
           expect(thrown, timedOut[how]!,
               reason: 'the control: the wait timed out');
-          expect(thrown, isNot(marked),
-              reason: 'a timeout is not a reply');
+          expect(thrown, isNot(marked), reason: 'a timeout is not a reply');
         });
       }
     });
 
     group(m3, () {
       for (final MapEntry(key: how, value: run) in runs.entries) {
-        test("a proxy's refusal of the from: preamble, through $how",
-            () async {
+        test("a proxy's refusal of the from: preamble, through $how", () async {
           final thrown = await thrownBy(run, 'error:AT0009-not authorised',
               lookUp: lookUpAt(root: 'proxy:proxy.example.com'));
 
