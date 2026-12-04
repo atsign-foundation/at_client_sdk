@@ -90,6 +90,10 @@
 - fix: `onError` is no longer called twice for a notify whose send failed,
   when the notification then proves undelivered, its status cannot be
   fetched while nobody waits for it, or the service stops.
+- fix: an `onSuccess` or `onError` that throws is called once. An awaited
+  `notify` throws what it threw, as before; when nobody awaits the
+  notification, its error is logged, where 4.1.0 reported it in the result
+  as a failure to learn the final status and called `onError` again.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0

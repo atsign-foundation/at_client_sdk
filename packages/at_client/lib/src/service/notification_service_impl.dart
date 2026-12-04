@@ -1170,49 +1170,6 @@ class NotificationServiceImpl extends NotificationService {
     }
   }
 
-  Future<void> _waitForAndHandleFinalNotificationSendStatus(
-      NotificationParams notificationParams,
-      NotificationResult notificationResult,
-      Function? onSuccess,
-      Function? onError) async {
-    var notificationParser = NotificationResponseParser();
-    // Gets the notification status and parse the response.
-    var notificationStatus = notificationParser
-        .parse(await _getFinalNotificationStatus(notificationParams.id));
-    switch (notificationStatus.response) {
-      case 'delivered':
-        notificationResult.notificationStatusEnum =
-            NotificationStatusEnum.delivered;
-        notificationResult.atClientException = null;
-        notificationResult.thrown = null;
-        // If onSuccess callback is registered, invoke callback method.
-        if (onSuccess != null) {
-          onSuccess(notificationResult);
-        }
-        break;
-      case 'undelivered':
-        final reported = notificationResult.atClientException != null;
-        notificationResult.notificationStatusEnum =
-            NotificationStatusEnum.undelivered;
-        notificationResult.atClientException = AtClientException(
-            error_codes['AtClientException'],
-            'Unable to connect to secondary server');
-        notificationResult.thrown = null;
-        // If onError callback is registered, invoke callback method.
-        if (onError != null && !reported) {
-          onError(notificationResult);
-        }
-        break;
-      case 'expired':
-      case 'errored':
-      case 'null':
-        if (onError != null && notificationResult.atClientException == null) {
-          onError(notificationResult);
-        }
-        break;
-    }
-  }
-
   /// The poll for a notification's final status, in the two ways [notify]
   /// runs it.
   ///
@@ -1224,24 +1181,26 @@ class NotificationServiceImpl extends NotificationService {
   /// is reported in the result and logged, rather than left to surface as an
   /// unhandled error in whatever zone sent the notification. Each of these
   /// reaches [onError] only when the send's own failure was not already
-  /// reported to it.
+  /// reported to it. [onSuccess] and [onError] are called once at most; what
+  /// either throws is the caller's when [awaited], and is otherwise logged.
   Future<void> _pollFinalStatus(
       NotificationParams notificationParams,
       NotificationResult notificationResult,
       Function? onSuccess,
       Function? onError,
       {required bool awaited}) async {
+    final reported = notificationResult.atClientException != null;
+    final String status;
     try {
-      await _waitForAndHandleFinalNotificationSendStatus(
-          notificationParams, notificationResult, onSuccess, onError);
-      return;
+      status = NotificationResponseParser()
+          .parse(await _getFinalNotificationStatus(notificationParams.id))
+          .response;
     } on NotifyFinalStatusUnknownException catch (e) {
-      final reported = notificationResult.atClientException != null;
       notificationResult.atClientException = e;
       notificationResult.thrown = e;
-      if (reported) return;
+      if (!reported) _callBack(onError, notificationResult, awaited);
+      return;
     } catch (e) {
-      final reported = notificationResult.atClientException != null;
       if (isStopped) {
         logger.finer('Not learning the final status of notification '
             '${notificationParams.id}: the service was stopped');
@@ -1261,10 +1220,47 @@ class NotificationServiceImpl extends NotificationService {
                 'Could not learn the final status of the notification: $e');
         notificationResult.thrown = e is AtException ? e : null;
       }
-      if (reported) return;
+      if (!reported) _callBack(onError, notificationResult, awaited);
+      return;
     }
-    if (onError != null) {
-      onError(notificationResult);
+    switch (status) {
+      case 'delivered':
+        notificationResult.notificationStatusEnum =
+            NotificationStatusEnum.delivered;
+        notificationResult.atClientException = null;
+        notificationResult.thrown = null;
+        _callBack(onSuccess, notificationResult, awaited);
+        break;
+      case 'undelivered':
+        notificationResult.notificationStatusEnum =
+            NotificationStatusEnum.undelivered;
+        notificationResult.atClientException = AtClientException(
+            error_codes['AtClientException'],
+            'Unable to connect to secondary server');
+        notificationResult.thrown = null;
+        if (!reported) _callBack(onError, notificationResult, awaited);
+        break;
+      case 'expired':
+      case 'errored':
+      case 'null':
+        if (!reported) _callBack(onError, notificationResult, awaited);
+        break;
+    }
+  }
+
+  /// Calls [callback] with [result], if there is one; what it throws is the
+  /// caller's when [awaited], and is otherwise logged.
+  void _callBack(Function? callback, NotificationResult result, bool awaited) {
+    if (callback == null) return;
+    if (awaited) {
+      callback(result);
+      return;
+    }
+    try {
+      callback(result);
+    } catch (e) {
+      logger.warning('A callback for notification '
+          '${result.notificationID} threw: $e');
     }
   }
 
