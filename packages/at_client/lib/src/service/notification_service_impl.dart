@@ -1266,6 +1266,17 @@ class NotificationServiceImpl extends NotificationService {
   @visibleForTesting
   Duration finalStatusWaitLimit = const Duration(seconds: 60);
 
+  /// The pauses between asks after the first, in seconds; the last repeats.
+  static const List<int> _statusPauses = [2, 3, 5, 8, 13, 20, 30];
+
+  /// The pause before the ask that follows [asks] asks for a final status:
+  /// half a second before the first, then 2, 3, 5, 8, 13, 20 and 30 seconds,
+  /// and 30 seconds from then on.
+  @visibleForTesting
+  static Duration statusPause(int asks) => asks == 0
+      ? const Duration(milliseconds: 500)
+      : Duration(seconds: _statusPauses[min(asks, _statusPauses.length) - 1]);
+
   /// Asks the atServer for the status of the notification [notificationId]
   /// until it is no longer queued, and returns it: every 2 seconds until
   /// [finalStatusWaitLimit] has passed, then once for each limit's length.

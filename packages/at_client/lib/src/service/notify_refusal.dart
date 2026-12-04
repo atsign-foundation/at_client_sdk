@@ -13,6 +13,14 @@ class NotifyValueTooLargeException extends AtClientException {
   NotifyValueTooLargeException(String super.message) : super.message();
 }
 
+/// The poll for a notification's final status stopped while the atServer
+/// still reported it queued: its final status is not known, and it may still
+/// be delivered.
+class NotifyFinalStatusUnknownException extends AtClientException
+    implements AtTimeoutException {
+  NotifyFinalStatusUnknownException(String super.message) : super.message();
+}
+
 /// A notify whose key names something its validation refuses: a name the
 /// key validator does not take, a sharedBy that is not a well-formed Atsign
 /// or not this client's, or a recipient that is not a well-formed Atsign or
