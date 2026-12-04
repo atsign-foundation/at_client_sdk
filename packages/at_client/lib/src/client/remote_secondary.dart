@@ -172,8 +172,7 @@ class RemoteSecondary implements Secondary {
     if (typedReply && builder is NotifyVerbBuilder && e.isErrorReply) {
       return e.errorCode == 'AT0015'
           ? _KeyNotFoundReply(e.errorMessage)
-          : AtNotifyErrorReplyException(e.errorMessage,
-              errorCode: e.errorCode);
+          : AtNotifyErrorReplyException(e.errorMessage, errorCode: e.errorCode);
     }
     return AtExceptionUtils.get(e.errorCode, e.errorMessage);
   }
