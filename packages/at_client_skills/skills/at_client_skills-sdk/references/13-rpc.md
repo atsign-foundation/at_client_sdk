@@ -54,9 +54,9 @@ final Map<String, dynamic> answer =
   never comes up throws dart:async `TimeoutException`, and once the request
   has been sent `call()` waits until the answer arrives or the client stops.
   A request whose every send fails is dropped as well. A `.timeout(...)` on
-  the returned future ends only your wait: the client
-  still holds the request, and an asking half built with
-  `answererNameSpace` still counts it among the 1000 it remembers.
+  the returned future ends only your wait: the client still holds the
+  request, and an asking half built with `answererNameSpace` still counts it
+  among the 1000 it remembers.
 
 > **Gotcha:** `AtRpcClient` is one-way — its `handleRequest` throws
 > `UnimplementedError`. One process cannot use the same `AtRpcClient` to serve

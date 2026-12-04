@@ -67,9 +67,10 @@
   `.timeout` on the returned future does not do. Zero or less throws as soon
   as the request is sent. A call given `answerTimeout` whose notification
   listener is not up in time throws `AtTimeoutException` too.
-- fix: an `AtRpc` asking half built with `answererNameSpace` forgets a
-  request whose every send failed, so such requests no longer pile up among
-  the 1000 it remembers.
+- fix: an `AtRpcClient.call` whose every send failed no longer leaves its
+  request counted among the 1000 an `AtRpc` built with `answererNameSpace`
+  remembers, so such requests no longer push out one that is still waiting
+  for its answer.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0

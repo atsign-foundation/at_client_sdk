@@ -384,8 +384,8 @@ class AtRpc {
   /// names a request id of at most 16 digits and at most 2^53 - 1; any other
   /// is dropped with a warning. This half forgets a request once it takes a
   /// success, error or nack for it, once its [AtRpcClient] call times out or
-  /// fails to send it, or once notify refuses its first attempt, unless an
-  /// earlier send of it still waits, so a repeat of that answer, or an answer
+  /// fails to send it, or, unless an earlier send of it still waits, once
+  /// notify refuses its first attempt, so a repeat of that answer, or an answer
   /// to it, is dropped the same way. It keeps at most 1000 unanswered
   /// requests, dropping the oldest first as it remembers a new one, before
   /// notify sends it, so a later answer to a dropped request is not handed
