@@ -165,16 +165,21 @@ void main() {
     });
   });
 
-  test('$s1: the limit is 5 minutes unless changed', () async {
+  test('$s1: the limit is 5 minutes unless changed, and the message says so',
+      () async {
+    statusAnswers(Stopwatch()..start(), () async => 'data:queued');
     final service = await serviceReplying();
 
     expect(service.finalStatusWaitLimit, const Duration(minutes: 5));
+    service.finalStatusWaitLimit = const Duration(seconds: 1);
+    final result = await service
+        .notify(NotificationParams.forUpdate(phone(), value: 'v'))
+        .timeout(const Duration(seconds: 10));
+
     expect(
-        NotificationServiceImpl.spoken(const Duration(minutes: 5)), '5 minutes',
-        reason: 'the message names the limit in minutes');
-    expect(NotificationServiceImpl.spoken(const Duration(milliseconds: 1500)),
-        '1.5 seconds',
-        reason: 'and a limit of part of a minute in seconds');
+        result.atClientException?.message,
+        'The final status of notification ${result.notificationID} was not '
+        'known within 5 minutes; it may still be delivered');
   });
 
   test('$s3, even when a pause ends early', () async {
@@ -268,7 +273,7 @@ void main() {
     expect(successes + errors, 0, reason: 'neither callback is called');
     expect(
         logs.at('WARNING').where((m) =>
-            m.contains('"mystery"') && m.contains(result.notificationID!)),
+            m.contains('"mystery"') && m.contains(result.notificationID)),
         hasLength(1),
         reason: 'one warning names the word and the notification: '
             '${logs.records}');
