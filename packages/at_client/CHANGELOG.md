@@ -45,7 +45,8 @@
   final status of, a notify no scheme can seal: the crypto provider its
   caller named cannot handle the key, or the recipient advertises, or the
   sender's own copy of the content key names, no key under an algorithm
-  this client seals to. Both also try once a notify whose validation
+  this client seals to, or the recipient's key opens only constructions
+  this client's provider does not produce. Both also try once a notify whose validation
   refuses what its key names, a recipient that is not a well-formed Atsign
   among them, and one that fails with an `AtKeyException`. Each result's
   message is unchanged, and the scheme refusal is still an
