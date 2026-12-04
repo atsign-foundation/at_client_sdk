@@ -45,6 +45,7 @@ import 'package:at_client/src/client/verb_builder_manager.dart';
 import 'package:at_client/src/storage/at_client_storage.dart';
 import 'package:at_client/src/response/response.dart';
 import 'package:at_client/src/response/default_response_parser.dart';
+import 'package:at_client/src/response/enrollment.dart';
 import 'package:at_client/src/service/encryption_service.dart';
 import 'package:at_client/src/service/enrollment_service_impl.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
@@ -2270,16 +2271,17 @@ class AtClientImpl implements AtClient {
         // new enrollment reuses them verbatim, because losing authority is a
         // downgrade that would land silently, a namespace at a time.
         final enrollment = await localSecondary?.getEnrollmentDetails();
-        final recordApp = enrollment?.appName;
-        final recordDevice = enrollment?.deviceName;
-        if (enrollment == null || recordApp == null || recordDevice == null) {
+        final names = enrollment == null
+            ? null
+            : await _namesToCarryOver(enrollment, id!);
+        if (enrollment == null || names == null) {
           _logger.warning('Enrollment $id is due a retrofit, but its record '
               'does not name an app and device to carry over. Coming up on '
               '$id.');
           return;
         }
-        appName = recordApp;
-        deviceName = recordDevice;
+        appName = names.appName;
+        deviceName = names.deviceName;
         grants = (enrollment.namespace ?? const <String, dynamic>{})
             .map((namespace, access) => MapEntry(namespace, '$access'));
       }
@@ -2329,6 +2331,31 @@ class AtClientImpl implements AtClient {
           'than an exception, which names a defect rather than a passing '
           'condition. This client comes up on $subject: $e\n$stackTrace');
     }
+  }
+
+  /// The app and device names a retrofit of [enrollmentId] carries over:
+  /// [enrollment]'s, or when it lacks either, those of the atServer's record
+  /// of [enrollmentId], whose grants are not taken. Null when neither names
+  /// both, or the atServer's record cannot be fetched.
+  Future<({String appName, String deviceName})?> _namesToCarryOver(
+      Enrollment enrollment, String enrollmentId) async {
+    if (enrollment
+        case Enrollment(:final String appName, :final String deviceName)) {
+      return (appName: appName, deviceName: deviceName);
+    }
+    final Enrollment? fetched;
+    try {
+      fetched = await localSecondary?.fetchEnrollmentFromAtServer(enrollmentId);
+    } on Exception catch (e) {
+      _logger.warning('The atServer\'s record of enrollment $enrollmentId '
+          'could not be fetched for its app and device names: $e');
+      return null;
+    }
+    if (fetched
+        case Enrollment(:final String appName, :final String deviceName)) {
+      return (appName: appName, deviceName: deviceName);
+    }
+    return null;
   }
 
   /// Rebuilds everything `_init` derives from the enrollment id, after it has

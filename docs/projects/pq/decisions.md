@@ -156,7 +156,7 @@ first, `enroll:updateMetadata`, and they still resolve.
 | [96]  | The programme pair gets a home outside the workspace                                        | 2026-08-14 | LIVE                      |
 | [97]  | A keyfile status a build has never seen is read, not refused                                | 2026-08-14 | LIVE                      |
 | [98]  | Rollout 1 moves the authentication key, not the signing key                                 | 2026-08-14 | AMENDED 2026-08-14        |
-| [99]  | The keyfile groups by enrollment, and the atSign's own keys move out                        | 2026-08-14 | LIVE                      |
+| [99]  | The keyfile groups by enrollment, and the atSign's own keys move out                        | 2026-08-14 | AMENDED 2026-12-04        |
 | [100] | The seven shapes ruling 99 left open                                                        | 2026-08-14 | LIVE                      |
 | [101] | The signing root becomes an ordinary signing key, and rotatable                             | 2026-08-15 | LIVE                      |
 | [102] | An `_apsk` fallback value never replaces a real advertisement                               | 2026-08-15 | AMENDED 2026-09-30        |
@@ -217,11 +217,11 @@ first, `enroll:updateMetadata`, and they still resolve.
 | [157] | A link vouches for one key, and the atServer writes it                                       | 2026-10-16 | AMENDED 2026-10-18 |
 | [158] | A key package reconcile advertises the package the client holds                              | 2026-10-29 | LIVE               |
 | [159] | A write starts its walk at the namespace its key names in full                               | 2026-11-01 | AMENDED 2026-11-28 |
-| [160] | A write made before start-up has seeded waits for it                                         | 2026-11-01 | AMENDED 2026-11-28 |
+| [160] | A write made before start-up has seeded waits for it                                         | 2026-11-01 | AMENDED 2026-12-04 |
 | [161] | A share is sealed to the most specific key its recipient advertises                          | 2026-11-02 | AMENDED 2026-11-28 |
 | [162] | The 2026-11-07 plan review settles nine open questions                                       | 2026-11-07 | AMENDED 2026-11-09 |
 | [163] | An envelope names its signer's Atsign, and verifies offline                                  | 2026-11-07 | LIVE               |
-| [164] | A narrow sender files its content key at its own level                                       | 2026-11-28 | LIVE               |
+| [164] | A narrow sender files its content key at its own level                                       | 2026-11-28 | AMENDED 2026-12-04 |
 
 [1]: detail/decisions.md#1-adr-0001--d1-as-two-tiers-superseded
 [2]: detail/decisions.md#2-adr-0002--d1-is-single-tier-nskey-atpqmls-is-d2-accepted

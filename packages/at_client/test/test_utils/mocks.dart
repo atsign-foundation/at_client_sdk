@@ -114,15 +114,19 @@ Enrollment enrollmentHolding(Map<String, String> grants) =>
 ///
 /// It also holds the client's APKAM keypair, [pkamKeyPairFor] its atSign and
 /// enrollment, which is what the client signs with once a test gives it no key
-/// source.
+/// source, and its own enrollment record granting [grants], which an approver
+/// reads to choose where it may write the envelopes it conveys.
 ///
 /// Real demo material rather than placeholders, so a test that goes on to
 /// unwrap or open with it gets keys that work. Returns the local secondary for
 /// a test that wants to stub more on it.
 MockLocalSecondary stubApproverKeys(AtClient atClient,
-    {String demoAtSign = '@alice🛠'}) {
+    {String demoAtSign = '@alice🛠',
+    Map<String, String> grants = const {'*': 'rw', '__manage': 'rw'}}) {
   final local = MockLocalSecondary();
   when(() => atClient.getLocalSecondary()).thenReturn(local);
+  when(() => local.getEnrollmentDetails())
+      .thenAnswer((_) async => enrollmentHolding(grants));
   when(() => local.getEncryptionPrivateKey())
       .thenAnswer((_) async => demo.encryptionPrivateKeyMap[demoAtSign]!);
   when(() => local.getEncryptionSelfKey())

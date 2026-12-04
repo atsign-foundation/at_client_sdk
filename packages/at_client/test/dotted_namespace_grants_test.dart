@@ -401,6 +401,22 @@ void main() {
     expect(await put(c.local, 'x.buzz@bob'), isNotNull);
   });
 
+  test('The client\'s local access check lower-cases the key as well',
+      () async {
+    final c = enrolled({'cmp.rotation': 'rw'});
+
+    // NOTE: asked with the raw string; a verb builder would fold it first.
+    expect(
+        await c.local.isEnrollmentAuthorizedForOperation(
+            'X.CMP.Rotation@bob', UpdateVerbBuilder()),
+        isTrue);
+    expect(
+        await c.local.isEnrollmentAuthorizedForOperation(
+            'X.CMP.Other@bob', UpdateVerbBuilder()),
+        isFalse,
+        reason: 'the control: a key beside the grant, in upper case');
+  });
+
   test('No local operation reaches a __manage key', () async {
     for (final grants in [
       {'*': 'rw', '__manage': 'rw'},

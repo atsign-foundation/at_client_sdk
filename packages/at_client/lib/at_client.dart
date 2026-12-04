@@ -67,6 +67,8 @@ export 'package:at_client/src/signing/envelope_verification.dart';
 export 'package:at_utils/at_logger.dart' show AtSignLogger;
 export 'package:at_client/src/response/at_notification.dart';
 export 'package:at_client/src/response/enrollment.dart';
+export 'package:at_client/src/enroll/authorised_namespaces.dart'
+    show grantCovering;
 export 'package:at_client/src/enroll/enrollment_conveyance.dart'
     show EnrollmentConveyanceException;
 export 'package:at_client/src/secret_sharing/algo_ids.dart';
