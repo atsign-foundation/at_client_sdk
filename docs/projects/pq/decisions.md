@@ -156,7 +156,7 @@ first, `enroll:updateMetadata`, and they still resolve.
 | [96]  | The programme pair gets a home outside the workspace                                        | 2026-08-14 | LIVE                      |
 | [97]  | A keyfile status a build has never seen is read, not refused                                | 2026-08-14 | LIVE                      |
 | [98]  | Rollout 1 moves the authentication key, not the signing key                                 | 2026-08-14 | AMENDED 2026-08-14        |
-| [99]  | The keyfile groups by enrollment, and the atSign's own keys move out                        | 2026-08-14 | LIVE                      |
+| [99]  | The keyfile groups by enrollment, and the atSign's own keys move out                        | 2026-08-14 | AMENDED 2026-12-04        |
 | [100] | The seven shapes ruling 99 left open                                                        | 2026-08-14 | LIVE                      |
 | [101] | The signing root becomes an ordinary signing key, and rotatable                             | 2026-08-15 | LIVE                      |
 | [102] | An `_apsk` fallback value never replaces a real advertisement                               | 2026-08-15 | AMENDED 2026-09-30        |
