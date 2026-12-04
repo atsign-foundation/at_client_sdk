@@ -46,6 +46,9 @@ void main() {
   const s9 = 'A call given a zero or negative answerTimeout throws once the '
       'request is sent';
   const s10 = 'A request whose every send fails is forgotten';
+  const s11 = 'A timed call waits for the notification listener once';
+  const s12 = 'A stop while a timed call waits for the listener throws '
+      'StoppedException';
 
   /// Every line either RPC logger emits at warning or above.
   final warnings = <String>[];
@@ -418,9 +421,7 @@ void main() {
     Duration.zero,
     Duration(milliseconds: -1),
   ]) {
-    test(
-        '$s7: a listener up for the call is not waited for again, given '
-        '$answerTimeout', () async {
+    test('$s11, given $answerTimeout', () async {
       var reads = 0;
       when(() => notifications.currentListenerState).thenAnswer((_) =>
           ++reads == 1
@@ -512,9 +513,7 @@ void main() {
     }
   });
 
-  test(
-      '$s7: a stop while a timed call waits for the listener throws '
-      'StoppedException', () async {
+  test(s12, () async {
     when(() => notifications.currentListenerState)
         .thenReturn(NotificationListenerState.notConnected);
     final client = asker(answererNameSpace: _role);

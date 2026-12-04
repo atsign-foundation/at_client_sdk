@@ -94,3 +94,13 @@ Feature: AtRpcClient.call stops waiting for an answer when its caller says how l
     Given an asking half built with answererNameSpace, with maxSendAttempts 2, whose every send fails
     When call is made
     Then it throws the last send's exception, and the request is no longer remembered, so a later answer to it is dropped
+
+  Scenario: A timed call waits for the notification listener once
+    Given an asking AtRpcClient whose notification listener is up when the call starts and down a moment later
+    When it calls with answerTimeout 100 milliseconds, 0, or -1 millisecond
+    Then the listener's state is read once, the request is sent, and the call throws AtTimeoutException, never TimeoutException
+
+  Scenario: A stop while a timed call waits for the listener throws StoppedException
+    Given an asking AtRpcClient whose notification listener is not up
+    When it calls with answerTimeout 300 milliseconds and the client stops while the call waits for the listener
+    Then the call throws StoppedException, not a timeout, and nothing has been sent
