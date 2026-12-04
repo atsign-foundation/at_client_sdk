@@ -100,6 +100,7 @@ void main() {
   const x2 = "A notify this client's validation refuses asks for no final "
       'status';
   const x3 = 'A notify the poll finds delivered carries no exception';
+  const o1 = 'Any other failure is reported, and polled for, as before';
   const s1 = 'A notify refused while sealing asks for no final status';
   const s2 = 'A notify refused while sealing is not reported as a connection '
       'failure';
@@ -584,6 +585,40 @@ void main() {
             contains('not authorized to send notification as @alice'),
             reason: 'the result carries the refusal');
         expect(errors, hasLength(1), reason: 'onError is called once');
+      });
+    }
+  });
+
+  group(o1, () {
+    for (final failure in <AtException Function()>[
+      () => AtTimeoutException('AtLookup.findAtServer for bob timed out'),
+      () => AtConnectException('findAtServer for bob : refused'),
+      () => SecondaryNotFoundException('No entry in atDirectory for bob'),
+    ]) {
+      test(
+          'an atDirectory lookup of the recipient failing with '
+          '${failure().runtimeType}, the atServer unreachable', () async {
+        when(() => finder.findSecondary(any())).thenAnswer((_) async {
+          throw failure();
+        });
+        addTearDown(() => when(() => finder.findSecondary(any()))
+            .thenAnswer((_) async => SecondaryAddress('127.0.0.1', 1)));
+        final asked = statusAnswers(
+            () async => throw SecondaryConnectException('unreachable'));
+        final errors = <NotificationResult>[];
+
+        await expectLater(
+            notifyResult(
+                scripted((command) async =>
+                    throw SecondaryConnectException('unreachable')),
+                poll: true,
+                onError: errors.add),
+            throwsA(isA<SecondaryConnectException>()),
+            reason: 'the poll runs and its connection failure is thrown, as '
+                'in 4.1.0');
+        expect(asked, hasLength(1), reason: 'the notify is asked about');
+        expect(errors, hasLength(1),
+            reason: 'the control: the lookup failure was reported');
       });
     }
   });
