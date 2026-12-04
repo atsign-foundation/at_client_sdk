@@ -6,6 +6,12 @@
   key this package sends is, and compares a grant's name as spelt, as the
   atServer does. It is the matching rule alone, and its dartdoc lists what
   an atServer decides besides.
+- feat: an enrolled client whose keys store records its grants checks its
+  local operations against them, without first asking the atServer for its
+  enrollment record, so an unreachable or silent atServer no longer delays
+  or fails that check. A revoked or expired enrollment's local operations
+  therefore go on, and the refusal comes from its first operation that
+  reaches the atServer, or from sync.
 - fix: the client's local access check matches a key spelt in upper case
   to a dotted grant as it matches the key's lower-case spelling; 4.1.0 found
   no grant for it.
