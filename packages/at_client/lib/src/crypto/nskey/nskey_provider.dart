@@ -212,8 +212,9 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
         throw NskeyPrivateNotHeldException(nskeyOwner, namespace, sealTo);
       }
       if (held.alg != keyAlgo) {
-        throw AtEncryptionException('$nskeyOwner:$namespace generation '
-            '$sealTo is a ${held.alg} key, and $id can only seal to $keyAlgo');
+        throw SealingSchemeMismatchException('$nskeyOwner:$namespace '
+            'generation $sealTo is a ${held.alg} key, and $id can only seal '
+            'to $keyAlgo');
       }
       entry = held;
       suites = SecretSharingAlgos.openableSuitesFor(held.alg);
