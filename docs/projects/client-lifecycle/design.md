@@ -404,14 +404,12 @@ functional pack alone has 14 uses of family C) and migrate onto `open` with
 everything else; they are consumers like any other.
 
 An enrolled client offline authorises its local reads and writes from the
-keyfile's `AtKeysEnrollment` snapshot when `enroll:fetch` cannot reach the
-atServer, logging at `warning` that the grants are the last ones seen. Before
-this the check refused outright (the measurement in
-[section 7](#7-what-is-owed-in-order)), which made ruling 4 true only for
-the atSign's own credential. An approved enrollment's namespaces never
-change, so the snapshot's grants are the atServer's; a client whose keyfile
-records them answers from them first, online or not, and fetches the record
-only when it records none. A revoked or expired enrollment's local operations
+keyfile's `AtKeysEnrollment` snapshot. Before this the check refused
+outright (the measurement in [section 7](#7-what-is-owed-in-order)), which
+made ruling 4 true only for the atSign's own credential. An approved
+enrollment's namespaces never change, so the snapshot's grants are the
+atServer's; a client whose keyfile records them answers from them first,
+online or not, and fetches the record only when it records none. A revoked or expired enrollment's local operations
 therefore go on, and the refusal comes from its first operation that reaches
 the atServer, or from sync. A refusal from an atServer that answered is not a
 fallback case, and a client with no snapshot (a keyfile written before the

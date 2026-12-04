@@ -1,18 +1,22 @@
 ## 4.2.0
 
 - feat: `grantCovering(grants, key)` is exported: it answers which of an
-  enrollment's grants covers a key, and the access it gives.
+  enrollment's grants covers a key, spelt in any case, and the access it
+  gives.
 - feat: `client.ownGrants()` gives the grants of the credential a client
   authenticates with: `isPrimary` for an Atsign's own keys, and the
   namespaces and access its enrollment holds. It throws an `AtException`
-  when it cannot tell, or `StoppedException` for a stopped client.
+  when it cannot tell, or `StoppedException` when a stopped client must ask
+  its atServer.
 - feat: an enrolled client whose keys store records its grants no longer
   waits for, or fails on, an unreachable atServer before a local operation.
   A revoked or expired enrollment's local operations therefore go on, and
   the refusal comes from its first operation that reaches the atServer, or
   from sync.
-- fix: a key spelt in upper case is now matched to a dotted grant locally,
-  as its lower-case spelling is.
+- fix: `LocalSecondary.isEnrollmentAuthorizedForOperation` lower-cases a
+  key passed to it as a string before matching it to a dotted grant, as
+  `grantCovering` does. Every check the client makes itself already passed
+  the key in lower case.
 
 ## 4.1.0
 

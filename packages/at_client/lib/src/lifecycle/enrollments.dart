@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:at_auth/at_auth.dart' show EnrollmentRequestDecision;
 import 'package:at_client/src/client/at_client_spec.dart';
-import 'package:at_client/src/enroll/at_sign_credential.dart';
 import 'package:at_client/src/crypto/nskey/pq_signing_chain.dart'
     show ChainResult, ChainVerdict, PqSigningChain;
+import 'package:at_client/src/enroll/at_sign_credential.dart';
 import 'package:at_client/src/mixins/at_client_envelope_signer.dart'
     show AtClientEnvelopeSigner;
 import 'package:at_client/src/response/at_notification.dart';
@@ -236,7 +236,7 @@ extension AtClientEnrollments on AtClient {
   /// keys, which no enrollment limits; `namespaces` is then `*: rw` and
   /// `__manage: rw`. Otherwise `namespaces` is its enrollment's grants, each
   /// `r` or `rw`, in the order they are recorded, and is empty when the
-  /// enrollment holds none.
+  /// enrollment holds none. Neither map can be changed.
   ///
   /// An approved enrollment's namespaces never change, so grants the keys
   /// store records for the enrollment are the atServer's: when it records
@@ -250,9 +250,11 @@ extension AtClientEnrollments on AtClient {
   /// Throws an [AtException] when it cannot tell, which is never to be read
   /// as "no limit": the record cannot be read, holds no namespaces, or holds
   /// an access that is not text. The one exception it throws that is not an
-  /// [AtException] is [StoppedException], for a client that has stopped.
+  /// [AtException] is [StoppedException], when a stopped client must ask its
+  /// atServer; one whose keys store records its grants still answers them.
   /// With no grants recorded, an atServer that takes the connection and says
-  /// nothing is waited for up to the network timeout, 30 seconds by default.
+  /// nothing is waited for as `AtClientPreference.networkTimeout` allows, 30
+  /// seconds by default for each network operation.
   Future<({bool isPrimary, Map<String, String> namespaces})> ownGrants() async {
     final enrollmentId = this.enrollmentId;
     if (isAtSignCredential(enrollmentId)) {

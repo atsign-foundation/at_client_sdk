@@ -16120,6 +16120,10 @@ share failed, and a device could not share with a service whose key sits above i
    with after a dot, else `*`). Callers arriving while the read is in flight share one
    `enroll:fetch`, and the atServer's answer is kept, so a client asks once; offline, the
    keyfile's snapshot and then the onboarding record stand in, and the next share asks again.
+   **Amended 2026-12-04**: the keyfile's grants, when it records them, answer first, online or
+   not, and the atServer is asked only when it records none; offline, the onboarding record
+   then stands in until the atServer answers. This item used to have the atServer asked first
+   and the keyfile stand in only offline.
    The read waits at most the bound an own write waits within (item 8). The primary enrollment
    (`*:rw`), and any other `*:rw` enrollment, may write anywhere and so never file at a level of
    their own. A client whose start-up seeds nothing files at the recipient's level without

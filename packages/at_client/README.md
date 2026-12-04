@@ -863,8 +863,9 @@ What each posture switches on:
   the grants of the credential a client authenticates with: `isPrimary` for
   its Atsign's own keys, which answer `*: rw` and `__manage: rw`, and the
   namespaces and access its enrollment holds. It throws an `AtException`
-  when it cannot tell. `grantCovering(grants, key)` answers which of those
-  grants covers a key, with its atSign, and the access it gives:
+  when it cannot tell, or `StoppedException` when a stopped client must ask
+  its atServer. `grantCovering(grants, key)` answers which of those grants
+  covers a key, with its Atsign, and the access it gives:
   `grantCovering((await client.ownGrants()).namespaces, 'x.sshnp@alice')`.
 - **A write right after opening.** A client's start-up publishes its
   namespace keys after `open` returns. A write to the client's own atSign
