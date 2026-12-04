@@ -1245,6 +1245,10 @@ class NotificationServiceImpl extends NotificationService {
       case 'null':
         if (!reported) _callBack(onError, notificationResult, awaited);
         break;
+      default:
+        logger.warning('Stopped asking for the final status of notification '
+            '${notificationParams.id}: its atServer answered "$status", which '
+            'is not a status notify knows');
     }
   }
 
