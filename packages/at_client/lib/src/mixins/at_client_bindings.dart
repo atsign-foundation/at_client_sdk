@@ -20,7 +20,7 @@ mixin AtClientBindings {
     /// The most times the notification is sent while each try fails, a
     /// non-zero positive integer. A notify the atServer refuses for good, as
     /// [AtNotifyErrorReplyException.isRefusedForGood] says, is sent once, and
-    /// one notify refuses itself is tried once: the posture refuses the
+    /// one notify itself refuses is tried once: the posture refuses the
     /// legacy send, the crypto provider is not registered, the namespace it
     /// seals to has no key, the enrollment may not file the content key, or
     /// the sealed value is longer than `AtClientPreference.maxDataSize`.

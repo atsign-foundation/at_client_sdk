@@ -319,7 +319,9 @@ class AtClientPreference {
   Duration? networkTimeout;
 
   /// The maximum size of the value that a secondary server can store.
-  /// [BufferOverFlowException] is thrown when size of the value exceeds the [maxDataSize]
+  /// A command longer than [maxDataSize] throws [BufferOverFlowException]; a
+  /// notify whose sealed value is longer is refused in its result, and no
+  /// `notify:` is sent.
   int maxDataSize = 10230000;
 
   /// regex to perform sync

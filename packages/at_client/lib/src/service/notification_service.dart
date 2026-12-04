@@ -159,9 +159,11 @@ abstract class NotificationService {
   /// If you set the optional [checkForFinalDeliveryStatus] parameter to false, then you can prevent the polling for
   /// final delivery status to be done at all by this method, and instead if you need to, you can do the periodic
   /// checking for final delivery status elsewhere in your code. A notify this
-  /// client refuses, whether its validation refuses it, sealing it is
-  /// refused, or its sealed value is longer than
-  /// [AtClientPreference.maxDataSize], or one the atServer answers with an
+  /// client refuses, whether its validation refuses it, its posture refuses
+  /// the legacy send, its crypto provider is not registered, the namespace
+  /// it seals to has no key, its enrollment may not file the content key, or
+  /// its sealed value is longer than [AtClientPreference.maxDataSize], or one
+  /// the atServer answers with an
   /// `error:` reply that names a code, is not polled for, whatever these two
   /// flags say: it was never sent, or the atServer answered it with an error,
   /// so there is no status to ask for. Nor is any failure met before

@@ -7,13 +7,15 @@ import 'package:at_client/src/service/notification_service.dart';
 import 'package:at_commons/at_commons.dart';
 
 /// A notify value longer than `AtClientPreference.maxDataSize` once sealed;
-/// notify raises it before anything is sent.
+/// notify returns it in the result, and no `notify:` is sent.
 class NotifyValueTooLargeException extends AtClientException {
   NotifyValueTooLargeException(String super.message) : super.message();
 }
 
 /// Whether [failure], met sending a notification, is one the same
-/// notification sent again unchanged meets again: a legacy send the posture
+/// notification sent again unchanged meets again, unless the client's
+/// configuration, its keys or the enrollment's grants change: a legacy send
+/// the posture
 /// refuses, a crypto provider the client does not register, no key at the
 /// namespace it seals to, a content key it may not file, a sealed value
 /// longer than `AtClientPreference.maxDataSize`, or an error reply the
