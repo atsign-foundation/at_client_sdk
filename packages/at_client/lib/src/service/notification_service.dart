@@ -158,7 +158,20 @@ abstract class NotificationService {
   ///
   /// If you set the optional [checkForFinalDeliveryStatus] parameter to false, then you can prevent the polling for
   /// final delivery status to be done at all by this method, and instead if you need to, you can do the periodic
-  /// checking for final delivery status elsewhere in your code.
+  /// checking for final delivery status elsewhere in your code. A notify this
+  /// client refuses, whether its validation refuses what its key names, it
+  /// fails with an [AtKeyException], its posture refuses the legacy send, its
+  /// crypto provider is not registered, the crypto provider it names cannot
+  /// handle the key, the recipient advertises, or the sender's own copy of the
+  /// content key names, no key under an algorithm this client seals to, the
+  /// namespace it seals to has no key, its enrollment may not file the content
+  /// key, or its sealed value is longer than [AtClientPreference.maxDataSize],
+  /// or one the atServer answers with AT0009, AT0003 or AT0401, is not polled
+  /// for, whatever these two flags say: it was never sent, or the atServer
+  /// refused it before storing it, so there is no status to ask for. A notify
+  /// whose recipient the atDirectory does not know, or could not be asked
+  /// about, one the atServer answers with any other code, and one that fails
+  /// while sealing for any other reason, is polled for.
   ///
   /// When run asynchronously, register to onSentToSecondary, onSuccess and onError callbacks to get [NotificationResult].
   ///
@@ -171,10 +184,13 @@ abstract class NotificationService {
   /// Following exceptions are encapsulated in [NotificationResult.atClientException]
   ///* [AtKeyException] when invalid [NotificationParams.atKey.key] is formed or when
   ///invalid metadata is provided.
-  ///* [InvalidAtSignException] on invalid [NotificationParams.atKey.sharedWith] or [NotificationParams.atKey.sharedBy]
+  ///* [AtClientException] on invalid [NotificationParams.atKey.sharedWith] or [NotificationParams.atKey.sharedBy]
   ///* [AtClientException] when keys to encrypt the data are not found.
   ///* [AtClientException] when [notificationParams.notifier] is null when [notificationParams.strategy] is set to latest.
   ///* [AtClientException] when fails to connect to cloud secondary server.
+  ///* [AtNotifyErrorReplyException] when the atServer answers the notify with
+  ///an `error:` reply that names a code; for AT0015 it is also an
+  ///[AtKeyNotFoundException].
   ///
   /// Usage
   ///
@@ -368,12 +384,35 @@ class NotificationResult {
   NotificationStatusEnum notificationStatusEnum =
       NotificationStatusEnum.undelivered;
 
+  /// Why the notification failed, or null when it did not; null too once a
+  /// final-status poll finds it delivered, even after a send whose reply was
+  /// lost.
   AtClientException? atClientException;
 
   @override
   String toString() {
     return 'id: $notificationID status: $notificationStatusEnum';
   }
+}
+
+/// The atServer's `error:` reply to this client's `notify:`, as
+/// [NotificationResult.atClientException] reports it. Its message is the
+/// reply's text.
+class AtNotifyErrorReplyException extends AtClientException {
+  /// The codes [isRefusedForGood] is true for.
+  static const Set<String> _refusedForGoodCodes = {'AT0009'};
+
+  /// The code the reply names, or null for one built without a code.
+  final String? errorCode;
+
+  /// A reply whose text is [message] and whose code is [errorCode].
+  AtNotifyErrorReplyException(String super.message, {required this.errorCode})
+      : super.message();
+
+  /// Whether the same notify, sent again unchanged, is refused again unless
+  /// the enrollment's grants change: true for AT0009, a notify the atServer
+  /// does not authorise.
+  bool get isRefusedForGood => _refusedForGoodCodes.contains(errorCode);
 }
 
 /// The configurations for the Notification listeners

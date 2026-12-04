@@ -12,6 +12,8 @@
 - Error messages: the bridge authors every message JS sees, from the exception's type and structured fields. `InvalidKeyException` carries a `KeyRefusal` and a page that is not a secure context is an `UnsupportedOperationException` with an `UnsupportedOperation`, worded with the text JS saw before; an `UnsupportedError` (the setup lock raises one without `navigator.locks`) maps by type alone and rejects with the fixed text `the operation is not supported here`, its own text never read. Neither passes its own text through; the only text taken from an exception is an item-id refusal that AtCollection words, cut to one line of at most 128 characters. A failed notify can reject `notify_failed`, `offline` or `timeout`. No existing code changed; `invalid_argument`, `notify_failed`, `timeout` and `enrollment_in_flight` are new in this release.
 - `create` reports several bad inputs in the order js-api.md gives: type checks and key decoding (`atSign`, `namespace`, `rootDomain` and `keys`, in that order, `keys` last), then options validation, so a `keys` that is not JSON (`bad_key`) is reported before an unusable `rootDomain`, or an atSign that does not parse.
 - Notifications sent while the page is closed or reloading are never delivered.
+- A notify at_client refuses (its validation's refusals of what the key names, its sealing or size refusals, or the atServer's AT0009, AT0003 or AT0401) rejects `notify_failed` even when the atServer cannot be reached, since at_client no longer polls for its final status; it rejected `offline` when that poll could not connect.
+- A session's subscribers no longer receive the echo of a notification it sent whose send reply was lost and which at_client's final-status poll found delivered.
 
 ## 0.1.0
 

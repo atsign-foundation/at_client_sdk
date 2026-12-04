@@ -1,7 +1,7 @@
 import 'package:at_client/src/crypto/nskey/nskey_key_ring.dart';
+import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:at_client/src/secret_sharing/algo_ids.dart';
-import 'package:at_commons/at_commons.dart'
-    show AtEncryptionException, AtKey, EnrollmentConstants;
+import 'package:at_commons/at_commons.dart' show AtKey, EnrollmentConstants;
 import 'package:meta/meta.dart';
 
 /// An nskey found for a namespace, and the namespace it was actually found at.
@@ -98,7 +98,7 @@ class NskeyResolver {
       // changes the content-key scope the caller asked for — and refuse
       // rather than report a cold start, or a narrowed algorithm list reads
       // as the recipient having published nothing.
-      throw AtEncryptionException('$owner:$namespace advertises '
+      throw SealingSchemeMismatchException('$owner:$namespace advertises '
           '${advertisement.keys.map((k) => k.alg).toSet().join(', ')} and '
           'this client will seal to ${sealsToKeyAlgorithms.join(', ')} - no '
           'algorithm in common, so nothing is sealed. Widen '

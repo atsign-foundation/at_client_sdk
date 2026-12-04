@@ -30,11 +30,14 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
   request arrived under and, to another Atsign, carries sealToNamespace set
   to the namespace the request arrived under. AtRpc asks nothing about keys:
   notify encrypts each send as the client's posture allows, and refuses what
-  conflicts with it. A send notify refuses because it cannot take the pin,
-  the posture refuses legacy, the crypto provider is not registered, the
-  namespace it seals to has no key, or the enrollment may not file the
-  content key is not retried; any other failure is retried as in the existing
-  construction. The
+  conflicts with it. A send notify refuses because its validation refuses the
+  key's name, it cannot take the pin, the posture refuses legacy, the crypto
+  provider is not registered, the crypto provider it names cannot handle the
+  key, the other Atsign advertises no key under an algorithm this client seals
+  to, the namespace it seals to has no key, the enrollment may not file the
+  content key, or the sealed value is longer than maxDataSize, is not retried,
+  and nor is one the atServer refuses for good;
+  any other failure is retried as in the existing construction. The
   request mutex key is a SHA-256 digest of the asker's Atsign, the namespace
   the request arrived under and the request id. The hand-written C and Arduino
   askers can do all of this when asking another Atsign: their key builders
@@ -59,7 +62,10 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
   cannot block another's request by choosing the same id, since the mutex key
   names the asker. A request whose answer's name would be too long, or, with
   the request mutex on, whose lock name would be, is refused on receipt,
-  without the answer's retry loop.
+  without the answer's retry loop. A request notify refuses on its first
+  attempt is forgotten at once, unless an earlier send of it still waits, so
+  refused requests do not pile up among the 1000 an asking half remembers.
+  While it holds 1000, the first refused request still pushes out the oldest.
   Forgery: arrivedUnder is set by the answering half from the request's key
   name and never read from the request's payload. A request is taken only
   from exactly one label beneath the role namespace, so a name such as
@@ -178,3 +184,46 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
     Given the Atsign of the scenario above, except policy does not yet hold the private of pump's key
     When pump sends request 17, and the private reaches policy within six minutes
     Then policy handles request 17 once, and answers it as in the scenario above
+
+  Scenario: An answer the atServer refuses for good is not sent again
+    Given an answering half built with serveAskersBeneath, with maxSendAttempts 2, whose atServer answers the notify of its answer to request 17 with error AT0009
+    When it answers request 17
+    Then the answer is sent once, one warning names the refusal, quoted, and nothing more is sent for request 17
+
+  Scenario: An answer the atServer refuses for good is still retried by a half built without serveAskersBeneath
+    Given an answering half built without serveAskersBeneath, with maxSendAttempts 2, whose atServer answers the notify of its answer to request 17 with error AT0009
+    When it answers request 17
+    Then the answer is sent 2 times
+
+  @dos
+  Scenario: A request notify refuses does not take the place of one still waiting
+    Given one asking half, built the new way, that has sent request 17 to @alice and is waiting for its answer
+    When it sends 1000 further requests, each of which notify refuses for one of the reasons the description names
+    Then @alice's success.17 still completes request 17
+
+  Scenario: An answer naming a request notify refused is not handed on
+    Given one asking half, built the new way, whose request 19 to @alice notify refused on its first attempt for one of the reasons the description names
+    When @alice sends success.19
+    Then it is not handed on, and a warning names it, since a request refused on its first attempt is forgotten
+
+  @race
+  Scenario: A request refused on a later attempt can still be answered
+    Given one asking half, built the new way, with maxSendAttempts 2, whose request 17 to @alice timed out on its first attempt and was refused by notify on its second
+    When @alice sends success.17
+    Then request 17 is completed by it, since the atServer may have taken the first attempt
+
+  @race
+  Scenario: A request sent again and refused keeps the place its first send holds
+    Given one asking half, built the new way, that has sent request 17 to @alice and is waiting for its answer
+    When it sends request 17 to @alice again and notify refuses it, and @alice then sends success.17
+    Then request 17 is completed by it
+
+  Scenario: An answer no scheme can seal is not sent again
+    Given an answering half built with serveAskersBeneath, with maxSendAttempts 2, whose notify of its answer to request 17 is refused because the crypto provider the request arrived under cannot handle the answer's key
+    When it answers request 17
+    Then the answer is tried once, one warning names the refusal, quoted, and nothing more is tried for request 17
+
+  Scenario: An answer no scheme can seal is still retried under the default by a half built without serveAskersBeneath
+    Given an answering half built without serveAskersBeneath, with maxSendAttempts 2, whose preference allows a legacy fallback, and whose notify of its answer to request 17 is refused because the crypto provider the request arrived under cannot handle the answer's key
+    When it answers request 17
+    Then the answer is tried 2 times, the second under this client's default

@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:at_chops/at_chops.dart' show XWingKeyPair;
 import 'package:at_client/at_client.dart';
+import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
+import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:mocktail/mocktail.dart';
@@ -246,6 +248,18 @@ void main() {
       'namespace-key provider';
   const r14 = 'An asking half at pqReady or above whose caller names the '
       'legacy crypto provider is refused';
+  const r15 = 'An answer the atServer refuses for good is not sent again';
+  const r16 = 'An answer the atServer refuses for good is still retried by a '
+      'half built without serveAskersBeneath';
+  const r17 = 'A request notify refuses does not take the place of one still '
+      'waiting';
+  const r18 = 'An answer naming a request notify refused is not handed on';
+  const r19 = 'A request refused on a later attempt can still be answered';
+  const r20 = 'A request sent again and refused keeps the place its first send '
+      'holds';
+  const r21 = 'An answer no scheme can seal is not sent again';
+  const r22 = 'An answer no scheme can seal is still retried under the default '
+      'by a half built without serveAskersBeneath';
 
   /// Every line either RPC logger emits at warning or above.
   final warnings = <String>[];
@@ -1902,6 +1916,22 @@ void main() {
   });
 
   test(
+      '$r8: a request whose sealed value is longer than maxDataSize: the call '
+      'completes at once with the error notify gave', () async {
+    notifyReports(plant, [
+      NotifyValueTooLargeException(
+          'The length of value exceeds the maximum allowed length.')
+    ]);
+    final client = askingClient(plant)..rpc.maxSendAttempts = 4;
+
+    await expectLater(
+        client.call({'device': 'pump'}).timeout(const Duration(seconds: 5)),
+        throwsA(isA<NotifyValueTooLargeException>()));
+    expect(plant.sent, hasLength(1), reason: 'one attempt, not four');
+    expect(client.completerMap, isEmpty);
+  });
+
+  test(
       "$r8: the error notify gave is quoted and escaped in the asking half's "
       'warnings, a refusal as a failure that is retried', () async {
     notifyReports(plant, [
@@ -2232,5 +2262,189 @@ void main() {
 
       expect(handler.told, [(id: 17, from: _plant, arrivedUnder: _pump)]);
     });
+  });
+
+  /// The atServer's AT0009 reply to a notify of the answer to request 17.
+  AtNotifyErrorReplyException refusedForGood() => AtNotifyErrorReplyException(
+      'UnAuthorized client in request : not authorized to notify',
+      errorCode: 'AT0009');
+
+  test(r15, () async {
+    notifyReports(policy, [refusedForGood(), refusedForGood()]);
+
+    await answer17(answerer(policy)..maxSendAttempts = 2, arrivedUnder: _pump);
+
+    expect(policy.sent, hasLength(1),
+        reason: 'an answer the atServer refuses for good is sent once');
+    expect(
+        warningsNaming('"Exception: UnAuthorized client in request : not '
+            'authorized to notify"'),
+        hasLength(1),
+        reason: 'one warning names the refusal, quoted');
+    expect(warningsNaming('will retry'), isEmpty,
+        reason: 'nothing more is sent for request 17');
+  });
+
+  test(r16, () async {
+    notifyReports(policy, [refusedForGood(), refusedForGood()]);
+    final plain = AtRpc(
+        atClient: policy.client,
+        baseNameSpace: _role,
+        domainNameSpace: _domain,
+        callbacks: handler,
+        allowList: {_plant},
+        isClient: false,
+        isServer: true)
+      ..maxSendAttempts = 2;
+
+    await plain.sendResponse(
+        requestTo(17, under: _role, scheme: legacyCryptoProviderId),
+        AtRpcReq(reqId: 17, payload: {}),
+        AtRpcResp(
+            reqId: 17, respType: AtRpcRespType.success, payload: const {}));
+
+    expect(policy.sent, hasLength(2),
+        reason: 'a half built without serveAskersBeneath retries every '
+            'failed send, a refusal for good among them');
+  });
+
+  test(r21, () async {
+    notifyReports(policy, [
+      SealingSchemeMismatchException('no scheme seals it'),
+      SealingSchemeMismatchException('no scheme seals it')
+    ]);
+
+    await answer17(answerer(policy)..maxSendAttempts = 2, arrivedUnder: _pump);
+
+    expect(policy.sent, hasLength(1),
+        reason: 'an answer no scheme can seal is tried once');
+    expect(warningsNaming('"Exception: no scheme seals it"'), hasLength(1),
+        reason: 'one warning names the refusal, quoted');
+    expect(warningsNaming('will retry'), isEmpty,
+        reason: 'nothing more is tried for request 17');
+  });
+
+  test(
+      'An answer whose sealed value is longer than maxDataSize is not sent '
+      'again', () async {
+    notifyReports(policy, [
+      NotifyValueTooLargeException(
+          'The length of value exceeds the maximum allowed length.'),
+      NotifyValueTooLargeException(
+          'The length of value exceeds the maximum allowed length.')
+    ]);
+
+    await answer17(answerer(policy)..maxSendAttempts = 2, arrivedUnder: _pump);
+
+    expect(policy.sent, hasLength(1),
+        reason: 'an answer too long to send is tried once');
+    expect(warningsNaming('will retry'), isEmpty,
+        reason: 'nothing more is tried for request 17');
+  });
+
+  test(r22, () async {
+    final fallback = _Side(_alice,
+        posture: PqPosture.pqActive.copyWith(disallowLegacyEncryption: false));
+    fallback.client.getPreferences().allowLegacyCryptoFallback = true;
+    await fallback.ring.publish(_plant, _role);
+    notifyReports(
+        fallback, [SealingSchemeMismatchException('no scheme seals it')]);
+    final plain = AtRpc(
+        atClient: fallback.client,
+        baseNameSpace: _role,
+        domainNameSpace: _domain,
+        callbacks: handler,
+        allowList: {_plant},
+        isClient: false,
+        isServer: true)
+      ..maxSendAttempts = 2;
+
+    await plain.sendResponse(
+        requestTo(17, under: _role, scheme: symmetricAesGcmCryptoProviderId),
+        AtRpcReq(reqId: 17, payload: {}),
+        AtRpcResp(
+            reqId: 17, respType: AtRpcRespType.success, payload: const {}));
+
+    expect(fallback.sent.map((p) => p.cryptoProviderId),
+        [symmetricAesGcmCryptoProviderId, null],
+        reason: 'the second try answers under the default');
+    expect(warningsNaming("under this client's default"), hasLength(1));
+  });
+
+  /// Three of the refusals notify can give a request: no key at the
+  /// namespace, a content key it may not file, and the atServer's refusal
+  /// for good.
+  List<AtClientException> refusals() => [
+        NamespaceKeyUnavailableException(_alice, _role),
+        ContentKeyFilingRefusedException(
+            _alice, _pump, 'no grant lets this enrollment file it'),
+        refusedForGood(),
+      ];
+
+  /// Sends request [id] to `@alice` from [rpc], returning what it threw, or
+  /// null when it was sent.
+  Future<Object?> sendCaught(AtRpc rpc, int id) => rpc
+      .sendRequest(toAtSign: _alice, request: AtRpcReq(reqId: id, payload: {}))
+      .then<Object?>((_) => null, onError: (Object e) => e);
+
+  test(r17, () async {
+    final kinds = refusals();
+    notifyReports(plant, [
+      null,
+      null,
+      for (var i = 0; i < 1000; i++) kinds[i % kinds.length],
+    ]);
+    final rpc = await askedAliceAndCarol();
+
+    final thrown = [
+      for (var id = 100; id < 1100; id++) await sendCaught(rpc, id),
+    ];
+    await rpc.handleResponseNotification(answerTo(17));
+
+    expect(thrown, everyElement(isNotNull),
+        reason: 'the control: notify refused every further request');
+    expect(handler.responses.map((r) => r.reqId), [17],
+        reason: 'refused requests do not push request 17 out of the 1000');
+  });
+
+  test(r18, () async {
+    notifyReports(plant, [refusedForGood()]);
+    final rpc = asker();
+
+    expect(await sendCaught(rpc, 19), isA<AtNotifyErrorReplyException>(),
+        reason: 'the control: notify refused request 19');
+    await rpc.handleResponseNotification(answerTo(19));
+
+    expect(handler.responses, isEmpty,
+        reason: 'a request refused on its first attempt is forgotten, so '
+            'its answer is not handed on');
+    expect(warningsNaming('no request 19 this client remembers went to @alice'),
+        hasLength(1));
+  });
+
+  test(r19, () async {
+    notifyReports(plant,
+        [AtClientException.message('Request timed out'), refusedForGood()]);
+    final rpc = asker()..maxSendAttempts = 2;
+
+    expect(await sendCaught(rpc, 17), isA<AtNotifyErrorReplyException>(),
+        reason: 'the control: the second attempt was refused');
+    expect(plant.sent, hasLength(2));
+    await rpc.handleResponseNotification(answerTo(17));
+
+    expect(handler.responses.map((r) => r.reqId), [17],
+        reason: 'the atServer may have taken the first attempt');
+  });
+
+  test(r20, () async {
+    notifyReports(plant, [null, null, refusedForGood()]);
+    final rpc = await askedAliceAndCarol();
+
+    expect(await sendCaught(rpc, 17), isA<AtNotifyErrorReplyException>(),
+        reason: 'the control: notify refused request 17 sent again');
+    await rpc.handleResponseNotification(answerTo(17));
+
+    expect(handler.responses.map((r) => r.reqId), [17],
+        reason: 'the first send of request 17 still waits for its answer');
   });
 }

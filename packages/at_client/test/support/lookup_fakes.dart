@@ -23,8 +23,9 @@ class ScriptedAtLookUp implements AtLookupMuxable {
   /// enroll request unauthenticated, any other verb it handles authenticated.
   /// A builder it does not handle sends nothing and fails, as `AtLookupImpl`
   /// reports it timed out. The reply is handled as `AtLookupImpl` handles
-  /// it: an empty one throws `AT0014` and an `error:` one throws the
-  /// [AtLookUpException] it names; any other is returned.
+  /// it: an empty one throws `AT0014`, and an `error:` one throws the
+  /// [AtLookUpException] it names, marked as an error reply when it names a
+  /// code; any other is returned.
   @override
   Future<String> executeVerb(VerbBuilder builder) async {
     final bool auth = switch (builder) {
@@ -55,7 +56,12 @@ class ScriptedAtLookUp implements AtLookupMuxable {
     if (reply == null || reply.isEmpty) {
       throw AtLookUpException('AT0014', 'Request timed out');
     }
-    if (reply.startsWith('error:')) throw errorResponseException(reply);
+    if (reply.startsWith('error:')) {
+      final e = errorResponseException(reply);
+      throw errorResponseCode(reply) == null
+          ? e
+          : AtLookUpException.errorReply(e.errorCode, e.errorMessage);
+    }
     return reply;
   }
 

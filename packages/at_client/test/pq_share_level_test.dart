@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart' show AtClientEnvelopeSigner;
 import 'package:at_client/src/crypto/nskey/start_up_seeding.dart';
+import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
+import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:mocktail/mocktail.dart';
@@ -61,6 +64,36 @@ class _Client {
 
   _Client._(this.ring, this.cache, NskeyResolver? resolver)
       : manager = CkManager(cache: cache, keyRing: ring, resolver: resolver);
+}
+
+/// A ring whose advertisement for `@bob` names [suites] no x-wing sealer
+/// produces.
+class _UnopenableRing extends _Ring {
+  final Uint8List publicKey;
+  final List<String> suites;
+
+  _UnopenableRing(this.publicKey, this.suites);
+
+  @override
+  Future<NskeyAdvertisement?> currentPublic(
+          String owner, String namespace) async =>
+      owner == _bob
+          ? NskeyAdvertisement.single(
+              publicKey: publicKey,
+              alg: SecretSharingAlgos.xWing,
+              suites: suites)
+          : super.currentPublic(owner, namespace);
+}
+
+/// A client whose nskey provider seals to ml-kem-1024 only.
+class _MlKemSealer extends _Client {
+  _MlKemSealer(super.ring);
+
+  late final NskeyProvider _mlKem = NskeyProvider(
+      keyRing: ring, cache: cache, keyAlgo: SecretSharingAlgos.mlKem1024);
+
+  @override
+  NskeyProvider get nskey => _mlKem;
 }
 
 /// The callbacks of an RPC that answers every request with an ack.
@@ -995,6 +1028,68 @@ void main() {
               NotificationParams.forUpdate(key,
                   sealToNamespace: 'todos.demos')),
           throwsArgumentError);
+    });
+  });
+
+  /// The refusals no scheme can lift, raised where the share's content key is
+  /// sealed, reach notify as the scheme refusal: the content key's put and
+  /// `CkManager` pass the type through.
+  ///
+  /// Catalogue: features/at_client/notify_error_reply.feature
+  group(
+      'A notify no scheme can seal is refused as a notify refusal, through '
+      'the content-key put', () {
+    Future<NotifyVerbBuilder> notify(_Client c) {
+      configure(c);
+      wire(c);
+      final key = AtKey.fromString('$_bob:x.todos.demos$_alice')
+        ..metadata.isEncrypted = true;
+      return NotificationRequestTransformer(atClient)
+          .transform(NotificationParams.forUpdate(key, value: 'memo'));
+    }
+
+    Matcher refusedAs(String why) => throwsA(allOf(
+        isA<SealingSchemeMismatchException>(),
+        predicate<Object>(isNotifyRefusal, 'a notify refusal'),
+        isA<AtEncryptionException>()
+            .having((e) => e.message, 'message', contains(why))));
+
+    test('the control: a recipient advertising a scheme both sides use',
+        () async {
+      final c = _Client(_Ring());
+      await publish(c.ring, _bob, 'todos.demos');
+
+      final builder = await notify(c);
+
+      expect(builder.value, isNot('memo'), reason: 'the value was sealed');
+    });
+
+    test('the recipient advertises no algorithm this client seals to',
+        () async {
+      final ring = _Ring();
+      final c = _Client.over(
+          ring,
+          NskeyResolver(ring,
+              sealsToKeyAlgorithms: const [SecretSharingAlgos.mlKem1024]));
+      await publish(c.ring, _bob, 'todos.demos');
+
+      await expectLater(notify(c), refusedAs('sealsToKeyAlgorithms'));
+    });
+
+    test("the nskey provider cannot seal to the recipient's algorithm",
+        () async {
+      final c = _MlKemSealer(_Ring());
+      await publish(c.ring, _bob, 'todos.demos');
+
+      await expectLater(notify(c), refusedAs('can only seal to'));
+    });
+
+    test('the recipient opens no construction the provider produces', () async {
+      final pair = await XWingKeyPair.generate();
+      final c =
+          _Client(_UnopenableRing(pair.publicKeyBytes, ['x-wing-hpke-v99']));
+
+      await expectLater(notify(c), refusedAs('no shared construction'));
     });
   });
 

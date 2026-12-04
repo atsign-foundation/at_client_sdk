@@ -89,9 +89,13 @@ An atServer's `error:` reply to `executeVerb` or `executeCommand` is thrown as
 an `AtLookUpException` with the code the reply names (`AT0014` when it names
 none), and any other exception `executeVerb` catches, other than
 `StoppedException`, is thrown as one whose `cause` is the original, an
-`UnAuthenticatedException` taking `AT0401`. `errorResponseException` turns
-a raw `error:` reply into the same exception, and `errorResponseCode` reads
-its code, null where the reply names none.
+`UnAuthenticatedException` taking `AT0401`. An `error:` reply naming a code
+to the command the lookup sent has `isErrorReply` true, and nothing else
+this library throws does, so a refusal met earlier on the connection, such
+as a proxy's, is told from the atServer's answer.
+`AtLookUpException.errorReply` builds the marked form. `errorResponseException` turns a raw `error:`
+reply into the same exception, unmarked, and `errorResponseCode` reads its
+code, null where the reply names none.
 
 ### A factory, for a client that opens many connections
 

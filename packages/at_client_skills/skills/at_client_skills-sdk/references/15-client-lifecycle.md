@@ -291,6 +291,12 @@ final sub = client.notificationService
   wait for the final status (`waitForFinalDeliveryStatus: false`) reports a
   failure through `onError`; either way, a stop ends the status poll and the
   result says so.
+- A `notify:` the atServer answers with an `error:` reply naming a code
+  leaves an `AtNotifyErrorReplyException` in the result's
+  `atClientException`, with that code in `errorCode`. A notify the atServer
+  refuses before storing it (AT0009, AT0003, AT0401), or one this client
+  refuses before sending it, is not polled for its final status, whatever
+  the flags say. A notify the poll finds delivered carries no exception.
 - `stopAllSubscriptions()` cancels every subscription and, by default, the
   monitor. `stop()` on the client does this for you.
 

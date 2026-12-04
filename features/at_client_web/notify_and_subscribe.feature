@@ -119,6 +119,11 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     When the echo of that notification arrives before notify resolves
     Then the subscription does not deliver it
 
+  Scenario: drops the echo of a notification this session sent, when its send reply was lost and the poll found it delivered
+    Given a session whose notify send's reply is lost, and whose final-status poll then finds the notification delivered
+    When the echo of that notification arrives after notify resolves
+    Then the session's subscribers do not receive it
+
   Scenario: remembers only the last 1024 sent ids
     Given a session that has sent 1025 notifications
     When the atServer delivers notifications for the first, second and last sent ids

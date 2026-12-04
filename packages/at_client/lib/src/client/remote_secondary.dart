@@ -11,11 +11,14 @@ import 'package:at_client/src/client/secondary.dart';
 import 'package:at_client/src/lifecycle/at_connection.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_client/src/preference/client_config.dart';
+import 'package:at_client/src/service/notification_service.dart'
+    show AtNotifyErrorReplyException;
 import 'package:at_client/src/util/at_client_util.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_lookup/at_lookup.dart';
 import 'package:at_utils/at_utils.dart';
+import 'package:meta/meta.dart';
 
 /// Contains methods used to execute verbs on remote secondary server of the atSign.
 class RemoteSecondary implements Secondary {
@@ -121,7 +124,19 @@ class RemoteSecondary implements Secondary {
   /// client→server sync queue to skip enqueuing into.
   @override
   Future<String> executeVerb(VerbBuilder builder,
-      {bool cameFromServer = false}) async {
+          {bool cameFromServer = false}) =>
+      _execute(builder, typedReply: false);
+
+  /// Sends [builder]'s `notify:` as [executeVerb] does, and throws the
+  /// atServer's `error:` reply that names a code as an
+  /// [AtNotifyErrorReplyException], which for AT0015 is also the
+  /// [AtKeyNotFoundException] notify's result carries for that code.
+  @internal
+  Future<String> executeNotify(NotifyVerbBuilder builder) =>
+      _execute(builder, typedReply: true);
+
+  Future<String> _execute(VerbBuilder builder,
+      {required bool typedReply}) async {
     _throwIfStopped();
     try {
       String verbResult;
@@ -137,7 +152,7 @@ class RemoteSecondary implements Secondary {
             ExceptionScenario.remoteVerbExecutionFailed, e.message));
     } on AtLookUpException catch (e) {
       _reportFailure(e);
-      final exception = _thrownFor(e);
+      final exception = _thrownFor(e, typedReply: typedReply);
       throw exception
         ..stack(AtChainedException(_getIntent(builder),
             ExceptionScenario.remoteVerbExecutionFailed, exception.message));
@@ -145,13 +160,18 @@ class RemoteSecondary implements Secondary {
   }
 
   /// What [e] is thrown to this secondary's callers as: the
-  /// [UnAuthenticatedException] it wraps, as the authenticator threw it, or
-  /// the exception [e]'s code stands for.
-  AtException _thrownFor(AtLookUpException e) {
+  /// [UnAuthenticatedException] it wraps, as the authenticator threw it; when
+  /// [typedReply], the atServer's reply naming a code as an
+  /// [AtNotifyErrorReplyException]; or the exception [e]'s code stands for.
+  AtException _thrownFor(AtLookUpException e, {required bool typedReply}) {
     final cause = e.cause;
-    return cause is UnAuthenticatedException
-        ? cause
-        : AtExceptionUtils.get(e.errorCode, e.errorMessage);
+    if (cause is UnAuthenticatedException) return cause;
+    if (typedReply && e.isErrorReply) {
+      return e.errorCode == 'AT0015'
+          ? _KeyNotFoundReply(e.errorMessage)
+          : AtNotifyErrorReplyException(e.errorMessage, errorCode: e.errorCode);
+    }
+    return AtExceptionUtils.get(e.errorCode, e.errorMessage);
   }
 
   Future<String> executeAndParse(VerbBuilder builder) async {
@@ -281,4 +301,17 @@ AtAuthenticator? clientAuthenticator(
         clientConfig: clientConfig);
   }
   return null;
+}
+
+/// The atServer's AT0015 reply to a `notify:`: the typed reply, and also the
+/// [AtKeyNotFoundException] notify's result carries for that code.
+class _KeyNotFoundReply extends AtKeyNotFoundException
+    implements AtNotifyErrorReplyException {
+  _KeyNotFoundReply(super.message);
+
+  @override
+  String get errorCode => 'AT0015';
+
+  @override
+  bool get isRefusedForGood => false;
 }

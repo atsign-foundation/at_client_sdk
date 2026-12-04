@@ -1,6 +1,7 @@
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
+import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:test/test.dart';
 
 /// Which level of a nested namespace holds the nskey a sender seals to.
@@ -46,13 +47,15 @@ void main() {
 
       await expectLater(
           narrowed.resolve(alice, 'todos'),
-          throwsA(isA<AtEncryptionException>().having(
-              (e) => e.message,
-              'message',
-              allOf(
-                  contains(SecretSharingAlgos.xWing),
-                  contains(SecretSharingAlgos.mlKem1024),
-                  contains('sealsToKeyAlgorithms')))));
+          throwsA(isA<AtEncryptionException>()
+              .having((e) => e, 'kind', isA<SealingSchemeMismatchException>())
+              .having(
+                  (e) => e.message,
+                  'message',
+                  allOf(
+                      contains(SecretSharingAlgos.xWing),
+                      contains(SecretSharingAlgos.mlKem1024),
+                      contains('sealsToKeyAlgorithms')))));
     });
 
     test('a widened advertisement serves each sender the entry IT understands',
