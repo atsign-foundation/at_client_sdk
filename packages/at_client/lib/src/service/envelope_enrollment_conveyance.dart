@@ -11,6 +11,8 @@ import 'package:at_client/src/enroll/authorised_namespaces.dart'
 import 'package:at_client/src/enroll/enrollment_conveyance.dart';
 import 'package:at_client/src/enroll/privilege_resolver.dart'
     show EnrollmentPrivilegeResolver, isFullyPrivileged;
+import 'package:at_client/src/lifecycle/enrollments.dart'
+    show AtClientEnrollments;
 import 'package:at_client/src/mixins/at_client_envelope_signer.dart';
 import 'package:at_client/src/response/enrollment.dart';
 import 'package:at_client/src/secret_sharing/secret_sharing.dart';
@@ -335,23 +337,18 @@ class EnvelopeEnrollmentConveyance implements EnrollmentConveyance {
         'enrollment is granted.');
   }
 
-  /// The namespaces this client's own enrollment was granted, or null when it
-  /// may write anywhere or its record cannot be found.
+  /// The namespaces this client's own credential was granted, as
+  /// `ownGrants()` reads them.
   ///
-  /// The primary enrollment (`*:rw`) is treated as the atSign itself, with no
-  /// limit; for a record the list does not carry, the atServer's refusal of
-  /// the write is what reports a namespace this client may not write.
-  Future<Map<String, dynamic>?> _ownGrants() async {
-    final enrollmentId = _atClient.enrollmentId;
-    if (isAtSignCredential(enrollmentId)) return null;
-    final approved = await _listEnrollments(
-        enrollmentListParams: EnrollmentListRequestParam()
-          ..enrollmentListFilter = [EnrollmentStatus.approved]);
-    for (final enrollment in approved) {
-      if (enrollment.enrollmentId == enrollmentId) {
-        return enrollment.namespace ?? const {};
-      }
+  /// Throws [AtEnrollmentException] when it cannot tell what its enrollment
+  /// was granted, so nothing is conveyed.
+  Future<Map<String, dynamic>> _ownGrants() async {
+    try {
+      return (await _atClient.ownGrants()).namespaces;
+    } on AtException catch (e) {
+      throw AtEnrollmentException('This approver cannot tell what its own '
+          'enrollment ${_atClient.enrollmentId} was granted, so it conveys '
+          'nothing: ${e.message}');
     }
-    return null;
   }
 }

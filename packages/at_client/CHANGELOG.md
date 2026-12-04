@@ -17,6 +17,11 @@
   key passed to it as a string before matching it to a dotted grant, as
   `grantCovering` does. Every check the client makes itself already passed
   the key in lower case.
+- fix: an enrolled approver that cannot tell what its own enrollment was
+  granted conveys nothing to the enrollment it approves, and throws an
+  `AtEnrollmentException`. It read a record missing from the atServer's
+  enrollment list as no limit. It now reads its grants as `ownGrants()`
+  does.
 
 ## 4.1.0
 

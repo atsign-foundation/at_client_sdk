@@ -153,3 +153,11 @@ Feature: A client reads its own grants, from its keys store first
     And the record it reads is the one local storage answers while no atServer is in reach, or one with an access that is not text
     When it starts
     Then the keys store records no grants for its enrollment
+
+  @forgery
+  Scenario: An approver whose own enrollment record is missing conveys nothing
+    Given an enrolled approver whose keys store records no grants, and whose atServer has no record of its own enrollment
+    When it approves a request, whose key it mints or which carries its own
+    Then an AtException is thrown, and no envelope is written
+    And a request whose key it would mint stays pending
+    And for one already approved, the exception carries the approval
