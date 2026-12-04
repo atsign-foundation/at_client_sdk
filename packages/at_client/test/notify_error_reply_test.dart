@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:at_client/at_client_io.dart';
+import 'package:at_client/at_client_mixins.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_commons/at_builders.dart';
@@ -17,6 +18,14 @@ import 'test_utils/transport.dart';
 
 /// A provider that, before sealing, looks up the recipient's public key
 /// through the client's atServer, as sealing to a recipient does.
+class _Bound with AtClientBindings {
+  @override
+  final AtClient atClient;
+  @override
+  final AtSignLogger logger = AtSignLogger('notify_error_reply_test');
+  _Bound(this.atClient);
+}
+
 class _LookingUpProvider extends CipherProvider {
   _LookingUpProvider() : super('looking-up');
 
@@ -70,8 +79,14 @@ void main() {
       'reported as one';
   const n4 = 'A notify with no reply, or a reply that names no code, is '
       'reported as before';
-  const x1 = 'A notify the atServer answers with an error asks for no final '
-      'status';
+  const n5 = 'An AT0015 reply to a notify is reported as before and with its '
+      'code';
+  const e1 = 'executeVerb with a notify throws what 4.1.0 threw for a coded '
+      'reply';
+  const e2 = 'notify reports the typed reply that executeVerb does not throw';
+  const x4 = 'A notify answered with any other code is polled for, as before';
+  const x1 = 'A notify the atServer refuses before storing it asks for no '
+      'final status';
   const x2 = "A notify this client's validation refuses asks for no final "
       'status';
   const x3 = 'A notify the poll finds delivered carries no exception';
@@ -235,6 +250,103 @@ void main() {
         reason: 'a paused atServer may answer a resend differently');
   });
 
+  group(n5, () {
+    /// Checks that [reported] is both the 4.1.0 type and the typed reply.
+    void expectBoth(AtClientException? reported) {
+      expect(reported, isA<AtKeyNotFoundException>(),
+          reason: 'an AT0015 reply is an AtKeyNotFoundException, as in 4.1.0');
+      expect(
+          reported,
+          isA<AtNotifyErrorReplyException>()
+              .having((e) => e.errorCode, 'errorCode', 'AT0015')
+              .having((e) => e.isRefusedForGood, 'isRefusedForGood', isFalse)
+              .having((e) => e.message, 'message', 'key not found'),
+          reason: 'and the typed reply carrying its code');
+    }
+
+    test('directly', () async {
+      expectBoth(await notifyReplied('error:AT0015-key not found'));
+    });
+
+    test('through AtClientBindings.notify', () async {
+      when(() => client.isStopped).thenReturn(false);
+      when(() => client.getPreferences()).thenAnswer((_) => AtClientPreference()
+        ..namespace = 'wavi'
+        ..crypto = CryptoConfig(
+            defaultProviderId: CipherProvider().id,
+            providers: [CipherProvider()]));
+      when(() => client.getRemoteSecondary()).thenReturn(scripted(
+          (command) async => command.startsWith('notify:')
+              ? 'error:AT0015-key not found'
+              : 'data:ok'));
+      final service = await NotificationServiceImpl.create(client,
+          monitor: monitor, secondaryAddressFinder: finder);
+      when(() => client.notificationService).thenReturn(service);
+
+      final result = await _Bound(client).notify(phone(), 'v',
+          checkForFinalDeliveryStatus: false,
+          waitForFinalDeliveryStatus: false,
+          ttln: const Duration(minutes: 1));
+
+      expectBoth(result.atClientException);
+    });
+  });
+
+  group(e1, () {
+    for (final (code, thrown) in [
+      ('AT0009', UnAuthorizedException),
+      ('AT0015', KeyNotFoundException),
+      ('AT0003', InvalidSyntaxException),
+      ('AT0005', BufferOverFlowException),
+      ('AT0010', InternalServerError),
+      ('AT0011', InternalServerException),
+      ('AT0021', SecondaryConnectException),
+      ('AT0023', AtTimeoutException),
+      ('AT0024', ServerIsPausedException),
+      ('AT0028', AtThrottleLimitExceeded),
+      ('AT0031', AtEnrollmentRevokeException),
+      ('AT0401', UnAuthenticatedException),
+      ('AT0014', AtException),
+    ]) {
+      test('$code: $thrown', () async {
+        final remote = scripted((command) async =>
+            command.startsWith('notify:') ? 'error:$code-the text' : 'data:ok');
+
+        await expectLater(
+            remote.executeVerb(NotifyVerbBuilder()
+              ..useAtKeyToString = true
+              ..atKey = phone()
+              ..value = 'v'),
+            throwsA(isA<AtException>()
+                .having((e) => e.runtimeType, 'runtimeType', thrown)
+                .having((e) => e.message, 'message', 'the text')),
+            reason: 'executeVerb with a notify throws $thrown for $code, as '
+                'in 4.1.0, and not an AtNotifyErrorReplyException');
+      });
+    }
+  });
+
+  test(e2, () async {
+    final remote = scripted((command) async => command.startsWith('notify:')
+        ? 'error:AT0024-Server is paused'
+        : 'data:ok');
+
+    final reported = await notifyThrough(remote);
+    await expectLater(
+        remote.executeVerb(NotifyVerbBuilder()
+          ..useAtKeyToString = true
+          ..atKey = phone()
+          ..value = 'v'),
+        throwsA(isA<ServerIsPausedException>()),
+        reason: 'executeVerb throws ServerIsPausedException');
+
+    expect(
+        reported,
+        isA<AtNotifyErrorReplyException>()
+            .having((e) => e.errorCode, 'errorCode', 'AT0024'),
+        reason: "notify's result carries the typed reply");
+  });
+
   group(n3, () {
     test("its key's sharedBy is another Atsign", () async {
       final reported =
@@ -343,48 +455,34 @@ void main() {
   }
 
   group(x1, () {
-    for (final wait in [true, false]) {
-      test('waitForFinalDeliveryStatus $wait', () async {
-        final asked = statusAnswers(() async =>
-            throw AtClientException.message('the status call failed'));
-        final errors = <NotificationResult>[];
+    for (final code in ['AT0009', 'AT0003', 'AT0401']) {
+      for (final wait in [true, false]) {
+        test('$code, waitForFinalDeliveryStatus $wait', () async {
+          final asked = statusAnswers(() async =>
+              throw AtClientException.message('the status call failed'));
+          final errors = <NotificationResult>[];
 
-        final result = await notifyResult(
-            scripted((command) async => command.startsWith('notify:')
-                ? 'error:AT0009-$refusal'
-                : 'data:ok'),
-            poll: true,
-            wait: wait,
-            onError: errors.add);
-        await Future.delayed(const Duration(milliseconds: 800));
+          final result = await notifyResult(
+              scripted((command) async => command.startsWith('notify:')
+                  ? 'error:$code-$refusal'
+                  : 'data:ok'),
+              poll: true,
+              wait: wait,
+              onError: errors.add);
+          await Future.delayed(const Duration(milliseconds: 800));
 
-        expect(asked, isEmpty,
-            reason: 'a notify the atServer answered with an error is not '
-                'asked about');
-        expect(result.atClientException, isA<AtNotifyErrorReplyException>(),
-            reason: 'nothing replaces the reply in the result');
-        expect(errors, hasLength(1), reason: 'onError is called once');
-      });
+          expect(asked, isEmpty,
+              reason: 'a notify the atServer answered with $code is not '
+                  'asked about');
+          expect(
+              result.atClientException,
+              isA<AtNotifyErrorReplyException>()
+                  .having((e) => e.errorCode, 'errorCode', code),
+              reason: 'nothing replaces the reply in the result');
+          expect(errors, hasLength(1), reason: 'onError is called once');
+        });
+      }
     }
-
-    test('a reply naming AT0003, which is not refused for good', () async {
-      final asked = statusAnswers(() async => 'data:delivered');
-
-      final result = await notifyResult(
-          scripted((command) async => command.startsWith('notify:')
-              ? 'error:AT0003-Invalid syntax'
-              : 'data:ok'),
-          poll: true);
-
-      expect(asked, isEmpty,
-          reason: 'a notify the atServer answered with AT0003 is not asked '
-              'about');
-      expect(
-          result.atClientException,
-          isA<AtNotifyErrorReplyException>()
-              .having((e) => e.isRefusedForGood, 'isRefusedForGood', isFalse),
-          reason: 'the control: a coded reply not refused for good');
-    });
 
     test('the control: a notify the atServer takes is asked about', () async {
       final asked = statusAnswers(() async => 'data:delivered');
@@ -413,6 +511,30 @@ void main() {
               'reaches the caller through the poll');
       expect(asked, hasLength(1));
     });
+  });
+
+  group(x4, () {
+    for (final code in ['AT0024', 'AT0010', 'AT0015', 'AT0021']) {
+      test(code, () async {
+        final asked = statusAnswers(() async => 'data:null');
+
+        final result = await notifyResult(
+            scripted((command) async => command.startsWith('notify:')
+                ? 'error:$code-some text'
+                : 'data:ok'),
+            poll: true);
+
+        expect(asked, hasLength(1),
+            reason: 'a notify answered with $code is asked about, as in '
+                '4.1.0');
+        expect(
+            result.atClientException,
+            isA<AtNotifyErrorReplyException>()
+                .having((e) => e.errorCode, 'errorCode', code),
+            reason: 'the poll not finding it delivered, the result carries '
+                'the reply');
+      });
+    }
   });
 
   group(x2, () {
