@@ -77,18 +77,33 @@ String? accessIn(Map<String, dynamic> grants, String namespace) {
 /// The grant in [grants] that covers [atKey], the access it gives and the
 /// key's namespace, or null when no grant gives it any.
 ///
-/// Decided as the atServer decides it for a key. A grant on the key's
-/// namespace, its last dot segment, wins. Otherwise the first grant the key's
-/// name ends with, after a dot, covers it: `cmp.rotation` covers
-/// `x.cmp.rotation@bob`, but not `cmp.rotation@bob`, whose name is `cmp` in
-/// `rotation`. `*` answers only for a key no grant covers, and alone for a key
-/// that does not parse. Unlike [accessIn], a key's name is not its namespace.
+/// [grants] are an enrollment's namespaces and the access on each, `r` or
+/// `rw`, named as the atServer holds them: a grant spelt in another case
+/// covers nothing. [atKey] is a whole key with its atSign, such as
+/// `@bob:x.wavi@alice`. It is lower-cased before it is read, as every key
+/// this package sends is, so `X.Wavi@alice` and `x.wavi@alice` answer alike.
+///
+/// A grant on the key's namespace, its last dot segment, wins. Otherwise the
+/// first grant, in the order [grants] lists them, that the key's name ends
+/// with after a dot covers it: `cmp.rotation` covers `x.cmp.rotation@bob`,
+/// but not `cmp.rotation@bob`, whose name is `cmp` in `rotation`. `*` answers
+/// only for a key no grant covers, and alone for a key that does not parse,
+/// as one with no atSign does not. An access holding `w` lets its holder
+/// write, and one holding `r` read.
+///
+/// This is the matching rule alone, not the whole of an atServer's decision.
+/// An atServer wants `__manage` granted by name, lets every enrollment read
+/// `__atserver` and any `public:` key and write its own per-enrollment
+/// namespace, and gives nothing to an enrollment that is revoked, expired
+/// or not approved. It decides an update, lookup or notify on the key as
+/// sent, so a program that sends an upper-case key without this package can
+/// be refused where this says covered.
 ({String grant, String access, String? namespace})? grantCovering(
     Map<String, dynamic> grants, String atKey) {
   String? namespace;
   var keyWithNamespace = '';
   try {
-    final parsed = AtKey.fromString(atKey);
+    final parsed = AtKey.fromString(atKey.toLowerCase());
     namespace = parsed.namespace;
     if (namespace != null && namespace.isNotEmpty) {
       keyWithNamespace = '${parsed.key}.$namespace';

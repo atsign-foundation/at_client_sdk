@@ -84,8 +84,8 @@ void main() {
   group('an enrolled client offline authorises from the keyfile snapshot', () {
     const enrollmentId = 'offline-enrollment';
 
-    /// A keyfile for [atSign] enrolled as [enrollmentId], with the grants the
-    /// last authenticated start recorded, or none.
+    /// A keyfile for [atSign] enrolled as [enrollmentId], recording
+    /// [recordedGrants] for it, or no grants.
     Future<AtKeysIo> enrolledKeys(String atSign,
         {Map<String, String>? recordedGrants}) async {
       final io = await typedKeyfile(atSign, enrollmentId: enrollmentId);
@@ -118,8 +118,8 @@ void main() {
           AtKey.self('phone', namespace: 'offline', sharedBy: atSign).build();
 
       expect(await client.put(key, 'offline value'), isTrue,
-          reason: 'the atServer cannot be asked, so the grants the keyfile '
-              'recorded at the last authenticated start decide');
+          reason: 'the grants the keyfile records decide, and the atServer '
+              'is not asked');
       expect((await client.get(key)).value, 'offline value');
     });
 
@@ -167,7 +167,8 @@ void main() {
 
       expect(await client.put(key, 'offline value'), isTrue,
           reason: 'a store enrolled by at_onboarding_cli 1.x holds its grants '
-              'only there until an authenticated start records a snapshot, '
+              'only there until a post-quantum start records them in the '
+              'keyfile, '
               'and at_client 3.14 authorised from it offline');
       expect((await client.get(key)).value, 'offline value');
     });

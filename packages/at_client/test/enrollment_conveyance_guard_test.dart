@@ -78,9 +78,14 @@ void main() {
       {Map<String, String> grants = const {'buzz': 'rw'},
       Map<String, String>? approverGrants}) {
     final key = '$enrolleeId.new.enrollments.__manage$atSign';
-    // NOTE: resolve the secondary first — nesting the call inside `when`
-    // would register the stub against getRemoteSecondary itself.
+    // NOTE: resolve the secondaries first — nesting the call inside `when`
+    // would register the stub against the getter itself.
     final secondary = approver.getRemoteSecondary()!;
+    if (approverGrants != null) {
+      final local = approver.getLocalSecondary()!;
+      when(() => local.getEnrollmentDetails())
+          .thenAnswer((_) async => enrollmentHolding(approverGrants));
+    }
     stubApproveListReads(
         secondary,
         'data:${jsonEncode({
@@ -482,8 +487,8 @@ void main() {
           Secret(namespace: 'at_activate', name: 'app-secret', value: 'v'));
 
       final attempted = refuseEnvelopesIn(approver, 'shared');
-      // NOTE: no record of the approver's own, so its grants are unknown and
-      // nothing is skipped up front: the atServer's refusal is what it meets.
+      // NOTE: the approver's own grants cover every namespace, so nothing is
+      // skipped up front: the atServer's refusal is what it meets.
       stubPendingEnrollment(approver, (await advertisedKeyPackage()).toJson(),
           grants: const {'*': 'rw'});
 
@@ -501,6 +506,51 @@ void main() {
           isNotEmpty,
           reason: 'the secret queued after the refused one still goes');
     });
+  });
+
+  test('An approver whose own enrollment record is missing conveys nothing',
+      () async {
+    final approver = buildMockClient('approver-gone');
+    await AtClientSecretSharing.forClient(approver).register();
+    final local = approver.getLocalSecondary()!;
+    // NOTE: what the local store throws when the keys store records no grants
+    // and the atServer has no record for this enrollment.
+    when(() => local.getEnrollmentDetails()).thenThrow(AtKeyNotFoundException(
+        'Failed to fetch the enrollment record for approver-gone from the '
+        'atServer'));
+    stubPendingEnrollment(approver, (await advertisedKeyPackage()).toJson());
+    final enrollment = _RecordingAtEnrollment();
+
+    await expectLater(approveWith(approver, enrollment: enrollment),
+        throwsA(isA<AtException>()));
+
+    expect(remoteData.keys.where((k) => k.contains('.__ssenv.')), isEmpty);
+    expect(enrollment.approvals, isEmpty);
+
+    stubApproveListReads(
+        approver.getRemoteSecondary()!,
+        'data:${jsonEncode({
+              '$enrolleeId.new.enrollments.__manage$atSign': {
+                'appName': 'buzz',
+                'deviceName': 'pixel',
+                'namespace': {'buzz': 'rw'},
+                'encryptedAPKAMSymmetricKey': 'rsa-wrapped',
+                'metadata': {
+                  'keyPackage': (await advertisedKeyPackage()).toJson()
+                },
+              }
+            })}');
+
+    await expectLater(
+        approveWith(approver, enrollment: enrollment),
+        throwsA(isA<EnrollmentConveyanceException>().having(
+            (e) => e.response.enrollStatus,
+            'approval',
+            EnrollmentStatus.approved)));
+    expect(enrollment.approvals, hasLength(1),
+        reason: 'the control: a request carrying its own key is approved '
+            'before anything is conveyed');
+    expect(remoteData.keys.where((k) => k.contains('.__ssenv.')), isEmpty);
   });
 
   test('an approver that has registered conveys the key', () async {

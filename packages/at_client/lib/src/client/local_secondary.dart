@@ -295,9 +295,30 @@ class LocalSecondary implements Secondary {
     }
   }
 
-  // temporarily cache enrollmentDetails until we store in local secondary
+  /// The enrollment record [getEnrollmentDetails] keeps, for the enrollment
+  /// id the client held when it was set.
   @visibleForTesting
-  Enrollment? enrollment;
+  Enrollment? get enrollment => _kept?.record;
+
+  @visibleForTesting
+  set enrollment(Enrollment? value) => _kept = value == null
+      ? null
+      : (enrollmentId: _atClient.enrollmentId, record: value);
+
+  /// The record [getEnrollmentDetails] keeps for the enrollment this client
+  /// holds now, or null when it keeps none: only the keys store's grants, or
+  /// an atServer answer whose every access is text, is kept.
+  @internal
+  Enrollment? get keptEnrollment {
+    final kept = _kept;
+    return kept != null && kept.enrollmentId == _atClient.enrollmentId
+        ? kept.record
+        : null;
+  }
+
+  /// The record [getEnrollmentDetails] keeps, with the enrollment id it was
+  /// read for.
+  ({String? enrollmentId, Enrollment record})? _kept;
 
   /// Executes a verb builder on the local secondary.
   ///
@@ -965,7 +986,7 @@ class LocalSecondary implements Secondary {
       return true;
     }
     // if there is no enrollment, return true
-    await getEnrollmentDetails();
+    final enrollment = await getEnrollmentDetails();
     if (isAtSignCredential(_atClient.enrollmentId) ||
         enrollment == null ||
         _shouldSkipKeyFromEnrollmentAuthorization(key)) {
@@ -973,7 +994,7 @@ class LocalSecondary implements Secondary {
       return true;
     }
     final covering =
-        grantCovering(_withImplicitGrants(enrollment!.namespace!), key);
+        grantCovering(_withImplicitGrants(enrollment.namespace!), key);
     if (covering == null) {
       _logger.finer('Enrollment ${_atClient.enrollmentId} holds no grant '
           'covering $key, so it is not authorized for the operation');
@@ -990,118 +1011,132 @@ class LocalSecondary implements Secondary {
   }
 
   /// The enrollment record for the enrollment this client authenticates as,
-  /// memoised for the life of this object once the atServer has answered.
-  /// Null when the client holds no enrollment id — it is authenticating with
-  /// the atSign's own keys and has no id to fetch a record by.
+  /// or null when the client holds no enrollment id: it authenticates with
+  /// the atSign's own keys and has no record to read.
   ///
-  /// Shared rather than re-fetched: two readers of one record are two chances
-  /// to describe it differently, so a second caller reuses this memo instead
-  /// of issuing its own `enroll:fetch`, and callers arriving while a fetch is
-  /// still to answer share that fetch. A record read from the keyfile while
-  /// the atServer was unreachable is not the memo, and neither is a failed
-  /// fetch: the next caller asks the atServer again, so a grant that changed
-  /// while offline is noticed as soon as the network is back.
+  /// An approved enrollment's namespaces never change, so grants the keys
+  /// store records for this enrollment are the atServer's. When it records
+  /// them they answer, with the recorded app and device names and the status
+  /// approved, and the atServer is not asked. Only when it records none is
+  /// the record fetched with `enroll:fetch`. Either answer is kept for the
+  /// life of this object, for the enrollment id it was read for, and callers
+  /// arriving while a fetch is still to answer share that fetch.
+  ///
+  /// A failed fetch is not kept, nor a record holding no namespaces or an
+  /// access that is not text, nor the record an older at_onboarding_cli left
+  /// in local storage, which answers only while no atServer can be reached:
+  /// the next caller asks the atServer again. A refusal is not a fallback
+  /// case; it throws.
+  ///
+  /// A revoked or expired enrollment whose keys store records its grants is
+  /// not told so here: its local operations go on, and the refusal comes from
+  /// its first operation that reaches the atServer, or from sync.
   Future<Enrollment?> getEnrollmentDetails() {
-    if (enrollment != null && !_enrollmentIsFromKeyfile) {
-      return Future.value(enrollment);
+    final enrollmentId = _atClient.enrollmentId;
+    final kept = keptEnrollment;
+    if (kept != null) return Future.value(kept);
+    final fetching = _fetching;
+    if (fetching != null && fetching.enrollmentId == enrollmentId) {
+      return fetching.read;
     }
-    return _fetching ??= _fetchEnrollment();
+    late final Future<Enrollment?> read;
+    read = _fetchEnrollment(enrollmentId).whenComplete(() {
+      if (identical(_fetching?.read, read)) _fetching = null;
+    });
+    _fetching = (enrollmentId: enrollmentId, read: read);
+    return read;
   }
 
-  /// The fetch [getEnrollmentDetails] callers share until it ends.
-  Future<Enrollment?>? _fetching;
+  /// The fetch [getEnrollmentDetails] callers share until it ends, with the
+  /// enrollment id it reads for.
+  ({String? enrollmentId, Future<Enrollment?> read})? _fetching;
 
-  Future<Enrollment?> _fetchEnrollment() async {
-    try {
-      return enrollment = await _getEnrollmentDetails();
-    } finally {
-      _fetching = null;
+  Future<Enrollment?> _fetchEnrollment(String? enrollmentId) async {
+    final (record, :offlineOnly) = await _getEnrollmentDetails(enrollmentId);
+    if (record != null && !offlineOnly && _holdsTextGrants(record)) {
+      _kept = (enrollmentId: enrollmentId, record: record);
     }
+    return record;
   }
 
-  /// Whether [enrollment] was read from the keyfile's snapshot rather than
-  /// fetched, so that [getEnrollmentDetails] retries the fetch.
-  bool _enrollmentIsFromKeyfile = false;
+  /// Whether [record] holds a map of namespaces whose every access is text;
+  /// a record that does not is not kept, so the next caller asks again.
+  static bool _holdsTextGrants(Enrollment record) =>
+      record.namespace?.values.every((access) => access is String) ?? false;
 
-  /// Goes to the atServer, so that a grant changed since the last start is
-  /// noticed, and only when no atServer can be reached falls back to the
-  /// grants the keyfile last recorded — the snapshot the client's startup
-  /// refreshes on every authenticated start. A refusal is not a fallback
-  /// case: an atServer that answered and said no has decided, and the
-  /// keyfile's copy does not outrank it.
-  Future<Enrollment?> _getEnrollmentDetails() async {
-    if (isAtSignCredential(_atClient.enrollmentId)) {
-      return null;
+  /// The enrollment record for [enrollmentId], and whether it is the record
+  /// local storage answered while the atServer was unreachable.
+  Future<(Enrollment?, {bool offlineOnly})> _getEnrollmentDetails(
+      String? enrollmentId) async {
+    if (isAtSignCredential(enrollmentId)) {
+      return (null, offlineOnly: false);
     }
 
-    String? enrollmentInfoFromServer;
+    final fromKeyfile = await _enrollmentFromKeyfile(enrollmentId!);
+    if (fromKeyfile != null) return (fromKeyfile, offlineOnly: false);
+
+    Enrollment? fromAtServer;
     Object? fetchFailure;
     try {
-      enrollmentInfoFromServer = await _atClient
-          .getRemoteSecondary()
-          ?.executeCommand(
-              'enroll:fetch:{"enrollmentId":"${_atClient.enrollmentId}"}\n',
-              auth: true);
+      fromAtServer = await fetchEnrollmentFromAtServer(enrollmentId);
     } on AtException catch (e) {
       fetchFailure = e;
     } on AtLookUpException catch (e) {
       fetchFailure = e;
     }
+    if (fromAtServer != null) return (fromAtServer, offlineOnly: false);
 
-    if (enrollmentInfoFromServer == null) {
-      final offline = fetchFailure != null &&
-          classifyConnectionFailure(fetchFailure)?.isOffline == true;
-      final fromKeyfile = offline ? await _enrollmentFromKeyfile() : null;
-      final recorded = fromKeyfile ??
-          (offline ? await _enrollmentFromOnboardingRecord() : null);
-      if (recorded != null) {
-        _logger.warning('Could not fetch the enrollment record for '
-            '${_atClient.enrollmentId} ($fetchFailure); authorising from the '
-            'grants ${fromKeyfile != null ? 'the keyfile' : 'local storage'} '
-            'last recorded, ${recorded.namespace}, until the atServer can be '
-            'reached');
-        _enrollmentIsFromKeyfile = true;
-        return recorded;
-      }
-      throw AtKeyNotFoundException('Failed to fetch the enrollment record for '
-          '${_atClient.enrollmentId} from the atServer'
-          '${fetchFailure == null ? '' : ': $fetchFailure'}');
+    final offline = fetchFailure != null &&
+        classifyConnectionFailure(fetchFailure)?.isOffline == true;
+    final recorded =
+        offline ? await _enrollmentFromOnboardingRecord(enrollmentId) : null;
+    if (recorded != null) {
+      _logger.warning('Could not fetch the enrollment record for '
+          '$enrollmentId ($fetchFailure); authorising from the grants '
+          'local storage last recorded, ${recorded.namespace}, until the '
+          'atServer can be reached');
+      return (recorded, offlineOnly: true);
     }
-    _enrollmentIsFromKeyfile = false;
+    throw AtKeyNotFoundException('Failed to fetch the enrollment record for '
+        '$enrollmentId from the atServer'
+        '${fetchFailure == null ? '' : ': $fetchFailure'}');
+  }
 
-    enrollmentInfoFromServer =
-        enrollmentInfoFromServer.replaceFirst(RegExp('^data:'), '');
-    Map enrollmentDetailsMap = jsonDecode(enrollmentInfoFromServer);
+  /// The atServer's record of [enrollmentId], fetched with `enroll:fetch` on
+  /// this client's authenticated connection whatever the keys store records,
+  /// and neither kept nor written anywhere; null when there is no connection
+  /// to ask or it answers nothing. A failed fetch, or an answer that is not
+  /// an enrollment record, throws.
+  @internal
+  Future<Enrollment?> fetchEnrollmentFromAtServer(String enrollmentId) async {
+    final answer = await _atClient.getRemoteSecondary()?.executeCommand(
+        'enroll:fetch:{"enrollmentId":"$enrollmentId"}\n',
+        auth: true);
+    if (answer == null) return null;
+    Map enrollmentDetailsMap =
+        jsonDecode(answer.replaceFirst(RegExp('^data:'), ''));
     _logger.info('Enrollment Details Map : $enrollmentDetailsMap');
-    enrollment = Enrollment()
+    return Enrollment()
       ..appName = enrollmentDetailsMap['appName']
       ..deviceName = enrollmentDetailsMap['deviceName']
       ..namespace = enrollmentDetailsMap['namespace']
       ..encryptedAPKAMSymmetricKey =
           enrollmentDetailsMap['encryptedAPKAMSymmetricKey']
       ..status = enrollmentDetailsMap['status'];
-
-    if (enrollment == null) {
-      throw AtKeyNotFoundException(
-          'Enrollment key for enrollmentId: ${_atClient.enrollmentId} not found in server');
-    }
-    return enrollment!;
   }
 
-  /// The grants the keyfile recorded for this enrollment, as an [Enrollment]
-  /// with no status, or null when the keyfile holds no snapshot for it: a
-  /// keyfile written before snapshots existed, on a client that has not yet
-  /// had an authenticated start to record one.
-  Future<Enrollment?> _enrollmentFromKeyfile() async {
+  /// The grants the keys store records for [enrollmentId], as an approved
+  /// [Enrollment], or null when it records none: a keys store written by an
+  /// activation or a retrofit, or before grants were recorded at all.
+  Future<Enrollment?> _enrollmentFromKeyfile(String enrollmentId) async {
     final keysIo = _atClient.atKeysIo;
-    final enrollmentId = _atClient.enrollmentId;
-    if (keysIo == null || enrollmentId == null) return null;
+    if (keysIo == null) return null;
     final AtKeys keys;
     try {
       keys = await keysIo.read(_atClient.getCurrentAtSign()!);
-    } on Exception catch (e) {
-      _logger.warning('Could not read the keyfile for its enrollment '
-          'snapshot: $e');
+    } catch (e) {
+      _logger.warning('Could not read the keys store for the grants of '
+          'enrollment $enrollmentId, so the atServer is asked: $e');
       return null;
     }
     final snapshot = keys.enrollmentInfo(enrollmentId);
@@ -1111,16 +1146,16 @@ class LocalSecondary implements Secondary {
       ..enrollmentId = enrollmentId
       ..appName = snapshot!.appName
       ..deviceName = snapshot.deviceName
-      ..namespace = Map<String, dynamic>.from(grants);
+      ..namespace = Map<String, dynamic>.from(grants)
+      ..status = EnrollmentStatus.approved.name;
   }
 
   /// The grants at_onboarding_cli 1.x recorded in local storage once the
   /// enrollment it requested was approved, as an [Enrollment], or null when
-  /// there is no such record. A keyfile from that era holds no snapshot until
-  /// an authenticated start records one.
-  Future<Enrollment?> _enrollmentFromOnboardingRecord() async {
-    final enrollmentId = _atClient.enrollmentId;
-    if (enrollmentId == null) return null;
+  /// there is no such record. A keyfile from that era records no grants
+  /// unless a post-quantum start has recorded them.
+  Future<Enrollment?> _enrollmentFromOnboardingRecord(
+      String enrollmentId) async {
     final String? value;
     try {
       value = (await keyStore

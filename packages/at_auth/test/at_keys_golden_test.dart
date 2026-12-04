@@ -76,8 +76,8 @@ void main() {
       // field may expect wherever there is a `version`, then the atSign's own
       // keys, then one entry per enrollment carrying
       // its snapshot and its keys. `operations` is omitted when empty, and so
-      // is a snapshot field nobody has reconciled yet — absent means "not
-      // known", where an empty namespaces map would state "no grants". A key
+      // is a snapshot field not recorded — absent means "not known", where
+      // an empty namespaces map would state "no grants". A key
       // entry carries NO enrollmentId: its container says whose it is.
       expect(
           jsonEncode(atKeys.toJson()),
