@@ -122,7 +122,6 @@ class RemoteSecondary implements Secondary {
   /// `AtLookUp`. [cameFromServer] is accepted for [Secondary] interface
   /// compatibility and ignored — remote secondaries don't have a
   /// client→server sync queue to skip enqueuing into.
-  ///
   @override
   Future<String> executeVerb(VerbBuilder builder,
           {bool cameFromServer = false}) =>
@@ -131,7 +130,7 @@ class RemoteSecondary implements Secondary {
   /// Sends [builder]'s `notify:` as [executeVerb] does, and throws the
   /// atServer's `error:` reply that names a code as an
   /// [AtNotifyErrorReplyException], which for AT0015 is also the
-  /// [AtKeyNotFoundException] notify reported before.
+  /// [AtKeyNotFoundException] [executeVerb] throws for that code.
   @internal
   Future<String> executeNotify(NotifyVerbBuilder builder) =>
       _execute(builder, typedReply: true);
@@ -153,23 +152,21 @@ class RemoteSecondary implements Secondary {
             ExceptionScenario.remoteVerbExecutionFailed, e.message));
     } on AtLookUpException catch (e) {
       _reportFailure(e);
-      final exception = _thrownFor(e, builder, typedReply: typedReply);
+      final exception = _thrownFor(e, typedReply: typedReply);
       throw exception
         ..stack(AtChainedException(_getIntent(builder),
             ExceptionScenario.remoteVerbExecutionFailed, exception.message));
     }
   }
 
-  /// What [e], met executing [builder], is thrown to this secondary's
-  /// callers as: the [UnAuthenticatedException] it wraps, as the
-  /// authenticator threw it; when [typedReply], for a [NotifyVerbBuilder],
-  /// the atServer's reply naming a code as an [AtNotifyErrorReplyException];
-  /// or the exception [e]'s code stands for.
-  AtException _thrownFor(AtLookUpException e, VerbBuilder builder,
-      {required bool typedReply}) {
+  /// What [e] is thrown to this secondary's callers as: the
+  /// [UnAuthenticatedException] it wraps, as the authenticator threw it; when
+  /// [typedReply], the atServer's reply naming a code as an
+  /// [AtNotifyErrorReplyException]; or the exception [e]'s code stands for.
+  AtException _thrownFor(AtLookUpException e, {required bool typedReply}) {
     final cause = e.cause;
     if (cause is UnAuthenticatedException) return cause;
-    if (typedReply && builder is NotifyVerbBuilder && e.isErrorReply) {
+    if (typedReply && e.isErrorReply) {
       return e.errorCode == 'AT0015'
           ? _KeyNotFoundReply(e.errorMessage)
           : AtNotifyErrorReplyException(e.errorMessage, errorCode: e.errorCode);
@@ -306,8 +303,8 @@ AtAuthenticator? clientAuthenticator(
   return null;
 }
 
-/// The atServer's AT0015 reply to a `notify:`: the typed reply, and the
-/// [AtKeyNotFoundException] a notify result carried for it before.
+/// The atServer's AT0015 reply to a `notify:`: the typed reply, and also the
+/// [AtKeyNotFoundException] that code stands for.
 class _KeyNotFoundReply extends AtKeyNotFoundException
     implements AtNotifyErrorReplyException {
   _KeyNotFoundReply(super.message);
