@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 import 'support/lookup_fakes.dart';
 import 'support/notify_rig.dart';
 import 'test_utils/mocks.dart';
+import 'test_utils/recorded_logs.dart';
 import 'test_utils/test_crypto_provider.dart';
 import 'test_utils/transport.dart';
 
@@ -41,12 +42,14 @@ void main() {
       'message',
       allOf(contains('was not known'), contains('may still be delivered')));
 
+  final logs = RecordedLogs();
   final client = NotifyingClient();
   final finder = MockSecondaryAddressFinder();
   final monitor = IdleMonitor();
   final services = <NotificationServiceImpl>[];
 
   setUpAll(() {
+    logs.installOn(level: 'info');
     when(() => finder.findSecondary(any()))
         .thenAnswer((_) async => SecondaryAddress('127.0.0.1', 1));
   });
@@ -243,6 +246,32 @@ void main() {
     expect(clock.elapsed, greaterThan(limit),
         reason: 'the control: the answer came after the limit');
     expect(result.atClientException, saysNotKnown);
+  });
+
+  test(
+      'A final status word notify does not name ends the poll, with one '
+      'warning naming it', () async {
+    final asked =
+        statusAnswers(Stopwatch()..start(), () async => 'data:mystery');
+    final service = await serviceReplying();
+    logs.records.clear();
+    var successes = 0, errors = 0;
+
+    final result = await service.notify(
+        NotificationParams.forUpdate(phone(), value: 'v'),
+        onSuccess: (_) => successes++,
+        onError: (_) => errors++);
+    await Future.delayed(const Duration(seconds: 3));
+
+    expect(asked, hasLength(1),
+        reason: 'the poll ends at the first answer, as before');
+    expect(successes + errors, 0, reason: 'neither callback is called');
+    expect(
+        logs.at('WARNING').where((m) =>
+            m.contains('"mystery"') && m.contains(result.notificationID!)),
+        hasLength(1),
+        reason: 'one warning names the word and the notification: '
+            '${logs.records}');
   });
 
   test(s5, () async {
