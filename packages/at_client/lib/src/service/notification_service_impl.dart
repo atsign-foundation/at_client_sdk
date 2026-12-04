@@ -1135,7 +1135,7 @@ class NotificationServiceImpl extends NotificationService {
     final failure = notificationResult.atClientException;
     if (!checkForFinalDeliveryStatus ||
         (failure != null && !validated) ||
-        failure is AtNotifyErrorReplyException ||
+        isRefusedBeforeStoring(failure) ||
         isNotifyRefusal(failure)) {
       return notificationResult;
     } else {

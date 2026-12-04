@@ -12,6 +12,12 @@ class NotifyValueTooLargeException extends AtClientException {
   NotifyValueTooLargeException(String super.message) : super.message();
 }
 
+/// Whether [failure] is the atServer's reply to a notify it refused before
+/// storing anything: AT0009, AT0003 or AT0401.
+bool isRefusedBeforeStoring(Object? failure) =>
+    failure is AtNotifyErrorReplyException &&
+    const {'AT0009', 'AT0003', 'AT0401'}.contains(failure.errorCode);
+
 /// Whether [failure], met sending a notification, is one the same
 /// notification sent again unchanged meets again, unless the client's
 /// configuration, its keys or the enrollment's grants change: a legacy send
