@@ -185,10 +185,13 @@ abstract class NotificationService {
   ///
   /// onSuccess is called when the notification has been delivered to the recipient's secondary successfully.
   ///
-  /// onError is called when the notification could not be delivered: sending it failed; the atServer reports it
-  /// undelivered, expired or errored, or no longer holds it; or notify stopped asking for its final status, because
-  /// the status was not known when the poll stopped, the service was stopped, or the ask failed while nobody awaited
-  /// the poll. A failed send already reported to onError is not reported again for any of those.
+  /// onError is called when the notification could not be delivered: sending it failed; its final status is
+  /// `undelivered`, `expired` or `errored`, or the atServer no longer holds it; or notify stopped asking for its final
+  /// status, because the status was not known when the poll stopped, the service was stopped, or the ask failed while
+  /// nobody awaited the poll. A failed send already reported to onError is not reported again for any of those. For
+  /// `expired`, `errored` or a notification the atServer no longer holds, the result onError is given carries no
+  /// exception. onSuccess and onError are each called once at most; what either throws reaches a caller awaiting
+  /// notify, and is otherwise logged.
   ///
   /// Following exceptions are encapsulated in [NotificationResult.atClientException]
   ///* [AtKeyException] when invalid [NotificationParams.atKey.key] is formed or when
@@ -201,10 +204,15 @@ abstract class NotificationService {
   ///an `error:` reply that names a code; for AT0015 it is also an
   ///[AtKeyNotFoundException].
   ///
-  /// An exception that is not an [AtClientException] is reported as a plain [AtClientException] with its message.
+  /// An exception that is not an [AtClientException] is reported as a plain [AtClientException] with its message,
+  /// except that a [KeyNotFoundException] is an [AtKeyNotFoundException], and a refusal met before the notification
+  /// is validated is an unexported [AtClientException] subtype with the refusal's message.
   /// [NotificationResult.thrown] holds the exception as it was thrown, or null when notify made the failure itself,
-  /// except when notify stops asking for a final status: then it is the exception the result carries, which is an
-  /// [AtTimeoutException], and not a connection failure, since the atServer answered every ask.
+  /// such as when the service stopped. When the poll stops asking while the notification is still queued, both hold
+  /// one exception, an [AtTimeoutException]. Nothing else leaves an [AtTimeoutException] in
+  /// [NotificationResult.atClientException], so `result.atClientException is AtTimeoutException` tells that notify
+  /// stopped asking and the notification may still be delivered; a send that timed out leaves one in
+  /// [NotificationResult.thrown] only.
   ///
   /// Usage
   ///
@@ -406,9 +414,11 @@ class NotificationResult {
   AtClientException? atClientException;
 
   /// The exception [atClientException] was made from, as it was thrown; null
-  /// when there is no failure or notify made the failure itself, except when
-  /// notify stops asking for a final status: then it is [atClientException],
-  /// an [AtTimeoutException], and not a connection failure.
+  /// when there is no failure or notify made the failure itself, such as when
+  /// the service stopped. When the poll stops asking while the notification is
+  /// still queued, it is [atClientException], an [AtTimeoutException]. A send
+  /// that timed out leaves an [AtTimeoutException] here too, so the stop is
+  /// told by `atClientException is AtTimeoutException`.
   AtException? thrown;
 
   @override

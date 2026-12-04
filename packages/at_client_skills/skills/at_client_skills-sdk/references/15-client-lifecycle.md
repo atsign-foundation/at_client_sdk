@@ -296,8 +296,10 @@ final sub = client.notificationService
   delivered, so sending it again can deliver it twice. A notification the atServer
   reports expired or errored, or no longer holds, calls `onError` once.
   `NotificationResult.thrown` is what a failed notify threw, for telling a
-  timeout from a refusal; `getStatus` reports a queued notification as
-  `undelivered`.
+  timeout from a refusal. A send that timed out leaves an
+  `AtTimeoutException` there too, so test the stop with
+  `result.atClientException is AtTimeoutException`, which only the stop
+  makes true. `getStatus` reports a queued notification as `undelivered`.
 - A `notify:` the atServer answers with an `error:` reply naming a code
   leaves an `AtNotifyErrorReplyException` in the result's
   `atClientException`, with that code in `errorCode`. A notify the atServer

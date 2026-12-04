@@ -357,10 +357,10 @@ class AtClientSession implements Session {
       _pruneSent();
       return true;
     }
-    // An undelivered send has no echo coming, so its id must not hold a slot
-    // or suppress a later notification that reuses it. Any other status is
-    // unknown, and an echo may still arrive, so the id stays. Either way the
-    // prune keeps the set within its bound.
+    // NOTE: an undelivered send's id is forgotten, so it holds no slot and
+    // suppresses no later notification reusing it. That includes one still
+    // queued when at_client stopped asking, whose echo reaches subscribers if
+    // it is delivered later. Any other status keeps the id.
     if (result.notificationStatusEnum == NotificationStatusEnum.undelivered &&
         rememberedId != null) {
       _forget(rememberedId!);

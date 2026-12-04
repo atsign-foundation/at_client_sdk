@@ -31,7 +31,8 @@ mixin AtClientBindings {
     /// content key, or the sealed value is longer than
     /// `AtClientPreference.maxDataSize`.
     /// A notification whose final status was not known when notify stopped
-    /// asking for it is sent once too: its atServer took it and still holds it.
+    /// asking for it is not sent again: its atServer took it and may still
+    /// deliver it.
     int maxTries = 3,
 
     /// The provider to seal [value] under, as `NotificationParams.forUpdate`
