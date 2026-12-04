@@ -23,6 +23,10 @@ class _FakeNotifications extends Fake implements NotificationService {
   /// as it was thrown in the result's `thrown`.
   AtException? exception;
 
+  /// Whether the result's `thrown` holds [exception]; a result notify made
+  /// its own failure for carries none.
+  var keepsThrown = true;
+
   /// When set, `notify` throws it after the send, as the real service's
   /// awaited poll rethrows what reading the final status throws.
   AtException? pollFailure;
@@ -59,7 +63,7 @@ class _FakeNotifications extends Fake implements NotificationService {
       ..notificationStatusEnum = status
       ..atClientException =
           failure == null ? null : AtExceptionManager.createException(failure)
-      ..thrown = failure;
+      ..thrown = keepsThrown ? failure : null;
     if (reportsSent) onSentToSecondary?.call(result);
     await hold?.future;
     if (pollFailure case final thrown?) throw thrown;
@@ -418,6 +422,22 @@ void main() {
             reason: 'a failed send whose thrown is ${cause.runtimeType} is '
                 'reported as ${kind.name}');
       }
+    });
+
+    test(
+        'a failed send whose result has no thrown is reported as notify_failed',
+        () async {
+      service
+        ..reportsSent = false
+        ..status = NotificationStatusEnum.undelivered
+        ..keepsThrown = false
+        ..exception = AtTimeoutException('no response');
+
+      await expectLater(
+          session.notify('@bob:k.wavi@alice', 'v'),
+          throwsA(isA<NotifyFailedException>()
+              .having((e) => e.kind, 'kind', NotifyFailure.sendFailed)),
+          reason: 'only what was thrown decides timeout or offline');
     });
 
     test(

@@ -162,6 +162,44 @@ void main() {
     });
   });
 
+  test('$s1: the limit is 5 minutes unless changed', () async {
+    final service = await serviceReplying();
+
+    expect(service.finalStatusWaitLimit, const Duration(minutes: 5));
+    expect(
+        NotificationServiceImpl.spoken(const Duration(minutes: 5)), '5 minutes',
+        reason: 'the message names the limit in minutes');
+    expect(NotificationServiceImpl.spoken(const Duration(milliseconds: 1500)),
+        '1.5 seconds',
+        reason: 'and a limit of part of a minute in seconds');
+  });
+
+  test('$s3, even when a pause ends early', () async {
+    const limit = Duration(seconds: 1);
+    final clock = Stopwatch()..start();
+    final asked = statusAnswers(clock, () async => 'data:queued');
+    final service = await serviceReplying();
+    service.finalStatusWaitLimit = limit;
+    const early = Duration(milliseconds: 100);
+
+    await runZoned(
+        () => service
+            .notify(NotificationParams.forUpdate(phone(), value: 'v'))
+            .timeout(const Duration(seconds: 15)),
+        zoneSpecification: ZoneSpecification(
+            createTimer: (self, parent, zone, duration, callback) =>
+                parent.createTimer(
+                    zone,
+                    duration > early ? duration - early : Duration.zero,
+                    callback)));
+    await Future.delayed(const Duration(seconds: 1));
+
+    expect(asked, hasLength(2),
+        reason: 'asked after the first pause and after the pause cut to the '
+            'time left, and not again, though that pause ended early: '
+            '$asked');
+  });
+
   test(s3, () async {
     const limit = Duration(seconds: 3);
     final clock = Stopwatch()..start();
@@ -324,6 +362,65 @@ void main() {
         });
       }
     }
+
+    for (final wait in [true, false]) {
+      test(
+          'an onError that throws is called once, waitForFinalDeliveryStatus '
+          '$wait', () async {
+        statusAnswers(Stopwatch()..start(), () async => 'data:errored');
+        final service = await serviceReplying();
+        final bug = StateError('handler bug');
+        final uncaught = <Object>[];
+        var errors = 0;
+        Object? thrown;
+
+        await runZonedGuarded(() async {
+          try {
+            await service.notify(
+                NotificationParams.forUpdate(phone(), value: 'v'),
+                waitForFinalDeliveryStatus: wait, onError: (_) {
+              errors++;
+              throw bug;
+            });
+          } catch (e) {
+            thrown = e;
+          }
+          await Future.delayed(const Duration(milliseconds: 1500));
+        }, (e, _) => uncaught.add(e));
+
+        expect(errors, 1, reason: 'onError has been called once');
+        expect(uncaught, isEmpty,
+            reason: "onError's error does not escape into the zone");
+        expect(thrown, wait ? same(bug) : isNull,
+            reason: wait
+                ? 'an awaited notify throws what onError threw, as in 4.1.0'
+                : 'a notify nobody awaits throws nothing');
+      });
+    }
+
+    for (final status in ['expired', 'errored', 'null', 'undelivered']) {
+      for (final wait in [true, false]) {
+        test('$status with no onError, waitForFinalDeliveryStatus $wait',
+            () async {
+          final asked =
+              statusAnswers(Stopwatch()..start(), () async => 'data:$status');
+          final service = await serviceReplying();
+          final uncaught = <Object>[];
+
+          await runZonedGuarded(() async {
+            await service.notify(
+                NotificationParams.forUpdate(phone(), value: 'v'),
+                waitForFinalDeliveryStatus: wait);
+            await Future.delayed(const Duration(milliseconds: 1500));
+          }, (e, _) => uncaught.add(e));
+
+          expect(asked, hasLength(1),
+              reason: 'the control: the atServer was asked');
+          expect(uncaught, isEmpty,
+              reason: 'a notify given no onError is not failed by its poll');
+        });
+      }
+    }
   });
 
   group(s9, () {
@@ -368,14 +465,15 @@ void main() {
           final service = await serviceReplying(notifyReply: reply);
           var errors = 0;
 
-          try {
-            await service
-                .notify(NotificationParams.forUpdate(phone(), value: 'v'),
-                    waitForFinalDeliveryStatus: wait, onError: (_) => errors++)
-                .timeout(const Duration(seconds: 10));
-          } on SecondaryConnectException {
-            expect(wait, isTrue,
-                reason: 'only an awaited poll throws the failure');
+          final sent = service
+              .notify(NotificationParams.forUpdate(phone(), value: 'v'),
+                  waitForFinalDeliveryStatus: wait, onError: (_) => errors++)
+              .timeout(const Duration(seconds: 10));
+          if (wait) {
+            await expectLater(sent, throwsA(isA<SecondaryConnectException>()),
+                reason: 'an awaited poll throws the failure, as in 4.1.0');
+          } else {
+            await sent;
           }
           await Future.delayed(const Duration(milliseconds: 1500));
 
