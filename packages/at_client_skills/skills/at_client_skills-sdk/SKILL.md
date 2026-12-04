@@ -710,8 +710,9 @@ run an `AtRpc` built without them at `pump.dev.x.atsc` on the service's
 Atsign: both would answer each request. As in any construction, a request that
 notify refuses for want of a key, a pin it can take, a registered crypto
 provider, a posture that allows legacy, a grant to file the content key or
-a scheme both sides support, whose key's name validation refuses, whose
-sealed value is longer than `maxDataSize`, or that the atServer refuses for
+a scheme both sides support, whose key's name or recipient validation
+refuses, that fails with an `AtKeyException`, whose sealed value is longer
+than `maxDataSize`, or that the atServer refuses for
 good completes `call()` at once with that error, and any other
 failure with the
 last attempt's error, unless the answer has already arrived. Where the client

@@ -193,8 +193,9 @@ final answer = await client.call({'device': 'pump'});
   namespace key, such as an app's own), the posture refuses legacy, the
   crypto provider is not registered, the asker has no key there, the
   enrollment may not file the content key, no scheme both sides support can
-  seal it, its key's name is one validation refuses, or its sealed value is
-  longer than `maxDataSize`, and one the atServer refuses for good, is
+  seal it, its key's name or recipient is one validation refuses, it fails
+  with an `AtKeyException`, or its sealed value is longer than
+  `maxDataSize`, and one the atServer refuses for good, is
   logged once and not sent again, and the asker is sent nothing; any other
   failure is retried. The handler reads that namespace from
   `AtRpcReq.arrivedUnder`, never from the payload. The sender chooses it, so

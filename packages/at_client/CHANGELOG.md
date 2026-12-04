@@ -43,16 +43,20 @@
   no longer sends it again.
 - fix: `AtClientBindings.notify` and `AtRpc` try once, and `notify` asks no
   final status of, a notify no scheme can seal: the crypto provider its
-  caller named cannot handle the key, or the recipient advertises no key
-  under an algorithm this client seals to. Both also try once a notify
-  whose validation refuses what its key names, a recipient that is not a
-  well-formed Atsign among them, and one that fails with an
-  `AtKeyException`. Each result's message is unchanged, and the scheme
-  refusal is still an `AtEncryptionException`; the result's type for a
-  refused key name or `sharedBy`, and for a sealed value longer than
-  `maxDataSize`, or a malformed recipient, is now an unexported
-  `AtClientException` subtype. 4.1.0 tried each up to `maxTries` or
-  `maxSendAttempts` times.
+  caller named cannot handle the key, or the recipient advertises, or the
+  sender's own copy of the content key names, no key under an algorithm
+  this client seals to. Both also try once a notify whose validation
+  refuses what its key names, a recipient that is not a well-formed Atsign
+  among them, and one that fails with an `AtKeyException`. Each result's
+  message is unchanged, and the scheme refusal is still an
+  `AtEncryptionException`. The result's type for a key name the key
+  validator does not take, a `sharedBy` that is not a well-formed Atsign or
+  not this client's, a recipient that is not a well-formed Atsign or is too
+  long, and a sealed value longer than `maxDataSize` is now an unexported
+  `AtClientException` subtype; a key name that fails with an
+  `AtKeyException` keeps that type. 4.1.0 tried each up to `maxTries` or
+  `maxSendAttempts` times; each now logs one warning that it was refused and
+  not sent again.
 - note: `notify` now sends through `RemoteSecondary.executeNotify`, marked
   `@internal`, so a mock or subclass of `RemoteSecondary` that stubs only
   `executeVerb` no longer sees a notify's `notify:` command.

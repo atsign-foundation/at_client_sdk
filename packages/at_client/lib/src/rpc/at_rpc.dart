@@ -320,12 +320,14 @@ class AtRpc {
   /// refuses one it cannot encrypt as asked; where the client allows the legacy
   /// fallback, notify instead sends a pinned answer to an asker with no key
   /// there with legacy encryption. An answer notify refuses because its
-  /// validation refuses the key's name or recipient, it cannot take the pin,
-  /// the posture refuses legacy, the crypto provider is not registered, the
-  /// crypto provider it names cannot handle the key, the other Atsign
-  /// advertises no key under an algorithm this client seals to, the namespace
-  /// it seals to has no key, this enrollment may not file the content key, or
-  /// its sealed value is longer than `AtClientPreference.maxDataSize`, and one
+  /// validation refuses the key's name or recipient, it fails with an
+  /// [AtKeyException], it cannot take the pin, the posture refuses legacy, the
+  /// crypto provider is not registered, the crypto provider it names cannot
+  /// handle the key, the other Atsign advertises, or this Atsign's own copy of
+  /// the content key names, no key under an algorithm this client seals to,
+  /// the namespace it seals to has no key, this enrollment may not file the
+  /// content key, or its sealed value is longer than
+  /// `AtClientPreference.maxDataSize`, and one
   /// the atServer refuses for good, as
   /// [AtNotifyErrorReplyException.isRefusedForGood] says, is logged once at
   /// warning and not sent again. Any other failure is retried as

@@ -159,16 +159,19 @@ abstract class NotificationService {
   /// If you set the optional [checkForFinalDeliveryStatus] parameter to false, then you can prevent the polling for
   /// final delivery status to be done at all by this method, and instead if you need to, you can do the periodic
   /// checking for final delivery status elsewhere in your code. A notify this
-  /// client refuses, whether its validation refuses it, its posture refuses the
-  /// legacy send, its crypto provider is not registered, the crypto provider it
-  /// names cannot handle the key, the recipient advertises no key under an
-  /// algorithm this client seals to, the namespace it seals to has no key, its
-  /// enrollment may not file the content key, or its sealed value is longer
-  /// than [AtClientPreference.maxDataSize], or one the atServer answers with
-  /// AT0009, AT0003 or AT0401, is not polled for, whatever these two flags say:
-  /// it was never sent, or the atServer refused it before storing it, so there
-  /// is no status to ask for. A notify the atServer answers with any other
-  /// code, or that fails while sealing for any other reason, is polled for.
+  /// client refuses, whether its validation refuses what its key names, it
+  /// fails with an [AtKeyException], its posture refuses the legacy send, its
+  /// crypto provider is not registered, the crypto provider it names cannot
+  /// handle the key, the recipient advertises, or the sender's own copy of the
+  /// content key names, no key under an algorithm this client seals to, the
+  /// namespace it seals to has no key, its enrollment may not file the content
+  /// key, or its sealed value is longer than [AtClientPreference.maxDataSize],
+  /// or one the atServer answers with AT0009, AT0003 or AT0401, is not polled
+  /// for, whatever these two flags say: it was never sent, or the atServer
+  /// refused it before storing it, so there is no status to ask for. A notify
+  /// whose recipient the atDirectory does not know, or could not be asked
+  /// about, one the atServer answers with any other code, and one that fails
+  /// while sealing for any other reason, is polled for.
   ///
   /// When run asynchronously, register to onSentToSecondary, onSuccess and onError callbacks to get [NotificationResult].
   ///
@@ -181,7 +184,7 @@ abstract class NotificationService {
   /// Following exceptions are encapsulated in [NotificationResult.atClientException]
   ///* [AtKeyException] when invalid [NotificationParams.atKey.key] is formed or when
   ///invalid metadata is provided.
-  ///* [InvalidAtSignException] on invalid [NotificationParams.atKey.sharedWith] or [NotificationParams.atKey.sharedBy]
+  ///* [AtClientException] on invalid [NotificationParams.atKey.sharedWith] or [NotificationParams.atKey.sharedBy]
   ///* [AtClientException] when keys to encrypt the data are not found.
   ///* [AtClientException] when [notificationParams.notifier] is null when [notificationParams.strategy] is set to latest.
   ///* [AtClientException] when fails to connect to cloud secondary server.

@@ -130,7 +130,7 @@ class RemoteSecondary implements Secondary {
   /// Sends [builder]'s `notify:` as [executeVerb] does, and throws the
   /// atServer's `error:` reply that names a code as an
   /// [AtNotifyErrorReplyException], which for AT0015 is also the
-  /// [AtKeyNotFoundException] [executeVerb] throws for that code.
+  /// [AtKeyNotFoundException] notify's result carries for that code.
   @internal
   Future<String> executeNotify(NotifyVerbBuilder builder) =>
       _execute(builder, typedReply: true);
@@ -304,7 +304,7 @@ AtAuthenticator? clientAuthenticator(
 }
 
 /// The atServer's AT0015 reply to a `notify:`: the typed reply, and also the
-/// [AtKeyNotFoundException] that code stands for.
+/// [AtKeyNotFoundException] notify's result carries for that code.
 class _KeyNotFoundReply extends AtKeyNotFoundException
     implements AtNotifyErrorReplyException {
   _KeyNotFoundReply(super.message);
