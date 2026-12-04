@@ -17,13 +17,16 @@ mixin AtClientBindings {
     required bool waitForFinalDeliveryStatus,
     required Duration ttln,
 
-    /// The most times the notification is sent while each try fails, a
-    /// non-zero positive integer. A notify the atServer refuses for good, as
+    /// The most times the notification is sent while each try fails, a non-zero
+    /// positive integer. A notify the atServer refuses for good, as
     /// [AtNotifyErrorReplyException.isRefusedForGood] says, is sent once, and
-    /// one notify itself refuses is tried once: the posture refuses the
-    /// legacy send, the crypto provider is not registered, the namespace it
-    /// seals to has no key, the enrollment may not file the content key, or
-    /// the sealed value is longer than `AtClientPreference.maxDataSize`.
+    /// one notify itself refuses is tried once: its validation refuses what its
+    /// key names, the posture refuses the legacy send, the crypto provider is
+    /// not registered, the crypto provider the caller named cannot handle the
+    /// key, the recipient advertises no key under an algorithm this client
+    /// seals to, the namespace it seals to has no key, the enrollment may not
+    /// file the content key, or the sealed value is longer than
+    /// `AtClientPreference.maxDataSize`.
     int maxTries = 3,
 
     /// The provider to seal [value] under, as `NotificationParams.forUpdate`

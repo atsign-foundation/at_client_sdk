@@ -5,7 +5,8 @@
   `notify:` with an `error:` reply that names a code. `errorCode` is the
   code, and `isRefusedForGood` is true for AT0009, a notify the atServer
   does not authorise, which sent again unchanged is refused again unless the
-  enrollment's grants change. The message is unchanged.
+  enrollment's grants change. The message is unchanged, and for AT0015 it is
+  also the `AtKeyNotFoundException` it was.
 - fix: `AtRpc` no longer sends again a request, or an answer from a half
   built with `serveAskersBeneath`, that the atServer refuses for good, or
   whose sealed value is longer than `maxDataSize`. `sendRequest` throws the
@@ -16,7 +17,7 @@
   to has no key, its enrollment may not file the content key, or its sealed
   value is longer than `maxDataSize`; 4.1.0 tried it `maxTries` times.
 - fix: `notify` no longer asks for the final status of a notify the
-  atServer answered with an `error:` reply that names a code, or one the
+  atServer answered with AT0009, AT0003 or AT0401, or one the
   client refused before sending it: its validation refused it, such as one
   whose `sharedBy` names another Atsign, its posture refused the legacy
   send, its crypto provider is not registered, the namespace it seals to has
@@ -33,12 +34,13 @@
 - fix: a notify the final-status poll finds delivered no longer carries an
   exception after a send whose reply was lost, so `AtClientBindings.notify`,
   when the caller waits for the final status, no longer sends it again.
-- note: `RemoteSecondary.executeVerb` throws `AtNotifyErrorReplyException`
-  for an atServer's error reply naming a code to a `NotifyVerbBuilder`,
-  where it threw the at_commons exception for the reply's code, so a caller
-  catching that exception now gets the new type.
-  In `NotificationResult`, an AT0015 reply to a notify no longer arrives as
-  `AtKeyNotFoundException`.
+- fix: `AtClientBindings.notify` and `AtRpc` try once, and `notify` asks no
+  final status of, a notify no scheme can seal: the crypto provider its
+  caller named cannot handle the key, or the recipient advertises no key
+  under an algorithm this client seals to. Both also try once a notify whose
+  validation refuses what its key names. Each result's message is unchanged,
+  and the scheme refusal is still an `AtEncryptionException`; 4.1.0 tried
+  each up to `maxTries` or `maxSendAttempts` times.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0

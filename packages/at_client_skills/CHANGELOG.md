@@ -15,7 +15,8 @@
   `call()` complete with the error, unless its answer has already arrived,
   so catch it where you await (`references/13`).
 - An `AtRpc` request, or an answer from a `serveAskersBeneath` half, that the
-  atServer refuses for good, or whose sealed value is longer than
+  atServer refuses for good, that no scheme both sides support can seal,
+  whose key name validation refuses, or whose sealed value is longer than
   `maxDataSize`, is not sent again, and the atServer's refusal is an
   `AtNotifyErrorReplyException` carrying `errorCode` and `isRefusedForGood`
   (`references/13`).

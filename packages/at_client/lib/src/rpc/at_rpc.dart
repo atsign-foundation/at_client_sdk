@@ -317,17 +317,18 @@ class AtRpc {
   /// request arrived under and, when the asker is another Atsign,
   /// `sealToNamespace` set to that namespace. It asks nothing about keys
   /// itself: notify encrypts the answer as this client's posture allows, and
-  /// refuses one it cannot encrypt as asked; where the client allows the
-  /// legacy fallback, notify instead sends a pinned answer to an asker with
-  /// no key there with legacy encryption. An answer notify refuses because
-  /// it cannot take the pin, the posture refuses legacy, the crypto provider
-  /// is not registered, the namespace it seals to has no key, this
-  /// enrollment may not file the content key, or its sealed value is longer
-  /// than `AtClientPreference.maxDataSize`, and one the atServer refuses
+  /// refuses one it cannot encrypt as asked; where the client allows the legacy
+  /// fallback, notify instead sends a pinned answer to an asker with no key
+  /// there with legacy encryption. An answer notify refuses because its
+  /// validation refuses the key's name, it cannot take the pin, the posture
+  /// refuses legacy, the crypto provider is not registered, the crypto provider
+  /// it names cannot handle the key, the other Atsign advertises no key under
+  /// an algorithm this client seals to, the namespace it seals to has no key,
+  /// this enrollment may not file the content key, or its sealed value is
+  /// longer than `AtClientPreference.maxDataSize`, and one the atServer refuses
   /// for good, as [AtNotifyErrorReplyException.isRefusedForGood] says, is
-  /// logged once at warning and not sent again. Any other failure is retried
-  /// as any failed send is, a refusal for want of a key algorithm both sides
-  /// support among them. The handler reads that namespace from
+  /// logged once at warning and not sent again. Any other failure is retried as
+  /// any failed send is. The handler reads that namespace from
   /// [AtRpcReq.arrivedUnder], and is called whether or not the ack was sent,
   /// as in an [AtRpc] built without it.
   ///

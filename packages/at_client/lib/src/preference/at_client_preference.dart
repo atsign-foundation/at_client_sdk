@@ -321,7 +321,9 @@ class AtClientPreference {
   /// The maximum size of the value that a secondary server can store.
   /// A command longer than [maxDataSize] throws [BufferOverFlowException]; a
   /// notify whose sealed value is longer is refused in its result, and no
-  /// `notify:` is sent.
+  /// `notify:` is sent. Lengths are counted in UTF-16 code units, not bytes:
+  /// text outside ASCII is up to three times as many bytes on the wire as it
+  /// is counted here.
   int maxDataSize = 10230000;
 
   /// regex to perform sync

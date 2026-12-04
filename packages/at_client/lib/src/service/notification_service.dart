@@ -159,16 +159,18 @@ abstract class NotificationService {
   /// If you set the optional [checkForFinalDeliveryStatus] parameter to false, then you can prevent the polling for
   /// final delivery status to be done at all by this method, and instead if you need to, you can do the periodic
   /// checking for final delivery status elsewhere in your code. A notify this
-  /// client refuses, whether its validation refuses it, its posture refuses
-  /// the legacy send, its crypto provider is not registered, the namespace
-  /// it seals to has no key, its enrollment may not file the content key, or
-  /// its sealed value is longer than [AtClientPreference.maxDataSize], or one
-  /// the atServer answers with an
-  /// `error:` reply that names a code, is not polled for, whatever these two
-  /// flags say: it was never sent, or the atServer answered it with an error,
-  /// so there is no status to ask for. Nor is any failure met before
-  /// validation passes, such as a timeout looking up the recipient in the
-  /// atDirectory.
+  /// client refuses, whether its validation refuses it, its posture refuses the
+  /// legacy send, its crypto provider is not registered, the crypto provider it
+  /// names cannot handle the key, the recipient advertises no key under an
+  /// algorithm this client seals to, the namespace it seals to has no key, its
+  /// enrollment may not file the content key, or its sealed value is longer
+  /// than [AtClientPreference.maxDataSize], or one the atServer answers with
+  /// AT0009, AT0003 or AT0401, is not polled for, whatever these two flags say:
+  /// it was never sent, or the atServer refused it before storing it, so there
+  /// is no status to ask for. Nor is any failure met before validation passes,
+  /// such as a timeout looking up the recipient in the atDirectory. A notify
+  /// the atServer answers with any other code, or that fails while sealing for
+  /// any other reason, is polled for.
   ///
   /// When run asynchronously, register to onSentToSecondary, onSuccess and onError callbacks to get [NotificationResult].
   ///
@@ -186,7 +188,8 @@ abstract class NotificationService {
   ///* [AtClientException] when [notificationParams.notifier] is null when [notificationParams.strategy] is set to latest.
   ///* [AtClientException] when fails to connect to cloud secondary server.
   ///* [AtNotifyErrorReplyException] when the atServer answers the notify with
-  ///an `error:` reply that names a code.
+  ///an `error:` reply that names a code; for AT0015 it is also an
+  ///[AtKeyNotFoundException].
   ///
   /// Usage
   ///
