@@ -253,8 +253,7 @@ extension AtClientEnrollments on AtClient {
   /// [AtException] is [StoppedException], for a client that has stopped.
   /// With no grants recorded, an atServer that takes the connection and says
   /// nothing is waited for up to the network timeout, 30 seconds by default.
-  Future<({bool isPrimary, Map<String, String> namespaces})>
-      ownGrants() async {
+  Future<({bool isPrimary, Map<String, String> namespaces})> ownGrants() async {
     final enrollmentId = this.enrollmentId;
     if (isAtSignCredential(enrollmentId)) {
       return (
@@ -294,6 +293,9 @@ extension AtClientEnrollments on AtClient {
       }
       grants[namespace] = access;
     }
-    return (isPrimary: false, namespaces: Map<String, String>.unmodifiable(grants));
+    return (
+      isPrimary: false,
+      namespaces: Map<String, String>.unmodifiable(grants)
+    );
   }
 }

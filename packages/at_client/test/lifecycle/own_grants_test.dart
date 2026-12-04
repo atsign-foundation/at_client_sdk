@@ -71,8 +71,7 @@ void main() {
   void verifyNothingAsked() =>
       verifyNever(() => remote.executeCommand(any(), auth: any(named: 'auth')));
 
-  test(
-      'A client on its Atsign\'s primary keys has no limit, and asks nothing',
+  test('A client on its Atsign\'s primary keys has no limit, and asks nothing',
       () async {
     for (final id in [null, '', 'primary']) {
       final c = await client(enrollmentId: id);
@@ -114,8 +113,7 @@ void main() {
     expect((await c.ownGrants()).namespaces, {'sshnp': 'rw'});
     expect((await c.ownGrants()).namespaces, {'sshnp': 'rw'});
 
-    verify(() => remote.executeCommand(
-        'enroll:fetch:{"enrollmentId":"e-1"}\n',
+    verify(() => remote.executeCommand('enroll:fetch:{"enrollmentId":"e-1"}\n',
         auth: true)).called(1);
   });
 
@@ -143,8 +141,7 @@ void main() {
     when(() => remote.executeCommand(any(), auth: true))
         .thenAnswer((_) => Completer<String?>().future);
 
-    final own =
-        await c.ownGrants().timeout(const Duration(seconds: 5));
+    final own = await c.ownGrants().timeout(const Duration(seconds: 5));
 
     expect(own.namespaces, {'sshnp': 'rw'});
   });
@@ -176,8 +173,7 @@ void main() {
       'A client that cannot tell what its grants are gets an AtException, '
       'never a guess', () {
     const replyText = 'reply-text-not-to-repeat';
-    final cases = <String,
-        ({Future<String?> Function() reply, String cause})>{
+    final cases = <String, ({Future<String?> Function() reply, String cause})>{
       'no atServer in reach and no record in local storage': (
         reply: () async =>
             throw SecondaryConnectException('atServer unreachable'),
@@ -219,8 +215,7 @@ void main() {
         cause: 'not text'
       ),
     };
-    for (final MapEntry(key: name, value: (:reply, :cause))
-        in cases.entries) {
+    for (final MapEntry(key: name, value: (:reply, :cause)) in cases.entries) {
       test(name, () async {
         final c = await client(enrollmentId: 'e-9');
         var calls = 0;
@@ -234,8 +229,8 @@ void main() {
             throwsA(isA<AtException>()
                 .having((e) => e.message, 'message', contains('e-9'))
                 .having((e) => e.message, 'message', contains(cause))
-                .having((e) => e.message, 'message',
-                    isNot(contains(replyText)))));
+                .having(
+                    (e) => e.message, 'message', isNot(contains(replyText)))));
         await expectLater(c.ownGrants(), throwsA(isA<AtException>()));
         expect(calls, 2, reason: 'the next read asks the atServer again');
       });

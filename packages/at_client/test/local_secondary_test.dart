@@ -1183,14 +1183,10 @@ void main() {
     test('The record kept for one enrollment is not given for another',
         () async {
       final c = await client(enrollmentId: 'e-1');
-      when(() => remote.executeCommand(
-              'enroll:fetch:{"enrollmentId":"e-1"}\n',
-              auth: true))
-          .thenAnswer((_) async => recordGranting({'sshnp': 'rw'}));
-      when(() => remote.executeCommand(
-              'enroll:fetch:{"enrollmentId":"e-2"}\n',
-              auth: true))
-          .thenAnswer((_) async => recordGranting({'sshrvd': 'r'}));
+      when(() => remote.executeCommand('enroll:fetch:{"enrollmentId":"e-1"}\n',
+          auth: true)).thenAnswer((_) async => recordGranting({'sshnp': 'rw'}));
+      when(() => remote.executeCommand('enroll:fetch:{"enrollmentId":"e-2"}\n',
+          auth: true)).thenAnswer((_) async => recordGranting({'sshrvd': 'r'}));
       final local = c.getLocalSecondary()!;
       expect((await local.getEnrollmentDetails())!.namespace, {'sshnp': 'rw'},
           reason: 'the control: the record for e-1 is read and kept');
@@ -1208,13 +1204,10 @@ void main() {
         'then the new id gets its own record', () async {
       final c = await client(enrollmentId: 'e-1');
       final first = Completer<String?>();
-      when(() => remote.executeCommand(
-          'enroll:fetch:{"enrollmentId":"e-1"}\n',
+      when(() => remote.executeCommand('enroll:fetch:{"enrollmentId":"e-1"}\n',
           auth: true)).thenAnswer((_) => first.future);
-      when(() => remote.executeCommand(
-              'enroll:fetch:{"enrollmentId":"e-2"}\n',
-              auth: true))
-          .thenAnswer((_) async => recordGranting({'sshrvd': 'r'}));
+      when(() => remote.executeCommand('enroll:fetch:{"enrollmentId":"e-2"}\n',
+          auth: true)).thenAnswer((_) async => recordGranting({'sshrvd': 'r'}));
       final local = c.getLocalSecondary()!;
 
       final forE1 = local.getEnrollmentDetails();
@@ -1232,13 +1225,13 @@ void main() {
     test(
         'A revoked enrollment whose keys store records its grants still '
         'writes locally', () async {
-      Future<String?> put(AtClient c) => c.getLocalSecondary()!.executeVerb(
-          UpdateVerbBuilder()
+      Future<String?> put(AtClient c) =>
+          c.getLocalSecondary()!.executeVerb(UpdateVerbBuilder()
             ..atKey = AtKey.fromString('x.sshnp$atSign')
             ..value = 'written');
       void refuseAsRevoked() =>
-          when(() => remote.executeCommand(any(), auth: true)).thenThrow(
-              UnAuthorizedException('AT0027: Apkam Access Revoked'));
+          when(() => remote.executeCommand(any(), auth: true))
+              .thenThrow(UnAuthorizedException('AT0027: Apkam Access Revoked'));
 
       final unrecorded = await client(enrollmentId: 'e-8');
       refuseAsRevoked();

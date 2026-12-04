@@ -22,12 +22,7 @@ import 'package:at_client/src/response/at_notification.dart'
 import 'package:at_client/src/service/notification_service.dart'
     show NotificationParams, NotificationResult;
 import 'package:at_commons/at_commons.dart'
-    show
-        AtException,
-        AtKey,
-        AtKeyNotFoundException,
-        Atsign,
-        StoppedException;
+    show AtException, AtKey, AtKeyNotFoundException, Atsign, StoppedException;
 import 'package:at_commons/atsign.dart' show AtsignString;
 import 'package:at_utils/at_utils.dart' show AtSignLogger;
 import 'package:at_client/src/crypto/crypto.dart';
@@ -1247,7 +1242,9 @@ void main() {
       await runStartup(
           io,
           localSecondaryReturning(recordWith(
-              namespace: {'sshnp': 'rw'}, appName: 'wavi', deviceName: 'pixel')));
+              namespace: {'sshnp': 'rw'},
+              appName: 'wavi',
+              deviceName: 'pixel')));
 
       expect(io.writes, 1, reason: 'the control: this start writes');
       final written = (await io.read(atSign)).toJson();

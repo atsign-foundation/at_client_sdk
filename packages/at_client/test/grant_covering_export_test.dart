@@ -91,8 +91,7 @@ void main() {
     expect(ask({}, 'a.sshnp@alice'), none);
   });
 
-  test(
-      'An app that imports only package:at_client/at_client.dart can ask', () {
+  test('An app that imports only package:at_client/at_client.dart can ask', () {
     final covering = grantCovering({'sshnp': 'rw'}, 'a.sshnp@alice');
     expect(covering?.grant, 'sshnp');
     expect(covering?.access, 'rw');

@@ -1083,8 +1083,7 @@ class LocalSecondary implements Secondary {
     try {
       enrollmentInfoFromServer = await _atClient
           .getRemoteSecondary()
-          ?.executeCommand(
-              'enroll:fetch:{"enrollmentId":"$enrollmentId"}\n',
+          ?.executeCommand('enroll:fetch:{"enrollmentId":"$enrollmentId"}\n',
               auth: true);
     } on AtException catch (e) {
       fetchFailure = e;
