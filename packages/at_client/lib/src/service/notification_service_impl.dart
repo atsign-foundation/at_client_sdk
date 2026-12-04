@@ -1189,7 +1189,8 @@ class NotificationServiceImpl extends NotificationService {
       Function? onSuccess,
       Function? onError,
       {required bool awaited}) async {
-    final reported = notificationResult.atClientException != null;
+    final onFailure =
+        notificationResult.atClientException == null ? onError : null;
     final String status;
     try {
       status = NotificationResponseParser()
@@ -1198,7 +1199,7 @@ class NotificationServiceImpl extends NotificationService {
     } on NotifyFinalStatusUnknownException catch (e) {
       notificationResult.atClientException = e;
       notificationResult.thrown = e;
-      if (!reported) _callBack(onError, notificationResult, awaited);
+      _callBack(onFailure, notificationResult, awaited);
       return;
     } catch (e) {
       if (isStopped) {
@@ -1220,7 +1221,7 @@ class NotificationServiceImpl extends NotificationService {
                 'Could not learn the final status of the notification: $e');
         notificationResult.thrown = e is AtException ? e : null;
       }
-      if (!reported) _callBack(onError, notificationResult, awaited);
+      _callBack(onFailure, notificationResult, awaited);
       return;
     }
     switch (status) {
@@ -1238,12 +1239,12 @@ class NotificationServiceImpl extends NotificationService {
             error_codes['AtClientException'],
             'Unable to connect to secondary server');
         notificationResult.thrown = null;
-        if (!reported) _callBack(onError, notificationResult, awaited);
+        _callBack(onFailure, notificationResult, awaited);
         break;
       case 'expired':
       case 'errored':
       case 'null':
-        if (!reported) _callBack(onError, notificationResult, awaited);
+        _callBack(onFailure, notificationResult, awaited);
         break;
       default:
         logger.warning('Stopped asking for the final status of notification '
