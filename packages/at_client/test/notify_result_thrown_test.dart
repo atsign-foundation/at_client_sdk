@@ -98,7 +98,7 @@ void main() {
     final timeout = AtTimeoutException('the atDirectory did not answer');
     final timingOut = MockSecondaryAddressFinder();
     when(() => timingOut.findSecondary(any())).thenThrow(timeout);
-    final asked = statusAnswers(() async => 'data:delivered');
+    final asked = statusAnswers(() async => 'data:null');
     final commands = <String>[];
     final service =
         await serviceReplying(commands: commands, addressFinder: timingOut);
@@ -112,7 +112,8 @@ void main() {
         reason: "the result's thrown is the AtTimeoutException");
     expect(commands, isNot(contains(startsWith('notify:'))),
         reason: 'notify: is not sent');
-    expect(asked, isEmpty, reason: 'notify:status is not sent');
+    expect(asked, hasLength(1),
+        reason: 'notify:status is asked, as for any failure but a refusal');
   });
 
   test(t2, () async {

@@ -25,9 +25,9 @@ Feature: A failed notify's result says what was thrown
   Impersonation: none arises; no key name, recipient or namespace changes.
 
   Scenario: A failure notify reports as a plain AtClientException keeps what was thrown
-    Given a client whose lookup of the recipient in the atDirectory times out while notify validates
+    Given a client whose lookup of the recipient in the atDirectory times out while notify validates, and whose atServer holds no notification with its id
     When it calls notify
-    Then the result's atClientException is an AtClientException, its thrown is the AtTimeoutException, and neither notify: nor notify:status is sent
+    Then the result's atClientException is an AtClientException, its thrown is the AtTimeoutException, notify: is not sent, and notify:status is asked once
 
   Scenario: A failure raised as an AtClientException is what thrown holds
     Given a client whose notify is refused while sealing
