@@ -71,12 +71,14 @@
   request counted among the 1000 an `AtRpc` built with `answererNameSpace`
   remembers, so such requests no longer push out one that is still waiting
   for its answer.
-- feat: `NotificationResult.thrown` holds what a failed notify threw, so a
-  caller can tell a timeout or a connection failure from a refusal without
-  reading the message. A send that timed out leaves an `AtTimeoutException`
-  there too, so it does not say the poll stopped: a result whose
-  `atClientException` is an `AtTimeoutException` is one whose poll stopped
-  with the notification still queued, and nothing else leaves one there.
+- feat: `NotificationResult.thrown` holds the `AtException` a failed notify
+  threw, so a caller can tell a timeout or a connection failure from a
+  refusal without reading the message; it is null when notify made the
+  failure itself or what was thrown is not an `AtException`. A send that
+  timed out leaves an `AtTimeoutException` there too, so it does not say the
+  poll stopped: a result whose `atClientException` is an
+  `AtTimeoutException` is one whose poll stopped with the notification still
+  queued, and at_client leaves one there in no other case.
 - fix: `notify`'s poll for a final delivery status stops 5 minutes after the
   send, whether or not the caller waits for it; it asked every 2 seconds
   until the notification expired. A notification still queued then is
@@ -93,14 +95,20 @@
   final status was not known when the poll stopped.
 - fix: `onError` is called, once, for a notification the atServer reports
   expired or errored, or no longer holds. The result it is given carries no
-  exception: its `atClientException` is null.
+  exception: its `atClientException` is null. A status notify does not know
+  still ends the poll with no callback, and now logs a warning.
 - fix: `onError` is no longer called twice for a notify whose send failed,
   when the notification then proves undelivered, its status cannot be
   fetched while nobody waits for it, or the service stops.
-- fix: an `onSuccess` or `onError` that throws is called once. An awaited
-  `notify` throws what it threw, as before; when nobody awaits the
-  notification, its error is logged, where 4.1.0 reported it in the result
-  as a failure to learn the final status and called `onError` again.
+- fix: an `onSuccess` or `onError` that throws synchronously is no longer
+  taken for a failure to learn the final status. An awaited `notify` throws
+  what it threw, as before; when nobody awaits the notification, its error
+  is logged, where 4.1.0 reported it in the result as a failure to learn
+  the final status and called `onError` (a second time, when `onError` was
+  the callback that threw). Since `onError` is now called for a
+  notification reported expired or errored, or no longer held, and at the
+  5-minute stop, an awaited `notify` whose `onError` throws there throws
+  what it threw; 4.1.0 called no `onError` there.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0

@@ -1182,7 +1182,8 @@ class NotificationServiceImpl extends NotificationService {
   /// unhandled error in whatever zone sent the notification. Each of these
   /// reaches [onError] only when the send's own failure was not already
   /// reported to it. [onSuccess] and [onError] are called once at most; what
-  /// either throws is the caller's when [awaited], and is otherwise logged.
+  /// either throws synchronously is the caller's when [awaited], and is
+  /// otherwise logged.
   Future<void> _pollFinalStatus(
       NotificationParams notificationParams,
       NotificationResult notificationResult,
@@ -1253,8 +1254,8 @@ class NotificationServiceImpl extends NotificationService {
     }
   }
 
-  /// Calls [callback] with [result], if there is one; what it throws is the
-  /// caller's when [awaited], and is otherwise logged.
+  /// Calls [callback] with [result], if there is one; what it throws
+  /// synchronously is the caller's when [awaited], and is otherwise logged.
   void _callBack(Function? callback, NotificationResult result, bool awaited) {
     if (callback == null) return;
     if (awaited) {

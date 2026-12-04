@@ -190,8 +190,10 @@ abstract class NotificationService {
   /// status, because the status was not known when the poll stopped, the service was stopped, or the ask failed while
   /// nobody awaited the poll. A failed send already reported to onError is not reported again for any of those. For
   /// `expired`, `errored` or a notification the atServer no longer holds, the result onError is given carries no
-  /// exception. onSuccess and onError are each called once at most; what either throws reaches a caller awaiting
-  /// notify, and is otherwise logged.
+  /// exception. A status the atServer answers that notify does not know ends the poll with a warning, and neither
+  /// is called. onSuccess and onError are each called once at most. What either throws synchronously reaches the
+  /// caller when it waits for the final status ([waitForFinalDeliveryStatus] true), and is otherwise logged; an
+  /// onError that throws for a failed send reaches the caller either way.
   ///
   /// Following exceptions are encapsulated in [NotificationResult.atClientException]
   ///* [AtKeyException] when invalid [NotificationParams.atKey.key] is formed or when
@@ -409,16 +411,19 @@ class NotificationResult {
       NotificationStatusEnum.undelivered;
 
   /// Why the notification failed, or that its final status is not known, or
-  /// null when it did not fail; null too once a final-status poll finds it
+  /// null when it did not fail; null too when the atServer reports it expired
+  /// or errored, or no longer holds it, and once a final-status poll finds it
   /// delivered, even after a send whose reply was lost.
   AtClientException? atClientException;
 
-  /// The exception [atClientException] was made from, as it was thrown; null
-  /// when there is no failure or notify made the failure itself, such as when
-  /// the service stopped. When the poll stops asking while the notification is
+  /// The [AtException] [atClientException] was made from, as it was thrown;
+  /// null when there is no failure, when notify made the failure itself, such
+  /// as when the service stopped, or when what was thrown is not an
+  /// [AtException]. When the poll stops asking while the notification is
   /// still queued, it is [atClientException], an [AtTimeoutException]. A send
   /// that timed out leaves an [AtTimeoutException] here too, so the stop is
-  /// told by `atClientException is AtTimeoutException`.
+  /// told by `atClientException is AtTimeoutException`, which at_client sets
+  /// in no other case.
   AtException? thrown;
 
   @override

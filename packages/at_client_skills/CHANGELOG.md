@@ -4,7 +4,8 @@
 
 - A `notify` stops asking for a final status after 5 minutes and reports it
   not known, without throwing, and `onError` is called once then; a result
-  whose `atClientException` is an `AtTimeoutException` is that stop. `onError`
+  whose `atClientException` is an `AtTimeoutException` is that stop, as
+  at_client leaves one there in no other case. `onError`
   is also called for a notification reported expired, errored or gone, and
   `NotificationResult.thrown` says what a failed notify threw
   (`references/15`).
