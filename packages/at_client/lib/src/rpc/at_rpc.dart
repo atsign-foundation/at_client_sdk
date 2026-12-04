@@ -123,10 +123,11 @@ class AtRpcClient implements AtRpcCallbacks {
     logger.finest('Request ${request.reqId} payload: ${request.payload}');
     try {
       if (timeout != null) await _listenerUp();
-      await rpc.sendRequest(
+      await rpc._sendRequest(
           toAtSign: serverAtsign,
           request: request,
-          cryptoProviderId: cryptoProviderId);
+          cryptoProviderId: cryptoProviderId,
+          listenerUp: timeout != null);
     } catch (_) {
       if (completer.isCompleted) return completer.future;
       completerMap.remove(request.reqId);
@@ -636,9 +637,21 @@ class AtRpc {
   /// the request. The log lines for a failed attempt show the failure quoted,
   /// escaped and clipped.
   Future<void> sendRequest(
+          {required String toAtSign,
+          required AtRpcReq request,
+          String? cryptoProviderId}) =>
+      _sendRequest(
+          toAtSign: toAtSign,
+          request: request,
+          cryptoProviderId: cryptoProviderId,
+          listenerUp: false);
+
+  /// [sendRequest], skipping its wait for [ready] when [listenerUp].
+  Future<void> _sendRequest(
       {required String toAtSign,
       required AtRpcReq request,
-      String? cryptoProviderId}) async {
+      String? cryptoProviderId,
+      required bool listenerUp}) async {
     if (answererNameSpace != null &&
         (request.reqId < 0 || request.reqId > _maxRequestId)) {
       throw ArgumentError.value(
@@ -647,7 +660,7 @@ class AtRpc {
           'has an id outside 0 to $_maxRequestId, which an answering half '
               'built with serveAskersBeneath does not take');
     }
-    if (isClient) {
+    if (isClient && !listenerUp) {
       await ready();
     }
     toAtSign = AtUtils.fixAtSign(toAtSign);
