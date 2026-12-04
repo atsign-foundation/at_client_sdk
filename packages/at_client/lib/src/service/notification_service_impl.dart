@@ -1308,7 +1308,7 @@ class NotificationServiceImpl extends NotificationService {
       if (last || left <= Duration.zero) {
         throw NotifyFinalStatusUnknownException(
             'The final status of notification $notificationId was not known '
-            'within ${_spoken(finalStatusWaitLimit)}; it may still be '
+            'within ${spoken(finalStatusWaitLimit)}; it may still be '
             'delivered');
       }
       final pause = statusPause(asks);
@@ -1321,7 +1321,9 @@ class NotificationServiceImpl extends NotificationService {
     return status;
   }
 
-  static String _spoken(Duration d) => d.inMilliseconds % 60000 == 0
+  /// [d] in words, in whole minutes when it is whole minutes.
+  @visibleForTesting
+  static String spoken(Duration d) => d.inMilliseconds % 60000 == 0
       ? '${d.inMinutes} minutes'
       : '${d.inMilliseconds / 1000} seconds';
 
