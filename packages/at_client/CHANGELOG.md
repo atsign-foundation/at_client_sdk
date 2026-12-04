@@ -87,6 +87,9 @@
   final status was not known when the poll stopped.
 - fix: `onError` is called, once, for a notification the atServer reports
   expired or errored, or no longer holds.
+- fix: `onError` is no longer called twice for a notify whose send failed,
+  when the notification then proves undelivered, its status cannot be
+  fetched while nobody waits for it, or the service stops.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0

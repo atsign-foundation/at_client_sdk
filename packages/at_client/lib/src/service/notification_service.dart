@@ -185,9 +185,10 @@ abstract class NotificationService {
   ///
   /// onSuccess is called when the notification has been delivered to the recipient's secondary successfully.
   ///
-  /// onError is called when the notification could not be delivered: sending it failed, or the atServer reports
-  /// it expired or errored, or no longer holds it, or its final status was not known when notify stopped asking.
-  /// A failed send already reported to onError is not reported again for any of those.
+  /// onError is called when the notification could not be delivered: sending it failed; the atServer reports it
+  /// undelivered, expired or errored, or no longer holds it; or notify stopped asking for its final status, because
+  /// the status was not known when the poll stopped, the service was stopped, or the ask failed while nobody awaited
+  /// the poll. A failed send already reported to onError is not reported again for any of those.
   ///
   /// Following exceptions are encapsulated in [NotificationResult.atClientException]
   ///* [AtKeyException] when invalid [NotificationParams.atKey.key] is formed or when

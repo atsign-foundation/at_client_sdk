@@ -1191,6 +1191,7 @@ class NotificationServiceImpl extends NotificationService {
         }
         break;
       case 'undelivered':
+        final reported = notificationResult.atClientException != null;
         notificationResult.notificationStatusEnum =
             NotificationStatusEnum.undelivered;
         notificationResult.atClientException = AtClientException(
@@ -1198,7 +1199,7 @@ class NotificationServiceImpl extends NotificationService {
             'Unable to connect to secondary server');
         notificationResult.thrown = null;
         // If onError callback is registered, invoke callback method.
-        if (onError != null) {
+        if (onError != null && !reported) {
           onError(notificationResult);
         }
         break;
@@ -1215,15 +1216,15 @@ class NotificationServiceImpl extends NotificationService {
   /// The poll for a notification's final status, in the two ways [notify]
   /// runs it.
   ///
-  /// A stop ending the poll is reported in the result and to [onError]
-  /// either way: the notification was sent, its final status is what the
-  /// caller will not learn, and a caller that stopped its own client is not
-  /// owed an exception for it. So is a poll that stops asking while the
-  /// notification is still queued, to [onError] only when the send's own
-  /// failure was not already reported. Any other failure is the caller's when
-  /// [awaited], and otherwise is handed to [onError] and logged, rather than
-  /// left to surface as an unhandled error in whatever zone sent the
-  /// notification.
+  /// A stop ending the poll is reported in the result either way: the
+  /// notification was sent, its final status is what the caller will not
+  /// learn, and a caller that stopped its own client is not owed an exception
+  /// for it. So is a poll that stops asking while the notification is still
+  /// queued. Any other failure is the caller's when [awaited], and otherwise
+  /// is reported in the result and logged, rather than left to surface as an
+  /// unhandled error in whatever zone sent the notification. Each of these
+  /// reaches [onError] only when the send's own failure was not already
+  /// reported to it.
   Future<void> _pollFinalStatus(
       NotificationParams notificationParams,
       NotificationResult notificationResult,
@@ -1240,6 +1241,7 @@ class NotificationServiceImpl extends NotificationService {
       notificationResult.thrown = e;
       if (reported) return;
     } catch (e) {
+      final reported = notificationResult.atClientException != null;
       if (isStopped) {
         logger.finer('Not learning the final status of notification '
             '${notificationParams.id}: the service was stopped');
@@ -1259,6 +1261,7 @@ class NotificationServiceImpl extends NotificationService {
                 'Could not learn the final status of the notification: $e');
         notificationResult.thrown = e is AtException ? e : null;
       }
+      if (reported) return;
     }
     if (onError != null) {
       onError(notificationResult);
