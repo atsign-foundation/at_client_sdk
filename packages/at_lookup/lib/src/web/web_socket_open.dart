@@ -54,13 +54,13 @@ String _openFailureCause(_OpenOutcome outcome, Duration bound) =>
         throw StateError('an open attempt that opened has no cause'),
     };
 
-/// One attempt: waits for [socket], opened to [host] on [port], to open,
-/// closing it on every failure.
+/// One attempt: waits up to [bound] for [socket] to open, closing it on every
+/// failure.
 ///
 /// The outcome says how the attempt ended, so a caller that retries decides
 /// from the attempt itself and never from message text.
 Future<_OpenOutcome> _awaitOpenOnce(
-    OpeningWebSocket socket, String host, String port, Duration bound) async {
+    OpeningWebSocket socket, Duration bound) async {
   final opening = Completer<_OpenOutcome>();
   void settle(_OpenOutcome outcome) {
     if (!opening.isCompleted) opening.complete(outcome);
@@ -194,7 +194,7 @@ Future<S> openWithRetry<S extends OpeningWebSocket>(
     final (bound, boundClamped) = cut;
     attempts++;
     final socket = open();
-    final outcome = await _awaitOpenOnce(socket, host, port, bound);
+    final outcome = await _awaitOpenOnce(socket, bound);
     if (outcome == _OpenOutcome.opened) return socket;
     if (outcome == _OpenOutcome.abandoned) throw abandoned();
     cause = _openFailureCause(outcome, bound);
