@@ -168,7 +168,7 @@ Feature: A client reads its own grants, from its keys store first
 
   Scenario: A retrofit whose atServer cannot name the app and device comes up on the current enrollment
     Given an enrolled client whose keys store records its grants but no app or device name, and a retrofit is due
-    When it starts and the atServer's enroll:fetch fails
+    When it starts and the atServer's enroll:fetch fails, or answers a record that names no app or device
     Then it logs that the record names no app and device to carry over, comes up on its current enrollment, and nothing is written
 
   Scenario: A retrofit whose keys store records the app and device name asks the atServer nothing for them

@@ -170,6 +170,36 @@ void main() {
   });
 
   test(
+      'A retrofit whose atServer answers a record naming no app or device '
+      'comes up on the current enrollment', () async {
+    const scenario = 'A retrofit whose atServer cannot name the app and '
+        'device comes up on the current enrollment';
+    final io = await keysStore();
+    final server = atServer(() async => 'data:${jsonEncode({
+              'namespace': {'sshnp': 'rw'},
+              'status': 'approved',
+            })}');
+
+    final client = await start(io, server.remote);
+
+    expect(
+        logs.at('WARNING').where(
+            (m) => m.contains('does not name an app and device to carry over')),
+        hasLength(1),
+        reason: '$scenario: the atServer\'s record lacks a name, and the '
+            'warning is logged once');
+    expect(client.enrollmentId, enrollmentId,
+        reason: '$scenario: the client stays on its current enrollment');
+    expect(
+        server.requested.where((c) => c.startsWith('enroll:request:')), isEmpty,
+        reason: '$scenario: no enrollment is requested');
+    verify(() => server.remote.executeCommand(
+        'enroll:fetch:{"enrollmentId":"$enrollmentId"}\n',
+        auth: true)).called(1);
+    expect(io.flushes, 0, reason: '$scenario: nothing is written');
+  });
+
+  test(
       'A retrofit whose keys store records the app and device name asks the '
       'atServer nothing for them', () async {
     const scenario = 'A retrofit whose keys store records the app and device '
