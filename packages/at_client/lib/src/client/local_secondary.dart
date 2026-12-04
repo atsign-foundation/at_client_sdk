@@ -1075,47 +1075,54 @@ class LocalSecondary implements Secondary {
     final fromKeyfile = await _enrollmentFromKeyfile(enrollmentId!);
     if (fromKeyfile != null) return (fromKeyfile, offlineOnly: false);
 
-    String? enrollmentInfoFromServer;
+    Enrollment? fromAtServer;
     Object? fetchFailure;
     try {
-      enrollmentInfoFromServer = await _atClient
-          .getRemoteSecondary()
-          ?.executeCommand('enroll:fetch:{"enrollmentId":"$enrollmentId"}\n',
-              auth: true);
+      fromAtServer = await fetchEnrollmentFromAtServer(enrollmentId);
     } on AtException catch (e) {
       fetchFailure = e;
     } on AtLookUpException catch (e) {
       fetchFailure = e;
     }
+    if (fromAtServer != null) return (fromAtServer, offlineOnly: false);
 
-    if (enrollmentInfoFromServer == null) {
-      final offline = fetchFailure != null &&
-          classifyConnectionFailure(fetchFailure)?.isOffline == true;
-      final recorded =
-          offline ? await _enrollmentFromOnboardingRecord(enrollmentId) : null;
-      if (recorded != null) {
-        _logger.warning('Could not fetch the enrollment record for '
-            '$enrollmentId ($fetchFailure); authorising from the grants '
-            'local storage last recorded, ${recorded.namespace}, until the '
-            'atServer can be reached');
-        return (recorded, offlineOnly: true);
-      }
-      throw AtKeyNotFoundException('Failed to fetch the enrollment record for '
-          '$enrollmentId from the atServer'
-          '${fetchFailure == null ? '' : ': $fetchFailure'}');
+    final offline = fetchFailure != null &&
+        classifyConnectionFailure(fetchFailure)?.isOffline == true;
+    final recorded =
+        offline ? await _enrollmentFromOnboardingRecord(enrollmentId) : null;
+    if (recorded != null) {
+      _logger.warning('Could not fetch the enrollment record for '
+          '$enrollmentId ($fetchFailure); authorising from the grants '
+          'local storage last recorded, ${recorded.namespace}, until the '
+          'atServer can be reached');
+      return (recorded, offlineOnly: true);
     }
-    enrollmentInfoFromServer =
-        enrollmentInfoFromServer.replaceFirst(RegExp('^data:'), '');
-    Map enrollmentDetailsMap = jsonDecode(enrollmentInfoFromServer);
+    throw AtKeyNotFoundException('Failed to fetch the enrollment record for '
+        '$enrollmentId from the atServer'
+        '${fetchFailure == null ? '' : ': $fetchFailure'}');
+  }
+
+  /// The atServer's record of [enrollmentId], fetched with `enroll:fetch` on
+  /// this client's authenticated connection whatever the keys store records,
+  /// and neither kept nor written anywhere; null when there is no connection
+  /// to ask or it answers nothing. A failed fetch, or an answer that is not
+  /// an enrollment record, throws.
+  @internal
+  Future<Enrollment?> fetchEnrollmentFromAtServer(String enrollmentId) async {
+    final answer = await _atClient.getRemoteSecondary()?.executeCommand(
+        'enroll:fetch:{"enrollmentId":"$enrollmentId"}\n',
+        auth: true);
+    if (answer == null) return null;
+    Map enrollmentDetailsMap =
+        jsonDecode(answer.replaceFirst(RegExp('^data:'), ''));
     _logger.info('Enrollment Details Map : $enrollmentDetailsMap');
-    final record = Enrollment()
+    return Enrollment()
       ..appName = enrollmentDetailsMap['appName']
       ..deviceName = enrollmentDetailsMap['deviceName']
       ..namespace = enrollmentDetailsMap['namespace']
       ..encryptedAPKAMSymmetricKey =
           enrollmentDetailsMap['encryptedAPKAMSymmetricKey']
       ..status = enrollmentDetailsMap['status'];
-    return (record, offlineOnly: false);
   }
 
   /// The grants the keys store records for [enrollmentId], as an approved
