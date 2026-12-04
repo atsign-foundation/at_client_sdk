@@ -1117,7 +1117,7 @@ class NotificationServiceImpl extends NotificationService {
 
       notificationValueValidation(notificationParams, builder);
       // Run the notify verb on the remote secondary instance.
-      await atClient.getRemoteSecondary()?.executeVerb(builder);
+      await atClient.getRemoteSecondary()?.executeNotify(builder);
       if (onSentToSecondary != null) {
         onSentToSecondary(notificationResult);
       }

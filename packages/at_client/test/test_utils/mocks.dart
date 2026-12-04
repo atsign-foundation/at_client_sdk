@@ -85,8 +85,8 @@ class MockRemoteSecondary extends Mock implements RemoteSecondary {
     // NOTE: notify sends through executeNotify; a test stubbing executeVerb
     // answers it too.
     registerFallbackValue(NotifyVerbBuilder());
-    when(() => executeNotify(any())).thenAnswer((i) =>
-        executeVerb(i.positionalArguments.first as NotifyVerbBuilder));
+    when(() => executeNotify(any())).thenAnswer(
+        (i) => executeVerb(i.positionalArguments.first as NotifyVerbBuilder));
   }
 }
 
