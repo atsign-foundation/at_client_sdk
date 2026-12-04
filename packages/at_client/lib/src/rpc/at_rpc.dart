@@ -103,8 +103,10 @@ class AtRpcClient implements AtRpcCallbacks {
   /// the response, then forgets the request, so a later response to it is not
   /// taken, and throws [AtTimeoutException]. The clock starts after the send:
   /// the wait for the notification listener, bounded by
-  /// [AtRpc.listenerReadyTimeout], and the send attempts come first. Given
-  /// none, it waits until the response arrives or the client stops. A
+  /// [AtRpc.listenerReadyTimeout], and the send attempts come first. A
+  /// listener not up by then throws [AtTimeoutException] given [timeout], and
+  /// [TimeoutException], as [AtRpc.ready] does, given none. Given none, it
+  /// waits until the response arrives or the client stops. A
   /// caller's own `.timeout` on the returned future ends only the caller's
   /// wait: the client still holds the request.
   Future<Map<String, dynamic>> call(Map<String, dynamic> payload,
@@ -120,6 +122,7 @@ class AtRpcClient implements AtRpcCallbacks {
     logger.info('Sending request ${request.reqId} to $serverAtsign');
     logger.finest('Request ${request.reqId} payload: ${request.payload}');
     try {
+      if (timeout != null) await _listenerUp();
       await rpc.sendRequest(
           toAtSign: serverAtsign,
           request: request,
@@ -137,6 +140,16 @@ class AtRpcClient implements AtRpcCallbacks {
           'No answer to request ${request.reqId} from $serverAtsign in '
           '$timeout');
     });
+  }
+
+  Future<void> _listenerUp() async {
+    try {
+      await rpc.ready();
+    } on TimeoutException {
+      throw AtTimeoutException('the notification listener for '
+          '${rpc.atClient.getCurrentAtSign()} was not up after '
+          '${rpc.listenerReadyTimeout}');
+    }
   }
 
   @override
