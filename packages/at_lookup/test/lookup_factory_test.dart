@@ -243,11 +243,12 @@ void main() {
     expect(await first, 'data:value_contains_',
         reason: 'the premise: a reply ends at its newline');
 
-    await expectLater(
-        lookUp.executeCommand('noop:1\n'),
-        throwsA(isA<AtLookUpException>()
-            .having((e) => e.errorCode, 'errorCode', 'AT0014')),
-        reason: 'the rest of that line is not a reply to anything');
+    await expectLater(lookUp.executeCommand('noop:1\n'),
+        throwsA(isA<ConnectionInvalidException>()),
+        reason: 'the rest of that line is not a reply to anything, so the '
+            'connection is closed before the next command is written');
+    expect(transportFactory.created.single.written, ['noop:0\n'],
+        reason: 'the second command never reached the closed connection');
 
     final third = lookUp.executeCommand('noop:2\n');
     await Future<void>.delayed(const Duration(milliseconds: 20));
