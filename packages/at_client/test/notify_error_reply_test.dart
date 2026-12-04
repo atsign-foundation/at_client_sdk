@@ -531,25 +531,29 @@ void main() {
 
   group(x4, () {
     for (final code in ['AT0024', 'AT0010', 'AT0015', 'AT0021']) {
-      test(code, () async {
-        final asked = statusAnswers(() async => 'data:null');
+      for (final wait in [true, false]) {
+        test('$code, waitForFinalDeliveryStatus $wait', () async {
+          final asked = statusAnswers(() async => 'data:null');
 
-        final result = await notifyResult(
-            scripted((command) async => command.startsWith('notify:')
-                ? 'error:$code-some text'
-                : 'data:ok'),
-            poll: true);
+          final result = await notifyResult(
+              scripted((command) async => command.startsWith('notify:')
+                  ? 'error:$code-some text'
+                  : 'data:ok'),
+              poll: true,
+              wait: wait);
+          await Future.delayed(const Duration(milliseconds: 800));
 
-        expect(asked, hasLength(1),
-            reason: 'a notify answered with $code is asked about, as in '
-                '4.1.0');
-        expect(
-            result.atClientException,
-            isA<AtNotifyErrorReplyException>()
-                .having((e) => e.errorCode, 'errorCode', code),
-            reason: 'the poll not finding it delivered, the result carries '
-                'the reply');
-      });
+          expect(asked, hasLength(1),
+              reason: 'a notify answered with $code is asked about, as in '
+                  '4.1.0');
+          expect(
+              result.atClientException,
+              isA<AtNotifyErrorReplyException>()
+                  .having((e) => e.errorCode, 'errorCode', code),
+              reason: 'the poll not finding it delivered, the result carries '
+                  'the reply');
+        });
+      }
     }
   });
 
