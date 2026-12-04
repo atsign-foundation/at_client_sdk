@@ -650,7 +650,7 @@ void main() {
   group(o2, () {
     for (final MapEntry(key: recipient, value: why) in {
       '@bob@carol': AtMessage.moreThanOneAt.text,
-      '@${'b' * 56}': 'must have at most 55 characters after the @',
+      '@${'b' * 56}': AtMessage.tooLong.text,
     }.entries) {
       for (final wait in [true, false]) {
         test('$recipient, waitForFinalDeliveryStatus $wait', () async {
