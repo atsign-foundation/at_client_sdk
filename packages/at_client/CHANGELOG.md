@@ -1,5 +1,15 @@
 ## 4.2.0
 
+- feat: `grantCovering` is exported from `package:at_client/at_client.dart`:
+  given an enrollment's grants and a key, it answers with the grant that
+  covers the key and the access it gives. It lower-cases the key, as every
+  key this package sends is, and compares a grant's name as spelt, as the
+  atServer does. It is the matching rule alone, and its dartdoc lists what
+  an atServer decides besides.
+- fix: the client's local access check matches a key spelt in upper case
+  to a dotted grant as it matches the key's lower-case spelling; 4.1.0 found
+  no grant for it.
+
 ## 4.1.0
 
 What changes for an app upgrading from 4.0.0. The 4.1.0-rc.1 and 4.1.0-rc.2
