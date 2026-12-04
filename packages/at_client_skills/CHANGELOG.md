@@ -20,6 +20,9 @@
   `maxDataSize`, is not sent again, and the atServer's refusal is an
   `AtNotifyErrorReplyException` carrying `errorCode` and `isRefusedForGood`
   (`references/13`).
+- `notify`'s result: the atServer's typed error reply, no final-status poll
+  for a notify the atServer or the client refuses, and no exception once the
+  poll finds it delivered (`references/15`).
 - An approval whose keys cannot be collected throws whatever collecting them
   threw, mostly not an `AtEnrollmentException`, so a final `catch` waits
   again rather than cancelling (`references/15`).

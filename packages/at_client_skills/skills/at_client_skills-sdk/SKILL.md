@@ -709,9 +709,10 @@ unless `baseNameSpace` equals it or lies one label beneath it. Do not also
 run an `AtRpc` built without them at `pump.dev.x.atsc` on the service's
 Atsign: both would answer each request. As in any construction, a request that
 notify refuses for want of a key, a pin it can take, a registered crypto
-provider, a posture that allows legacy or a grant to file the content key,
-whose sealed value is longer than `maxDataSize`, or that the atServer
-refuses for good completes `call()` at once with that error, and any other
+provider, a posture that allows legacy, a grant to file the content key or
+a scheme both sides support, whose key's name validation refuses, whose
+sealed value is longer than `maxDataSize`, or that the atServer refuses for
+good completes `call()` at once with that error, and any other
 failure with the
 last attempt's error, unless the answer has already arrived. Where the client
 allows the legacy fallback (not at `pqActive`), a request to a service with

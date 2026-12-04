@@ -16,29 +16,41 @@
   legacy send, its crypto provider is not registered, the namespace it seals
   to has no key, its enrollment may not file the content key, or its sealed
   value is longer than `maxDataSize`; 4.1.0 tried it `maxTries` times.
+- fix: `AtClientBindings.notify`, given a notify the atServer answers with
+  AT0003 or AT0401 while the caller waits for the final status, tries it
+  `maxTries` times and returns the last result, as it did when the status
+  call succeeded; when the status call failed, 4.1.0 threw that failure
+  after one try.
 - fix: `notify` no longer asks for the final status of a notify the
-  atServer answered with AT0009, AT0003 or AT0401, or one the
-  client refused before sending it: its validation refused it, such as one
-  whose `sharedBy` names another Atsign, its posture refused the legacy
-  send, its crypto provider is not registered, the namespace it seals to has
-  no key, its enrollment may not file the content key, or its sealed value
-  is longer than `maxDataSize`. Such a notify, waited for, now
-  returns its refusal where a failing status call could throw.
+  atServer answered with AT0009, AT0003 or AT0401, or one the client
+  refused before sending it: its validation refused it, such as one whose
+  `sharedBy` names another Atsign, it failed with an `AtKeyException`, its
+  posture refused the legacy send, its crypto provider is not registered,
+  no scheme can seal it, the namespace it seals to has no key, its
+  enrollment may not file the content key, or its sealed value is longer
+  than `maxDataSize`. Such a notify, waited for, now returns its refusal
+  where a failing status call could throw. For all of these `onSuccess` is
+  not called, and `onError` is called once, where the poll could call
+  `onSuccess`, or `onError` a second time.
 - fix: an `AtRpc` asking half built with `answererNameSpace` forgets a
   request `notify` refuses on its first attempt, unless an earlier send of
   it still waits, so refused requests no longer pile up among the 1000 it
   remembers and push waiting requests out. While it holds 1000, the first
   refused request still pushes out the oldest.
-- fix: a notify the final-status poll finds delivered no longer carries an
-  exception after a send whose reply was lost, so `AtClientBindings.notify`,
-  when the caller waits for the final status, no longer sends it again.
+- fix: a notify the final-status poll finds delivered no longer carries
+  the exception of the send that failed, whatever it was, so
+  `AtClientBindings.notify`, when the caller waits for the final status,
+  no longer sends it again.
 - fix: `AtClientBindings.notify` and `AtRpc` try once, and `notify` asks no
   final status of, a notify no scheme can seal: the crypto provider its
   caller named cannot handle the key, or the recipient advertises no key
-  under an algorithm this client seals to. Both also try once a notify whose
-  validation refuses what its key names. Each result's message is unchanged,
-  and the scheme refusal is still an `AtEncryptionException`; 4.1.0 tried
-  each up to `maxTries` or `maxSendAttempts` times.
+  under an algorithm this client seals to. Both also try once a notify
+  whose validation refuses what its key names, and one that fails with an
+  `AtKeyException`. Each result's message is unchanged, and the scheme
+  refusal is still an `AtEncryptionException`; the result's type for a
+  refused key name or `sharedBy`, and for a sealed value longer than
+  `maxDataSize`, is now an unexported `AtClientException` subtype. 4.1.0
+  tried each up to `maxTries` or `maxSendAttempts` times.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0
