@@ -101,7 +101,10 @@ void main() {
   const x2 = "A notify this client's validation refuses asks for no final "
       'status';
   const x3 = 'A notify the poll finds delivered carries no exception';
-  const o1 = 'Any other failure is reported, and polled for, as before';
+  const o1 = "A notify whose recipient's atDirectory lookup fails is still "
+      'asked about';
+  const o2 = 'A notify to a recipient that is not a well-formed Atsign asks '
+      'for no final status';
   const s1 = 'A notify refused while sealing asks for no final status';
   const s2 = 'A notify refused while sealing is not reported as a connection '
       'failure';
@@ -641,6 +644,46 @@ void main() {
         expect(errors, hasLength(1),
             reason: 'the control: the lookup failure was reported');
       });
+    }
+  });
+
+  group(o2, () {
+    for (final MapEntry(key: recipient, value: why) in {
+      '@bob@carol': AtMessage.moreThanOneAt.text,
+      '@${'b' * 56}': 'must have at most 55 characters after the @',
+    }.entries) {
+      for (final wait in [true, false]) {
+        test('$recipient, waitForFinalDeliveryStatus $wait', () async {
+          final asked = statusAnswers(
+              () async => throw SecondaryConnectException('unreachable'));
+          final commands = <String>[];
+          final errors = <NotificationResult>[];
+
+          final result = await notifyResult(scripted((command) async {
+            commands.add(command);
+            throw SecondaryConnectException('unreachable');
+          }),
+              atKey:
+                  (AtKey.shared('phone', namespace: 'wavi', sharedBy: '@alice')
+                        ..sharedWith(recipient))
+                      .build(),
+              poll: true,
+              wait: wait,
+              onError: errors.add);
+          await Future.delayed(const Duration(milliseconds: 800));
+
+          expect(commands, isNot(contains(startsWith('notify:'))),
+              reason: 'the control: the notify was never sent');
+          expect(asked, isEmpty,
+              reason: 'a notify to a malformed recipient is not asked about');
+          expect(result.atClientException, isA<NotifyRequestRefusedException>(),
+              reason: 'the result carries the refusal');
+          expect(result.atClientException?.message,
+              InvalidAtSignException(why).message,
+              reason: 'the message it carried before');
+          expect(errors, hasLength(1), reason: 'onError is called once');
+        });
+      }
     }
   });
 
