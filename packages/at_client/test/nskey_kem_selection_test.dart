@@ -217,6 +217,32 @@ void main() {
           throwsA(allOf(isA<AtEncryptionException>(),
               isA<SealingSchemeMismatchException>())));
     });
+
+    test(
+        'nor to the other KEM\'s generation that a sender\'s own record '
+        'names', () async {
+      final (_, mlKemRing) = await providerFor(SecretSharingAlgos.mlKem1024);
+      final generation =
+          (await mlKemRing.currentPublic(owner, namespace))!.nskeyKid;
+      final wrongProvider = NskeyProvider(
+          keyRing: mlKemRing,
+          cache: ContentKeyCache(),
+          keyAlgo: SecretSharingAlgos.xWing);
+      final siblingCopy = conveyanceKey()
+        ..metadata = (Metadata()
+          ..appMetadata = AppMetadata(
+              providerId: nskeyCryptoProviderId,
+              additional: {'destination': '@bob', 'sealTo': generation}));
+
+      await expectLater(
+          wrongProvider.encrypt(
+              context, siblingCopy, ContentKey(Uint8List(32)).toBase64()),
+          throwsA(isA<SealingSchemeMismatchException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains(SecretSharingAlgos.mlKem1024),
+                  contains(SecretSharingAlgos.xWing)))));
+    });
   });
 
   group('a widened advertisement is addressable entry by entry', () {
