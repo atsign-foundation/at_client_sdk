@@ -15,6 +15,7 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
         requireRecordNamespace;
 import 'package:at_client/src/crypto/nskey/start_up_seeding.dart'
     show StartUpSeeding;
+import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:at_client/src/secret_sharing/algo_ids.dart'
     show SecretSharingAlgos;
 import 'package:at_client/src/secret_sharing/pq_envelope.dart'
@@ -227,7 +228,8 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
       // the wrong key and stamp a kid the owner never looks for.
       final usable = advertised.usableFor([keyAlgo]);
       if (usable == null) {
-        throw AtEncryptionException('$nskeyOwner:$namespace advertises '
+        throw SealingSchemeMismatchException(
+            '$nskeyOwner:$namespace advertises '
             '${advertised.keys.map((k) => k.alg).toSet().join(', ')}, '
             'and $id can only seal to $keyAlgo');
       }
@@ -249,7 +251,7 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
     }
     final int? version = _sealVersionFor(suites);
     if (version == null) {
-      throw AtEncryptionException(
+      throw SealingSchemeMismatchException(
           '$nskeyOwner:$namespace advertises a ${entry.alg} nskey opening '
           '$suites, and $id produces '
           '${SecretSharingAlgos.openableSuitesFor(keyAlgo)} — no shared '

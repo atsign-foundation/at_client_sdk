@@ -3,6 +3,7 @@ import 'package:at_client/src/crypto/crypto.dart'
         ContentKeyFilingRefusedException,
         LegacyEncryptionRefusedException,
         NamespaceKeyUnavailableException;
+import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:at_client/src/service/notification_service.dart';
 import 'package:at_commons/at_commons.dart';
 
@@ -44,4 +45,7 @@ bool isNotifyRefusal(Object? failure) =>
     failure is NamespaceKeyUnavailableException ||
     failure is ContentKeyFilingRefusedException ||
     failure is NotifyValueTooLargeException ||
+    failure is SealingSchemeMismatchException ||
+    failure is AtKeyException ||
+    failure is NotifyRequestRefusedException ||
     (failure is AtNotifyErrorReplyException && failure.isRefusedForGood);
