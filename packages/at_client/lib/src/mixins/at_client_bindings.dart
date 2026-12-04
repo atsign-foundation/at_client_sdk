@@ -30,6 +30,8 @@ mixin AtClientBindings {
     /// may not file the
     /// content key, or the sealed value is longer than
     /// `AtClientPreference.maxDataSize`.
+    /// A notification whose final status was not known when notify stopped
+    /// asking for it is sent once too: its atServer took it and still holds it.
     int maxTries = 3,
 
     /// The provider to seal [value] under, as `NotificationParams.forUpdate`
@@ -68,6 +70,7 @@ mixin AtClientBindings {
       );
     } while (result.atClientException != null &&
         !isNotifyRefusal(result.atClientException) &&
+        result.atClientException is! NotifyFinalStatusUnknownException &&
         attempts < maxTries &&
         !atClient.isStopped);
     final failure = result.atClientException;
@@ -76,6 +79,10 @@ mixin AtClientBindings {
           failure is AtNotifyErrorReplyException ? 'the atServer' : 'notify';
       logger.warning('Stopped sending ${atKey.toString()} notification: '
           '$refuser refused it, so it was not sent again');
+    } else if (failure is NotifyFinalStatusUnknownException) {
+      logger.warning('Stopped sending ${atKey.toString()} notification: its '
+          'final status is not known and it may still be delivered, so it '
+          'was not sent again');
     } else if (result.atClientException != null && atClient.isStopped) {
       logger.warning('Stopped sending ${atKey.toString()} notification: the '
           'client stopped');

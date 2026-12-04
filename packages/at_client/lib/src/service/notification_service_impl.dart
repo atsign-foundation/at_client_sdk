@@ -1174,13 +1174,11 @@ class NotificationServiceImpl extends NotificationService {
       NotificationParams notificationParams,
       NotificationResult notificationResult,
       Function? onSuccess,
-      Function? onError,
-      {required bool awaited}) async {
+      Function? onError) async {
     var notificationParser = NotificationResponseParser();
     // Gets the notification status and parse the response.
-    var notificationStatus = notificationParser.parse(
-        await _getFinalNotificationStatus(notificationParams.id,
-            awaited: awaited));
+    var notificationStatus = notificationParser
+        .parse(await _getFinalNotificationStatus(notificationParams.id));
     switch (notificationStatus.response) {
       case 'delivered':
         notificationResult.notificationStatusEnum =
@@ -1220,7 +1218,9 @@ class NotificationServiceImpl extends NotificationService {
   /// A stop ending the poll is reported in the result and to [onError]
   /// either way: the notification was sent, its final status is what the
   /// caller will not learn, and a caller that stopped its own client is not
-  /// owed an exception for it. Any other failure is the caller's when
+  /// owed an exception for it. So is a poll that stops asking while the
+  /// notification is still queued, to [onError] only when the send's own
+  /// failure was not already reported. Any other failure is the caller's when
   /// [awaited], and otherwise is handed to [onError] and logged, rather than
   /// left to surface as an unhandled error in whatever zone sent the
   /// notification.
@@ -1232,9 +1232,13 @@ class NotificationServiceImpl extends NotificationService {
       {required bool awaited}) async {
     try {
       await _waitForAndHandleFinalNotificationSendStatus(
-          notificationParams, notificationResult, onSuccess, onError,
-          awaited: awaited);
+          notificationParams, notificationResult, onSuccess, onError);
       return;
+    } on NotifyFinalStatusUnknownException catch (e) {
+      final reported = notificationResult.atClientException != null;
+      notificationResult.atClientException = e;
+      notificationResult.thrown = e;
+      if (reported) return;
     } catch (e) {
       if (isStopped) {
         logger.finer('Not learning the final status of notification '
@@ -1261,10 +1265,9 @@ class NotificationServiceImpl extends NotificationService {
     }
   }
 
-  /// How long [notify] waits for a final status before it throws, and how
-  /// long a poll nobody awaits pauses between asks once that long has passed.
+  /// How long a poll for a final status goes on before it stops asking.
   @visibleForTesting
-  Duration finalStatusWaitLimit = const Duration(seconds: 60);
+  Duration finalStatusWaitLimit = const Duration(minutes: 5);
 
   /// The pauses between asks after the first, in seconds; the last repeats.
   static const List<int> _statusPauses = [2, 3, 5, 8, 13, 20, 30];
@@ -1278,16 +1281,16 @@ class NotificationServiceImpl extends NotificationService {
       : Duration(seconds: _statusPauses[min(asks, _statusPauses.length) - 1]);
 
   /// Asks the atServer for the status of the notification [notificationId]
-  /// until it is no longer queued, and returns it: every 2 seconds until
-  /// [finalStatusWaitLimit] has passed, then once for each limit's length.
+  /// until it is no longer queued, and returns it: after each [statusPause],
+  /// with a last ask once [finalStatusWaitLimit] has passed.
   ///
   /// Throws once the service is stopped: the answer would never reach anyone.
-  /// Throws [AtTimeoutException] when [awaited] and the notification is still
-  /// queued once the limit has passed.
-  Future<String> _getFinalNotificationStatus(String notificationId,
-      {required bool awaited}) async {
+  /// Throws [NotifyFinalStatusUnknownException] when the notification is
+  /// still queued at the last ask.
+  Future<String> _getFinalNotificationStatus(String notificationId) async {
     String status = '';
-    bool firstCheck = true;
+    var asks = 0;
+    var last = false;
     final waited = Stopwatch()..start();
     while (status.isEmpty || status == 'data:queued') {
       if (isStopped) {
@@ -1296,23 +1299,28 @@ class NotificationServiceImpl extends NotificationService {
             'Stopped before notification $notificationId reached a final '
             'status');
       }
-      final pastLimit = waited.elapsed >= finalStatusWaitLimit;
-      if (awaited && pastLimit) {
-        throw AtTimeoutException('Notification $notificationId was still '
-            'queued when the wait for its final status ended; its final '
-            'status is not known, and it may still be delivered');
+      final left = finalStatusWaitLimit - waited.elapsed;
+      // NOTE: the stop is tested before the pause is worked out, so a pause
+      // shortened to the time left is never followed by another ask.
+      if (last || left <= Duration.zero) {
+        throw NotifyFinalStatusUnknownException(
+            'The final status of notification $notificationId was not known '
+            'within ${_spoken(finalStatusWaitLimit)}; it may still be '
+            'delivered');
       }
-      if (firstCheck) {
-        await _pause(Duration(milliseconds: 500));
-        firstCheck = false;
-      } else {
-        await _pause(pastLimit ? finalStatusWaitLimit : Duration(seconds: 2));
-      }
+      final pause = statusPause(asks);
+      last = pause >= left;
+      await _pause(last ? left : pause);
       if (isStopped) continue;
       status = await atClient.notifyStatus(notificationId);
+      asks++;
     }
     return status;
   }
+
+  static String _spoken(Duration d) => d.inMilliseconds % 60000 == 0
+      ? '${d.inMinutes} minutes'
+      : '${d.inMilliseconds / 1000} seconds';
 
   @visibleForTesting
   Timer? delayedStartListeningTimer;
