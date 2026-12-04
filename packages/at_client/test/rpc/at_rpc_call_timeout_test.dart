@@ -484,4 +484,133 @@ void main() {
         reason: "it throws the last send's exception");
     await expectHoldsNothing(client, idSent());
   });
+
+  test(s9, () async {
+    for (final answerTimeout in [Duration.zero, Duration(seconds: -5)]) {
+      final client = asker(answererNameSpace: _role);
+      sent.clear();
+
+      final ended = await outcomeOf(
+        client.call({'q': 9}, answerTimeout: answerTimeout),
+      );
+
+      expect(sent, hasLength(1), reason: 'the request is sent');
+      expect(ended.thrown, isA<AtTimeoutException>(),
+          reason: 'answerTimeout $answerTimeout throws AtTimeoutException');
+      expect(ended.at - returnedAt.last, lessThan(_late),
+          reason: 'as soon as the request was sent');
+      await expectHoldsNothing(client, idSent());
+    }
+  });
+
+  test(
+      '$s7: a stop while a timed call waits for the listener throws '
+      'StoppedException', () async {
+    when(() => notifications.currentListenerState)
+        .thenReturn(NotificationListenerState.notConnected);
+    final client = asker(answererNameSpace: _role);
+
+    final call = client.call({'q': 7}, answerTimeout: _timeout);
+    await Future<void>.delayed(Duration(milliseconds: 50));
+    await states.close();
+    final ended = await outcomeOf(call);
+
+    expect(ended.thrown, isA<StoppedException>(),
+        reason: 'a stop is not reported as a listener that was not up');
+    expect(sent, isEmpty, reason: 'the control: nothing was sent');
+  });
+
+  group('the description', () {
+    test(
+        "a caller's own .timeout ends only its wait: the client still holds "
+        'the request', () async {
+      final client = asker(answererNameSpace: _role);
+
+      final call = client.call({'q': 11});
+      final ended = await outcomeOf(call.timeout(Duration(milliseconds: 50)));
+      final id = idSent();
+
+      expect(ended.thrown, isA<TimeoutException>(),
+          reason: "the control: the caller's own .timeout ended its wait");
+      expect(client.completerMap.keys, contains(id),
+          reason: 'the client still holds the request');
+      await client.rpc.handleResponseNotification(answerTo(id));
+      expect(await call.timeout(Duration(seconds: 5)), {'allowed': true},
+          reason: 'the asking half still remembered it, so its answer '
+              'completes the call');
+      expect(warnings, isEmpty);
+    });
+
+    test(
+        'an answer and the timeout in the same instant: whichever runs first '
+        'ends the call', () async {
+      const limit = Duration(milliseconds: 777);
+      for (final answerFirst in [true, false]) {
+        warnings.clear();
+        void Function()? fire;
+        Timer? standIn;
+        final client = asker(answererNameSpace: _role);
+        final call = runZoned(
+          () => client.call({'q': 12}, answerTimeout: limit),
+          zoneSpecification: ZoneSpecification(
+            createTimer: (self, parent, zone, duration, callback) {
+              if (duration != limit) {
+                return parent.createTimer(zone, duration, callback);
+              }
+              fire = callback;
+              return standIn =
+                  parent.createTimer(zone, Duration(hours: 1), () {});
+            },
+          ),
+        );
+        final outcome = outcomeOf(call);
+        for (var i = 0; i < 200 && fire == null; i++) {
+          await Future<void>.delayed(Duration(milliseconds: 1));
+        }
+        expect(fire, isNotNull,
+            reason: 'the control: the timeout timer was captured');
+        final id = idSent();
+
+        if (answerFirst) {
+          await client.rpc.handleResponseNotification(answerTo(id));
+          final ended = await outcome;
+          expect(ended.thrown, isNull,
+              reason: 'the answer, run first, completes the call');
+          expect(standIn!.isActive, isFalse,
+              reason: 'and the timer does nothing');
+          expect(warnings, isEmpty);
+        } else {
+          fire!();
+          final ended = await outcome;
+          expect(ended.thrown, isA<AtTimeoutException>(),
+              reason: 'the timeout, run first, throws');
+          await client.rpc.handleResponseNotification(answerTo(id));
+          expect(
+            warningsNaming(
+                'no request $id this client remembers went to $_alice'),
+            hasLength(1),
+            reason: 'and the answer is dropped as one to no request',
+          );
+        }
+        expect(client.completerMap, isEmpty);
+        standIn?.cancel();
+      }
+    });
+
+    test('a client that stops completes a timed call with StoppedException',
+        () async {
+      final client = asker(answererNameSpace: _role);
+
+      final call = client.call({'q': 13}, answerTimeout: Duration(hours: 1));
+      await Future<void>.delayed(Duration(milliseconds: 50));
+      expect(sent, hasLength(1), reason: 'the control: the request was sent');
+      await responses.close();
+      final ended = await outcomeOf(call);
+
+      expect(ended.thrown, isA<StoppedException>());
+      expect(ended.at - returnedAt.last, lessThan(_late),
+          reason: 'the stop ends the call at once, not the hour');
+      expect(client.completerMap, isEmpty);
+    });
+  });
 }
