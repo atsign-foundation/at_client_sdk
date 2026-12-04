@@ -41,3 +41,33 @@ Feature: A connection whose replies are out of step with its commands is closed
     Given a lookup that closed its connection for an unread reply
     When the caller runs another command
     Then the lookup opens a new connection and the command is the first thing written on it
+
+  Scenario: A command sent with sendSync with an unread reply queued closes the connection
+    Given a lookup whose atServer answered a command with two replies
+    When the caller sends another command with sendSync
+    Then the command fails with ConnectionInvalidException, is never written, and the connection is closed
+
+  Scenario: A heartbeat probe due with an unread reply queued closes the connection
+    Given a lookup that is listening for notifications and whose atServer has sent a reply no command was waiting for
+    When the heartbeat interval elapses
+    Then the connection is closed and the probe is never written to it
+
+  Scenario: Starting notifications with an unread reply queued fails with ConnectionInvalidException
+    Given a lookup whose atServer answered a command with two replies
+    When the caller starts notifications
+    Then starting fails with ConnectionInvalidException, nothing more is written, and the connection is closed
+
+  Scenario: An authentication command sent with an unread reply queued fails and closes the connection
+    Given a lookup whose authenticator sent a command and whose atServer answered it with two replies
+    When the authenticator sends its next command
+    Then that command fails with ConnectionInvalidException, is never written, and the connection is closed
+
+  Scenario: A command sent when the connection opens with an unread reply queued fails and closes the connection
+    Given a lookup whose connect step sent a command and whose atServer answered it with two replies
+    When the connect step sends its next command
+    Then that command fails with ConnectionInvalidException, is never written, and the connection is closed
+
+  Scenario: A read on the closed connection is told this client closed it
+    Given a lookup that closed its connection for an unread reply
+    When the caller reads from that connection's listener
+    Then the reply that arrived before the close is still returned, and the next read fails at once with a ConnectionInvalidException saying this client closed the connection
