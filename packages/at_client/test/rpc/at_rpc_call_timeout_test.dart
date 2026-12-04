@@ -43,6 +43,9 @@ void main() {
       'listenerReadyTimeout has passed';
   const s8 = 'Timed-out calls do not pile up among the 1000 an asking half '
       'remembers';
+  const s9 = 'A call given a zero or negative answerTimeout throws once the '
+      'request is sent';
+  const s10 = 'A request whose every send fails is forgotten';
 
   /// Every line either RPC logger emits at warning or above.
   final warnings = <String>[];
@@ -457,5 +460,28 @@ void main() {
           'allowed': true,
         },
         reason: 'the first call completes when its answer arrives');
+  });
+
+  test(s10, () async {
+    final failures = <AtClientException>[];
+    notify = () async {
+      final failure = AtClientException.message(
+        'attempt ${failures.length + 1} failed',
+      );
+      failures.add(failure);
+      return NotificationResult()
+        ..notificationID = 'n'
+        ..atClientException = failure;
+    };
+    final client = asker(answererNameSpace: _role);
+    client.rpc.maxSendAttempts = 2;
+
+    final ended = await outcomeOf(client.call({'q': 10}));
+
+    expect(failures, hasLength(2),
+        reason: 'the control: both attempts were made');
+    expect(ended.thrown, same(failures.last),
+        reason: "it throws the last send's exception");
+    await expectHoldsNothing(client, idSent());
   });
 }
