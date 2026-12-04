@@ -11,11 +11,15 @@ Feature: A notify the atServer answers with an error reports the reply's code
   the atServer's text, as before. The atServer did not take a notify it
   refuses with AT0009, AT0003 or AT0401, and a notify this client refuses was
   never sent, whether its validation refuses it, its posture refuses the
-  legacy send, its crypto provider is not registered, the namespace it seals
-  to has no key, its enrollment may not file the content key, or its sealed
-  value is longer than maxDataSize, so notify asks for no final status of
-  either. A notify refused while sealing for any other reason is still polled
-  for, as before. Any other failure is reported, and polled for, as before.
+  legacy send, its crypto provider is not registered, the crypto provider its
+  caller named cannot handle the key, the recipient advertises no key under an
+  algorithm this client seals to, the namespace it seals to has no key, its
+  enrollment may not file the content key, or its sealed value is longer than
+  maxDataSize, so notify asks for no final status of either. A notify refused
+  while sealing for any other reason is still polled for, as before, a private
+  key this enrollment does not yet hold and a public key that could not be
+  fetched among them: an atServer that cannot be reached can cause either. Any
+  other failure is reported, and polled for, as before.
 
   Races: a reply is read on the connection its notify went out on, one command
   at a time, and a notify whose reply timed out closes that connection, so a
@@ -132,3 +136,13 @@ Feature: A notify the atServer answers with an error reports the reply's code
     Given a client whose atServer answers its notify: with error:AT0024-Server is paused
     When it calls notify, and an app also calls executeVerb with a NotifyVerbBuilder on the same RemoteSecondary
     Then notify's result carries an AtNotifyErrorReplyException whose errorCode is AT0024, and executeVerb throws ServerIsPausedException
+
+  Scenario: A notify no scheme can seal asks for no final status
+    Given a client whose notify is refused while sealing, because the crypto provider its caller named cannot handle the key or the recipient advertises no key under an algorithm this client seals to, whose atServer cannot be reached, and a caller that asks for the final status, waiting for it or not
+    When it calls notify
+    Then notify returns a result carrying the AtEncryptionException it carried before, with the same message, without sending notify: or notify:status, onError has been called once, and notify throws nothing
+
+  Scenario: A sealing failure an unreachable atServer can cause is still asked about
+    Given a client whose notify fails while sealing because this enrollment does not yet hold the namespace's private key, or because the recipient's public key could not be fetched, whose atServer cannot be reached, and a caller that waits for the final status
+    When it calls notify
+    Then notify sends no notify:, asks for the final status, and throws the connection failure, as before

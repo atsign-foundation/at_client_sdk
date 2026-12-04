@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/at_client_mixins.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
+import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_lookup/at_lookup.dart';
@@ -16,8 +17,7 @@ import 'test_utils/mocks.dart';
 import 'test_utils/test_crypto_provider.dart';
 import 'test_utils/transport.dart';
 
-/// A provider that, before sealing, looks up the recipient's public key
-/// through the client's atServer, as sealing to a recipient does.
+/// A client of [AtClientBindings], to drive its `notify`.
 class _Bound with AtClientBindings {
   @override
   final AtClient atClient;
@@ -26,6 +26,8 @@ class _Bound with AtClientBindings {
   _Bound(this.atClient);
 }
 
+/// A provider that, before sealing, looks up the recipient's public key
+/// through the client's atServer, as sealing to a recipient does.
 class _LookingUpProvider extends CipherProvider {
   _LookingUpProvider() : super('looking-up');
 
@@ -51,6 +53,14 @@ class _RefusingProvider extends CipherProvider {
   @override
   Future<String> encrypt(CryptoContext context, AtKey atKey, String value) =>
       throw refusal();
+}
+
+/// A provider that declines every key.
+class _Selective extends CipherProvider implements HandlesSelectively {
+  _Selective() : super('selective');
+
+  @override
+  bool canHandle(AtKey atKey) => false;
 }
 
 /// One of each refusal notify meets while sealing, by its type's name.
@@ -95,6 +105,9 @@ void main() {
       'failure';
   const s3 = 'A notify whose sealed value is longer than maxDataSize asks for '
       'no final status';
+  const d1 = 'A notify no scheme can seal asks for no final status';
+  const d2 = 'A sealing failure an unreachable atServer can cause is still '
+      'asked about';
   const refusal = 'UnAuthorized client in request : not authorized to notify '
       'key: @bob:phone.wavi@alice';
 
@@ -117,6 +130,8 @@ void main() {
   /// handing failures to [onError].
   Future<NotificationResult> notifyResult(RemoteSecondary remote,
       {CryptoProvider? provider,
+      List<CryptoProvider> alongside = const [],
+      String? cryptoProviderId,
       AtKey? atKey,
       String value = 'v',
       int? maxDataSize,
@@ -128,13 +143,14 @@ void main() {
     when(() => client.getPreferences()).thenAnswer((_) => AtClientPreference()
       ..namespace = 'wavi'
       ..maxDataSize = maxDataSize ?? defaults.maxDataSize
-      ..crypto =
-          CryptoConfig(defaultProviderId: sealing.id, providers: [sealing]));
+      ..crypto = CryptoConfig(
+          defaultProviderId: sealing.id, providers: [sealing, ...alongside]));
     when(() => client.getRemoteSecondary()).thenReturn(remote);
     final service = await NotificationServiceImpl.create(client,
         monitor: monitor, secondaryAddressFinder: finder);
     return service.notify(
-        NotificationParams.forUpdate(atKey ?? phone(), value: value),
+        NotificationParams.forUpdate(atKey ?? phone(),
+            value: value, cryptoProviderId: cryptoProviderId),
         checkForFinalDeliveryStatus: poll,
         waitForFinalDeliveryStatus: wait,
         onError: onError);
@@ -623,6 +639,95 @@ void main() {
             reason: 'a notify refused while sealing returns its refusal and '
                 'throws nothing');
         expect(asked, isEmpty);
+      });
+    }
+  });
+
+  group(d1, () {
+    /// A secondary whose atServer cannot be reached, recording each command
+    /// in [commands].
+    RemoteSecondary unreachable(List<String> commands) =>
+        scripted((command) async {
+          commands.add(command);
+          throw SecondaryConnectException('unreachable');
+        });
+
+    final unsealable = <String,
+        Future<NotificationResult> Function(
+            RemoteSecondary, bool, void Function(NotificationResult))>{
+      'the crypto provider its caller named cannot handle the key':
+          (remote, wait, onError) => notifyResult(remote,
+              alongside: [_Selective()],
+              cryptoProviderId: 'selective',
+              poll: true,
+              wait: wait,
+              onError: onError),
+      'the recipient advertises no key under an algorithm this client seals '
+          'to': (remote, wait, onError) => notifyResult(remote,
+          provider: _RefusingProvider(() => SealingSchemeMismatchException(
+              '@bob:wavi advertises x-wing and this client will seal to '
+              'ml-kem-1024 - no algorithm in common')),
+          poll: true,
+          wait: wait,
+          onError: onError),
+    };
+    for (final MapEntry(key: why, value: send) in unsealable.entries) {
+      for (final wait in [true, false]) {
+        test('$why, waitForFinalDeliveryStatus $wait', () async {
+          final asked = statusAnswers(
+              () async => throw SecondaryConnectException('unreachable'));
+          final commands = <String>[];
+          final errors = <NotificationResult>[];
+
+          final result = await send(unreachable(commands), wait, errors.add);
+          await Future.delayed(const Duration(milliseconds: 800));
+
+          expect(commands, isNot(contains(startsWith('notify:'))),
+              reason: 'the control: the notify was never sent');
+          expect(asked, isEmpty,
+              reason: 'a notify no scheme can seal is not asked about');
+          expect(result.atClientException, isA<AtEncryptionException>(),
+              reason: 'the result carries the AtEncryptionException it '
+                  'carried before');
+          expect(errors, hasLength(1), reason: 'onError is called once');
+        });
+      }
+    }
+
+    test('the message is the one it had before', () async {
+      final result = await notifyResult(unreachable([]),
+          alongside: [_Selective()], cryptoProviderId: 'selective');
+
+      expect(
+          result.atClientException?.message,
+          'Crypto provider "selective" cannot handle phone — it was requested '
+          'explicitly, so no fallback was applied.');
+    });
+  });
+
+  group(d2, () {
+    final mayClear = <String, AtClientException Function()>{
+      'the private key is not yet held': () =>
+          NskeyPrivateNotHeldException('@alice', 'wavi', 'kid-1'),
+      "the recipient's public key could not be fetched": () =>
+          AtPublicKeyNotFoundException('Failed to fetch public key of @bob'),
+    };
+    for (final MapEntry(key: why, value: failure) in mayClear.entries) {
+      test(why, () async {
+        final asked = statusAnswers(
+            () async => throw SecondaryConnectException('unreachable'));
+        final commands = <String>[];
+
+        await expectLater(
+            notifyResult(scripted((command) async {
+              commands.add(command);
+              throw SecondaryConnectException('unreachable');
+            }), provider: _RefusingProvider(failure), poll: true),
+            throwsA(isA<SecondaryConnectException>()),
+            reason: 'notify throws the connection failure, as before');
+        expect(commands, isNot(contains(startsWith('notify:'))),
+            reason: 'the control: the notify was never sent');
+        expect(asked, hasLength(1), reason: 'the final status is asked for');
       });
     }
   });

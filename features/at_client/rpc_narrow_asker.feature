@@ -30,11 +30,13 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
   request arrived under and, to another Atsign, carries sealToNamespace set
   to the namespace the request arrived under. AtRpc asks nothing about keys:
   notify encrypts each send as the client's posture allows, and refuses what
-  conflicts with it. A send notify refuses because it cannot take the pin,
-  the posture refuses legacy, the crypto provider is not registered, the
-  namespace it seals to has no key, the enrollment may not file the content
-  key, or the sealed value is longer than maxDataSize, is not retried, and
-  nor is one the atServer refuses for good;
+  conflicts with it. A send notify refuses because its validation refuses the
+  key's name, it cannot take the pin, the posture refuses legacy, the crypto
+  provider is not registered, the crypto provider it names cannot handle the
+  key, the other Atsign advertises no key under an algorithm this client seals
+  to, the namespace it seals to has no key, the enrollment may not file the
+  content key, or the sealed value is longer than maxDataSize, is not retried,
+  and nor is one the atServer refuses for good;
   any other failure is retried as in the existing construction. The
   request mutex key is a SHA-256 digest of the asker's Atsign, the namespace
   the request arrived under and the request id. The hand-written C and Arduino
@@ -215,3 +217,13 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
     Given one asking half, built the new way, that has sent request 17 to @alice and is waiting for its answer
     When it sends request 17 to @alice again and notify refuses it, and @alice then sends success.17
     Then request 17 is completed by it
+
+  Scenario: An answer no scheme can seal is not sent again
+    Given an answering half built with serveAskersBeneath, with maxSendAttempts 2, whose notify of its answer to request 17 is refused because the crypto provider the request arrived under cannot handle the answer's key
+    When it answers request 17
+    Then the answer is tried once, one warning names the refusal, quoted, and nothing more is tried for request 17
+
+  Scenario: An answer no scheme can seal is still retried under the default by a half built without serveAskersBeneath
+    Given an answering half built without serveAskersBeneath, with maxSendAttempts 2, whose preference allows a legacy fallback, and whose notify of its answer to request 17 is refused because the crypto provider the request arrived under cannot handle the answer's key
+    When it answers request 17
+    Then the answer is tried 2 times, the second under this client's default

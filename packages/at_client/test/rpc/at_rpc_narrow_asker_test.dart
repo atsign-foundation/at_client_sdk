@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:at_chops/at_chops.dart' show XWingKeyPair;
 import 'package:at_client/at_client.dart';
+import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:at_commons/at_builders.dart';
@@ -256,6 +257,9 @@ void main() {
   const r19 = 'A request refused on a later attempt can still be answered';
   const r20 = 'A request sent again and refused keeps the place its first send '
       'holds';
+  const r21 = 'An answer no scheme can seal is not sent again';
+  const r22 = 'An answer no scheme can seal is still retried under the default '
+      'by a half built without serveAskersBeneath';
 
   /// Every line either RPC logger emits at warning or above.
   final warnings = <String>[];
@@ -2302,6 +2306,51 @@ void main() {
     expect(policy.sent, hasLength(2),
         reason: 'a half built without serveAskersBeneath retries every '
             'failed send, a refusal for good among them');
+  });
+
+  test(r21, () async {
+    notifyReports(policy, [
+      SealingSchemeMismatchException('no scheme seals it'),
+      SealingSchemeMismatchException('no scheme seals it')
+    ]);
+
+    await answer17(answerer(policy)..maxSendAttempts = 2, arrivedUnder: _pump);
+
+    expect(policy.sent, hasLength(1),
+        reason: 'an answer no scheme can seal is tried once');
+    expect(warningsNaming('"Exception: no scheme seals it"'), hasLength(1),
+        reason: 'one warning names the refusal, quoted');
+    expect(warningsNaming('will retry'), isEmpty,
+        reason: 'nothing more is tried for request 17');
+  });
+
+  test(r22, () async {
+    final fallback = _Side(_alice,
+        posture: PqPosture.pqActive.copyWith(disallowLegacyEncryption: false));
+    fallback.client.getPreferences().allowLegacyCryptoFallback = true;
+    await fallback.ring.publish(_plant, _role);
+    notifyReports(
+        fallback, [SealingSchemeMismatchException('no scheme seals it')]);
+    final plain = AtRpc(
+        atClient: fallback.client,
+        baseNameSpace: _role,
+        domainNameSpace: _domain,
+        callbacks: handler,
+        allowList: {_plant},
+        isClient: false,
+        isServer: true)
+      ..maxSendAttempts = 2;
+
+    await plain.sendResponse(
+        requestTo(17, under: _role, scheme: symmetricAesGcmCryptoProviderId),
+        AtRpcReq(reqId: 17, payload: {}),
+        AtRpcResp(
+            reqId: 17, respType: AtRpcRespType.success, payload: const {}));
+
+    expect(fallback.sent.map((p) => p.cryptoProviderId),
+        [symmetricAesGcmCryptoProviderId, null],
+        reason: 'the second try answers under the default');
+    expect(warningsNaming("under this client's default"), hasLength(1));
   });
 
   /// Three of the refusals notify can give a request: no key at the

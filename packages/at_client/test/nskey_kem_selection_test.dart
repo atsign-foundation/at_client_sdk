@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
+import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -186,7 +187,8 @@ void main() {
       await expectLater(
           provider.encrypt(
               context, conveyanceKey(), ContentKey(Uint8List(32)).toBase64()),
-          throwsA(isA<AtEncryptionException>()));
+          throwsA(allOf(isA<AtEncryptionException>(),
+              isA<SealingSchemeMismatchException>())));
     });
 
     for (final keyAlgo in SecretSharingAlgos.keyAlgos) {
@@ -212,7 +214,8 @@ void main() {
       await expectLater(
           wrongProvider.encrypt(
               context, conveyanceKey(), ContentKey(Uint8List(32)).toBase64()),
-          throwsA(isA<AtEncryptionException>()));
+          throwsA(allOf(isA<AtEncryptionException>(),
+              isA<SealingSchemeMismatchException>())));
     });
   });
 

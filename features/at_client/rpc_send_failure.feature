@@ -59,3 +59,23 @@ Feature: AtRpc.sendRequest reports a request it could not send
     Given an asking half built without answererNameSpace, with maxSendAttempts 2, whose every notify's result carries an AtNotifyErrorReplyException with errorCode AT0024
     When it sends request 17 with sendRequest
     Then sendRequest makes 2 attempts and throws the exception the last one reported, and no "sent" line is logged for the request
+
+  Scenario: A request no scheme can seal is thrown at once
+    Given an asking half built without answererNameSpace, with maxSendAttempts 2, whose every notify's result carries the refusal notify gives a crypto provider that cannot handle the key, or an answerer that advertises no key under an algorithm this client seals to
+    When it sends request 17 with sendRequest
+    Then sendRequest makes 1 attempt and throws that exception, an AtEncryptionException as before, and no "sent" line is logged for the request
+
+  Scenario: A sealing failure that may clear is still retried
+    Given an asking half built without answererNameSpace, with maxSendAttempts 2, whose every notify's result carries a NskeyPrivateNotHeldException, an AtPublicKeyNotFoundException, or an AtEncryptionException of no listed kind
+    When it sends request 17 with sendRequest
+    Then sendRequest makes 2 attempts and throws the exception the last one reported
+
+  Scenario: A request whose key name validation refuses is thrown at once
+    Given an asking half built without answererNameSpace, with maxSendAttempts 2, whose every notify's result carries the refusal notify's validation gives a key name it does not take
+    When it sends request 17 with sendRequest
+    Then sendRequest makes 1 attempt and throws that exception, an AtClientException with the message it had before, and no "sent" line is logged for the request
+
+  Scenario: A request whose recipient the atDirectory cannot answer for is still retried
+    Given an asking half built without answererNameSpace, with maxSendAttempts 2, whose every notify's result carries a timed-out atDirectory lookup
+    When it sends request 17 with sendRequest
+    Then sendRequest makes 2 attempts and throws the exception the last one reported

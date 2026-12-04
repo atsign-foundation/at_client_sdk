@@ -1,6 +1,7 @@
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
+import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:mocktail/mocktail.dart';
@@ -38,6 +39,14 @@ class _LookingUpProvider extends CipherProvider {
             ..sharedBy = atKey.sharedWith));
     return super.encrypt(context, atKey, value);
   }
+}
+
+/// A provider that declines every key.
+class _Selective extends CipherProvider implements HandlesSelectively {
+  _Selective() : super('selective');
+
+  @override
+  bool canHandle(AtKey atKey) => false;
 }
 
 /// A notification service that counts the calls to its notify before
@@ -80,6 +89,14 @@ void main() {
   const b4 = 'A notify refused while sealing is tried once';
   const b5 = 'A notify whose sealed value is longer than maxDataSize is tried '
       'once';
+  const d1 = 'A notify no scheme can seal is tried once';
+  const d2 = 'A sealing failure that may clear is still tried maxTries times';
+  const v1 = 'A notify validation refuses for what its key names is tried '
+      'once';
+  const v2 = 'A notify whose recipient the atDirectory cannot answer for is '
+      'still tried maxTries times';
+  const v3 = 'A key lookup answered AT0009 while sealing does not end the '
+      'tries';
   final logs = RecordedLogs();
 
   setUpAll(() {
@@ -167,23 +184,30 @@ void main() {
   });
 
   /// Calls notify through a real notification service that seals [value] with
-  /// [provider] under [maxDataSize], whose atServer answers each command with
-  /// [reply]; returns the result, the calls to notify and the commands sent.
+  /// [provider], or the one [cryptoProviderId] names among it and
+  /// [alongside], under [maxDataSize], whose atServer answers each command
+  /// with [reply] and whose atDirectory answers with [directory]; returns the
+  /// result, the calls to notify and the commands sent.
   Future<(NotificationResult, int, List<String>)> notifyThroughService(
       {required CryptoProvider provider,
       required String value,
+      List<CryptoProvider> alongside = const [],
+      String? cryptoProviderId,
+      AtKey? key,
       int? maxDataSize,
+      Future<SecondaryAddress> Function()? directory,
       Future<String?> Function(String command)? reply}) async {
     final client = NotifyingClient();
     final finder = MockSecondaryAddressFinder();
-    when(() => finder.findSecondary(any()))
-        .thenAnswer((_) async => SecondaryAddress('127.0.0.1', 1));
+    when(() => finder.findSecondary(any())).thenAnswer((_) => directory == null
+        ? Future.value(SecondaryAddress('127.0.0.1', 1))
+        : directory());
     final defaults = AtClientPreference();
     when(() => client.getPreferences()).thenAnswer((_) => AtClientPreference()
       ..namespace = 'wavi'
       ..maxDataSize = maxDataSize ?? defaults.maxDataSize
-      ..crypto =
-          CryptoConfig(defaultProviderId: provider.id, providers: [provider]));
+      ..crypto = CryptoConfig(
+          defaultProviderId: provider.id, providers: [provider, ...alongside]));
     final commands = <String>[];
     when(() => client.getRemoteSecondary()).thenReturn(
         RemoteSecondary('@alice', loopbackPreference(),
@@ -196,12 +220,154 @@ void main() {
         monitor: IdleMonitor(), secondaryAddressFinder: finder));
     when(() => client.notificationService).thenReturn(service);
 
-    final result = await _Bound(client).notify(atKey, value,
+    final result = await _Bound(client).notify(key ?? atKey, value,
         checkForFinalDeliveryStatus: false,
         waitForFinalDeliveryStatus: false,
-        ttln: const Duration(minutes: 1));
+        ttln: const Duration(minutes: 1),
+        cryptoProviderId: cryptoProviderId);
     return (result, service.calls, commands);
   }
+
+  /// Expects one warning naming `phone` that says notify refused it and it
+  /// was not sent again.
+  void expectRefusedOnce() => expect(
+      logs.at('WARNING').where((m) => m.contains('phone')),
+      [allOf(contains('notify refused it'), contains('not sent again'))],
+      reason: 'one warning says notify refused it and it was not sent again');
+
+  group(d1, () {
+    test('the crypto provider it names cannot handle the key', () async {
+      final (result, calls, commands) = await notifyThroughService(
+          provider: CipherProvider(),
+          alongside: [_Selective()],
+          cryptoProviderId: 'selective',
+          value: 'v');
+
+      expect(calls, 1, reason: 'the same provider declines the same key again');
+      expect(commands, isNot(contains(startsWith('notify:'))),
+          reason: 'the control: no notify: was sent');
+      expect(result.atClientException, isA<AtEncryptionException>(),
+          reason: 'the AtEncryptionException it carried before');
+      expectRefusedOnce();
+    });
+
+    test('the recipient advertises no key under an algorithm it seals to',
+        () async {
+      final (result, sent) = await notifyFailing(() =>
+          SealingSchemeMismatchException('@bob:wavi advertises x-wing and '
+              'this client will seal to ml-kem-1024 - no algorithm in '
+              'common'));
+
+      expect(sent, hasLength(1));
+      expect(result.atClientException, same(sent.single));
+      expectRefusedOnce();
+    });
+  });
+
+  group(d2, () {
+    for (final failure in <AtClientException Function()>[
+      () => NskeyPrivateNotHeldException('@alice', 'wavi', 'kid-1'),
+      () => AtPublicKeyNotFoundException('Failed to fetch public key of @bob'),
+    ]) {
+      test('${failure().runtimeType}', () async {
+        final (result, sent) = await notifyFailing(failure);
+
+        expect(sent, hasLength(3),
+            reason: '${failure().runtimeType} may clear on a resend');
+        expect(result.atClientException, same(sent.last));
+      });
+    }
+  });
+
+  group(v1, () {
+    for (final (why, key, message) in [
+      (
+        'a sharedBy that names another Atsign',
+        (AtKey.shared('phone', namespace: 'wavi', sharedBy: '@carol')
+              ..sharedWith('@bob'))
+            .build(),
+        '@carol is not authorized to send notification as @alice'
+      ),
+      (
+        'a key name the key validator does not take',
+        (AtKey.shared('pho#ne', namespace: 'wavi', sharedBy: '@alice')
+              ..sharedWith('@bob'))
+            .build(),
+        '@bob:pho#ne.wavi@alice is not a valid key'
+      ),
+    ]) {
+      test(why, () async {
+        final (result, calls, commands) = await notifyThroughService(
+            provider: CipherProvider(), key: key, value: 'v');
+
+        expect(calls, 1, reason: 'validation refuses the same key again');
+        expect(commands, isNot(contains(startsWith('notify:'))),
+            reason: 'the control: no notify: was sent');
+        expect(result.atClientException, isA<AtClientException>());
+        expect(result.atClientException?.message, message,
+            reason: 'the message it had before');
+        expect(
+            logs
+                .at('WARNING')
+                .where((m) => m.contains('phone') || m.contains('pho#ne')),
+            [allOf(contains('notify refused it'), contains('not sent again'))],
+            reason: 'one warning says notify refused it and it was not sent '
+                'again');
+      });
+    }
+
+    test('a key name with whitespace', () async {
+      final (result, calls, _) = await notifyThroughService(
+          provider: CipherProvider(),
+          key: (AtKey.shared('pho ne', namespace: 'wavi', sharedBy: '@alice')
+                ..sharedWith('@bob'))
+              .build(),
+          value: 'v');
+
+      expect(calls, 1);
+      expect(result.atClientException, isA<AtKeyException>(),
+          reason: 'an AtKeyException, as before');
+    });
+  });
+
+  group(v2, () {
+    for (final failure in <AtException Function()>[
+      () => AtTimeoutException('AtLookup.findAtServer for bob timed out'),
+      () => AtConnectException('findAtServer for bob : refused'),
+      () => SecondaryNotFoundException('No entry in atDirectory for bob'),
+    ]) {
+      test('${failure().runtimeType}', () async {
+        final (result, calls, _) = await notifyThroughService(
+            provider: CipherProvider(),
+            value: 'v',
+            directory: () async => throw failure());
+
+        expect(calls, 3,
+            reason: 'an atDirectory lookup that ${failure().runtimeType} '
+                'may answer on a resend');
+        expect(result.atClientException.runtimeType.toString(),
+            'AtClientException',
+            reason: 'a plain AtClientException, as before');
+      });
+    }
+  });
+
+  test(v3, () async {
+    final (result, calls, commands) = await notifyThroughService(
+        provider: _LookingUpProvider(),
+        value: 'v',
+        reply: (command) async => command.startsWith('plookup:')
+            ? 'error:AT0009-UnAuthorized client in request'
+            : 'data:ok');
+
+    expect(commands.where((c) => c.startsWith('plookup:')), hasLength(3),
+        reason: 'the control: each try looked the key up');
+    expect(calls, 3,
+        reason: "another Atsign's atServer chooses the code a key lookup "
+            'comes back with, and cannot end the tries with it');
+    expect(result.atClientException.runtimeType.toString(), 'AtClientException',
+        reason: 'the plain AtClientException it was before');
+  });
 
   test(b5, () async {
     final (result, calls, commands) = await notifyThroughService(
