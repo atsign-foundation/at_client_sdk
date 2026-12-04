@@ -4,15 +4,16 @@ Feature: A client reads its own grants, from its keys store first
   the grants of the credential a client authenticates with: whether they are
   its Atsign's primary keys, and the namespaces and access its enrollment
   holds. It answers, or it throws an AtException; it never guesses. The one
-  exception it throws that is not an AtException is StoppedException, for a
-  client that has stopped.
+  exception it throws that is not an AtException is StoppedException, when a
+  stopped client must ask its atServer.
 
   An approved enrollment's namespaces never change, so grants the keys store
   records for the client's enrollment are the atServer's. The client reads
   them there first, for ownGrants and for its own local access check, and
   asks the atServer for the enrollment record only when the keys store
   records none. A post-quantum start records grants only where none are
-  recorded, and never replaces them.
+  recorded, only from the atServer's well-formed answer, and never replaces
+  them.
 
   A revoked or expired enrollment whose keys store records its grants is
   therefore not told so by its first local operation: the refusal comes from
@@ -40,9 +41,10 @@ Feature: A client reads its own grants, from its keys store first
     And the atServer was asked nothing
 
   Scenario: An enrolled client whose keys store records its grants reads them there, and asks nothing
-    Given an enrolled client whose keys store records "sshnp: rw" and "sshrvd: r" for its enrollment
+    Given an enrolled client whose keys store records "sshrvd: r" then "sshnp: rw" for its enrollment
     When it reads its own grants twice
-    Then both answers are "sshnp: rw" and "sshrvd: r", in the recorded order, and are not primary keys
+    Then both answers are "sshrvd: r" then "sshnp: rw", in the recorded order, and are not primary keys
+    And neither answer can be changed
     And the atServer was asked nothing
 
   Scenario: The enrollment record read from the keys store says approved
@@ -79,6 +81,13 @@ Feature: A client reads its own grants, from its keys store first
     And the next read asks the atServer again
 
   @forgery
+  Scenario: The record local storage answered is not given once the atServer is back
+    Given an enrolled client that read "sshnp: r" from the record local storage holds, while no atServer was in reach
+    And an atServer that is back, whose answer is not an enrollment record
+    When it reads its own grants twice more
+    Then each read throws an AtException and asks the atServer again
+
+  @forgery
   Scenario: A client that cannot tell what its grants are gets an AtException, never a guess
     Given an enrolled client whose keys store records no grants
     And one of: no atServer in reach and no record in local storage; an
@@ -92,8 +101,14 @@ Feature: A client reads its own grants, from its keys store first
 
   Scenario: A stopped client's read ends as its stop
     Given an enrolled client whose keys store records no grants, and that has stopped
+    And its keys store is open, or has been closed by the stop
     When it reads its own grants
     Then a StoppedException is thrown
+
+  Scenario: A stopped client whose keys store records its grants still answers them
+    Given an enrolled client whose keys store records "sshnp: rw", and that has stopped
+    When it reads its own grants
+    Then they are "sshnp: rw"
 
   @race
   Scenario: Reads that arrive together share one fetch
@@ -131,3 +146,10 @@ Feature: A client reads its own grants, from its keys store first
     When it starts
     Then the keys store records "sshnp: rw" for its enrollment
     And at_auth's keys store reader reads the written entry, its keys included, and finds "sshnp: rw"
+
+  @forgery
+  Scenario: A post-quantum start records only grants its local store keeps as the atServer's
+    Given a client at a post-quantum posture whose keys store holds its enrollment's keys but no grants
+    And the record it reads is the one local storage answers while no atServer is in reach, or one with an access that is not text
+    When it starts
+    Then the keys store records no grants for its enrollment

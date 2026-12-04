@@ -42,15 +42,17 @@ void main() {
                 namespaces: grants, appName: 'buzz', deviceName: 'pixel'));
 
   /// A client of [atSign] running as [enrollmentId], over [keys] (none by
-  /// default) and a remote secondary that answers nothing unless stubbed.
-  Future<AtClient> client({String? enrollmentId, AtKeysIo? keys}) async {
+  /// default) and a remote secondary that answers nothing unless stubbed,
+  /// or the client's own when [ownRemote].
+  Future<AtClient> client(
+      {String? enrollmentId, AtKeysIo? keys, bool ownRemote = false}) async {
     remote = MockRemoteSecondary();
     final c = await AtClientImpl.create(
         atSign, 'wavi', AtClientPreference()..hiveStoragePath = dir.path,
         lookUps: loopbackLookUps(),
         secondaryAddressFinder: defaultAtDirectory,
         atKeysIo: keys ?? noKeysFor(atSign),
-        remoteSecondary: remote,
+        remoteSecondary: ownRemote ? null : remote,
         storage: hiveStoreAt(atSign, dir.path));
     c.syncService = MockSyncService();
     c.enrollmentId = enrollmentId;
@@ -91,7 +93,7 @@ void main() {
       'there, and asks nothing', () async {
     final c = await client(
         enrollmentId: 'e-1',
-        keys: recording('e-1', {'sshnp': 'rw', 'sshrvd': 'r'}));
+        keys: recording('e-1', {'sshrvd': 'r', 'sshnp': 'rw'}));
 
     final first = await c.ownGrants();
     final second = await c.ownGrants();
@@ -99,7 +101,9 @@ void main() {
     for (final own in [first, second]) {
       expect(own.isPrimary, isFalse);
       expect(own.namespaces.entries.map((e) => '${e.key}: ${e.value}'),
-          ['sshnp: rw', 'sshrvd: r']);
+          ['sshrvd: r', 'sshnp: rw']);
+      expect(() => own.namespaces['other'] = 'rw', throwsUnsupportedError,
+          reason: 'the answer cannot be changed, as the primary one cannot');
     }
     verifyNothingAsked();
   });
@@ -167,6 +171,32 @@ void main() {
     expect((await c.ownGrants()).namespaces, {'sshnp': 'rw'},
         reason: 'the next read asks the atServer, which is back');
     expect(calls, 2);
+  });
+
+  test(
+      'The record local storage answered is not given once the atServer is '
+      'back', () async {
+    final c = await client(enrollmentId: 'e-1');
+    await c.getLocalSecondary()!.putValue(
+        'local:e-1$atSign',
+        jsonEncode({
+          'namespace': {'sshnp': 'r'}
+        }));
+    var calls = 0;
+    when(() => remote.executeCommand(any(), auth: true)).thenAnswer((_) async {
+      if (++calls == 1) {
+        throw SecondaryConnectException('atServer unreachable');
+      }
+      return 'data:not-an-enrollment-record';
+    });
+
+    expect((await c.ownGrants()).namespaces, {'sshnp': 'r'},
+        reason: 'the control: local storage answers while offline');
+    for (var read = 2; read <= 3; read++) {
+      await expectLater(c.ownGrants(), throwsA(isA<AtException>()),
+          reason: 'read $read');
+      expect(calls, read, reason: 'read $read asks the atServer');
+    }
   });
 
   group(
@@ -238,11 +268,28 @@ void main() {
   });
 
   test('A stopped client\'s read ends as its stop', () async {
-    final c = await client(enrollmentId: 'e-1');
-    when(() => remote.executeCommand(any(), auth: true))
-        .thenThrow(StoppedException('the client has stopped'));
+    final keys = _ClosableAtKeysIo();
+    await keys.write(atSign, AtKeys());
+    final c = await client(enrollmentId: 'e-1', keys: keys, ownRemote: true);
+    await c.stop();
 
     await expectLater(c.ownGrants(), throwsA(isA<StoppedException>()));
+
+    keys.closed = true;
+    await expectLater(c.ownGrants(), throwsA(isA<StoppedException>()),
+        reason: 'a keys store its session closed at the stop');
+  });
+
+  test(
+      'A stopped client whose keys store records its grants still answers '
+      'them', () async {
+    final c = await client(
+        enrollmentId: 'e-1',
+        keys: recording('e-1', {'sshnp': 'rw'}),
+        ownRemote: true);
+    await c.stop();
+
+    expect((await c.ownGrants()).namespaces, {'sshnp': 'rw'});
   });
 
   test('Reads that arrive together share one fetch', () async {
@@ -267,4 +314,14 @@ void main() {
 
     await expectLater(c.ownGrants(), throwsA(isA<AtException>()));
   });
+}
+
+/// A keys store that, once [closed], throws on a read as a closed store does.
+class _ClosableAtKeysIo extends InMemoryAtKeysIo {
+  var closed = false;
+
+  @override
+  FutureOr<AtKeys> read(String atsign) => closed
+      ? throw StateError('this key store is closed')
+      : super.read(atsign);
 }

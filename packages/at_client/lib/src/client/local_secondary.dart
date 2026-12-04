@@ -298,21 +298,27 @@ class LocalSecondary implements Secondary {
   /// The enrollment record [getEnrollmentDetails] keeps, for the enrollment
   /// id the client held when it was set.
   @visibleForTesting
-  Enrollment? get enrollment => _enrollment;
+  Enrollment? get enrollment => _kept?.record;
 
   @visibleForTesting
-  set enrollment(Enrollment? value) =>
-      _keep(value, enrollmentId: _atClient.enrollmentId);
+  set enrollment(Enrollment? value) => _kept = value == null
+      ? null
+      : (enrollmentId: _atClient.enrollmentId, record: value);
 
-  Enrollment? _enrollment;
-
-  /// The enrollment id [_enrollment] was read for.
-  String? _enrollmentOf;
-
-  void _keep(Enrollment? value, {required String? enrollmentId}) {
-    _enrollment = value;
-    _enrollmentOf = enrollmentId;
+  /// The record [getEnrollmentDetails] keeps for the enrollment this client
+  /// holds now, or null when it keeps none: only the keys store's grants, or
+  /// an atServer answer whose every access is text, is kept.
+  @internal
+  Enrollment? get keptEnrollment {
+    final kept = _kept;
+    return kept != null && kept.enrollmentId == _atClient.enrollmentId
+        ? kept.record
+        : null;
   }
+
+  /// The record [getEnrollmentDetails] keeps, with the enrollment id it was
+  /// read for.
+  ({String? enrollmentId, Enrollment record})? _kept;
 
   /// Executes a verb builder on the local secondary.
   ///
@@ -1027,35 +1033,30 @@ class LocalSecondary implements Secondary {
   /// its first operation that reaches the atServer, or from sync.
   Future<Enrollment?> getEnrollmentDetails() {
     final enrollmentId = _atClient.enrollmentId;
-    final kept = _enrollment;
-    if (kept != null &&
-        !_enrollmentIsOfflineOnly &&
-        _enrollmentOf == enrollmentId) {
-      return Future.value(kept);
+    final kept = keptEnrollment;
+    if (kept != null) return Future.value(kept);
+    final fetching = _fetching;
+    if (fetching != null && fetching.enrollmentId == enrollmentId) {
+      return fetching.read;
     }
-    if (_fetching == null || _fetchingFor != enrollmentId) {
-      _fetchingFor = enrollmentId;
-      _fetching = _fetchEnrollment(enrollmentId);
-    }
-    return _fetching!;
+    late final Future<Enrollment?> read;
+    read = _fetchEnrollment(enrollmentId).whenComplete(() {
+      if (identical(_fetching?.read, read)) _fetching = null;
+    });
+    _fetching = (enrollmentId: enrollmentId, read: read);
+    return read;
   }
 
-  /// The fetch [getEnrollmentDetails] callers share until it ends.
-  Future<Enrollment?>? _fetching;
-
-  /// The enrollment id [_fetching] reads for.
-  String? _fetchingFor;
+  /// The fetch [getEnrollmentDetails] callers share until it ends, with the
+  /// enrollment id it reads for.
+  ({String? enrollmentId, Future<Enrollment?> read})? _fetching;
 
   Future<Enrollment?> _fetchEnrollment(String? enrollmentId) async {
-    try {
-      final read = await _getEnrollmentDetails(enrollmentId);
-      if (read == null || _holdsTextGrants(read)) {
-        _keep(read, enrollmentId: enrollmentId);
-      }
-      return read;
-    } finally {
-      _fetching = null;
+    final (record, :offlineOnly) = await _getEnrollmentDetails(enrollmentId);
+    if (record != null && !offlineOnly && _holdsTextGrants(record)) {
+      _kept = (enrollmentId: enrollmentId, record: record);
     }
+    return record;
   }
 
   /// Whether [record] holds a map of namespaces whose every access is text;
@@ -1063,20 +1064,16 @@ class LocalSecondary implements Secondary {
   static bool _holdsTextGrants(Enrollment record) =>
       record.namespace?.values.every((access) => access is String) ?? false;
 
-  /// Whether [enrollment] is the record local storage answered while the
-  /// atServer was unreachable, so that [getEnrollmentDetails] asks again.
-  bool _enrollmentIsOfflineOnly = false;
-
-  Future<Enrollment?> _getEnrollmentDetails(String? enrollmentId) async {
+  /// The enrollment record for [enrollmentId], and whether it is the record
+  /// local storage answered while the atServer was unreachable.
+  Future<(Enrollment?, {bool offlineOnly})> _getEnrollmentDetails(
+      String? enrollmentId) async {
     if (isAtSignCredential(enrollmentId)) {
-      return null;
+      return (null, offlineOnly: false);
     }
 
     final fromKeyfile = await _enrollmentFromKeyfile(enrollmentId!);
-    if (fromKeyfile != null) {
-      _enrollmentIsOfflineOnly = false;
-      return fromKeyfile;
-    }
+    if (fromKeyfile != null) return (fromKeyfile, offlineOnly: false);
 
     String? enrollmentInfoFromServer;
     Object? fetchFailure;
@@ -1101,26 +1098,24 @@ class LocalSecondary implements Secondary {
             '$enrollmentId ($fetchFailure); authorising from the grants '
             'local storage last recorded, ${recorded.namespace}, until the '
             'atServer can be reached');
-        _enrollmentIsOfflineOnly = true;
-        return recorded;
+        return (recorded, offlineOnly: true);
       }
       throw AtKeyNotFoundException('Failed to fetch the enrollment record for '
           '$enrollmentId from the atServer'
           '${fetchFailure == null ? '' : ': $fetchFailure'}');
     }
-    _enrollmentIsOfflineOnly = false;
-
     enrollmentInfoFromServer =
         enrollmentInfoFromServer.replaceFirst(RegExp('^data:'), '');
     Map enrollmentDetailsMap = jsonDecode(enrollmentInfoFromServer);
     _logger.info('Enrollment Details Map : $enrollmentDetailsMap');
-    return Enrollment()
+    final record = Enrollment()
       ..appName = enrollmentDetailsMap['appName']
       ..deviceName = enrollmentDetailsMap['deviceName']
       ..namespace = enrollmentDetailsMap['namespace']
       ..encryptedAPKAMSymmetricKey =
           enrollmentDetailsMap['encryptedAPKAMSymmetricKey']
       ..status = enrollmentDetailsMap['status'];
+    return (record, offlineOnly: false);
   }
 
   /// The grants the keys store records for [enrollmentId], as an approved
@@ -1132,7 +1127,7 @@ class LocalSecondary implements Secondary {
     final AtKeys keys;
     try {
       keys = await keysIo.read(_atClient.getCurrentAtSign()!);
-    } on Exception catch (e) {
+    } catch (e) {
       _logger.warning('Could not read the keys store for the grants of '
           'enrollment $enrollmentId, so the atServer is asked: $e');
       return null;

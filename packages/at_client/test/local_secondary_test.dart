@@ -986,8 +986,9 @@ void main() {
     });
   });
 
-  /// The enrollment record is fetched from the atServer on first use and
-  /// memoised; nothing caches it in local storage.
+  /// The enrollment record is read from the keys store, or fetched from the
+  /// atServer when the keys store records no grants, and kept for its
+  /// enrollment id.
   group('fetching the enrollment record', () {
     late MockRemoteSecondary remote;
 
@@ -1204,22 +1205,42 @@ void main() {
         'then the new id gets its own record', () async {
       final c = await client(enrollmentId: 'e-1');
       final first = Completer<String?>();
+      final second = Completer<String?>();
       when(() => remote.executeCommand('enroll:fetch:{"enrollmentId":"e-1"}\n',
           auth: true)).thenAnswer((_) => first.future);
       when(() => remote.executeCommand('enroll:fetch:{"enrollmentId":"e-2"}\n',
-          auth: true)).thenAnswer((_) async => recordGranting({'sshrvd': 'r'}));
+          auth: true)).thenAnswer((_) => second.future);
       final local = c.getLocalSecondary()!;
 
       final forE1 = local.getEnrollmentDetails();
       c.enrollmentId = 'e-2';
       final forE2 = local.getEnrollmentDetails();
       first.complete(recordGranting({'sshnp': 'rw'}));
-
       expect((await forE1)!.namespace, {'sshnp': 'rw'},
-          reason: 'the control: the first fetch answers for e-1');
-      expect((await forE2)!.namespace, {'sshrvd': 'r'});
-      expect((await local.getEnrollmentDetails())!.namespace, {'sshrvd': 'r'},
-          reason: 'the late answer for e-1 is not kept for e-2');
+          reason: 'the control: the fetch for e-1 answers while e-2 waits');
+      final againForE2 = local.getEnrollmentDetails();
+      second.complete(recordGranting({'sshrvd': 'r'}));
+
+      for (final read in [forE2, againForE2]) {
+        expect((await read)!.namespace, {'sshrvd': 'r'},
+            reason: 'the answer for e-1 is not kept for e-2');
+      }
+      verify(() => remote.executeCommand(
+          'enroll:fetch:{"enrollmentId":"e-2"}\n',
+          auth: true)).called(1);
+    });
+
+    test('a keys store that cannot be read sends the read to the atServer',
+        () async {
+      final keys = _ClosableAtKeysIo();
+      await keys.write(atSign, AtKeys());
+      final c = await client(enrollmentId: 'e-9', keys: keys);
+      keys.closed = true;
+      when(() => remote.executeCommand(any(), auth: true))
+          .thenAnswer((_) async => recordGranting({'buzz': 'rw'}));
+
+      expect((await c.getLocalSecondary()!.getEnrollmentDetails())!.namespace,
+          {'buzz': 'rw'});
     });
 
     test(
@@ -1276,4 +1297,14 @@ Future<void> tearDownLocalStorage(String storageDir) async {
   } catch (e, st) {
     print('local_secondary_test.dart: exception / error in tearDown: $e, $st');
   }
+}
+
+/// A keys store that, once [closed], throws on a read as a closed store does.
+class _ClosableAtKeysIo extends InMemoryAtKeysIo {
+  var closed = false;
+
+  @override
+  FutureOr<AtKeys> read(String atsign) => closed
+      ? throw StateError('this key store is closed')
+      : super.read(atsign);
 }

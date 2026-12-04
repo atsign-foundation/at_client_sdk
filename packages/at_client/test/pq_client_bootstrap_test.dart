@@ -1144,9 +1144,13 @@ void main() {
       return io;
     }
 
-    MockLocalSecondary localSecondaryReturning(Enrollment? record) {
+    /// A local store whose read answers [record], and keeps it unless
+    /// [kept] is false.
+    MockLocalSecondary localSecondaryReturning(Enrollment? record,
+        {bool kept = true}) {
       final local = MockLocalSecondary();
       when(() => local.getEnrollmentDetails()).thenAnswer((_) async => record);
+      when(() => local.keptEnrollment).thenReturn(kept ? record : null);
       return local;
     }
 
@@ -1274,17 +1278,22 @@ void main() {
       verifyNever(() => local.getEnrollmentDetails());
     });
 
-    test('a non-String grant value is skipped rather than stringified',
-        () async {
-      final io = await keyfileHolding(enrollmentId);
+    test(
+        'A post-quantum start records only grants its local store keeps as '
+        'the atServer\'s', () async {
+      final io = _WriteCountingAtKeysIo();
+      await keyfileHolding(enrollmentId, into: io);
+
+      // NOTE: well formed, as local storage's record read offline is, so
+      // only the kept check stops it.
       await runStartup(
           io,
-          localSecondaryReturning(
-              recordWith(namespace: {'buzz': 'rw', 'broken': 42})));
+          localSecondaryReturning(recordWith(namespace: {'buzz': 'rw'}),
+              kept: false));
 
-      expect((await io.read(atSign)).enrollmentInfo(enrollmentId)!.namespaces,
-          {'buzz': 'rw'},
-          reason: "'42' recorded as an access level would read as a grant");
+      expect(io.writes, 0);
+      expect((await io.read(atSign)).enrollmentInfo(enrollmentId)?.namespaces,
+          isNull);
     });
   });
 
@@ -1311,8 +1320,9 @@ void main() {
       'requestMissingPrivates',
       'anchorOwnKeys',
       'sweepUnanchoredEnrollments',
-      // Last: nothing reads the enrollment snapshot, so this step can only
-      // delay a step that heals key material, never enable one.
+      // Last: what it records is the grants every step before it reads for
+      // itself, so this step can only delay a step that heals key material,
+      // never enable one.
       'reconcileEnrollmentSnapshot',
     ]);
   });
