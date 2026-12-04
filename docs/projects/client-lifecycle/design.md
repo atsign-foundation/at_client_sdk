@@ -408,12 +408,14 @@ keyfile's `AtKeysEnrollment` snapshot when `enroll:fetch` cannot reach the
 atServer, logging at `warning` that the grants are the last ones seen. Before
 this the check refused outright (the measurement in
 [section 7](#7-what-is-owed-in-order)), which made ruling 4 true only for
-the atSign's own credential. The snapshot is refreshed on every authenticated
-start and a stale grant costs nothing the atServer would not catch: a
-local-first write is refused at sync if the grant has since narrowed, exactly
-as it would be with the record fetched live. A refusal from an atServer that
-answered is not a fallback case, and a client with no snapshot yet (a keyfile
-written before the snapshot existed, on its first start) keeps the refusal.
+the atSign's own credential. An approved enrollment's namespaces never
+change, so the snapshot's grants are the atServer's; a client whose keyfile
+records them answers from them first, online or not, and fetches the record
+only when it records none. A revoked or expired enrollment's local operations
+therefore go on, and the refusal comes from its first operation that reaches
+the atServer, or from sync. A refusal from an atServer that answered is not a
+fallback case, and a client with no snapshot (a keyfile written before the
+snapshot existed, or by an activation or a retrofit) keeps the refusal.
 
 `SecondaryNotFoundException`, the atDirectory answering that this atSign has
 no atServer, is neither a transport failure nor a credential refusal. It
@@ -465,9 +467,8 @@ Three measurements, not a review:
    check cannot run and the write is refused as
    `Failed to fetch the enrollment record`. Every app-enrolled client, which
    is every NoPorts device, is in this population. The keyfile already holds
-   a durable copy of the grants, the `AtKeysEnrollment` snapshot the PQ
-   startup refreshes on each authenticated start, and the client now
-   authorises from it when the fetch cannot reach the atServer
+   a durable copy of the grants, the `AtKeysEnrollment` snapshot written at
+   enrollment, and the client now authorises from it, before any fetch
    ([section 5](#5-recommendations-that-are-not-yet-rulings) has the
    reasoning); the same test file pins the granted, the ungranted and the
    no-snapshot cases.
