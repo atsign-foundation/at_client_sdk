@@ -235,10 +235,9 @@ extension AtClientEnrollments on AtClient {
   /// `isPrimary` is true when the client authenticates with its Atsign's own
   /// keys, which no enrollment limits; `namespaces` is then `*: rw` and
   /// `__manage: rw`. A client that names no enrollment is answered as its
-  /// Atsign's primary keys, as `AtClientImpl.create` takes a null enrollment
-  /// id to mean the primary enrollment. Otherwise `namespaces` is its enrollment's grants, each
-  /// `r` or `rw`, in the order they are recorded, and is empty when the
-  /// enrollment holds none. Neither map can be changed.
+  /// Atsign's primary keys. Otherwise `namespaces` is its enrollment's
+  /// grants, each `r` or `rw`, in the order they are recorded, and is empty
+  /// when the enrollment holds none. Neither map can be changed.
   ///
   /// An approved enrollment's namespaces never change, so grants the keys
   /// store records for the enrollment are the atServer's: when it records
