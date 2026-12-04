@@ -1016,10 +1016,11 @@ class LocalSecondary implements Secondary {
   /// life of this object, for the enrollment id it was read for, and callers
   /// arriving while a fetch is still to answer share that fetch.
   ///
-  /// A failed fetch is not kept, and neither is the record an older
-  /// at_onboarding_cli left in local storage, which answers only while no
-  /// atServer can be reached: the next caller asks the atServer again. A
-  /// refusal is not a fallback case; it throws.
+  /// A failed fetch is not kept, nor a record holding no namespaces or an
+  /// access that is not text, nor the record an older at_onboarding_cli left
+  /// in local storage, which answers only while no atServer can be reached:
+  /// the next caller asks the atServer again. A refusal is not a fallback
+  /// case; it throws.
   ///
   /// A revoked or expired enrollment whose keys store records its grants is
   /// not told so here: its local operations go on, and the refusal comes from
@@ -1048,12 +1049,19 @@ class LocalSecondary implements Secondary {
   Future<Enrollment?> _fetchEnrollment(String? enrollmentId) async {
     try {
       final read = await _getEnrollmentDetails(enrollmentId);
-      _keep(read, enrollmentId: enrollmentId);
+      if (read == null || _holdsTextGrants(read)) {
+        _keep(read, enrollmentId: enrollmentId);
+      }
       return read;
     } finally {
       _fetching = null;
     }
   }
+
+  /// Whether [record] holds a map of namespaces whose every access is text;
+  /// a record that does not is not kept, so the next caller asks again.
+  static bool _holdsTextGrants(Enrollment record) =>
+      record.namespace?.values.every((access) => access is String) ?? false;
 
   /// Whether [enrollment] is the record local storage answered while the
   /// atServer was unreachable, so that [getEnrollmentDetails] asks again.

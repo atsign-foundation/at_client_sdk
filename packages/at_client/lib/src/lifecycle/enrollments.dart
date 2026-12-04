@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:at_auth/at_auth.dart' show EnrollmentRequestDecision;
 import 'package:at_client/src/client/at_client_spec.dart';
+import 'package:at_client/src/enroll/at_sign_credential.dart';
 import 'package:at_client/src/crypto/nskey/pq_signing_chain.dart'
     show ChainResult, ChainVerdict, PqSigningChain;
 import 'package:at_client/src/mixins/at_client_envelope_signer.dart'
@@ -224,7 +225,75 @@ class Enrollments {
   }
 }
 
-/// `client.enrollments`: the approving side of enrollment.
+/// `client.enrollments`: the approving side of enrollment, and
+/// `client.ownGrants()`: what this client's own credential may do.
 extension AtClientEnrollments on AtClient {
   Enrollments get enrollments => Enrollments(this);
+
+  /// The grants of the credential this client authenticates with.
+  ///
+  /// `isPrimary` is true when the client authenticates with its Atsign's own
+  /// keys, which no enrollment limits; `namespaces` is then `*: rw` and
+  /// `__manage: rw`. Otherwise `namespaces` is its enrollment's grants, each
+  /// `r` or `rw`, in the order they are recorded, and is empty when the
+  /// enrollment holds none.
+  ///
+  /// An approved enrollment's namespaces never change, so grants the keys
+  /// store records for the enrollment are the atServer's: when it records
+  /// them they answer, and the atServer is not asked. When it records none,
+  /// the enrollment record is fetched once and kept for the life of the
+  /// client; with no atServer in reach, a record an older at_onboarding_cli
+  /// left in local storage answers until one is. A revoked or expired
+  /// enrollment whose keys store records its grants still gets them here;
+  /// the refusal comes from its first operation that reaches the atServer.
+  ///
+  /// Throws an [AtException] when it cannot tell, which is never to be read
+  /// as "no limit": the record cannot be read, holds no namespaces, or holds
+  /// an access that is not text. The one exception it throws that is not an
+  /// [AtException] is [StoppedException], for a client that has stopped.
+  /// With no grants recorded, an atServer that takes the connection and says
+  /// nothing is waited for up to the network timeout, 30 seconds by default.
+  Future<({bool isPrimary, Map<String, String> namespaces})>
+      ownGrants() async {
+    final enrollmentId = this.enrollmentId;
+    if (isAtSignCredential(enrollmentId)) {
+      return (
+        isPrimary: true,
+        namespaces: const {
+          EnrollmentConstants.allNamespaces: 'rw',
+          EnrollmentConstants.enrollManageNamespace: 'rw',
+        }
+      );
+    }
+    final local = getLocalSecondary();
+    if (local == null) {
+      throw AtEnrollmentException('Cannot read the grants of enrollment '
+          '$enrollmentId: this client has no local secondary');
+    }
+    final Enrollment? record;
+    try {
+      record = await local.getEnrollmentDetails();
+    } on AtException {
+      rethrow;
+    } on StoppedException {
+      rethrow;
+    } catch (e) {
+      throw AtEnrollmentException('Cannot read the grants of enrollment '
+          '$enrollmentId: its record could not be read (${e.runtimeType})');
+    }
+    final namespaces = record?.namespace;
+    if (namespaces == null) {
+      throw AtEnrollmentException('Cannot read the grants of enrollment '
+          '$enrollmentId: its record holds no namespaces');
+    }
+    final grants = <String, String>{};
+    for (final MapEntry(key: namespace, value: access) in namespaces.entries) {
+      if (access is! String) {
+        throw AtEnrollmentException('Cannot read the grants of enrollment '
+            '$enrollmentId: its record holds an access that is not text');
+      }
+      grants[namespace] = access;
+    }
+    return (isPrimary: false, namespaces: Map<String, String>.unmodifiable(grants));
+  }
 }

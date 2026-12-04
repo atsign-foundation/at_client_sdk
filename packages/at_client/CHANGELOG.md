@@ -6,6 +6,10 @@
   key this package sends is, and compares a grant's name as spelt, as the
   atServer does. It is the matching rule alone, and its dartdoc lists what
   an atServer decides besides.
+- feat: `client.ownGrants()` gives the grants of the credential a client
+  authenticates with: `isPrimary` for an Atsign's own keys, and the
+  namespaces and access its enrollment holds. It throws an `AtException`
+  when it cannot tell, or `StoppedException` for a stopped client.
 - feat: an enrolled client whose keys store records its grants checks its
   local operations against them, without first asking the atServer for its
   enrollment record, so an unreachable or silent atServer no longer delays
