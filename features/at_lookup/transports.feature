@@ -14,6 +14,11 @@ Feature: at_lookup 4.0.0 runs over a transport the caller chooses, and builds fo
   DoS: a WebSocket connect and an atDirectory request each give up after a
   bounded time; an atDirectory answer and the bytes a WebSocket holds unread
   are bounded in size, and going over closes the connection with a warning.
+  Cache and redirect: a browser lookup asks the atDirectory afresh each
+  time, whatever caching the answer allows, and an atDirectory that answers
+  with a redirect is reported as unreachable and the target is never asked,
+  so a stale or redirected answer cannot name an atServer the atDirectory
+  did not give for this ask.
   Forgery and impersonation: a lookup authenticates only with the
   authenticator it holds, never from credentials set on it field by field;
   a browser lookup asks the atDirectory for the atSign in canonical form,
@@ -59,3 +64,13 @@ Feature: at_lookup 4.0.0 runs over a transport the caller chooses, and builds fo
     Given a browser lookup whose caller is not reading notifications
     When the atServer sends more than the bound
     Then the connection closes, a warning names the bound, and the next command reconnects
+
+  Scenario: an answer the atDirectory allowed to be cached is still asked again
+    Given an atDirectory that answers an atSign with a header allowing the browser to cache it
+    When a browser lookup asks for that atSign twice
+    Then the atDirectory is asked both times
+
+  Scenario: a redirect is RootServerConnectivityException, and is not followed
+    Given an atDirectory that answers an atSign with a redirect to another path
+    When a browser lookup asks for that atSign
+    Then the lookup fails with RootServerConnectivityException and the redirect target is never asked

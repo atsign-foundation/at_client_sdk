@@ -1,3 +1,13 @@
+## 4.1.1
+- fix: a command sent while a reply nobody has read is still queued closes
+  the connection and is not written, so the caller reconnects instead of
+  reading a reply that belongs to another command. `executeCommand` throws
+  `ConnectionInvalidException`; `executeVerb` throws an `AtLookUpException`
+  whose `cause` is that `ConnectionInvalidException`.
+- fix: a browser lookup asks the atDirectory afresh each time, never from
+  the browser's cache, and an atDirectory that answers with a redirect is
+  reported as unreachable instead of followed.
+
 ## 4.1.0
 
 No code change since 4.1.0-rc.1, which lists every change. What changes for

@@ -49,7 +49,10 @@ class HttpsSecondaryAddressFinder implements SecondaryAddressFinder {
     });
     try {
       final response = await window
-          .fetch(uri.toString().toJS, RequestInit(signal: abort.signal))
+          .fetch(
+              uri.toString().toJS,
+              RequestInit(
+                  signal: abort.signal, cache: 'no-store', redirect: 'error'))
           .toDart;
       checkAtDirectoryStatus(host, name, response.status);
       final answer = AtDirectoryAnswer(name);
