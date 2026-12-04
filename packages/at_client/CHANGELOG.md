@@ -73,13 +73,18 @@
   for its answer.
 - feat: `NotificationResult.thrown` holds what a failed notify threw, so a
   caller can tell a timeout or a connection failure from a refusal without
-  reading the message.
-- fix: a `notify` that waits for the final status throws
-  `AtTimeoutException` after 60 seconds if the notification is still queued,
-  rather than waiting until it expires; the notification may still be
-  delivered.
-- fix: a final-status poll nobody awaits asks once a minute after its first
-  minute, rather than every 2 seconds until the notification expires.
+  reading the message. It is an `AtTimeoutException` when the poll stopped
+  without a final status.
+- fix: `notify`'s poll for a final delivery status stops 5 minutes after the
+  send, whether or not the caller waits for it; it asked every 2 seconds
+  until the notification expired. A notification still queued then is
+  reported `undelivered` with an `AtClientException` saying its final status
+  is not known, `onError` is called once, and nothing is thrown. It may still
+  be delivered; `getStatus` says whether it was.
+- fix: the poll asks after half a second, then after 2, 3, 5, 8, 13, 20 and
+  30 seconds, then every 30 seconds.
+- fix: `AtClientBindings.notify` does not send again a notification whose
+  final status was not known when the poll stopped.
 - fix: `onError` is called, once, for a notification the atServer reports
   expired or errored, or no longer holds.
 - build: requires at_lookup 4.2.0.

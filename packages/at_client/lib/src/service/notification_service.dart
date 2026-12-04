@@ -149,15 +149,18 @@ abstract class NotificationService {
   /// See [send] for the more recent, simpler way to do this.
   ///
   /// Returns [NotificationResult] when calling the method synchronously using `await`. While
-  /// [waitForFinalDeliveryStatus] is true it waits at most 60 seconds for the final delivery status: if the
-  /// atServer still reports the notification queued then, it throws [AtTimeoutException]. The notification is not
-  /// withdrawn and may still be delivered, so sending it again can deliver it twice.
+  /// [waitForFinalDeliveryStatus] is true it waits for the final delivery status. It asks the atServer half a
+  /// second after the send, then after pauses of 2, 3, 5, 8, 13, 20 and 30 seconds, then every 30 seconds, and
+  /// for the last time 5 minutes after the send. If the notification is still queued then, the result is
+  /// undelivered and its [NotificationResult.atClientException] says the final status was not known, onError is
+  /// called, and nothing is thrown. The notification is not withdrawn and may still be delivered, so sending it
+  /// again can deliver it twice.
   /// However there is something in between 'fire and forget' and 'wait a long time' available - if you call the
   /// method synchronously using `await` but you also set [waitForFinalDeliveryStatus] to false, then the future
   /// will complete once the notification has been successfully sent to our cloud secondary, which is thereafter
   /// responsible for forwarding to the recipient; the polling for delivery status will continue asynchronously,
-  /// every 2 seconds for the first 60 seconds and once every 60 seconds after that, until the status is final,
-  /// and then your provided [onSuccess] or [onError] function will be called.
+  /// on the same schedule and with the same stop, and then your provided [onSuccess] or [onError] function will
+  /// be called.
   ///
   /// If you set the optional [checkForFinalDeliveryStatus] parameter to false, then you can prevent the polling for
   /// final delivery status to be done at all by this method, and instead if you need to, you can do the periodic
@@ -183,8 +186,8 @@ abstract class NotificationService {
   /// onSuccess is called when the notification has been delivered to the recipient's secondary successfully.
   ///
   /// onError is called when the notification could not be delivered: sending it failed, or the atServer reports
-  /// it expired or errored, or no longer holds it. A failed send already reported to onError is not reported again
-  /// for any of those three statuses.
+  /// it expired or errored, or no longer holds it, or its final status was not known when notify stopped asking.
+  /// A failed send already reported to onError is not reported again for any of those.
   ///
   /// Following exceptions are encapsulated in [NotificationResult.atClientException]
   ///* [AtKeyException] when invalid [NotificationParams.atKey.key] is formed or when
@@ -198,7 +201,9 @@ abstract class NotificationService {
   ///[AtKeyNotFoundException].
   ///
   /// An exception that is not an [AtClientException] is reported as a plain [AtClientException] with its message.
-  /// [NotificationResult.thrown] holds the exception as it was thrown, or null when notify made the failure itself.
+  /// [NotificationResult.thrown] holds the exception as it was thrown, or null when notify made the failure itself,
+  /// except when notify stops asking for a final status: then it is the exception the result carries, which is an
+  /// [AtTimeoutException], and not a connection failure, since the atServer answered every ask.
   ///
   /// Usage
   ///
@@ -394,13 +399,15 @@ class NotificationResult {
   NotificationStatusEnum notificationStatusEnum =
       NotificationStatusEnum.undelivered;
 
-  /// Why the notification failed, or null when it did not; null too once a
-  /// final-status poll finds it delivered, even after a send whose reply was
-  /// lost.
+  /// Why the notification failed, or that its final status is not known, or
+  /// null when it did not fail; null too once a final-status poll finds it
+  /// delivered, even after a send whose reply was lost.
   AtClientException? atClientException;
 
   /// The exception [atClientException] was made from, as it was thrown; null
-  /// when there is no failure or notify made the failure itself.
+  /// when there is no failure or notify made the failure itself, except when
+  /// notify stops asking for a final status: then it is [atClientException],
+  /// an [AtTimeoutException], and not a connection failure.
   AtException? thrown;
 
   @override

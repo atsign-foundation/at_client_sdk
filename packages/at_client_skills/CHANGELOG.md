@@ -2,8 +2,8 @@
 
 ## 1.4.0
 
-- A `notify` that waits for the final status throws `AtTimeoutException`
-  after 60 seconds if the notification is still queued, `onError` is called
+- A `notify` stops asking for a final status after 5 minutes and reports it
+  not known, without throwing, `onError` is called
   for one reported expired, errored or gone, and `NotificationResult.thrown`
   says what a failed notify threw (`references/15`).
 - `Atsign.enroll` now throws `AtKeysUnusableException`, as `open` does, for
