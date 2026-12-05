@@ -437,14 +437,16 @@ class PqClientBootstrap {
     final nothingAsked =
         end == PqStartupEnd.finished && _gates == const PqStartupGates.inert();
     var held = const <ApkamSigningKeys>[];
-    var linked = false;
+    bool? linked;
     try {
       held = await sharing.heldSigningKeys;
       final linkedKids = ownLinkedKidsOf(_atClient);
-      linked = linkedKids != null &&
+      if (linkedKids != null &&
           held.isNotEmpty &&
-          held.every((key) =>
-              linkedKids.contains(publicKeyKidOfBase64(key.publicKey)));
+          !isAtSignCredential(_atClient.enrollmentId)) {
+        linked = held.every(
+            (key) => linkedKids.contains(publicKeyKidOfBase64(key.publicKey)));
+      }
     } catch (e) {
       _logger.warning('Could not read which signing keys $_atSign holds, or '
           'which have a link, for its PQ startup report: $e');

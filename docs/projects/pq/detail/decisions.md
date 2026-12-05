@@ -16245,7 +16245,9 @@ not working, and guessed why a retrofit had not happened by writing its own keyf
    as the steps, so a failure there is reported, not left to leave `startupComplete` pending.
 5. **"Linked" comes from the record of which own keys have a link**, which start-up writes when
    it links or refreshes them. Rejected: `PqSigningChain.lacksEnrollLink`, which is true only
-   when the atServer does not know `enroll:link`, so a refused link read as linked.
+   when the atServer does not know `enroll:link`, so a refused link read as linked. It is null
+   where linking does not apply (the atSign's own keys, which take no link, or no signing key
+   held) or is not known, so a program refusing on false refuses only an unlinked key.
 6. **`SealingSchemeMismatchException` is nameable from the barrel**: it moves into
    `crypto.dart`, beside the other crypto exceptions, so the barrel's export list does not move.
 

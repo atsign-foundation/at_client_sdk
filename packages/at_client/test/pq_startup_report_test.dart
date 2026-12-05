@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:at_auth/at_auth.dart' show CryptographicMaterialAlgorithm;
+import 'package:at_auth/at_auth.dart'
+    show CryptographicMaterialAlgorithm, publicKeyKidOfBase64;
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart' as barrel;
 import 'package:at_client/at_client_io.dart';
+import 'package:at_client/at_client_mixins.dart' show rememberOwnLinkedKids;
 import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/pq_client_bootstrap.dart';
 import 'package:at_client/src/enroll/privilege_resolver.dart';
@@ -18,6 +20,7 @@ import 'test_utils/mocks.dart';
 import 'test_utils/recorded_logs.dart';
 import 'test_utils/recording_remote.dart';
 import 'test_utils/transport.dart';
+import 'test_utils/unreadable_keys_io.dart';
 
 class _MockAtClient extends Mock implements AtClient {}
 
@@ -409,6 +412,110 @@ void main() {
       expect(logs.at('WARNING'),
           contains(contains('failed before its first step')),
           reason: 'the failure is logged at warning');
+    });
+
+    /// Every step gate off but the read path's, so start-up was asked
+    /// something and runs no step.
+    const noSteps = PqStartupGates(
+      hydrateHeldSecrets: false,
+      collectConveyedKeys: false,
+      startEnvelopeListener: false,
+      mintInUseSigningKeys: false,
+      refreshOwnLinks: false,
+      reconcileKeyPackage: false,
+      seedNamespaceKeys: false,
+      requestRootPrivate: false,
+      requestMissingPrivates: false,
+      anchorOwnKeys: false,
+      sweepUnanchoredEnrollments: false,
+      reconcileEnrollmentSnapshot: false,
+    );
+
+    /// A keyfile holding an ML-DSA-65 client data signing key for
+    /// [heldFor], recorded as linked, and the report of a start-up over it.
+    Future<PqStartupReport> reportOverLinkedKey(String heldFor) async {
+      final pair = await MlDsa65PureDartAlgo().generateKeyPair();
+      final publicKey = base64Encode(pair.publicKey);
+      final io = InMemoryAtKeysIo();
+      await io.write(atSign, AtKeys());
+      await io.update(atSign.toAtsign(), (keys) {
+        keys.fileSigningMaterial(
+            enrollmentId: heldFor,
+            algorithm: CryptographicMaterialAlgorithm.mlDsa65,
+            publicKey: publicKey,
+            privateKey: base64Encode(pair.secretKey));
+        return true;
+      });
+      when(() => client.atKeysIo).thenReturn(io);
+      rememberOwnLinkedKids(client, {publicKeyKidOfBase64(publicKey)});
+      final bootstrap = PqClientBootstrap(client,
+          keysIo: io,
+          privilege: _FakePrivilege(),
+          sweepUnanchoredEnrollments: () async => 0,
+          gates: noSteps);
+      unawaited(bootstrap.startup());
+      return reportOf(bootstrap);
+    }
+
+    test(
+        "a client on the atSign's own keys reports linking as not applying, "
+        'even with its key recorded as linked', () async {
+      when(() => client.enrollmentId).thenReturn(null);
+
+      final report = await reportOverLinkedKey('primary');
+
+      expect(report.signingKeyAlgorithms, [SigningAlgoType.mldsa65],
+          reason: 'the premise: it holds a signing key, so the null is not '
+              'for holding none');
+      expect(report.end, PqStartupEnd.finished);
+      expect(report.ownKeysLinked, isNull);
+    });
+
+    test('the same key on an enrollment reports linked', () async {
+      final report = await reportOverLinkedKey(enrollmentId);
+
+      expect(report.signingKeyAlgorithms, [SigningAlgoType.mldsa65]);
+      expect(report.ownKeysLinked, isTrue,
+          reason: 'the control for the own-credential null above');
+    });
+
+    test('an enrollment holding no signing key reports linking as not applying',
+        () async {
+      final io = InMemoryAtKeysIo();
+      await io.write(atSign, AtKeys());
+      when(() => client.atKeysIo).thenReturn(io);
+      rememberOwnLinkedKids(client, const {});
+      final bootstrap = PqClientBootstrap(client,
+          keysIo: io,
+          privilege: _FakePrivilege(),
+          sweepUnanchoredEnrollments: () async => 0,
+          gates: noSteps);
+
+      unawaited(bootstrap.startup());
+      final report = await reportOf(bootstrap);
+
+      expect(report.signingKeyAlgorithms, isEmpty);
+      expect(report.ownKeysLinked, isNull);
+    });
+
+    test('a keyfile that cannot be read reports linking as not known',
+        () async {
+      final io = UnreadableKeysIo();
+      when(() => client.atKeysIo).thenReturn(io);
+      final bootstrap = PqClientBootstrap(client,
+          keysIo: io,
+          privilege: _FakePrivilege(),
+          sweepUnanchoredEnrollments: () async => 0,
+          gates: noSteps);
+
+      unawaited(bootstrap.startup());
+      final report = await reportOf(bootstrap);
+
+      expect(logs.at('WARNING'),
+          contains(contains('Could not read which signing keys')),
+          reason: 'the premise: the keyfile read failed');
+      expect(report.signingKeyAlgorithms, isEmpty);
+      expect(report.ownKeysLinked, isNull);
     });
   });
 

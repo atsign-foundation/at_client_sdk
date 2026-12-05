@@ -199,8 +199,13 @@ class PqStartupReport {
   /// What the retrofit did before start-up began.
   final RetrofitOutcome? retrofit;
 
-  /// Whether every signing key this enrollment holds has a link in its
-  /// record, as start-up last read it; null for [PqStartupEnd.nothingAsked].
+  /// True when every signing key this enrollment holds has a link in its
+  /// record as start-up last read it, false when one does not.
+  ///
+  /// Null when that does not apply or is not known: for
+  /// [PqStartupEnd.nothingAsked], for a client on the atSign's own
+  /// credential, whose keys take no link, for an enrollment holding no signing
+  /// key, and when the keys or their links could not be read.
   final bool? ownKeysLinked;
 
   /// The algorithm of each signing key this enrollment holds.
