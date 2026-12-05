@@ -343,8 +343,9 @@ class NotificationParams {
 
   String? get cryptoProviderId => _cryptoProviderId;
 
-  /// For a notification to another atSign, the namespace of the recipient's
-  /// namespace key its value is sealed to, as `PutRequestOptions` has it.
+  /// The namespace of the namespace key its value is sealed to, the
+  /// recipient's or, for a notification to this client's own atSign, its own,
+  /// as `PutRequestOptions` has it.
   String? get sealToNamespace => _sealToNamespace;
 
   /// Whether no atServer that supports it persists the notification.

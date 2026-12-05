@@ -167,8 +167,9 @@ class CkManager {
   /// waits for that seeding, at most [StartUpSeeding.wait], and resolves
   /// again. It waits the same way when the key it found is broader than a
   /// namespace start-up has said it will seed covering [valueKey]. With
-  /// [sealToNamespace] it waits for seeding only when start-up seeds exactly
-  /// that namespace, and otherwise only until start-up says what it seeds.
+  /// [sealToNamespace], finding no key there, it waits for seeding only when
+  /// start-up seeds exactly that namespace, and otherwise only until start-up
+  /// says what it seeds.
   /// When it holds no private for its key and start-up is asking for one, it
   /// waits for that ask and its answer before cutting a content key, within
   /// [StartUpSeeding.wait] of the write's start, so other writes' cuts never
@@ -258,10 +259,17 @@ class CkManager {
     var target = advertised;
     final rotate = rotateOwnNamespaceKeyIfAsked;
     if (rotate != null && owner == context.atClient.getCurrentAtSign()) {
+      // NOTE: a required namespace whose private this client does not hold
+      // is refused before the rotation policy can replace that key.
+      if (sealToNamespace != null) {
+        await _awaitOwnPrivate(owner, ckNs, advertised.alg, until: until);
+      }
       if (await rotate(ckNs)) {
         // NOTE: the rotation published a new generation; sealing to the one
         // read before it would convey to a key this atSign has moved off.
-        final refreshed = await resolver.resolve(owner, ckNs);
+        final refreshed = sealToNamespace != null
+            ? await resolver.resolveAt(owner, ckNs)
+            : await resolver.resolve(owner, ckNs);
         if (refreshed != null) target = refreshed;
       }
     }
@@ -898,10 +906,14 @@ class CkManager {
     advertised = await resolver.resolveAt(owner, namespace);
     _refuseIfStartUpFailed(owner, namespace, advertised);
     if (advertised == null && waitedOut != null) {
+      final seconds = waitedOut.duration?.inSeconds;
       throw NamespaceKeyUnavailableException(owner, namespace,
-          because: 'this client\'s start-up has not yet published it, '
-              '${waitedOut.duration?.inSeconds} seconds after the write began '
-              'waiting; a later write succeeds once it is published');
+          because: waitedOut.message == null
+              ? 'this client\'s start-up had not said which namespaces it '
+                  'publishes $seconds seconds after the write began waiting'
+              : 'this client\'s start-up has not yet published it, $seconds '
+                  'seconds after the write began waiting; a later write '
+                  'succeeds once it is published');
     }
     return (namespace: namespace, advertised: advertised);
   }

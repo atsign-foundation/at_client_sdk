@@ -16233,7 +16233,9 @@ send) leaves two gaps: a key named `ping.<device>` in namespace `sshnp` still st
 1. **The write is sealed to this Atsign's key at exactly that namespace, or not at all.** It never
    walks to a broader key and never mints one. It needs this client to hold the key's private,
    as every own write does ([section 7.3](../design.md#73-self-data)), checked where the key is
-   used (`_awaitOwnPrivate`, `NskeyProvider.encrypt`), not where the level is chosen. Rejected:
+   used (`_awaitOwnPrivate`, `NskeyProvider.encrypt`), not where the level is chosen, and for a
+   required namespace before the rotation policy is asked, so a client that does not hold the
+   key never replaces it. Rejected:
    accepting the namespace and ignoring it, which makes the parameter mean "that namespace or
    nothing" for a share and "that namespace or anything broader" for an own write; and keeping
    the refusal, which leaves NoPorts the two gaps above.
@@ -16245,11 +16247,12 @@ send) leaves two gaps: a key named `ping.<device>` in namespace `sshnp` still st
 3. **It is looked up every time** (`NskeyResolver.resolveAt`), never from a remembered miss.
    Rejected: the share's lookup (`resolveRequired`), which remembers a miss for 30 seconds and
    would hold off a key this client's own start-up had just published.
-4. **It waits for start-up only when start-up seeds exactly that namespace**
+4. **Finding no key there, it waits for start-up only when start-up seeds exactly that namespace**
    (`StartUpSeeding.seedsExactly`): then at most 30 seconds (`StartUpSeeding.wait`) for the
    seeding step to finish, after which it looks again at exactly that namespace; otherwise only
    until start-up has said what it seeds. Start-up's failure, or the 30 seconds passing, gives
-   `NamespaceKeyUnavailableException` with the reason, as an unpinned own write words it.
+   `NamespaceKeyUnavailableException` with the reason. After a rotation it looks again at
+   exactly that namespace too.
    Rejected: no wait, which lets a client's first send race its own start-up, so legacy or
    post-quantum is decided by timing; and waiting whenever start-up seeds a namespace covering
    the key, which stalls up to 30 seconds for a key that seeding a broader namespace never

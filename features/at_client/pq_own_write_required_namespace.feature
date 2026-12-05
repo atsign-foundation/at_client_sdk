@@ -4,7 +4,9 @@ Feature: A write to the client's own atSign can require the namespace key it is 
   sealToNamespace, as a share can. The value is then sealed to this atSign's
   key at exactly that namespace, or not at all: the write never walks to a
   broader key, never mints one, and needs this client to hold the key's
-  private, as every own write does. When nothing is advertised there, the
+  private, as every own write does, and a key whose private it does not
+  hold is refused before any rotation could replace it. When nothing is
+  advertised there, the
   write falls back to legacy where the posture and allowLegacyCryptoFallback
   allow, and is refused otherwise. When a key is advertised there whose
   private this client does not hold, the write is refused, with no fallback.
@@ -15,8 +17,9 @@ Feature: A write to the client's own atSign can require the namespace key it is 
   atSign published it and that this client holds its private; it does not
   say which enrollment will read the value.
 
-  A required namespace waits for this client's start-up only when start-up
-  seeds exactly that namespace: then the write waits, at most 30 seconds,
+  A required namespace with no key there yet waits for this client's
+  start-up only when start-up seeds exactly that namespace: then the write
+  waits, at most 30 seconds,
   for the seeding step to finish, and looks again at exactly that namespace.
   Otherwise it waits only until start-up has said which namespaces it seeds.
   A broader namespace start-up seeds is never waited for, since seeding it
