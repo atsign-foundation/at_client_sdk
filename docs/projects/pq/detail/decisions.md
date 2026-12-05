@@ -13538,7 +13538,8 @@ successor's first authentication, and retiring
 `preserveFirstEnrollmentOnRetrofit`, `_isFirstEnrollment` and
 `disqualifiesAsFirst`. at_client: drop the `namespaces` parameter from
 `selfRetrofit` and `retrofitIdentity`, and the scoped signing-root branch with
-it. Both are breaking changes to exported functions.
+it. Neither function is exported any longer, so dropping the parameter breaks
+no app (this said "Both are breaking changes to exported functions").
 
 ⚠️ **Eleven call sites were measured against their own predecessors and none
 narrows** — the one that looks scoped has a predecessor minted with exactly that

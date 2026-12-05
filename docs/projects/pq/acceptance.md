@@ -1805,7 +1805,7 @@ row that does not name which one can be proven for one and false for the other:
 
 | route | driven by | who takes it |
 | --- | --- | --- |
-| explicit | `selfRetrofit` | an SDK consumer that calls it by name |
+| explicit | `selfRetrofit` | the SDK's own tests; no longer exported (this said "an SDK consumer that calls it by name") |
 | startup | `AtClientImpl._settleEnrollmentIdentity` | `at_activate` and every client whose posture asks for a stronger key |
 
 Both are asserted. The startup route is the migration path itself.

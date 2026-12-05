@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:at_auth/at_auth.dart';
 import 'package:at_client/at_client_io.dart';
-import 'package:at_client/at_client_mixins.dart' show selfRetrofit;
+import 'package:at_client/src/enroll/self_retrofit.dart' show selfRetrofit;
 import 'package:at_commons/at_builders.dart';
 import 'package:at_demo_data/at_demo_data.dart' as demo;
 import 'package:at_lookup/at_lookup.dart'

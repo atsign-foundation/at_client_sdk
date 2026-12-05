@@ -25,8 +25,8 @@ void main() {
     return '''
 import 'package:at_auth/at_auth.dart';
 import 'package:at_client/at_client.dart';
-import 'package:at_client/at_client_mixins.dart'
-    show pqNativeOnboard, selfRetrofit;
+import 'package:at_client/at_client_mixins.dart' show pqNativeOnboard;
+import 'package:at_client/src/enroll/self_retrofit.dart' show selfRetrofit;
 
 Future<void> app(AtClientPreference preference, WrittenAtKeysIo keys,
     PendingEnrollment pending, AtAuthSession session,
