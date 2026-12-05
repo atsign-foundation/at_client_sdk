@@ -311,6 +311,10 @@ class AtSelfEnrollmentRequest extends EnrollmentRequest {
   /// keypair is FRESH: a new enrollment never reuses the legacy key object,
   /// which is what keeps one-enrollment-one-keypair and the PKAM binding
   /// unambiguous.
+  ///
+  /// ⚠️ **A keyfile is retrofitted once, so `rsa2048` uses up its one
+  /// retrofit.** A keyfile retrofitted to `rsa2048` is refused an `mldsa65`
+  /// self-enrollment.
   final SigningAlgoType signingAlgo;
 
   AtSelfEnrollmentRequest({

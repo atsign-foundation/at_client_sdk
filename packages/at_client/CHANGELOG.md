@@ -131,6 +131,13 @@
   notification reported expired or errored, or no longer held, and at the
   5-minute stop, an awaited `notify` whose `onError` throws there throws
   what it threw; 4.1.0 called no `onError` there.
+- fix: `selfRetrofit` and `retrofitIdentity` are no longer exported, from
+  `at_client_mixins.dart` or through the at_client_cli and at_client_flutter
+  barrels, so an app that called either no longer compiles. They were never
+  meant for an app to call: a client retrofits itself at start. Called with
+  no `signingAlgo` under the default `PqPosture.legacy` they mint an
+  `rsa2048` enrollment, and a keyfile is retrofitted once, so it is then
+  refused a retrofit to `mldsa65`.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0
