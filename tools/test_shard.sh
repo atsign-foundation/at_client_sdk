@@ -2,8 +2,8 @@
 #
 # Print this runner's share of a package's test files, one path per line.
 #
-# Usage, from the package directory:
-#   tools/test_shard.sh SHARD_INDEX SHARD_COUNT
+# Usage, from a package directory two levels below the repo root:
+#   ../../tools/test_shard.sh SHARD_INDEX SHARD_COUNT
 #
 # Every `*_test.dart` under `test/` is sorted by path and dealt round robin:
 # the file at position p (from 0) goes to shard p mod SHARD_COUNT. Each file

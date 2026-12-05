@@ -441,9 +441,10 @@ jobs:
           path: ve-logs
           if-no-files-found: warn
 
-  # NOTE: these two carry the names trunk's branch protection requires, which
-  # predate the shards. Each passes only when every leg of its job passed,
-  # beta included.
+  # NOTE: these two carry check names trunk's branch protection requires. Each
+  # passes only when every leg of its job passed, beta included, and runs even
+  # when a leg was cancelled, because a required check that is skipped counts
+  # as passing.
   functional_tests_result:
     name: functional_tests (stable)
     if: ${{ always() }}
