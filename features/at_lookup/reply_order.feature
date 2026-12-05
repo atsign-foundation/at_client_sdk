@@ -13,14 +13,17 @@ Feature: A connection whose replies are out of step with its commands is closed
   them, so on Dart's single-threaded event loop no other command can be
   written in between; this does not depend on the request mutex. A reply
   that arrives before the close is still owed to a read already waiting.
-  Replay: a reply is handed to the command it answers or the connection is
-  closed, so a reply from an earlier exchange is never taken for a later one,
-  and nothing from the closed connection is reused on the new one.
+  Replay: a reply already received when the next command is about to be
+  written closes the connection, and nothing from the closed connection is
+  reused on the new one. A stray line whose bytes arrive after that write
+  cannot be told from the reply and is taken for it; the reply it displaced
+  is then the unread one, so the command after it closes the connection.
   DoS: an atServer that sends extra replies costs the lookup one reconnect
   per command, not an unbounded queue of replies.
-  Forgery and impersonation: an unsolicited reply cannot stand in for a
-  command's reply, so it cannot make a command appear to succeed or fail
-  with the answer to a different one.
+  Forgery and impersonation: only the atServer at the far end of the
+  connection can send a stray line, and it already chooses every reply it
+  sends, so closing the connection contains a faulty atServer rather than
+  defending against another party.
 
   Scenario: Commands and replies in step are unaffected
     Given a lookup whose atServer answers each command with one reply
