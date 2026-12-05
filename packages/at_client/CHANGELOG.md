@@ -1,3 +1,10 @@
+## 4.3.0
+
+- feat: `sealToNamespace` works on a put or notify to the client's own
+  Atsign: the value is sealed to the Atsign's key at exactly that namespace,
+  never a broader one, or falls back to legacy or is refused as a share
+  is. It needs this client to hold that key's private.
+
 ## 4.2.0
 
 - feat: `AtNotifyErrorReplyException`, an `AtClientException`, is what
