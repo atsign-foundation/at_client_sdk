@@ -6,7 +6,6 @@ import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart' show AtClientEnvelopeSigner;
 import 'package:at_client/src/crypto/nskey/start_up_seeding.dart';
-import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:at_commons/at_builders.dart';

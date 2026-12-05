@@ -105,6 +105,14 @@ class NskeyPrivateNotHeldException extends AtEncryptionException {
             'has not yet been conveyed to this enrollment');
 }
 
+/// A write that cannot be sealed under the scheme asked of it: the crypto
+/// provider its caller named cannot handle the key, the destination
+/// advertises no key under an algorithm this client seals to, or the
+/// generation a sender's own record names is a key of another algorithm.
+class SealingSchemeMismatchException extends AtEncryptionException {
+  SealingSchemeMismatchException(super.message);
+}
+
 /// A record identifying one filed nskey private, as [SignalsPrivateFiling]
 /// reports it.
 typedef FiledNskeyPrivate = ({String owner, String namespace, String nskeyKid});
