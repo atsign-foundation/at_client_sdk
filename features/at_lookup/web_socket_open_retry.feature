@@ -177,6 +177,16 @@ Feature: A browser WebSocket open retries a transient failure on a fresh socket
     When its pre-flight step is built
     Then it is null
 
+  Scenario: a wss connect sends one pre-flight fetch with fixed options
+    Given a browser transport factory for wss
+    When its connect runs
+    Then exactly one fetch of the https origin is sent: GET, no-cors, credentials omit, cache no-store, with no signal
+
+  Scenario: a ws connect sends no pre-flight fetch
+    Given a browser transport factory for ws
+    When its connect runs
+    Then no fetch is sent
+
   Scenario: an IPv6 literal host is bracketed
     Given a URL of scheme wss, host ::1 and port 443
     When its pre-flight URI is taken
