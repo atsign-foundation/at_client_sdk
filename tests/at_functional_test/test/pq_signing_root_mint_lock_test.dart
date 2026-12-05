@@ -147,15 +147,15 @@ void main() {
     // lock. If "immutable" ever landed on either record, rotation would stop
     // working on that one and nothing else would say so.
     final ns = 'rot${DateTime.now().microsecondsSinceEpoch}.$namespace';
-    // Nothing releases a mint lock but its ttl, so the mint below holds it and
-    // the rotation that follows is refused until it lapses.
+    // NOTE: the mint below holds the mint lock, and the rotation that follows
+    // is refused until the lock is gone.
     final ring = PublishedNskeyKeyRing(atClient, lockTtl: liveMintLockTtl, lockBudgetPerMember: Duration.zero);
 
     // Seed, then rotate: the second write goes through the rotation lever
     // rather than a second mint, so what proves the record mutable is the
     // operation that actually depends on it being mutable.
     final first = await ring.mintAndPublish(ns);
-    await waitOutMintLock(atClient, ns);
+    await releaseMintLock(atClient, ns);
     final second = (await ring.rotate(ns)).rotated;
 
     expect(second.nskeyKid, isNot(first.nskeyKid),
