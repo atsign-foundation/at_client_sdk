@@ -90,9 +90,8 @@ final _logger = AtSignLogger('selfRetrofit');
 /// ⚠️ **With no [signingAlgo] under [PqPosture.legacy], the default, this
 /// mints an `rsa2048` enrollment, and a keyfile is retrofitted once.** A
 /// keyfile retrofitted to `rsa2048` is refused a retrofit to `mldsa65`, and
-/// a client started on it under a post-quantum posture tries one at every
-/// start, is refused and logs a warning. Use a preference at a post-quantum
-/// posture.
+/// a client started on it with a preference asking for a stronger algorithm
+/// tries one at every start, is refused and logs a warning.
 ///
 /// ⚠️ **The preference's value, not the posture's.** An app may set
 /// `authenticationKeyAlgorithm` beside a posture, and the preference's value is

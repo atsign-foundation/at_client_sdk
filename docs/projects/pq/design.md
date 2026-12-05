@@ -1563,7 +1563,7 @@ the **successor**; parent and child name the approver and the enrollment it
 approved.
 
 **The flow** (`selfRetrofit` and `retrofitIdentity` in
-`lib/src/enroll/self_retrofit.dart`). An authenticated pre-PQ client:
+`lib/src/enroll/self_retrofit.dart`, neither exported). An authenticated pre-PQ client:
 
 1. **Submits `enroll:request` on its already-authenticated connection**, with **no
    OTP** because it is already authenticated. The atServer assigns the new

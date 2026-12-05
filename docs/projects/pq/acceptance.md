@@ -1805,7 +1805,7 @@ row that does not name which one can be proven for one and false for the other:
 
 | route | driven by | who takes it |
 | --- | --- | --- |
-| explicit | `selfRetrofit` | the SDK's own tests; no longer exported (this said "an SDK consumer that calls it by name") |
+| explicit | `selfRetrofit` | the SDK's own tests; the function is not exported |
 | startup | `AtClientImpl._settleEnrollmentIdentity` | `at_activate` and every client whose posture asks for a stronger key |
 
 Both are asserted. The startup route is the migration path itself.
@@ -2949,6 +2949,10 @@ on failure.
   `signingAlgo ?? preference.authenticationKeyAlgorithm`, and the posture is what
   supplies that preference when nothing else does, so a run that named no
   algorithm and came back ML-DSA can only have got it from the posture.
+
+  ⚠️ **The legacy arm pins what the function does, not a step for an app to
+  take.** `selfRetrofit` is not exported, and an `rsa2048` retrofit uses up the
+  keyfile's one retrofit: the keyfile is then refused a retrofit to ML-DSA.
 
   ⚠️ **The per-algorithm idempotence pools are not what tells the postures apart.**
   The retrofit is idempotent per keyfile *per algorithm*, so a keyfile already

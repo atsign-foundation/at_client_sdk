@@ -2225,8 +2225,8 @@ class AtClientImpl implements AtClient {
   ///
   /// Nothing is fatal, errors included: a client that cannot retrofit comes up
   /// on the credential it already had and tries again next start.
-  /// `retrofitIdentity` is idempotent per keyfile, which is what makes
-  /// every-start safe.
+  /// `retrofitIdentity` is idempotent per keyfile for the same algorithm,
+  /// which is what makes every-start safe.
   ///
   /// ⚠️ **A keyfile is retrofitted once.** A client whose enrollment already
   /// holds typed authentication material weaker than the preference asks for

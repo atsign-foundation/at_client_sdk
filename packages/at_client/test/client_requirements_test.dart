@@ -26,10 +26,9 @@ void main() {
 import 'package:at_auth/at_auth.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart' show pqNativeOnboard;
-import 'package:at_client/src/enroll/self_retrofit.dart' show selfRetrofit;
 
 Future<void> app(AtClientPreference preference, WrittenAtKeysIo keys,
-    PendingEnrollment pending, AtAuthSession session,
+    PendingEnrollment pending,
     AtClientStorage store, AtLookUpFactory lookUps,
     SecondaryAddressFinder finder) async {
   await Atsign('@alice').open(preference: preference$k$s$t);
@@ -38,12 +37,6 @@ Future<void> app(AtClientPreference preference, WrittenAtKeysIo keys,
   await pending.client(preference$s);
   await buildAtClient(atSign: '@alice', preference: preference$kio$s$t);
   await AtClientImpl.create('@alice', null, preference$kio$s$t);
-  await selfRetrofit(
-      session: session,
-      preference: preference,
-      appName: 'a',
-      deviceName: 'd',
-      namespaces: const {}$s$t);
   await pqNativeOnboard(
       atSign: '@alice', cramSecret: 'x', preference: preference$kio$s$t);
 }
@@ -78,14 +71,14 @@ Future<void> app(AtClientPreference preference, WrittenAtKeysIo keys,
   test('Every client is given its storage', () async {
     final refused = await errorsIn(app(storage: false, keys: true));
 
-    expect(refused, hasLength(7), reason: refused.join('\n'));
+    expect(refused, hasLength(6), reason: refused.join('\n'));
     for (final error in refused) {
       expect(error, contains("'storage'"),
           reason: 'every call that builds a client is refused for want of a '
               'storage, and for nothing else');
     }
-    expect(refused.map((e) => e.split(':').first).toSet(), hasLength(7),
-        reason: 'one refusal for each of the seven calls');
+    expect(refused.map((e) => e.split(':').first).toSet(), hasLength(6),
+        reason: 'one refusal for each of the six calls');
   });
 
   test('Every client is given its keys', () async {
@@ -99,22 +92,21 @@ Future<void> app(AtClientPreference preference, WrittenAtKeysIo keys,
     }
     expect(refused.map((e) => e.split(':').first).toSet(), hasLength(5),
         reason: 'one refusal for each of the five calls that take keys: '
-            'PendingEnrollment.client and selfRetrofit take theirs from the '
-            'enrollment and the session');
+            'PendingEnrollment.client takes its own from the enrollment');
   });
 
   test('Every client is given its transport', () async {
     final refused =
         await errorsIn(app(storage: true, keys: true, transport: false));
 
-    expect(refused, hasLength(12), reason: refused.join('\n'));
+    expect(refused, hasLength(10), reason: refused.join('\n'));
     for (final name in ['lookUps', 'secondaryAddressFinder']) {
-      expect(refused.where((e) => e.contains("'$name'")), hasLength(6),
+      expect(refused.where((e) => e.contains("'$name'")), hasLength(5),
           reason: 'every call that takes a transport is refused for want of '
               '$name');
     }
-    expect(refused.map((e) => e.split(':').first).toSet(), hasLength(6),
-        reason: 'refusals at each of the six calls that take a transport: '
+    expect(refused.map((e) => e.split(':').first).toSet(), hasLength(5),
+        reason: 'refusals at each of the five calls that take a transport: '
             'PendingEnrollment.client takes its own from the enrollment');
   });
 }
