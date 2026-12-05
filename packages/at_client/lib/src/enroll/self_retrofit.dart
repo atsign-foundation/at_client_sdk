@@ -25,6 +25,10 @@ final _logger = AtSignLogger('selfRetrofit');
 /// Runs the whole PQ self-retrofit and hands back a client running under the
 /// NEW enrollment, which the caller owns.
 ///
+/// Not exported, and not for an app to call: a client retrofits itself at
+/// start when its preference asks for a stronger authentication algorithm
+/// than its keyfile holds.
+///
 /// The sequence: submit an [AtSelfEnrollmentRequest] authenticated as the
 /// legacy [session] (auto-approved, no OTP; idempotent — a keyfile that
 /// already carries an enrollment of the requested algorithm reuses it,
@@ -82,6 +86,13 @@ final _logger = AtSignLogger('selfRetrofit');
 /// none, [AtClientPreference.authenticationKeyAlgorithm] decides: `rsa2048`
 /// under [PqPosture.legacy], `mldsa65` under [PqPosture.pqReady] and
 /// [PqPosture.pqActive].
+///
+/// ⚠️ **With no [signingAlgo] under [PqPosture.legacy], the default, this
+/// mints an `rsa2048` enrollment, and a keyfile is retrofitted once.** A
+/// keyfile retrofitted to `rsa2048` is refused a retrofit to `mldsa65`, and
+/// a client started on it under a post-quantum posture tries one at every
+/// start, is refused and logs a warning. Use a preference at a post-quantum
+/// posture.
 ///
 /// ⚠️ **The preference's value, not the posture's.** An app may set
 /// `authenticationKeyAlgorithm` beside a posture, and the preference's value is
@@ -166,6 +177,10 @@ Future<AtClient> selfRetrofit({
 /// keyfile names the new id, and hand back the session that carries it. No
 /// client is built, nothing authenticates, and no [AtClientManager] is
 /// touched.
+///
+/// Not exported, and not for an app to call. ⚠️ With no [signingAlgo] under
+/// [PqPosture.legacy], the default, it mints an `rsa2048` enrollment and uses
+/// up the keyfile's one retrofit: see [selfRetrofit].
 ///
 /// Split out of [selfRetrofit] because a client that retrofits during its own
 /// startup cannot use that function: it ends in `Atsign.open`, which builds

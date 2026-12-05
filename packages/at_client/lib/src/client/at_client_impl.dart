@@ -2227,6 +2227,10 @@ class AtClientImpl implements AtClient {
   /// on the credential it already had and tries again next start.
   /// `retrofitIdentity` is idempotent per keyfile, which is what makes
   /// every-start safe.
+  ///
+  /// ⚠️ **A keyfile is retrofitted once.** A client whose enrollment already
+  /// holds typed authentication material weaker than the preference asks for
+  /// tries a retrofit at every start, is refused and logs a warning.
   Future<void> _settleEnrollmentIdentity() async {
     final id = enrollmentId;
     final keysIo = _atKeysIo;
