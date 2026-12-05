@@ -75,25 +75,36 @@ class WebSocketTransport implements AtTransport {
   @override
   Stream<List<int>> get inbound => _inbound.stream;
 
+  bool get _isShut => _closed || !_port.isOpen;
+
+  /// Throws [AtIOException] once the transport is closed or its socket is not
+  /// `OPEN`.
+  void _refuseIfClosed() {
+    if (_isShut) {
+      throw AtIOException('WebSocket to $description is closed');
+    }
+  }
+
   /// Throws [AtIOException], sending nothing, once the socket is not `OPEN`.
   @override
   void add(List<int> bytes) {
-    if (_closed || !_port.isOpen) {
-      throw AtIOException('WebSocket to $description is closed');
-    }
+    _refuseIfClosed();
     _port.send(bytes is Uint8List ? bytes : Uint8List.fromList(bytes));
   }
 
   /// Completes once the socket's `bufferedAmount` is at most `highWaterMark`,
   /// at once when it already is, polling for it otherwise.
   ///
-  /// Throws [AtTimeoutException] if it is not within `flushTimeout`, and
-  /// [AtIOException] if the socket closes first.
+  /// Throws [AtIOException] at once if the transport is already closed or its
+  /// socket not `OPEN`, even with nothing buffered; while it is open, throws
+  /// [AtTimeoutException] if the buffer is not within `highWaterMark` by
+  /// `flushTimeout`, and [AtIOException] if the socket closes first.
   @override
   Future<void> flush() async {
+    _refuseIfClosed();
     final elapsed = Stopwatch()..start();
     while (_port.bufferedAmount > _highWaterMark) {
-      if (_closed || !_port.isOpen) {
+      if (_isShut) {
         throw AtIOException(
             'WebSocket to $description closed with ${_port.bufferedAmount} '
             'bytes unsent');
@@ -108,7 +119,7 @@ class WebSocketTransport implements AtTransport {
   }
 
   @override
-  bool get isOpen => !_closed && _port.isOpen;
+  bool get isOpen => !_isShut;
 
   /// Closes the socket and [inbound]. Calling it again does nothing.
   @override
