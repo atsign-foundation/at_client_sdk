@@ -182,7 +182,12 @@ share is sealed to the most specific key the recipient advertises for the
 key's whole name; `PutRequestOptions.sealToNamespace` requires one
 namespace, and `CryptoRuntime(atClient).canSealTo(recipient, namespace)`
 asks whether the recipient advertises a key there; it never throws, and
-answers false, with a warning, when it cannot tell.
+answers false, with a warning, when it cannot tell. A write to the
+client's own Atsign can require one namespace too: it is sealed to the
+Atsign's key at exactly that namespace, falls back to legacy as a share
+does when none is advertised there, and throws
+`NskeyPrivateNotHeldException` when this client does not hold that key's
+private.
 
 An enrollment granted only a namespace beneath the recipient's key, such
 as a device holding `pump.dev.x.atsc:rw` sharing with a service keyed at
