@@ -56,12 +56,16 @@ jobs:
         working-directory: tests/${{ matrix.package }}
         run: dart analyze
 
+  # NOTE: each leg runs one of two shares of the test files
+  # (tools/test_shard.sh); `shard` lists every index below the count passed to
+  # it. The required check `unit_at_client (stable)` is unit_at_client_result.
   unit_at_client:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         dart-channel: [stable, beta]
+        shard: [0, 1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -76,18 +80,21 @@ jobs:
 
       # Run analyzer in at_client library
       - name: Analyze project source in at_client
+        if: ${{ matrix.shard == 0 }}
         working-directory: packages/at_client
         run: dart analyze
 
       # Check formatting
       - name: Check that code in packages is correctly formatted
+        if: ${{ matrix.shard == 0 }}
         working-directory: packages/at_client
         run: dart format . -o none --set-exit-if-changed
 
-      # Run unit tests
-      - name: Run at_client unit tests
+      - name: Run at_client unit tests, share ${{ matrix.shard }} of 2
         working-directory: packages/at_client
-        run: dart test --concurrency=1 --file-reporter json:acceptance-report.json
+        run: |
+          files=$(../../tools/test_shard.sh ${{ matrix.shard }} 2)
+          dart test --concurrency=1 --file-reporter json:acceptance-report.json $files
         env:
           # Makes provenIn record every citation it makes, so the ledger has both
           # halves: which rows cite which tests, and which of those tests ran.
@@ -101,7 +108,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: acceptance-report-unit-at-client-${{ matrix.dart-channel }}
+          name: acceptance-report-unit-at-client-${{ matrix.dart-channel }}-${{ matrix.shard }}
           path: |
             packages/at_client/acceptance-report.json
             packages/at_client/citations.jsonl
@@ -161,6 +168,10 @@ jobs:
 
   at_client_web_browser:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [dart2js, dart2wasm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -180,19 +191,13 @@ jobs:
       - name: Add entry to hosts file
         run: echo "127.0.0.1    vip.ve.atsign.zone" | sudo tee -a /etc/hosts
 
-      - name: Run at_client_web browser tests in Chrome (dart2js)
+      - name: Run at_client_web browser tests in Chrome (${{ matrix.compiler }})
         working-directory: packages/at_client_web
         env:
           AT_VE_CERTS_DIR: ${{ github.workspace }}/at_server/tools/build_virtual_environment/ve_base/contents/atsign/secondary/base/certs
         run: |
           dart pub get
-          dart test -p chrome --concurrency=1
-
-      - name: Run at_client_web browser tests in Chrome (dart2wasm)
-        working-directory: packages/at_client_web
-        env:
-          AT_VE_CERTS_DIR: ${{ github.workspace }}/at_server/tools/build_virtual_environment/ve_base/contents/atsign/secondary/base/certs
-        run: dart test -p chrome -c dart2wasm --concurrency=1
+          dart test -p chrome -c ${{ matrix.compiler }} --concurrency=1
 
   unit_at_client_flutter:
     runs-on: ubuntu-latest
@@ -264,10 +269,15 @@ jobs:
       # The compose file the suite's atServer-restart test addresses the
       # virtualenv through, relative to the pack directory the tests run in.
       RIG_COMPOSE_FILE: test/docker-compose.yaml
+    # NOTE: each leg runs one of two shares of the test files
+    # (tools/test_shard.sh); `shard` lists every index below the count passed
+    # to it. The required check `functional_tests (stable)` is
+    # functional_tests_result.
     strategy:
       fail-fast: false
       matrix:
         dart-channel: [stable, beta]
+        shard: [0, 1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -309,15 +319,19 @@ jobs:
         run: dart run test/check_test_env.dart
 
       # Run functional tests. The upgrade check runs in its own job below.
-      - name: Run functional tests
+      - name: Run functional tests, share ${{ matrix.shard }} of 2
         working-directory: tests/at_functional_test
-        run: dart test --concurrency=1 -x upgrade --file-reporter json:acceptance-report.json
+        run: |
+          files=$(../../tools/test_shard.sh ${{ matrix.shard }} 2)
+          dart test --concurrency=1 -x upgrade --file-reporter json:acceptance-report.json $files
 
       - name: Install dependencies of the todos example
+        if: ${{ matrix.shard == 0 }}
         working-directory: packages/at_client_flutter/example/todos
         run: flutter pub get
 
       - name: Run the todos examples against the virtual atServer
+        if: ${{ matrix.shard == 0 }}
         working-directory: packages/at_client_flutter/example/todos
         env:
           TODOS_VE_ROOT: vip.ve.atsign.zone:64
@@ -333,7 +347,7 @@ jobs:
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ve-atserver-logs-${{ matrix.dart-channel }}
+          name: ve-atserver-logs-${{ matrix.dart-channel }}-${{ matrix.shard }}
           path: ve-logs
           if-no-files-found: warn
 
@@ -345,7 +359,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: acceptance-report-functional-${{ matrix.dart-channel }}
+          name: acceptance-report-functional-${{ matrix.dart-channel }}-${{ matrix.shard }}
           path: tests/at_functional_test/acceptance-report.json
           if-no-files-found: warn
 
@@ -366,6 +380,7 @@ jobs:
       fail-fast: false
       matrix:
         storage: [sqlite, memory]
+        shard: [0, 1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -404,11 +419,13 @@ jobs:
         working-directory: tests/at_functional_test
         run: dart run test/check_test_env.dart
 
-      - name: Run functional tests on ${{ matrix.storage }} storage
+      - name: Run functional tests on ${{ matrix.storage }} storage, share ${{ matrix.shard }} of 2
         working-directory: tests/at_functional_test
         env:
           AT_FUNCTIONAL_STORAGE: ${{ matrix.storage }}
-        run: dart test --concurrency=1
+        run: |
+          files=$(../../tools/test_shard.sh ${{ matrix.shard }} 2)
+          dart test --concurrency=1 $files
 
       # The atServer's own log is the only record of why it refused or never
       # answered a request, and the container does not outlive the job.
@@ -420,9 +437,35 @@ jobs:
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ve-atserver-logs-${{ matrix.storage }}
+          name: ve-atserver-logs-${{ matrix.storage }}-${{ matrix.shard }}
           path: ve-logs
           if-no-files-found: warn
+
+  # NOTE: these two carry check names trunk's branch protection requires. Each
+  # passes only when every leg of its job passed, beta included, and runs even
+  # when a leg was cancelled, because a required check that is skipped counts
+  # as passing.
+  functional_tests_result:
+    name: functional_tests (stable)
+    if: ${{ always() }}
+    needs: functional_tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every functional_tests leg passed
+        env:
+          RESULT: ${{ needs.functional_tests.result }}
+        run: test "$RESULT" = success
+
+  unit_at_client_result:
+    name: unit_at_client (stable)
+    if: ${{ always() }}
+    needs: unit_at_client
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every unit_at_client leg passed
+        env:
+          RESULT: ${{ needs.unit_at_client.result }}
+        run: test "$RESULT" = success
 
   # The upgrade check, on its own so the functional legs do not carry its
   # six minutes: a store written by each released at_client, opened by this
