@@ -75,13 +75,13 @@ void main() {
       timeout: const Timeout(Duration(seconds: 90)), () async {
     final ns = uniqueNs();
     // NOTE: the cold-start mint below holds the lock, and the rotation that
-    // follows is refused until it lapses.
+    // follows is refused until the lock is gone.
     final ring = PublishedNskeyKeyRing(atClient, lockTtl: liveMintLockTtl, lockBudgetPerMember: Duration.zero);
     // NOTE: the second generation comes from the rotation lever, not a second
     // mint — a mint that loses the lock adopts the winner and reports success,
     // so it cannot fail the way rotation fails.
     final first = await ring.mintAndPublish(ns);
-    await waitOutMintLock(atClient, ns);
+    await releaseMintLock(atClient, ns);
     final second = (await ring.rotate(ns)).rotated;
 
     expect(second.nskeyKid, isNot(first.nskeyKid),

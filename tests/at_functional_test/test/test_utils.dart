@@ -16,7 +16,8 @@ import 'package:at_client/src/client/pq_client_bootstrap.dart'
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show nskeyMintLockKey;
 import 'package:at_client/src/service/notification_service_impl.dart';
-import 'package:at_commons/at_builders.dart' show LLookupVerbBuilder;
+import 'package:at_commons/at_builders.dart'
+    show DeleteVerbBuilder, LLookupVerbBuilder;
 
 import 'package:at_demo_data/at_demo_data.dart';
 import 'package:test/test.dart';
@@ -67,9 +68,10 @@ final legacyPlusPqProviders = PqPosture(
 /// `monitor:` at all.
 /// The mint lock ttl a live test takes in place of the production two minutes.
 ///
-/// Nothing releases a mint lock but expiry, so the ttl is a cooldown: after a
-/// mint takes the lock, a rotation of the same namespace is refused until it
-/// lapses, and a test that rotates must wait it out with [waitOutMintLock].
+/// at_client never deletes a mint lock, so the ttl is a cooldown: after a mint
+/// takes the lock, a rotation of the same namespace is refused until it
+/// lapses. A test that rotates deletes the lock with [releaseMintLock], or
+/// waits it out with [waitOutMintLock] when the lapse is what it tests.
 ///
 /// NOTE: it must outlast a whole cold-start mint on a runner several times
 /// slower than usual, because the holder carries the lock's lease and abandons
@@ -115,6 +117,37 @@ Future<void> waitOutMintLock(AtClient client, String namespace,
     }
     await Future<void>.delayed(const Duration(milliseconds: 250));
   }
+}
+
+/// Deletes the mint lock on [namespace] of [client]'s atSign from the
+/// atServer, as [client], and returns once the atServer no longer holds it.
+///
+/// The delete is forced, because the lock is immutable, and leaves no commit
+/// entry, as the lock's own write leaves none.
+///
+/// The caller must know the mint or rotation that took the lock has finished:
+/// deleting the lock of one still running lets a second writer in. Throws a
+/// [StateError] if the atServer holds no lock there, which means the caller
+/// named the wrong client or namespace.
+Future<void> releaseMintLock(AtClient client, String namespace) async {
+  final lock = nskeyMintLockKey(client.getCurrentAtSign()!, namespace);
+  String? held;
+  try {
+    held = await client
+        .getRemoteSecondary()!
+        .executeVerb(LLookupVerbBuilder()..atKey = lock);
+  } on KeyNotFoundException {
+    held = null;
+  }
+  if (held == null || held == 'data:null') {
+    throw StateError('the atServer holds no mint lock $lock to release');
+  }
+  await client.getRemoteSecondary()!.executeVerb(DeleteVerbBuilder()
+    ..atKey = lock
+    ..force = true
+    ..noCommit = true);
+  await waitOutMintLock(client, namespace,
+      timeout: const Duration(seconds: 5));
 }
 
 Future<void> awaitMonitorListening(NotificationServiceImpl notifications,
