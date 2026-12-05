@@ -174,7 +174,7 @@ void main() {
       sharing: rotator.sharing,
     );
 
-    await waitOutMintLock(rotator.enrolled.client, namespace);
+    await releaseMintLock(rotator.enrolled.client, namespace);
 
     final outcome = await rotation.rotateNamespaceKey(namespace,
         excludeEnrollmentIds: {excluded.enrolled.enrollmentId});
@@ -522,7 +522,7 @@ void main() {
     // NOTE: revokeEnrollmentAndRotate revokes FIRST, so a rotation refused by
     // the cooldown would leave the enrollment cut off but still holding the
     // live generation.
-    await waitOutMintLock(owner.enrolled.client, ns);
+    await releaseMintLock(owner.enrolled.client, ns);
 
     final outcomes = await NskeyRotation(
       atClient: owner.enrolled.client,
@@ -628,7 +628,7 @@ void main() {
         reason: 'the control: before the rotation the writer\'s key rests on '
             'the generation every enrollment with access holds');
 
-    await waitOutMintLock(writer.enrolled.client, ns);
+    await releaseMintLock(writer.enrolled.client, ns);
     final outcomes = await NskeyRotation(
       atClient: operator.enrolled.client,
       ring: operator.ring,
@@ -687,7 +687,7 @@ void main() {
     final target = await holder('bck-target', namespaces: {ns: 'rw'});
 
     final before = await owner.ring.mintAndPublish(ns);
-    await waitOutMintLock(owner.enrolled.client, ns);
+    await releaseMintLock(owner.enrolled.client, ns);
 
     // Revoked and NOT rotated: the half-finished state, produced by driving the
     // revoke alone rather than through the lever that composes the two.
@@ -713,7 +713,7 @@ void main() {
 
     // The control: the rotation took a fresh server stamp, so the same
     // revocation is no longer later than it and the next start rotates nothing.
-    await waitOutMintLock(owner.enrolled.client, ns);
+    await releaseMintLock(owner.enrolled.client, ns);
     expect(await seeding.rotateIfRevoked(atSign, ns), isFalse);
     expect((await owner.ring.publishedAdvertisement(atSign, ns))?.nskeyKid,
         after?.nskeyKid);
