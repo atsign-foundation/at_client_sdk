@@ -39,7 +39,8 @@ Feature: At pqActive, a share is sealed to the most specific namespace key the r
   remembered miss, and uses a found key. It never throws: it answers false,
   with a warning naming the cause, when the recipient's atServer cannot be
   reached or the advertisement there does not verify.
-  Writes to the writer's own atSign are unchanged.
+  Writes to the writer's own atSign are unchanged, except that one may
+  require a namespace too, as pq_own_write_required_namespace.feature has it.
 
   Races: the level is chosen at each share from the recipient's advertisements
   as cached and fetched then. A share that races the recipient publishing a
@@ -240,10 +241,6 @@ Feature: At pqActive, a share is sealed to the most specific namespace key the r
   Scenario: A required namespace the key's name does not end with is refused before any lookup
     When alice shares x.todos.demos with bob, requiring the namespace other.app
     Then the write throws ArgumentError, and nothing is looked up
-
-  Scenario: A required namespace on a write to the writer's own atSign is refused
-    When alice puts x.todos.demos for herself, requiring the namespace todos.demos
-    Then the write throws ArgumentError
 
   Scenario: A program can ask whether it can seal to a namespace
     Given bob advertising a key for device1.sshnp
