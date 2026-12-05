@@ -6,6 +6,8 @@ import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/pq_client_bootstrap.dart'
     show PqStartupGates;
 import 'package:at_client/src/crypto/nskey/start_up_seeding.dart';
+import 'package:at_client/src/manager/monitor.dart' show Monitor;
+import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:mocktail/mocktail.dart';
@@ -27,6 +29,35 @@ class _Ring extends InMemoryNskeyKeyRing {
     lookedUp.add('$owner:$namespace');
     return super.currentPublic(owner, namespace);
   }
+}
+
+/// A ring whose next lookup, once [hold] is set, reads its answer, says so
+/// through [reached], and returns it only once [hold] completes.
+class _HeldRing extends _Ring {
+  Completer<void>? hold;
+  final Completer<void> reached = Completer<void>();
+
+  @override
+  Future<NskeyAdvertisement?> currentPublic(
+      String owner, String namespace) async {
+    final answer = await super.currentPublic(owner, namespace);
+    final held = hold;
+    hold = null;
+    if (held != null) {
+      reached.complete();
+      await held.future;
+    }
+    return answer;
+  }
+}
+
+/// A monitor that never connects.
+class _QuietMonitor extends Fake implements Monitor {
+  @override
+  Future<void> close() async {}
+
+  @override
+  Future<void> stop() async {}
 }
 
 /// One client's post-quantum providers over [ring].
@@ -335,6 +366,12 @@ void main() {
       await _hold(c.ring, _alice, namespace);
       return const AtReachabilityResult(AtReachability.published);
     });
+    final rotationsAsked = <String>[];
+    c.manager.rotateOwnNamespaceKeyIfAsked = (namespace) async {
+      rotationsAsked.add(namespace);
+      await _hold(c.ring, _alice, namespace);
+      return true;
+    };
 
     await expectLater(
         write(c, AtKey.fromString('a.x.todos$_alice'), sealTo: 'x.todos'),
@@ -342,6 +379,9 @@ void main() {
             .having((e) => e.namespace, 'namespace', 'x.todos')));
 
     expect(minted, isEmpty);
+    expect(rotationsAsked, isEmpty,
+        reason: 'the rotation hook, which can publish a generation, is never '
+            'asked about a namespace with no key');
     verifyNever(
         () => atClient.ensureReachable(any(), timeout: any(named: 'timeout')));
     expect(
@@ -543,5 +583,258 @@ void main() {
     expect(legacy.sealed, ['memo']);
     expect(ownLookups(c.ring), ['$_alice:x.todos'],
         reason: 'todos is never looked up');
+  });
+
+  group('Beyond the scenarios', () {
+    /// The kid of the namespace key the one content key conveyed at x.todos
+    /// was sealed to.
+    String? sealedAtXTodos() => conveyanceAt('x.todos')
+        .key
+        .metadata
+        .appMetadata!
+        .additional!['nskeyKid'] as String?;
+
+    test(
+        'after a rotation, a required namespace is looked up again at exactly '
+        'that namespace, whatever a walk remembers missing there', () async {
+      final (c, todos) = await background();
+      expect(await c.manager.resolver.resolve(_alice, 'x.todos'),
+          isA<ResolvedNskey>().having((k) => k.namespace, 'namespace', 'todos'),
+          reason: 'the premise: a walk found nothing at x.todos, and '
+              'remembers that');
+      await _hold(c.ring, _alice, 'x.todos');
+      String? rotated;
+      c.manager.rotateOwnNamespaceKeyIfAsked = (namespace) async {
+        rotated = await _hold(c.ring, _alice, namespace);
+        return true;
+      };
+      wire(c);
+      final key = AtKey.fromString('a.x.todos$_alice');
+
+      await write(c, key, sealTo: 'x.todos');
+
+      expect(rotated, isNotNull, reason: 'the premise: the rotation ran');
+      expect(sealedAtXTodos(), rotated,
+          reason: 'sealed to the generation the rotation published');
+      expect(sealedAtXTodos(), isNot(todos));
+      expect(stamped(key)['ckNs'], 'x.todos');
+      expect(c.cache.currentNskeyKid(_alice, 'x.todos'), rotated,
+          reason: 'the content key is recorded against the generation it was '
+              'sealed to');
+
+      c.manager.rotateOwnNamespaceKeyIfAsked = (_) async => false;
+      final next = AtKey.fromString('b.x.todos$_alice');
+      await write(c, next, sealTo: 'x.todos');
+
+      expect(store.keys.where((k) => k.contains('.__ck.x.todos$_alice')),
+          hasLength(1),
+          reason: 'the next write reuses that content key rather than '
+              'cutting another');
+      expect(stamped(next)['ckKid'], stamped(key)['ckKid']);
+    });
+
+    test(
+        'a required namespace whose private is not held is refused before the '
+        'rotation hook is asked', () async {
+      final (c, _) = await background();
+      final kid = await _publish(c.ring, _alice, 'x.todos');
+      final rotationsAsked = <String>[];
+      c.manager.rotateOwnNamespaceKeyIfAsked = (namespace) async {
+        rotationsAsked.add(namespace);
+        return true;
+      };
+      wire(c);
+
+      await expectLater(
+          write(c, AtKey.fromString('a.x.todos$_alice'), sealTo: 'x.todos'),
+          throwsA(isA<NskeyPrivateNotHeldException>()
+              .having((e) => e.namespace, 'namespace', 'x.todos')
+              .having((e) => e.nskeyKid, 'nskeyKid', kid)));
+
+      expect(rotationsAsked, isEmpty);
+      expect(store, isEmpty);
+    });
+
+    test(
+        "a key published as start-up's step finishes during the first lookup "
+        'is found by a second look', () async {
+      final ring = _HeldRing();
+      final c = _Client(ring);
+      await _hold(ring, _alice, 'todos');
+      final seeding = StartUpSeeding()..seeding({'x.todos'});
+      c.manager.startUpSeeding = seeding;
+      wire(c);
+      final hold = Completer<void>();
+      ring.hold = hold;
+      final key = AtKey.fromString('a.x.todos$_alice');
+
+      final writing = write(c, key, sealTo: 'x.todos');
+      await ring.reached.future;
+      expect(ring.lookedUp, ['$_alice:x.todos'],
+          reason: 'the premise: the first lookup has read nothing there');
+      final kid = await _hold(ring, _alice, 'x.todos');
+      seeding.finish();
+      hold.complete();
+      await _atOnce(writing);
+
+      expect(stamped(key)['ckNs'], 'x.todos');
+      expect(sealedAtXTodos(), kid);
+    });
+
+    test(
+        'a required namespace whose key is found does not wait for start-up '
+        'seeding exactly that namespace', () async {
+      final (c, _) = await background();
+      final kid = await _hold(c.ring, _alice, 'x.todos');
+      final seeding = StartUpSeeding()..seeding({'x.todos'});
+      c.manager.startUpSeeding = seeding;
+      wire(c);
+      final key = AtKey.fromString('a.x.todos$_alice');
+
+      await _atOnce(write(c, key, sealTo: 'x.todos'));
+
+      expect(seeding.isFinished, isFalse);
+      expect(sealedAtXTodos(), kid);
+    });
+
+    Matcher refusedSaying(Matcher message) =>
+        throwsA(isA<NamespaceKeyUnavailableException>()
+            .having((e) => e.atSign, 'atSign', _alice)
+            .having((e) => e.namespace, 'namespace', 'x.todos')
+            .having((e) => e.message, 'message', message));
+
+    test(
+        "after start-up's step finished with a failure at the required "
+        'namespace, the refusal carries the reason', () async {
+      final (c, _) = await background();
+      c.manager.startUpSeeding = StartUpSeeding()
+        ..seeding({'x.todos'})
+        ..failed('x.todos', 'the mint lock is held elsewhere')
+        ..finish();
+      wire(c);
+
+      await expectLater(
+          _atOnce(write(c, AtKey.fromString('a.x.todos$_alice'),
+              sealTo: 'x.todos')),
+          refusedSaying(contains('the mint lock is held elsewhere')));
+    });
+
+    test(
+        'when start-up says it seeds only todos and has recorded a failure at '
+        'the required namespace, the refusal carries the reason', () async {
+      final (c, _) = await background();
+      final seeding = StartUpSeeding()
+        ..seeding({'todos'})
+        ..failed('x.todos', 'the grants could not be read');
+      c.manager.startUpSeeding = seeding;
+      wire(c);
+
+      await expectLater(
+          _atOnce(write(c, AtKey.fromString('a.x.todos$_alice'),
+              sealTo: 'x.todos')),
+          refusedSaying(contains('the grants could not be read')));
+      expect(seeding.isFinished, isFalse,
+          reason: 'the premise: decided while start-up was still seeding');
+    });
+
+    test(
+        'a wait that runs out before start-up says what it seeds is refused '
+        'saying start-up had not said, not that it has not published',
+        timeout: const Timeout(Duration(seconds: 10)), () async {
+      StartUpSeeding.wait = const Duration(milliseconds: 200);
+      final (c, _) = await background();
+      c.manager.startUpSeeding = StartUpSeeding();
+      wire(c);
+
+      await expectLater(
+          write(c, AtKey.fromString('a.x.todos$_alice'), sealTo: 'x.todos'),
+          refusedSaying(allOf(
+              contains('had not said which namespaces it publishes'),
+              isNot(contains('not yet published')))));
+    });
+
+    test('a required namespace spelt in another case is stamped folded',
+        () async {
+      final (c, _) = await background();
+      final kid = await _hold(c.ring, _alice, 'x.todos');
+      wire(c);
+      final key = AtKey.fromString('a.x.todos$_alice');
+
+      await write(c, key, sealTo: 'X.Todos');
+
+      expect(stamped(key)['ns'], 'x.todos');
+      expect(stamped(key)['ckNs'], 'x.todos');
+      expect(sealedAtXTodos(), kid);
+    });
+
+    test(
+        'a put through the client conveys the content key at x.todos, then '
+        'writes the value stamped there', () async {
+      final (c, _) = await background();
+      final kid = await _hold(c.ring, _alice, 'x.todos');
+      final legacy = _Legacy();
+      final remote = acknowledging();
+      final alices = await client(c, legacy, remote, fallback: true);
+
+      await putRequiring(alices, AtKey.fromString('a.x.todos$_alice'));
+
+      final sent = sentTo(remote);
+      expect(
+          sent.map((b) => '${b.atKey}'),
+          [
+            matches(RegExp(r'^[^.]+\.__ck\.x\.todos@alice$')),
+            'a.x.todos$_alice'
+          ],
+          reason: 'the conveyance first, then the value');
+      expect(
+          sent.first.atKey.metadata.appMetadata?.additional?['nskeyKid'], kid);
+      final value = sent.last;
+      expect(value.atKey.metadata.appMetadata?.providerId,
+          symmetricAesGcmCryptoProviderId);
+      expect(value.atKey.metadata.appMetadata?.additional?['ckNs'], 'x.todos');
+      expect(value.value, isNot(contains('memo')));
+      expect(legacy.sealed, isEmpty);
+    });
+
+    test(
+        'a notification sent through the notification service with no key at '
+        'the required namespace falls back to legacy', () async {
+      final (c, _) = await background();
+      final legacy = _Legacy();
+      final remote = acknowledging();
+      final commands = <String>[];
+      when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
+          .thenAnswer((inv) async {
+        final command = inv.positionalArguments.first as String;
+        commands.add(command);
+        if (command.startsWith('notify:')) return 'data:ok';
+        throw StateError('no atServer answer for $command');
+      });
+      final alices = await client(c, legacy, remote, fallback: true);
+      final service = await NotificationServiceImpl.create(alices,
+              monitor: _QuietMonitor(),
+              secondaryAddressFinder: defaultAtDirectory)
+          as NotificationServiceImpl;
+      c.ring.lookedUp.clear();
+
+      await service.send(
+          to: _alice.toAtsign(),
+          idAndNamespace: 'a.x.todos',
+          body: 'memo',
+          sealToNamespace: 'x.todos');
+
+      final notify = commands.where((c) => c.startsWith('notify:')).single;
+      expect(notify, contains('legacy memo'));
+      expect(
+          logs.at('WARNING').where((m) => m.startsWith(
+              'falling back to legacy encryption for the notification of '
+              'a.x.todos:')),
+          hasLength(1),
+          reason: "the notification service's own fallback, which names the "
+              'whole id and namespace');
+      expect(legacy.sealed, ['memo']);
+      verifyNever(() => remote.executeVerb(any()));
+      expect(ownLookups(c.ring), ['$_alice:x.todos']);
+    });
   });
 }
