@@ -112,6 +112,22 @@ class StartUpSeeding {
     return covering;
   }
 
+  /// Whether start-up seeds exactly [namespace], once its seeding step has
+  /// finished.
+  ///
+  /// At once when the step has finished, and false as soon as start-up knows
+  /// it does not seed [namespace]. Throws as [covering] does.
+  Future<bool> seedsExactly(String namespace) async {
+    final folded = namespace.toLowerCase();
+    bool seeds() => _seeded.any((seeded) => seeded.toLowerCase() == folded);
+    if (isFinished) return seeds();
+    final deadline = DateTime.now().add(wait);
+    await _until(_namespaces.future, deadline, null);
+    if (!seeds()) return false;
+    await _until(_finished.future, deadline, folded);
+    return true;
+  }
+
   /// Like [covering], for a write that found a key at [found]: the namespace
   /// start-up seeds that covers [name] more specifically than [found], once
   /// the seeding step has finished.
