@@ -2,6 +2,13 @@
 
 ## 1.4.0
 
+- A `notify` stops asking for a final status after 5 minutes and reports it
+  not known, without throwing, and `onError` is called once then; a result
+  whose `atClientException` is an `AtTimeoutException` is that stop, as
+  at_client leaves one there in no other case. `onError`
+  is also called for a notification reported expired, errored or gone, and
+  `NotificationResult.thrown` says what a failed notify threw
+  (`references/15`).
 - `Atsign.enroll` now throws `AtKeysUnusableException`, as `open` does, for
   keys it cannot read or that record another Atsign, and refuses a keyfile it
   cannot create, before anything is sent; a request it sent but could not
@@ -25,6 +32,12 @@
   for a notify the client refuses before sending it or the atServer answers
   with AT0009, AT0003 or AT0401, and no exception once the poll finds it
   delivered (`references/15`).
+- `AtRpcClient.call` takes `answerTimeout:`, which ends the wait for the
+  answer with `AtTimeoutException` and drops the request; a `.timeout` on
+  the returned future leaves it held. Given `answerTimeout:`, a listener that
+  never comes up throws `AtTimeoutException` too; without it,
+  `TimeoutException` as before. A request whose every send fails is dropped
+  too (`references/13`).
 - An approval whose keys cannot be collected throws whatever collecting them
   threw, mostly not an `AtEnrollmentException`, so a final `catch` waits
   again rather than cancelling (`references/15`).

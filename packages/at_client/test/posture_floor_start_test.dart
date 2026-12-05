@@ -203,8 +203,8 @@ void main() {
   });
 
   test(
-      'A client the floor lifts off an RSA-2048 credential retrofits to '
-      'ML-DSA-65', () async {
+      'A client the floor lifts off an RSA-2048 credential sets out to '
+      'retrofit to ML-DSA-65', () async {
     final io = await keyfile(algorithm: CryptographicMaterialAlgorithm.rsa2048);
     await holdNamespaceKey(io, 'k1.sensor');
 

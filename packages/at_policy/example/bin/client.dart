@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:at_client_cli/at_client_cli.dart';
@@ -36,13 +35,14 @@ void main(List<String> args) async {
       }
 
       try {
-        var response = await rpc
-            .call({'reqType': RequestType.values[reqType - 1].name}).timeout(
-                Duration(seconds: 15));
+        var response = await rpc.call(
+            {'reqType': RequestType.values[reqType - 1].name},
+            answerTimeout: Duration(seconds: 15));
 
         stdout.writeln(chalk.green(response));
-      } on TimeoutException {
-        stderr.writeln(chalk.brightRed('timed out waiting for response'));
+      } on AtTimeoutException {
+        stderr.writeln(chalk.brightRed(
+            'no response in time, or the notification listener was not up'));
       } catch (e) {
         stderr.writeln(chalk.brightRed(e));
       }

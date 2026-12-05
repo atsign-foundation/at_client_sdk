@@ -83,6 +83,61 @@
   `AtEnrollmentException`. It read a record missing from the atServer's
   enrollment list as no limit. It now reads its grants as `ownGrants()`
   does.
+- feat: `AtRpcClient.call` takes `answerTimeout`: once the request has been
+  sent, the call waits that long for the answer, then throws
+  `AtTimeoutException` and drops the request, which a caller's own
+  `.timeout` on the returned future does not do. Zero or less throws as soon
+  as the request is sent. A call given `answerTimeout` whose notification
+  listener is not up in time throws `AtTimeoutException` too.
+- fix: an `AtRpcClient.call` whose every send failed no longer leaves its
+  request counted among the 1000 an `AtRpc` built with `answererNameSpace`
+  remembers, so such requests no longer push out one that is still waiting
+  for its answer.
+- feat: `NotificationResult.thrown` holds the `AtException` a failed notify
+  threw, so a caller can tell a timeout or a connection failure from a
+  refusal without reading the message; it is null when notify made the
+  failure itself or what was thrown is not an `AtException`. A send that
+  timed out leaves an `AtTimeoutException` there too, so it does not say the
+  poll stopped: a result whose `atClientException` is an
+  `AtTimeoutException` is one whose poll stopped with the notification still
+  queued, and at_client leaves one there in no other case.
+- fix: `notify`'s poll for a final delivery status stops 5 minutes after the
+  send, whether or not the caller waits for it; it asked every 2 seconds
+  until the notification expired. A notification still queued then is
+  reported `undelivered` with an `AtClientException` saying its final status
+  is not known, `onError` is called once, and nothing is thrown. It may still
+  be delivered; `getStatus` says whether it was. A delivery made after the
+  stop never reaches `onSuccess`, and the result stays `undelivered`, where
+  4.1.0 went on asking and reported it delivered.
+- fix: the poll's first ask is half a second after the send; the pauses
+  before the next asks are 2, 3, 5, 8, 13, 20 and 30 seconds, then 30
+  seconds each. A delivery is noticed up to 30 seconds after it is made,
+  where 4.1.0 asked every 2 seconds.
+- fix: `AtClientBindings.notify` does not send again a notification whose
+  final status was not known when the poll stopped.
+- fix: `onError` is called, once, for a notification the atServer reports
+  expired or errored, or no longer holds. The result it is given carries no
+  exception: its `atClientException` is null. A status notify does not know
+  still ends the poll with no callback, and now logs a warning.
+- fix: `onError` is no longer called twice for a notify whose send failed,
+  when the notification then proves undelivered, its status cannot be
+  fetched while nobody waits for it, or the service stops.
+- fix: an `onSuccess` or `onError` that throws synchronously is no longer
+  taken for a failure to learn the final status. An awaited `notify` throws
+  what it threw, as before; when nobody awaits the notification, its error
+  is logged, where 4.1.0 reported it in the result as a failure to learn
+  the final status and called `onError` (a second time, when `onError` was
+  the callback that threw). Since `onError` is now called for a
+  notification reported expired or errored, or no longer held, and at the
+  5-minute stop, an awaited `notify` whose `onError` throws there throws
+  what it threw; 4.1.0 called no `onError` there.
+- fix: `selfRetrofit` and `retrofitIdentity` are no longer exported, from
+  `at_client_mixins.dart` or through the at_client_cli and at_client_flutter
+  barrels, so an app that called either no longer compiles. They were never
+  meant for an app to call: a client retrofits itself at start. Called with
+  no `signingAlgo` under the default `PqPosture.legacy` they mint an
+  `rsa2048` enrollment, and a keyfile is retrofitted once, so it is then
+  refused a retrofit to `mldsa65`.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0

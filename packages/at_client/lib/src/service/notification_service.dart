@@ -148,13 +148,19 @@ abstract class NotificationService {
   ///
   /// See [send] for the more recent, simpler way to do this.
   ///
-  /// Returns [NotificationResult] when calling the method synchronously using `await`. Be aware that it could take
-  /// many minutes before we get to a final delivery status when we run synchronously, so we advise against that.
+  /// Returns [NotificationResult] when calling the method synchronously using `await`. While
+  /// [waitForFinalDeliveryStatus] is true it waits for the final delivery status. It asks the atServer half a
+  /// second after the send, then after pauses of 2, 3, 5, 8, 13, 20 and 30 seconds, then every 30 seconds, and
+  /// for the last time 5 minutes after the send. If the notification is still queued then, the result is
+  /// undelivered and its [NotificationResult.atClientException] says the final status was not known, onError is
+  /// called, and nothing is thrown. The notification is not withdrawn and may still be delivered, so sending it
+  /// again can deliver it twice.
   /// However there is something in between 'fire and forget' and 'wait a long time' available - if you call the
   /// method synchronously using `await` but you also set [waitForFinalDeliveryStatus] to false, then the future
   /// will complete once the notification has been successfully sent to our cloud secondary, which is thereafter
-  /// responsible for forwarding to the recipient; the polling for delivery status will continue asynchronously
-  /// and eventually your provided [onSuccess] or [onError] function will be called.
+  /// responsible for forwarding to the recipient; the polling for delivery status will continue asynchronously,
+  /// on the same schedule and with the same stop, and then your provided [onSuccess] or [onError] function will
+  /// be called.
   ///
   /// If you set the optional [checkForFinalDeliveryStatus] parameter to false, then you can prevent the polling for
   /// final delivery status to be done at all by this method, and instead if you need to, you can do the periodic
@@ -179,7 +185,15 @@ abstract class NotificationService {
   ///
   /// onSuccess is called when the notification has been delivered to the recipient's secondary successfully.
   ///
-  /// onError is called when the notification could not delivered. Note that this could be a very long time
+  /// onError is called when the notification could not be delivered: sending it failed; its final status is
+  /// `undelivered`, `expired` or `errored`, or the atServer no longer holds it; or notify stopped asking for its final
+  /// status, because the status was not known when the poll stopped, the service was stopped, or the ask failed while
+  /// nobody awaited the poll. A failed send already reported to onError is not reported again for any of those. For
+  /// `expired`, `errored` or a notification the atServer no longer holds, the result onError is given carries no
+  /// exception. A status the atServer answers that notify does not know ends the poll with a warning, and neither
+  /// is called. onSuccess and onError are each called once at most. What either throws synchronously reaches the
+  /// caller when it waits for the final status ([waitForFinalDeliveryStatus] true), and is otherwise logged; an
+  /// onError that throws for a failed send reaches the caller either way.
   ///
   /// Following exceptions are encapsulated in [NotificationResult.atClientException]
   ///* [AtKeyException] when invalid [NotificationParams.atKey.key] is formed or when
@@ -191,6 +205,16 @@ abstract class NotificationService {
   ///* [AtNotifyErrorReplyException] when the atServer answers the notify with
   ///an `error:` reply that names a code; for AT0015 it is also an
   ///[AtKeyNotFoundException].
+  ///
+  /// An exception that is not an [AtClientException] is reported as a plain [AtClientException] with its message,
+  /// except that a [KeyNotFoundException] is an [AtKeyNotFoundException], and a refusal met before the notification
+  /// is validated is an unexported [AtClientException] subtype with the refusal's message.
+  /// [NotificationResult.thrown] holds the exception as it was thrown, or null when notify made the failure itself,
+  /// such as when the service stopped. When the poll stops asking while the notification is still queued, both hold
+  /// one exception, an [AtTimeoutException]. Nothing else leaves an [AtTimeoutException] in
+  /// [NotificationResult.atClientException], so `result.atClientException is AtTimeoutException` tells that notify
+  /// stopped asking and the notification may still be delivered; a send that timed out leaves one in
+  /// [NotificationResult.thrown] only.
   ///
   /// Usage
   ///
@@ -251,7 +275,9 @@ abstract class NotificationService {
   ///
   /// * When notification is delivered successfully, [NotificationResult.notificationStatusEnum] is set to delivered
   ///
-  /// * When notification is fail to deliver, [NotificationResult.notificationStatusEnum] is set to undelivered
+  /// * Otherwise [NotificationResult.notificationStatusEnum] is set to undelivered, which means only that the
+  /// atServer has not reported the notification delivered: it may have failed, expired or be unknown to the
+  /// atServer, or still be queued.
   ///
   /// * The exception are captured in [NotificationResult.atClientException]
   Future<NotificationResult> getStatus(String notificationId);
@@ -384,10 +410,21 @@ class NotificationResult {
   NotificationStatusEnum notificationStatusEnum =
       NotificationStatusEnum.undelivered;
 
-  /// Why the notification failed, or null when it did not; null too once a
-  /// final-status poll finds it delivered, even after a send whose reply was
-  /// lost.
+  /// Why the notification failed, or that its final status is not known, or
+  /// null when it did not fail; null too when the atServer reports it expired
+  /// or errored, or no longer holds it, and once a final-status poll finds it
+  /// delivered, even after a send whose reply was lost.
   AtClientException? atClientException;
+
+  /// The [AtException] [atClientException] was made from, as it was thrown;
+  /// null when there is no failure, when notify made the failure itself, such
+  /// as when the service stopped, or when what was thrown is not an
+  /// [AtException]. When the poll stops asking while the notification is
+  /// still queued, it is [atClientException], an [AtTimeoutException]. A send
+  /// that timed out leaves an [AtTimeoutException] here too, so the stop is
+  /// told by `atClientException is AtTimeoutException`, which at_client sets
+  /// in no other case.
+  AtException? thrown;
 
   @override
   String toString() {

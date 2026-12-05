@@ -98,8 +98,20 @@ class AtRpcClient implements AtRpcCallbacks {
   /// [AtRpc.sendRequest] says, unless an answer arrived meanwhile: a request
   /// whose first attempt timed out after the atServer took it can be
   /// answered, and then completes as that answer says.
+  ///
+  /// Given [answerTimeout], once the request has been sent it waits that long
+  /// for the response, then forgets the request, so a later response to it is
+  /// not taken, and throws [AtTimeoutException]; a zero or negative
+  /// [answerTimeout] throws it as soon as the request has been sent. The clock
+  /// starts after the send: the wait for the notification listener, bounded by
+  /// [AtRpc.listenerReadyTimeout], and the send attempts come first. A
+  /// listener not up by then throws [AtTimeoutException] given
+  /// [answerTimeout], and [TimeoutException], as [AtRpc.ready] does, given
+  /// none. Given none, it waits until the response arrives or the client
+  /// stops. A caller's own `.timeout` on the returned future ends only the
+  /// caller's wait: the client still holds the request.
   Future<Map<String, dynamic>> call(Map<String, dynamic> payload,
-      {String? cryptoProviderId}) async {
+      {String? cryptoProviderId, Duration? answerTimeout}) async {
     if (rpc.atClient.isStopped) {
       throw StoppedException('the client for '
           '${rpc.atClient.getCurrentAtSign()} has stopped');
@@ -111,16 +123,41 @@ class AtRpcClient implements AtRpcCallbacks {
     logger.info('Sending request ${request.reqId} to $serverAtsign');
     logger.finest('Request ${request.reqId} payload: ${request.payload}');
     try {
-      await rpc.sendRequest(
+      if (answerTimeout != null) await _listenerUp();
+      await rpc._sendRequest(
           toAtSign: serverAtsign,
           request: request,
-          cryptoProviderId: cryptoProviderId);
+          cryptoProviderId: cryptoProviderId,
+          listenerUp: answerTimeout != null);
     } catch (_) {
       if (completer.isCompleted) return completer.future;
-      completerMap.remove(request.reqId);
+      _abandon(request.reqId);
       rethrow;
     }
-    return completer.future;
+    if (answerTimeout == null) return completer.future;
+    return completer.future.timeout(answerTimeout, onTimeout: () {
+      _abandon(request.reqId);
+      throw AtTimeoutException(
+          'No answer to request ${request.reqId} from $serverAtsign in '
+          '$answerTimeout');
+    });
+  }
+
+  /// Stops waiting for request [requestId]: no call completes with its answer,
+  /// and an asking half forgets it.
+  void _abandon(int requestId) {
+    completerMap.remove(requestId);
+    rpc._forgetRequest(requestId, serverAtsign);
+  }
+
+  Future<void> _listenerUp() async {
+    try {
+      await rpc.ready();
+    } on TimeoutException {
+      throw AtTimeoutException('the notification listener for '
+          '${rpc.atClient.getCurrentAtSign()} was not up after '
+          '${rpc.listenerReadyTimeout}');
+    }
   }
 
   @override
@@ -346,13 +383,14 @@ class AtRpc {
   /// comes from the Atsign its request went to, under [baseNameSpace], and
   /// names a request id of at most 16 digits and at most 2^53 - 1; any other
   /// is dropped with a warning. This half forgets a request once it takes a
-  /// success, error or nack for it, or once notify refuses its first
-  /// attempt, unless an earlier send of it still waits, so a repeat of that
-  /// answer, or an answer to it, is dropped the same way. It keeps at most
-  /// 1000 unanswered requests, dropping the oldest first as it remembers a
-  /// new one, before notify sends it, so a later answer to a dropped request
-  /// is not handed on, and an [AtRpcClient] call waiting for it does not
-  /// complete.
+  /// success, error or nack for it, once its [AtRpcClient] call times out or
+  /// fails to send it, or, unless an earlier send of it still waits, once
+  /// notify refuses its first attempt, so a repeat of that answer, or an answer
+  /// to it, is dropped the same way. It keeps at most 1000 unanswered
+  /// requests, dropping the oldest first as it remembers a new one, before
+  /// notify sends it, so a later answer to a dropped request is not handed
+  /// on, and an [AtRpcClient] call waiting for it with no answerTimeout does
+  /// not complete.
   ///
   /// When the answerer is this client's own Atsign, neither the request nor
   /// the answer is pinned: each is written as data the Atsign writes to
@@ -607,9 +645,21 @@ class AtRpc {
   /// the request. The log lines for a failed attempt show the failure quoted,
   /// escaped and clipped.
   Future<void> sendRequest(
+          {required String toAtSign,
+          required AtRpcReq request,
+          String? cryptoProviderId}) =>
+      _sendRequest(
+          toAtSign: toAtSign,
+          request: request,
+          cryptoProviderId: cryptoProviderId,
+          listenerUp: false);
+
+  /// [sendRequest], skipping its wait for [ready] when [listenerUp].
+  Future<void> _sendRequest(
       {required String toAtSign,
       required AtRpcReq request,
-      String? cryptoProviderId}) async {
+      String? cryptoProviderId,
+      required bool listenerUp}) async {
     if (answererNameSpace != null &&
         (request.reqId < 0 || request.reqId > _maxRequestId)) {
       throw ArgumentError.value(
@@ -618,7 +668,7 @@ class AtRpc {
           'has an id outside 0 to $_maxRequestId, which an answering half '
               'built with serveAskersBeneath does not take');
     }
-    if (isClient) {
+    if (isClient && !listenerUp) {
       await ready();
     }
     toAtSign = AtUtils.fixAtSign(toAtSign);

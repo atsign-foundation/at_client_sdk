@@ -290,7 +290,16 @@ final sub = client.notificationService
   `notify(...)` for the full `NotificationParams`. A `notify` that does not
   wait for the final status (`waitForFinalDeliveryStatus: false`) reports a
   failure through `onError`; either way, a stop ends the status poll and the
-  result says so.
+  result says so. Waited for or not, the poll stops after 5 minutes: the
+  result is `undelivered` with an exception saying the final status is not
+  known, `onError` is called once, and nothing is thrown; it may still be
+  delivered, so sending it again can deliver it twice. A notification the atServer
+  reports expired or errored, or no longer holds, calls `onError` once.
+  `NotificationResult.thrown` is what a failed notify threw, for telling a
+  timeout from a refusal. A send that timed out leaves an
+  `AtTimeoutException` there too, so test the 5-minute stop (not a stopped
+  client) with `result.atClientException is AtTimeoutException`, which
+  at_client sets in no other case. `getStatus` reports a queued notification as `undelivered`.
 - A `notify:` the atServer answers with an `error:` reply naming a code
   leaves an `AtNotifyErrorReplyException` in the result's
   `atClientException`, with that code in `errorCode`. A notify the atServer

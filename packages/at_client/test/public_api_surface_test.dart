@@ -324,7 +324,6 @@ const Set<String> _atClientMixinsBarrelExports = {
   // returns.
   'package:at_client/src/signing/envelope_signature.dart',
   'package:at_client/src/enroll/pq_native_onboard.dart',
-  'package:at_client/src/enroll/self_retrofit.dart',
   // `EnrollmentUpdater` is the one emitter of `enroll:update`, and the live
   // packs drive it directly to rekey and amend an enrollment they hold.
   'package:at_client/src/enroll/enrollment_update_request.dart',

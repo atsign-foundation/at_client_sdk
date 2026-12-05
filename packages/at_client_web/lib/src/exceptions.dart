@@ -167,12 +167,13 @@ enum NotifyFailure {
   /// The atServer could not be reached.
   offline,
 
-  /// The atServer did not answer in time.
+  /// No outcome in time: the atServer or the atDirectory did not answer, or
+  /// the notification was still queued when the wait ended.
   timeout,
 }
 
-/// Thrown when a notify failed: sending it failed, or the atServer could not
-/// be reached or did not answer in time.
+/// Thrown when a notify failed: sending it failed, the atServer could not be
+/// reached, or its outcome was not known in time.
 ///
 /// It carries a [kind], never finished text: the bridge words what JS sees
 /// (lib/src/js/error_codes.dart).
