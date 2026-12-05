@@ -258,7 +258,7 @@ class CkManager {
 
     var target = advertised;
     final rotate = rotateOwnNamespaceKeyIfAsked;
-    if (rotate != null && owner == context.atClient.getCurrentAtSign()) {
+    if (rotate != null && holder != null && !sharing) {
       // NOTE: a required namespace whose private this client does not hold
       // is refused before the rotation policy can replace that key.
       if (sealToNamespace != null) {

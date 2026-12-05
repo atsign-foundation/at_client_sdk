@@ -836,5 +836,30 @@ void main() {
       verifyNever(() => remote.executeVerb(any()));
       expect(ownLookups(c.ring), ['$_alice:x.todos']);
     });
+
+    test(
+        'an own write whose owner is spelt in another case from the current '
+        'atSign asks the rotation policy once', () async {
+      when(() => atClient.getCurrentAtSign()).thenReturn('@Alice');
+      final (c, todos) = await background();
+      final rotationsAsked = <String>[];
+      c.manager.rotateOwnNamespaceKeyIfAsked = (namespace) async {
+        rotationsAsked.add(namespace);
+        return false;
+      };
+      wire(c);
+      final key = AtKey.fromString('a.todos$_alice');
+      expect((key.sharedBy, atClient.getCurrentAtSign()), (_alice, '@Alice'),
+          reason: 'the premise: the owner and the current atSign differ only '
+              'in case');
+
+      await write(c, key);
+
+      expect(rotationsAsked, ['todos']);
+      expect(stamped(key)['ckNs'], 'todos');
+      expect(
+          store.values.single.key.metadata.appMetadata!.additional!['nskeyKid'],
+          todos);
+    });
   });
 }
