@@ -6,6 +6,23 @@
   `ConnectionInvalidException`; `executeVerb` throws an `AtLookUpException`
   whose `cause` is that `ConnectionInvalidException`.
 
+- fix: a browser `wss` connect first sends an HTTPS pre-flight request to the
+  atServer's origin, waiting at most 2 seconds (or half of a caller timeout)
+  for it, because Chromium cancels a cold WebSocket handshake to a TLS listener
+  that asks for a client certificate but opens it once any HTTPS request to
+  that origin has been answered with "no certificate".
+- fix: a browser WebSocket connect that fails to open is retried on a fresh
+  socket: three attempts of 3 seconds each, with pauses of 0.5 seconds and then
+  1 second. The attempts and pauses take 10.5 seconds, plus up to 2 seconds of
+  pre-flight wait, so a dead server fails within 12.5 seconds. An `error`, a
+  `close` before open and an attempt not opening within 3 seconds are retried,
+  a URL the browser refuses fails at once, and closing the lookup ends the
+  ladder at once with no further socket. A connect given no timeout is
+  bounded, as before, by the network default
+  (`AtClientPreference.networkTimeout`) across the whole ladder.
+  `WebSocketTransport.flush` on a destroyed or peer-closed transport throws
+  `AtIOException` even with nothing buffered.
+
 ## 4.2.0
 
 - feat: `AtLookUpException.isErrorReply` tells the atServer's `error:` reply
