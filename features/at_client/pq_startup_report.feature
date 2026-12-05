@@ -7,8 +7,10 @@ Feature: A program can tell what post-quantum start-up did, not only that it fin
   whatever start-up did. A program may await either; it bounds the wait
   itself, with timeout. The report says four things: how start-up ended
   (finished, stopped, failed before its steps ran, or nothing was asked of
-  it), the retrofit's outcome, whether this enrollment's own keys are linked
-  to the atSign's signing root, and which signing keys this enrollment holds.
+  it), the retrofit's outcome, whether every signing key this enrollment
+  holds has a link recorded in its own advertisement (not whether that link
+  verifies to the signing root), and which signing keys this enrollment
+  holds and this build can sign with.
   It states facts and decides nothing: what to refuse on is the program's
   choice. Whether each namespace's key is published and held stays with
   ensureReachable, which asks live.

@@ -16228,8 +16228,10 @@ not working, and guessed why a retrofit had not happened by writing its own keyf
 
 1. **A readiness report, not a step log.** `PqClientBootstrap.startupReport`, a
    `Future<PqStartupReport>`, says how start-up ended (finished, stopped, failed, or nothing was
-   asked of it), the retrofit's outcome, whether this enrollment's own keys are linked to the
-   signing root, and the algorithms of the signing keys it holds. It states facts and decides
+   asked of it), the retrofit's outcome, whether every signing key this enrollment holds has a
+   link recorded in its own advertisement (not whether the link verifies to the signing root),
+   and the algorithms of the signing keys it holds and this build can sign with. It states facts
+   and decides
    nothing. Whether a namespace's key is published and held stays with `ensureReachable`, which
    asks live. Rejected for now: each step's outcome, which is true only once the code each step
    calls returns what it swallows today.
@@ -16246,8 +16248,9 @@ not working, and guessed why a retrofit had not happened by writing its own keyf
 5. **"Linked" comes from the record of which own keys have a link**, which start-up writes when
    it links or refreshes them. Rejected: `PqSigningChain.lacksEnrollLink`, which is true only
    when the atServer does not know `enroll:link`, so a refused link read as linked. It is null
-   where linking does not apply (the atSign's own keys, which take no link, or no signing key
-   held) or is not known, so a program refusing on false refuses only an unlinked key.
+   where linking does not apply (the Atsign's own keys, which take no link, or no signing key
+   held) or is not known, so a program that needs linked keys requires true. False means a held
+   key has no link, whatever the reason, a refusal or nobody yet able to vouch for it.
 6. **`SealingSchemeMismatchException` is nameable from the barrel**: it moves into
    `crypto.dart`, beside the other crypto exceptions, so the barrel's export list does not move.
 

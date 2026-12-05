@@ -877,6 +877,14 @@ What each posture switches on:
   holds no private for it, while start-up is yet to ask, or is asking, the
   atSign's other enrollments for that private, waits up to 30 seconds in all
   for the answer, then throws `NskeyPrivateNotHeldException`.
+- **What start-up did.** `AtClientImpl.retrofitOutcomeOf(client)` says, as
+  soon as the client opens, whether its enrollment was replaced by one with
+  a stronger authentication key, and if not, why.
+  `client.pqBootstrap.startupReport` completes when start-up ends, with how
+  it ended, that outcome, the algorithms of the signing keys the enrollment
+  holds, and `ownKeysLinked`, which a program that needs its keys linked
+  requires to be true. Bound the wait yourself, with `timeout`. Whether a
+  namespace key is published and held is `ensureReachable`'s answer.
 - **Who mints a namespace key.** Only an enrollment carrying a key package
   mints one, and it conveys the private to the namespace's other enrollments
   before publishing it. A client on the primary enrollment mints nothing,

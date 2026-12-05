@@ -1,9 +1,11 @@
 ## 4.3.0
 
 - feat: `pqBootstrap.startupReport` says what post-quantum start-up did:
-  how it ended, the retrofit's outcome, whether this enrollment's own keys
-  are linked, and which signing keys it holds. `AtClientImpl.retrofitOutcomeOf`
-  gives the retrofit's outcome as soon as the client opens.
+  how it ended, the retrofit's outcome, whether each signing key this
+  enrollment holds has a link recorded, and which signing keys it holds.
+  A program that needs linked keys requires `ownKeysLinked == true`.
+  `AtClientImpl.retrofitOutcomeOf` gives the retrofit's outcome as soon as
+  the client opens.
 - fix: post-quantum start-up always finishes; a failure before its first
   step no longer leaves `startupComplete` waiting for ever.
 - feat: `SealingSchemeMismatchException` can be caught by name from
