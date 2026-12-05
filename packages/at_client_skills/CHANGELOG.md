@@ -25,6 +25,12 @@
   for a notify the client refuses before sending it or the atServer answers
   with AT0009, AT0003 or AT0401, and no exception once the poll finds it
   delivered (`references/15`).
+- `AtRpcClient.call` takes `answerTimeout:`, which ends the wait for the
+  answer with `AtTimeoutException` and drops the request; a `.timeout` on
+  the returned future leaves it held. Given `answerTimeout:`, a listener that
+  never comes up throws `AtTimeoutException` too; without it,
+  `TimeoutException` as before. A request whose every send fails is dropped
+  too (`references/13`).
 - An approval whose keys cannot be collected throws whatever collecting them
   threw, mostly not an `AtEnrollmentException`, so a final `catch` waits
   again rather than cancelling (`references/15`).

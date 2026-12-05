@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:at_client/at_client.dart';
@@ -19,8 +18,8 @@ void main(List<String> args) async {
   }
 }
 
-/// 1. Send an rpc with a reasonable timeout of 30 seconds
-/// 2. Send an rpc with an unfeasibly short timeout - should throw exception
+/// 1. Send an rpc, waiting up to 30 seconds for the answer once it is sent
+/// 2. Send an rpc with an unfeasibly short answer timeout - should throw
 /// 3. Send rpc with our magic `'throw':true` value; the server will
 //     throw an exception which we will catch here.
 Future<void> sender(AtClient atClient, Set<Atsign>? otherAtSigns) async {
@@ -34,26 +33,28 @@ Future<void> sender(AtClient atClient, Set<Atsign>? otherAtSigns) async {
 
   Map<String, dynamic> responseBody;
 
-  // 1. Send an rpc with a reasonable timeout of 30 seconds
+  // 1. Send an rpc, waiting up to 30 seconds for the answer once it is sent
   try {
-    responseBody = await rpcClient
-        .call({'param1': 'foo', 'param2': true})
-        .timeout(Duration(seconds: 30));
+    responseBody = await rpcClient.call({
+      'param1': 'foo',
+      'param2': true,
+    }, answerTimeout: Duration(seconds: 30));
     stdout.writeln('    -> Received RPC response body: $responseBody');
   } catch (e) {
     stderr.writeln('    -> RPC failed: $e');
     exitCode = 1;
   }
 
-  // 2. Send rpc with an unfeasibly short timeout - should throw exception
-  stdout.writeln('-> Sending rpc with 1-microsecond timeout');
+  // 2. Send rpc with an unfeasibly short answer timeout - should throw
+  stdout.writeln('-> Sending rpc with a 1-microsecond answer timeout');
   try {
-    responseBody = await rpcClient
-        .call({'param1': 'foo', 'param2': true})
-        .timeout(Duration(microseconds: 1));
-  } on TimeoutException catch (_) {
+    responseBody = await rpcClient.call({
+      'param1': 'foo',
+      'param2': true,
+    }, answerTimeout: Duration(microseconds: 1));
+  } on AtTimeoutException catch (_) {
     stdout.writeln(
-      '    -> Sent RPC with timeout of 1 microsecond;'
+      '    -> Sent RPC with an answer timeout of 1 microsecond;'
       ' got timeout exception as expected',
     );
   } catch (e) {
@@ -65,9 +66,11 @@ Future<void> sender(AtClient atClient, Set<Atsign>? otherAtSigns) async {
   // throw an exception which we will catch here.
   stdout.writeln('-> Sending rpc request where we expect an error response');
   try {
-    await rpcClient
-        .call({'param1': 'foo', 'param2': true, 'throw': true})
-        .timeout(Duration(seconds: 30));
+    await rpcClient.call({
+      'param1': 'foo',
+      'param2': true,
+      'throw': true,
+    }, answerTimeout: Duration(seconds: 30));
   } catch (e) {
     stdout.writeln('    -> Got error response as expected: $e');
   }

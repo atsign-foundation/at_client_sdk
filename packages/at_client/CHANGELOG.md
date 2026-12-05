@@ -83,6 +83,16 @@
   `AtEnrollmentException`. It read a record missing from the atServer's
   enrollment list as no limit. It now reads its grants as `ownGrants()`
   does.
+- feat: `AtRpcClient.call` takes `answerTimeout`: once the request has been
+  sent, the call waits that long for the answer, then throws
+  `AtTimeoutException` and drops the request, which a caller's own
+  `.timeout` on the returned future does not do. Zero or less throws as soon
+  as the request is sent. A call given `answerTimeout` whose notification
+  listener is not up in time throws `AtTimeoutException` too.
+- fix: an `AtRpcClient.call` whose every send failed no longer leaves its
+  request counted among the 1000 an `AtRpc` built with `answererNameSpace`
+  remembers, so such requests no longer push out one that is still waiting
+  for its answer.
 - build: requires at_lookup 4.2.0.
 
 ## 4.1.0
