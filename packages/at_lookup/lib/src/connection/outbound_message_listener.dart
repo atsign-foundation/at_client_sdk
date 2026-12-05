@@ -15,6 +15,14 @@ class OutboundMessageListener {
   late ByteBuffer _buffer;
   final Queue _queue = Queue();
 
+  /// Whether a reply has arrived that no [read] has taken yet.
+  ///
+  /// A command that has just been sent is owed exactly one reply, and the
+  /// previous reply was read before it went out, so on a connection whose
+  /// replies keep step with its commands this is false whenever a command is
+  /// about to be written.
+  bool get hasUnreadReply => _queue.isNotEmpty;
+
   /// Completed to wake any pending [read] the moment a response is queued.
   ///
   /// Replaced rather than reused, because a [Completer] completes once. Null
