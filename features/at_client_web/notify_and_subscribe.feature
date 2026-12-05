@@ -41,6 +41,10 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
   #   owner and namespace, parsed once, and the text's namespace is what is
   #   sent, never the session's ("notify sends the key text's namespace, not
   #   the session's").
+  #   Another Atsign's atServer can choose whether a failed send reads as
+  #   offline or a timeout, through the code it answers a key lookup with,
+  #   and gains only that label ("a send that failed on a timeout, or on a
+  #   connection failure, is reported as that kind").
   # Impersonation: outbound notify refuses a mismatched owner, a public or
   #   cached key, a recipient not written with @, and text the parsers refuse,
   #   before any lookup, and inbound notifications compare canonical sender and
@@ -218,6 +222,16 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     Given a session whose notification service throws a connection failure, or a timeout, while it reads the final status
     When notify sends a valid key
     Then it rejects with offline for the connection failure and timeout for the timeout
+
+  Scenario: a send that failed on a timeout, or on a connection failure, is reported as that kind
+    Given a session whose notification service reports a failed send whose thrown is a timeout, or a connection failure to its atServer
+    When notify sends a valid key
+    Then it rejects with timeout for the timeout and offline for the connection failure
+
+  Scenario: a notification still queued when notify stops asking is reported as a timeout
+    Given a session whose notification service reports a sent notification undelivered, with a thrown that is a timeout
+    When notify sends a valid key
+    Then it rejects with timeout
 
   Scenario: a failure where an atServer answered is not an offline failure
     Given a session whose notification service throws an unauthorized, unauthenticated, handshake or no-atServer failure

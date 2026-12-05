@@ -7,14 +7,25 @@ import 'package:at_client_web/src/session/at_client_session.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
+/// What notify's result holds when it stops asking for a final status: one
+/// exception that is both an AtClientException and a timeout.
+class _StoppedAsking extends AtClientException implements AtTimeoutException {
+  _StoppedAsking(String super.message) : super.message();
+}
+
 class _FakeNotifications extends Fake implements NotificationService {
   final events = StreamController<AtNotification>.broadcast();
   final params = <NotificationParams>[];
   var status = NotificationStatusEnum.delivered;
 
   /// The failure the result carries, wrapped by
-  /// `AtExceptionManager.createException` as the real service wraps it.
+  /// `AtExceptionManager.createException` as the real service wraps it, and
+  /// as it was thrown in the result's `thrown`.
   AtException? exception;
+
+  /// Whether the result's `thrown` holds [exception]; a result notify made
+  /// its own failure for carries none.
+  var keepsThrown = true;
 
   /// When set, `notify` throws it after the send, as the real service's
   /// awaited poll rethrows what reading the final status throws.
@@ -51,7 +62,8 @@ class _FakeNotifications extends Fake implements NotificationService {
       ..notificationID = 'n${nextId++}'
       ..notificationStatusEnum = status
       ..atClientException =
-          failure == null ? null : AtExceptionManager.createException(failure);
+          failure == null ? null : AtExceptionManager.createException(failure)
+      ..thrown = keepsThrown ? failure : null;
     if (reportsSent) onSentToSecondary?.call(result);
     await hold?.future;
     if (pollFailure case final thrown?) throw thrown;
@@ -389,6 +401,59 @@ void main() {
                 .having((e) => e.kind, 'kind', kind)),
             reason: '${cause.runtimeType}');
       }
+    });
+
+    test(
+        'a send that failed on a timeout, or on a connection failure, is '
+        'reported as that kind', () async {
+      for (final (cause, kind) in [
+        (AtTimeoutException('no response'), NotifyFailure.timeout),
+        (SecondaryConnectException('unable to connect'), NotifyFailure.offline),
+      ]) {
+        service
+          ..reportsSent = false
+          ..status = NotificationStatusEnum.undelivered
+          ..exception = cause;
+
+        await expectLater(
+            session.notify('@bob:k.wavi@alice', 'v'),
+            throwsA(isA<NotifyFailedException>()
+                .having((e) => e.kind, 'kind', kind)),
+            reason: 'a failed send whose thrown is ${cause.runtimeType} is '
+                'reported as ${kind.name}');
+      }
+    });
+
+    test(
+        'a failed send whose result has no thrown is reported as notify_failed',
+        () async {
+      service
+        ..reportsSent = false
+        ..status = NotificationStatusEnum.undelivered
+        ..keepsThrown = false
+        ..exception = AtTimeoutException('no response');
+
+      await expectLater(
+          session.notify('@bob:k.wavi@alice', 'v'),
+          throwsA(isA<NotifyFailedException>()
+              .having((e) => e.kind, 'kind', NotifyFailure.sendFailed)),
+          reason: 'only what was thrown decides timeout or offline');
+    });
+
+    test(
+        'a notification still queued when notify stops asking is reported as '
+        'a timeout', () async {
+      service
+        ..reportsSent = true
+        ..status = NotificationStatusEnum.undelivered
+        ..exception = _StoppedAsking('the final status was not known');
+
+      await expectLater(
+          session.notify('@bob:k.wavi@alice', 'v'),
+          throwsA(isA<NotifyFailedException>()
+              .having((e) => e.kind, 'kind', NotifyFailure.timeout)),
+          reason: 'a sent notification reported undelivered, whose thrown is '
+              'a timeout, is reported as timeout');
     });
 
     test('a failure where an atServer answered is not an offline failure',

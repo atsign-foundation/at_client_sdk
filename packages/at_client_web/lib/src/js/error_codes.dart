@@ -106,7 +106,8 @@ String atErrorMessage(Object error) => switch (error) {
       NotifyFailedException(:final kind) => switch (kind) {
           NotifyFailure.sendFailed => 'sending the notification failed',
           NotifyFailure.offline => 'the atServer could not be reached',
-          NotifyFailure.timeout => 'the atServer did not answer in time',
+          NotifyFailure.timeout =>
+            "the notification's outcome was not known in time",
         },
       AtOpenRefusedException(:final state) =>
         'the atServer refused the session (${state.cause?.name ?? 'refused'})',

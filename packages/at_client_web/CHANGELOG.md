@@ -14,6 +14,8 @@
 - Notifications sent while the page is closed or reloading are never delivered.
 - A notify at_client refuses (its validation's refusals of what the key names, its sealing or size refusals, or the atServer's AT0009, AT0003 or AT0401) rejects `notify_failed` even when the atServer cannot be reached, since at_client no longer polls for its final status; it rejected `offline` when that poll could not connect.
 - A session's subscribers no longer receive the echo of a notification it sent whose send reply was lost and which at_client's final-status poll found delivered.
+- A `notify` whose send failed on a timeout, or on a `SecondaryConnectException`, rejects with `timeout` or `offline`, not `notify_failed`; the `timeout` message is now `the notification's outcome was not known in time`.
+- A `notify` whose notification was still queued when at_client stopped asking for its final status rejects with `timeout`. Requires at_client 4.2.0.
 
 ## 0.1.0
 
