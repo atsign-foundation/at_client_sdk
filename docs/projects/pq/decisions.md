@@ -222,6 +222,7 @@ first, `enroll:updateMetadata`, and they still resolve.
 | [162] | The 2026-11-07 plan review settles nine open questions                                       | 2026-11-07 | AMENDED 2026-11-09 |
 | [163] | An envelope names its signer's Atsign, and verifies offline                                  | 2026-11-07 | LIVE               |
 | [164] | A narrow sender files its content key at its own level                                       | 2026-11-28 | AMENDED 2026-12-04 |
+| [166] | A program can read what post-quantum start-up did                                            | 2026-12-05 | LIVE               |
 
 [1]: detail/decisions.md#1-adr-0001--d1-as-two-tiers-superseded
 [2]: detail/decisions.md#2-adr-0002--d1-is-single-tier-nskey-atpqmls-is-d2-accepted
@@ -388,3 +389,4 @@ first, `enroll:updateMetadata`, and they still resolve.
 [162]: detail/decisions.md#162-the-2026-11-07-plan-review-settles-nine-open-questions-2026-11-07
 [163]: detail/decisions.md#163-an-envelope-names-its-signers-atsign-and-verifies-offline-2026-11-07
 [164]: detail/decisions.md#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28
+[166]: detail/decisions.md#166-a-program-can-read-what-post-quantum-start-up-did-2026-12-05

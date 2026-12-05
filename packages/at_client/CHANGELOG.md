@@ -1,3 +1,14 @@
+## 4.3.0
+
+- feat: `pqBootstrap.startupReport` says what post-quantum start-up did:
+  how it ended, the retrofit's outcome, whether this enrollment's own keys
+  are linked, and which signing keys it holds. `AtClientImpl.retrofitOutcomeOf`
+  gives the retrofit's outcome as soon as the client opens.
+- fix: post-quantum start-up always finishes; a failure before its first
+  step no longer leaves `startupComplete` waiting for ever.
+- feat: `SealingSchemeMismatchException` can be caught by name from
+  `package:at_client/at_client.dart`.
+
 ## 4.2.0
 
 - feat: `AtNotifyErrorReplyException`, an `AtClientException`, is what
