@@ -438,8 +438,9 @@ abstract interface class PreparesWrites {
   /// the atServer, because it does not arrive until the next sync. Null means
   /// the caller expressed no preference and the client default applies.
   ///
-  /// [sealToNamespace], for a share, is the namespace of the recipient's
-  /// namespace key it must be sealed to, with no other level tried.
+  /// [sealToNamespace] is the namespace of the owner's namespace key the
+  /// write must be sealed to, the recipient's for a share and this client's
+  /// own atSign's otherwise, with no other level tried.
   Future<void> prepareForWrite(CryptoContext context, AtKey atKey,
       {bool? useRemoteAtServer, String? sealToNamespace});
 }

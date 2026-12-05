@@ -16267,7 +16267,8 @@ content key at the write's start level, which is the required one only when the 
 Readers are unchanged: the value carries the same stamps as an unpinned own write whose walk
 starts at that namespace.
 
-**Built** in at_client. The scenarios are in
+**Built** in at_client. Proven in-process by `pq_own_write_required_namespace_test.dart` and
+`start_up_seeding_test.dart`. The scenarios are in
 `features/at_client/pq_own_write_required_namespace.feature`.
 
 Amends [161](#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02)

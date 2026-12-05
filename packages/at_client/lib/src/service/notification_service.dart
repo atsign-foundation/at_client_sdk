@@ -111,8 +111,8 @@ abstract class NotificationService {
   /// combined with [cacheAtRecipient], which persists a copy at the recipient.
   ///
   /// [sealToNamespace] is the namespace of [to]'s namespace key the body is
-  /// sealed to, as `PutRequestOptions.sealToNamespace` has it; it needs a body
-  /// to encrypt.
+  /// sealed to, as `PutRequestOptions.sealToNamespace` has it, [to] being
+  /// this client's own atSign included; it needs a body to encrypt.
   Future<String> send({
     required Atsign to,
     required String idAndNamespace,

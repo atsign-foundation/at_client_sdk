@@ -82,18 +82,22 @@ class PutRequestOptions extends RequestOptions {
   /// with [sealToNamespace] set, the namespace-key provider.
   String? cryptoProviderId;
 
-  /// For a put shared with another atSign, the namespace of the recipient's
-  /// namespace key it is sealed to: the recipient's key at exactly this
-  /// namespace, with no other tried. The key's name must end with it after a
-  /// dot. Where the recipient advertises none there, the put is refused, or
-  /// falls back to legacy as [AtClientPreference.allowLegacyCryptoFallback]
-  /// allows. With no [cryptoProviderId], the put uses the namespace-key
-  /// provider, `symmetricAesGcmCryptoProviderId`, and is refused where this
-  /// client's config does not register it, as at `PqPosture.legacy`.
+  /// The namespace of the namespace key a put is sealed to: the key of the
+  /// atSign it is shared with, or of this client's own atSign for a put to
+  /// it, at exactly this namespace, with no other tried. The key's name must
+  /// end with it after a dot. Where none is advertised there, the put is
+  /// refused, or falls back to legacy as
+  /// [AtClientPreference.allowLegacyCryptoFallback] allows. A put to this
+  /// client's own atSign also needs this client to hold that key's private,
+  /// and is refused with `NskeyPrivateNotHeldException` otherwise; it says
+  /// nothing about which of the atSign's enrollments will read the value.
+  /// With no [cryptoProviderId], the put uses the namespace-key provider,
+  /// `symmetricAesGcmCryptoProviderId`, and is refused where this client's
+  /// config does not register it, as at `PqPosture.legacy`.
   ///
   /// Null seals to the most specific namespace key the recipient advertises
-  /// for the key's name. A put that is not encrypted, or is to this client's
-  /// own atSign, is refused with it set.
+  /// for the key's name, or for a put to this client's own atSign the key
+  /// its walk finds. A put that is not encrypted is refused with it set.
   String? sealToNamespace;
 
   /// Whether the atServer should carry out this operation **without recording
