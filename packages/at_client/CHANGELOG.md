@@ -21,8 +21,9 @@
   there does not verify, and why, instead of saying none is published.
 - feat: `PublishedNskeyKeyRing.rotate` and
   `NskeyRotation.rotateNamespaceKey` take an optional `decidedOn`, the
-  generation the caller decided to replace; `rotate` now throws a
-  `StateError` when that key was already replaced by another client.
+  generation the caller decided to replace. `rotate` now throws a
+  `StateError` instead of rotating when another client published a changed
+  generation first, or when nothing published there verifies.
 
 ## 4.2.0
 

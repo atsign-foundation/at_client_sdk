@@ -2179,7 +2179,7 @@ absence are indistinguishable under mocks.
   and so deleted nothing, or is still running. The live test takes a
   15-second lease for the second reason.
 - **When:** the same enrollment asks to rotate `n`.
-- **Then:** the rotation is **refused**, with an error naming the cooldown and
+- **Then:** the rotation is **refused**, with an error naming the mint lock and
   saying the retry must wait the ttl out — the one thing the caller can act on.
   Once the lock is gone, whether its ttl lapsed or its holder deleted it, the
   same call from the same client for the same namespace is **accepted**, which

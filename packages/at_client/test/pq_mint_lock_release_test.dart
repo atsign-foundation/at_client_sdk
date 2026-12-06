@@ -9,6 +9,7 @@ import 'package:at_client/src/client/server_mutex.dart'
 import 'package:at_client/src/crypto/nskey/mint_lock.dart' show MintLock;
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show nskeyMintLockKey, pqSigningRootRecordName;
+import 'package:at_client/src/secret_sharing/key_package.dart' show PackageKey;
 import 'package:at_client/src/signing/envelope_signature.dart'
     show EnvelopeType;
 import 'package:at_commons/at_builders.dart';
@@ -188,6 +189,16 @@ void main() {
         privateFiling: NskeyPrivateFiling(keysIo: io, atSign: atSign));
   }
 
+  /// [advertisement] signed as another client of alice, [enrollment],
+  /// publishes it.
+  Future<String> signedBy(
+      String enrollment, NskeyAdvertisement advertisement) async {
+    final signer =
+        AtClientEnvelopeSigner(client(_AtServer(), enrollment: enrollment));
+    return await signer.wrapAndSignAndJsonEncode(advertisement.toPayload(),
+        type: EnvelopeType.nskeyRing);
+  }
+
   /// An advertisement of a fresh key signed by [enrollment], as another
   /// client of alice publishes it.
   ///
@@ -195,17 +206,15 @@ void main() {
   Future<({String payload, String kid})> publishedBy(String enrollment,
       {XWingKeyPair? published, DateTime? createdAt}) async {
     published ??= await XWingKeyPair.generate();
-    final other = client(_AtServer(), enrollment: enrollment);
-    final payload =
-        await AtClientEnvelopeSigner(other).wrapAndSignAndJsonEncode(
-            NskeyAdvertisement.single(
-              publicKey: published.publicKeyBytes,
-              alg: SecretSharingAlgos.xWing,
-              createdAt: createdAt,
-              suites: SecretSharingAlgos.openableSuitesFor(
-                  SecretSharingAlgos.xWing),
-            ).toPayload(),
-            type: EnvelopeType.nskeyRing);
+    final payload = await signedBy(
+        enrollment,
+        NskeyAdvertisement.single(
+          publicKey: published.publicKeyBytes,
+          alg: SecretSharingAlgos.xWing,
+          createdAt: createdAt,
+          suites:
+              SecretSharingAlgos.openableSuitesFor(SecretSharingAlgos.xWing),
+        ));
     return (payload: payload, kid: nskeyKidOf(published.publicKeyBytes));
   }
 
@@ -528,7 +537,8 @@ void main() {
             'message',
             allOf(
                 contains('the key it meant to replace, ${n.nskeyKid}, was '
-                    'already replaced, by ${rotated.nskeyKid}'),
+                    'already replaced: another client published '
+                    '${rotated.nskeyKid} first'),
                 contains('rotation of $atSign:$namespace did not happen')))),
         reason: 'A rotation whose key was replaced while it waited stands '
             'down: B decided on N, A rotated N to N+1 before B began, and B '
@@ -560,6 +570,50 @@ void main() {
     expect(server.advertisementWrites('enroll-a'), isEmpty);
   });
 
+  test('A rotation stands down when another client added to its generation',
+      () async {
+    final server = _AtServer();
+    final keyRing = await ring(client(server));
+    final key = await XWingKeyPair.generate();
+    final createdAt = DateTime.utc(2026, 1, 1);
+    final decided = await publishedBy('enroll-sibling',
+        published: key, createdAt: createdAt);
+    final mlKem = SecretSharingAlgos.kemFor(SecretSharingAlgos.mlKem1024)!;
+    final added = (await mlKem.keyPairFromSeed(mlKem.newSeed())).publicKey;
+    final grown = NskeyAdvertisement(
+        v: nskeyAdvertisementVersion,
+        createdAt: createdAt,
+        keys: [
+          for (final (alg, pub) in [
+            (SecretSharingAlgos.xWing, key.publicKeyBytes),
+            (SecretSharingAlgos.mlKem1024, added),
+          ])
+            PackageKey.fromBytes(
+                use: SecretSharingAlgos.useEnc, alg: alg, pub: pub)
+        ]);
+    expect(grown.nskeyKid, decided.kid,
+        reason: 'the control: the generation gained a key and kept the key a '
+            'sender prefers, as an add leaves it');
+    server.advertised[namespace] = decided.payload;
+    final grownPayload = await signedBy('enroll-sibling', grown);
+    server.onTake = () async => server.advertised[namespace] = grownPayload;
+
+    await expectLater(
+        keyRing.rotate(namespace),
+        throwsA(isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+                contains('the generation it meant to replace, ${decided.kid}, '
+                    'had its key set changed: another client published first'),
+                isNot(contains('already replaced'))))),
+        reason: 'A rotation whose key was replaced while it waited stands '
+            'down: a generation another client added to is reported as '
+            'changed, not as replaced by the same key');
+    expect(server.advertisementWrites('enroll-a'), isEmpty);
+    expect(server.locks, isEmpty, reason: 'and the lock is released');
+  });
+
   test('A rotation whose key is gone when it takes the lock stands down',
       () async {
     final server = _AtServer();
@@ -576,7 +630,7 @@ void main() {
             allOf(
                 contains('the key it meant to replace, ${published.kid}, is '
                     'no longer published there in a form that verifies'),
-                isNot(contains('replaced, by'))))),
+                isNot(contains('another client'))))),
         reason: 'A rotation whose key was replaced while it waited stands '
             'down: with nothing that verifies published under the lock, the '
             'mint path, not a rotation, replaces it');

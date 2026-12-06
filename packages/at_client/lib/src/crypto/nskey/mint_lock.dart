@@ -59,7 +59,9 @@ class MintLock {
   /// With [releasesOnReturn], a winner whose [mint] returns deletes the lock,
   /// but only while [mintLockReleaseMargin] of its lease is left and only
   /// after reading the lock from the atServer and finding the value it wrote;
-  /// a read or delete that fails is logged and the result still returned.
+  /// a read or delete that fails with an [Exception] is logged and the result
+  /// still returned, while an [Error] or a [StoppedException] during the
+  /// release propagates even though [mint] succeeded.
   /// Otherwise, and whenever [mint] throws, the ttl is the release. So "held"
   /// does not mean another client is minting: every refusal is contention,
   /// whichever client took the lock. A client that took it and stopped before
@@ -132,7 +134,8 @@ class MintLock {
       atClient.tryAcquireServerMutex(lockKey, ttl: ttl);
 
   /// Releases the lock [lease] holds, as [releaseServerMutex] does with
-  /// [mintLockReleaseMargin], logging a failure rather than throwing it.
+  /// [mintLockReleaseMargin], logging an [Exception] rather than throwing it;
+  /// an [Error] or a [StoppedException] propagates.
   Future<void> _release(ServerMutexLease lease) async {
     try {
       await releaseServerMutex(atClient.getRemoteSecondary()!, lease,

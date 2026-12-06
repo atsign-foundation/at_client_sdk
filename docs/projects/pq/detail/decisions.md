@@ -12008,7 +12008,7 @@ place with what it used to say.
    holding the live generation. Retrying in-process would mean sleeping for the
    ttl inside a call that already did the destructive half, and swallowing the
    partial state rather than surfacing it. It instead catches per namespace,
-   logs `severe` naming the cooldown as the likely cause, and carries on to the
+   logs `severe` naming the mint lock as a possible cause, and carries on to the
    other namespaces. If this is revisited, the question is whether the CALLER
    can see which namespaces failed — `outcomes` lists only the successes today,
    so a caller counting them cannot tell a refusal from a namespace that had
@@ -16363,7 +16363,7 @@ once. The ttl is two minutes plus a budget per enrollment conveyed to, up to 15 
    retrying.
 2. **Only with at least 60 seconds of its lease left, by its own elapsed time and by the wall
    clock, and only after reading the lock and finding that it still names this client** (its
-   enrollment and a per-process nonce). The atServer deletes an immutable record unconditionally
+   enrollment and a nonce drawn for this take). The atServer deletes an immutable record unconditionally
    (the `force` flag), so a delete that landed after expiry would remove the lock a later client
    took. The margin and the check keep a late delete from landing on a successor. Rejected: a
    refused client deleting a lock it judges spent, since an advertisement failing verification

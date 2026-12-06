@@ -13,7 +13,8 @@ Feature: A namespace key's mint lock is released once its turn is done
   error, whether it published a key or found nothing to do. It deletes
   only while at least 60 seconds of its lease are left, by its own elapsed
   time and by the wall clock, and only after reading the lock and finding
-  that it still names this client (its enrollment and process). The
+  that it still names this client's take (its enrollment and a nonce
+  drawn for that take). The
   atServer deletes an immutable record unconditionally, so a delete that
   arrived after the lock expired could otherwise remove the lock a later
   client took; the margin and the check keep that from happening. A turn

@@ -3,7 +3,9 @@ Feature: Server mutex on AtClient
   a ttl on its own atServer. The atServer refuses a second create of the same
   record until the ttl runs out, so exactly one client wins. The create goes
   straight to the atServer with :nc, so the record never enters the local
-  store, and its ttl is the only thing that releases it.
+  store. Taking a lock never releases it early: its ttl releases it, except
+  that a namespace key's mint lock is deleted by its holder after a turn
+  that ends without an error.
 
   atServer versions: the lock needs an atServer from p3.13.0 (at_commons
   5.10.0), the first to parse :nc; an older one refuses every lock, and the

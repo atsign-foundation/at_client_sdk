@@ -930,8 +930,10 @@ What each posture switches on:
 
 **atServer version.** Minting a namespace key or a signing root needs
 atServer 3.16.2 or later. Each mint takes a lock. The client holding a
-namespace key's lock deletes it when its turn ends without an error, and
-otherwise its ttl releases it: two minutes for a namespace key. The root's
+namespace key's lock deletes it when its turn ends without an error and at
+least 60 seconds of the lock's lease are left; otherwise its ttl releases it:
+two minutes for a namespace key, plus a budget for each enrollment a mint
+conveys to, up to 15 minutes. The root's
 lock, 15 seconds, is released only by its ttl. An older atServer keeps an
 expired lock until its expiry sweep, up to about ten and a half minutes, and
 refuses another mint or rotation of the same key until then. The client

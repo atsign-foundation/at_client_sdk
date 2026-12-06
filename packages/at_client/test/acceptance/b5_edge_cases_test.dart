@@ -173,9 +173,21 @@ void main() {
       // THEN  it deletes the lock, with at least 60 seconds of its lease left
       //       and only if the lock still names it; a turn that fails deletes
       //       nothing, and a lock key with no ttl is refused outright.
-      // NOTE: no clause is pinned: the citations here cover the failed turn,
-      // the wall-clock margin and the missing ttl, and the row's one clause
-      // states more than that.
+      // NOTE: no clause is pinned: the row's one clause states more than any
+      // one citation here proves.
+      provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
+          'A client releases the lock once it has published a key',
+          proves: 'the holder sends one forced, uncommitted delete of its '
+              'lock after the key is published, and another client takes the '
+              'lock at once');
+      provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
+          'A lock that no longer names this client is not deleted',
+          proves: 'a lock whose value is not the one this take wrote is not '
+              'deleted');
+      provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
+          'Too little of the lease left by elapsed time',
+          proves: 'a holder with less than a minute of its lease left by its '
+              'own stopwatch deletes nothing');
       provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
           'A failed turn keeps the lock to its ttl',
           proves: 'a holder whose turn fails deletes nothing, so the ttl is '
@@ -201,7 +213,7 @@ void main() {
       //       failed or ended with under 60 seconds of its lease left, as the
       //       live test's 15-second lease does.
       // WHEN  the same enrollment asks to rotate n.
-      // THEN  refused, naming the cooldown; accepted once the lock is gone.
+      // THEN  refused, naming the mint lock; accepted once the lock is gone.
       //
       // NOTE: cited live, not from a unit test: the interlock is the atServer
       // refusing a second create of an immutable record, and a mocked
@@ -217,7 +229,7 @@ void main() {
             'namespace is accepted once it lapses — the control without which '
             'the refusal would prove nothing',
         clauses: [
-          'an error naming the cooldown and saying the retry must wait the '
+          'an error naming the mint lock and saying the retry must wait the '
               'ttl out'
         ],
       );

@@ -415,7 +415,7 @@ class PublishedNskeyKeyRing
 
   /// How long this ring holds a namespace's mint lock once it has taken it,
   /// unless it releases the lock when its turn ends without an error; a ttl of
-  /// `mintLockReleaseMargin` or less is never released early.
+  /// 60 seconds or less is never released early.
   ///
   /// It is also how long a turn that failed blocks another election for the
   /// same namespace, and a rotation attempted while the lock is held is
@@ -680,8 +680,15 @@ class PublishedNskeyKeyRing
       final current = await publishedAdvertisement(owner, namespace);
       if (current == null || !_sameGeneration(current, superseded)) {
         replacedBy = current == null
-            ? 'is no longer published there in a form that verifies'
-            : 'was already replaced, by ${current.nskeyKid}';
+            ? 'key it meant to replace, ${superseded.nskeyKid}, is no longer '
+                'published there in a form that verifies'
+            : current.nskeyKid == superseded.nskeyKid &&
+                    current.createdAt.isAtSameMomentAs(superseded.createdAt)
+                ? 'generation it meant to replace, ${superseded.nskeyKid}, '
+                    'had its key set changed: another client published first'
+                : 'key it meant to replace, ${superseded.nskeyKid}, was '
+                    'already replaced: another client published '
+                    '${current.nskeyKid} first';
         return null;
       }
       return _mint(owner, namespace, lease, prepared,
@@ -689,8 +696,8 @@ class PublishedNskeyKeyRing
     });
     if (replacedBy != null) {
       throw StateError('the rotation of $owner:$namespace did not happen '
-          'because the key it meant to replace, ${superseded.nskeyKid}, '
-          '$replacedBy, between deciding to rotate and taking the mint lock');
+          'because the $replacedBy, between deciding to rotate and taking the '
+          'mint lock');
     }
     if (rotated == null) {
       throw StateError('another client of this atSign holds the mint lock for '
