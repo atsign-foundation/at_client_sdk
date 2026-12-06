@@ -14,6 +14,9 @@
   step no longer leaves `startupComplete` waiting for ever.
 - feat: `SealingSchemeMismatchException` can be caught by name from
   `package:at_client/at_client.dart`.
+- fix: a write sealed post-quantum carries the public key hash
+  `post-quantum-not-legacy` (`sha512`), so at_client 3.4 to 3.13 skip it
+  instead of failing to decrypt it as a legacy value.
 
 ## 4.2.0
 
