@@ -12088,8 +12088,8 @@ from plan item 14.19.1 earlier the same day.
 15. `ApkamSigning.enrollmentId` substituting the sentinel `'primary'` when
    there is none (`packages/at_client/lib/src/mixins/apkam_signing.dart:68`;
    also `server_mutex.dart`'s `_holderOf`, which this cited as
-   `mint_lock.dart:134` until 2026-10-29 and which now writes a per-isolate
-   nonce after it) is deliberate, not a placeholder. A legacy
+   `mint_lock.dart:134` until 2026-10-29 and which now writes a nonce, drawn
+   afresh for each take since 2026-12-06, after it) is deliberate, not a placeholder. A legacy
    PKAM client holding an `AtKeysIo` therefore publishes
    `public:_apsk.primary.a.__e@<atSign>` and signs approval-chain links as
    `"primary"` — because `publishPublicSigningKey` is the only writer for an
@@ -16371,7 +16371,9 @@ once. The ttl is two minutes plus a budget per enrollment conveyed to, up to 15 
    ttl alone, since the per-enrollment budget stays.
 3. **A rotation re-reads the published key under the lock and stands down** when it was already
    replaced, or when nothing there verifies (the mint path then replaces it), so two clients that
-   both saw a revocation do not both rotate. The cooldown did that job before.
+   both saw a revocation do not both rotate. The cooldown did that job before. A client still on
+   at_client 4.2.0 does not re-read, so beside a client that released early it can rotate once
+   more: an extra generation and conveyance, nothing exposed.
 4. **Namespace keys only.** The signing root's mint lock, already much shorter, and every other
    server lock (an RPC request's among them) are unchanged.
 5. **A client refused while another holds the lock says what it found**: nothing published, or a

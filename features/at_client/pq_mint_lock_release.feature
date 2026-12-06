@@ -23,7 +23,9 @@ Feature: A namespace key's mint lock is released once its turn is done
   A rotation decides what to supersede before it takes the lock. It now
   reads the published key again once it holds the lock, and stands down if
   that key has changed, so two clients that both saw a revocation do not
-  both rotate.
+  both rotate. A client still on at_client 4.2.0 does not read again, so
+  beside one that released early it can rotate once more: an extra key and
+  conveyance, nothing exposed.
 
   This applies to namespace keys only. The signing root's mint lock, which
   is already much shorter, and every other use of a server lock, such as an

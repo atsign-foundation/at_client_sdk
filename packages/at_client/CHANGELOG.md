@@ -19,6 +19,10 @@
   new key for minutes.
 - fix: a client refused a namespace key mint says when the key published
   there does not verify, and why, instead of saying none is published.
+- feat: `PublishedNskeyKeyRing.rotate` and
+  `NskeyRotation.rotateNamespaceKey` take an optional `decidedOn`, the
+  generation the caller decided to replace; `rotate` now throws a
+  `StateError` when that key was already replaced by another client.
 
 ## 4.2.0
 
