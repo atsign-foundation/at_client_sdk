@@ -1165,9 +1165,9 @@ void main() {
   });
 
   test(
-      'A write to the writer\'s own Atsign takes no filing decision: pump\'s '
-      'own value in pump.dev.x.atsc, sealed to its key at dev.x.atsc, is '
-      'filed at dev.x.atsc, whatever its grants say', () async {
+      'A write to the writer\'s own Atsign files by its grants, as a share '
+      'does: pump\'s own value in pump.dev.x.atsc, sealed to its key at '
+      'dev.x.atsc, is filed at pump.dev.x.atsc', () async {
     final self = clientOf(_plant,
         enrollmentId: 'pump-eid',
         seeding: started({_pump: 'rw'},
@@ -1186,7 +1186,9 @@ void main() {
     await self.data.encrypt(self.context, value, 'pressure 4 bar');
 
     final about = value.metadata.appMetadata!.additional!;
-    expect(about['ckNs'], _dev);
-    expect(server.written.first, '${about['ckKid']}.__ck.$_dev$_plant');
+    expect(about['ckNs'], _pump);
+    expect(server.written.first, '${about['ckKid']}.__ck.$_pump$_plant');
+    expect(recordAbout(server.written.first), containsPair('ns', _dev),
+        reason: 'sealed to its key at dev.x.atsc');
   });
 }

@@ -536,9 +536,10 @@ void main() {
       );
       provenIn(
         'packages/at_client/test/nskey_data_path_test.dart',
-        'a served public half alone is refused, by name',
-        proves: 'the refusal names the generation and says the private key '
-            'has not yet been conveyed to this enrollment',
+        'a served public half alone is refused, by name, for a sibling copy',
+        proves: 'for a sibling copy, the refusal names the generation and '
+            'says the private key has not yet been conveyed to this '
+            'enrollment',
         clauses: ['has not yet been conveyed to this enrollment'],
       );
       provenIn(
@@ -701,13 +702,12 @@ void main() {
       );
       provenIn(
         'packages/at_client/test/nskey_private_fetch_test.dart',
-        'when a write seals to its own key, then it is refused once '
+        'when a read opens a record sealed to its own key, then it fails once '
             'fetchOnMissTimeout passes',
-        proves: 'a write whose fetch is still filing is refused when the '
-            'bound passes, observed by the fetch being unfinished and the '
-            'timeout path logging, and the same write seals once the filing '
-            'lands. Mutation-proven: without the bound the write never '
-            'returns',
+        proves: 'a read whose fetch is still filing fails when the bound '
+            'passes, observed by the fetch being unfinished and the timeout '
+            'path logging, and the same read opens once the filing lands. '
+            'Mutation-proven: without the bound the read never returns',
         clauses: ['for a sweep already filing it'],
       );
       provenIn(

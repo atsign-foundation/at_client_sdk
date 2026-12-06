@@ -7,6 +7,8 @@ import 'package:at_chops/at_chops_ffi.dart'
     show XWingFfiAlgo, libCryptoSupportsMlKem768, tryLoadLibCrypto;
 import 'package:at_client/at_client.dart' show GetRequestOptions;
 import 'package:at_client/src/crypto/crypto.dart';
+import 'package:at_client/src/crypto/nskey/nskey_records.dart'
+    show ckSiblingCopyKey;
 import 'package:at_commons/at_commons.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -238,16 +240,46 @@ void main() {
     });
   });
 
-  group('own keys are sealed to only when this client holds the private', () {
-    test('a served public half alone is refused, by name', () async {
+  group('own keys are sealed to whether or not this client holds the private',
+      () {
+    test(
+        'a served public half alone is sealed to, and a client holding its '
+        'private opens it', () async {
       final ring = InMemoryNskeyKeyRing();
       final kid = ring.seedPublicOnly(owner, namespace,
           publicKey: nskeyPair.publicKeyBytes);
       final provider = NskeyProvider(keyRing: ring, cache: ContentKeyCache());
       final ck = ContentKey(_randomKeyBytes());
+      final conveyanceKey = ckConveyanceKey(ck.ckKid);
+
+      final sealed =
+          await provider.encrypt(context, conveyanceKey, ck.toBase64());
+
+      expect(conveyanceKey.metadata.appMetadata!.additional!['nskeyKid'], kid);
+      expect(
+          await authorisedClient()
+              .nskey
+              .decrypt(context, syncedConveyance(conveyanceKey), sealed),
+          ck.toBase64(),
+          reason: 'sealed to the advertised key, as a share is, so a client '
+              'holding its private opens it');
+    });
+
+    test('a served public half alone is refused, by name, for a sibling copy',
+        () async {
+      final ring = InMemoryNskeyKeyRing();
+      final kid = ring.seedPublicOnly(owner, namespace,
+          publicKey: nskeyPair.publicKeyBytes);
+      final provider = NskeyProvider(keyRing: ring, cache: ContentKeyCache());
+      final ck = ContentKey(_randomKeyBytes());
+      final copy =
+          ckSiblingCopyKey(sender: owner, ckKid: ck.ckKid, ckNs: namespace)
+            ..metadata.appMetadata = AppMetadata(
+                providerId: nskeyCryptoProviderId,
+                additional: {'destination': '@bob', 'ns': namespace});
 
       await expectLater(
-          provider.encrypt(context, ckConveyanceKey(ck.ckKid), ck.toBase64()),
+          provider.encrypt(context, copy, ck.toBase64()),
           throwsA(isA<NskeyPrivateNotHeldException>()
               .having((e) => e.nskeyKid, 'nskeyKid', kid)
               .having((e) => e.message, 'message',
@@ -258,13 +290,17 @@ void main() {
               'this refusal must not be one or it would downgrade to RSA');
     });
 
-    test('the same key with its private held is sealed to', () async {
+    test('the same sibling copy with its private held is sealed to', () async {
       // NOTE: positive control — the refusal above is about the missing
       // private and nothing else.
       final alice1 = authorisedClient();
       final ck = ContentKey(_randomKeyBytes());
-      final sealed = await alice1.nskey
-          .encrypt(context, ckConveyanceKey(ck.ckKid), ck.toBase64());
+      final copy =
+          ckSiblingCopyKey(sender: owner, ckKid: ck.ckKid, ckNs: namespace)
+            ..metadata.appMetadata = AppMetadata(
+                providerId: nskeyCryptoProviderId,
+                additional: {'destination': '@bob', 'ns': namespace});
+      final sealed = await alice1.nskey.encrypt(context, copy, ck.toBase64());
       expect(sealed, isNotEmpty);
     });
 

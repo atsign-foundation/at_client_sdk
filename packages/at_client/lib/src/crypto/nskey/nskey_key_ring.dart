@@ -283,9 +283,8 @@ abstract class NskeyKeyRing {
   /// private this client holds, taken from what it holds rather than read
   /// from an advertisement, or null when it holds no such private.
   ///
-  /// What this client seals its own atSign's content keys to, including a
-  /// sibling copy while a newer own generation is advertised and its private
-  /// has not reached this client.
+  /// What this client seals a sibling copy to, including while a newer own
+  /// generation is advertised and its private has not reached this client.
   Future<PackageKey?> heldPublic(
       String owner, String namespace, String nskeyKid);
 

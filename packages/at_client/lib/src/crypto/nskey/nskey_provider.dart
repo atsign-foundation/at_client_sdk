@@ -186,7 +186,11 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
   /// the sender's key as `ns`; it is sealed at that level and records the scope
   /// it is filed under, since the pipeline that writes it cannot. One that also
   /// names `sealTo` is sealed to that generation of the sender's own key, whose
-  /// private this client holds, instead of the one advertised.
+  /// private this client holds, instead of the one advertised; one that does
+  /// not needs this client to hold the advertised generation's private.
+  ///
+  /// Every other record is sealed to the advertised key, this client's own
+  /// atSign's included, whether or not this client holds its private.
   ///
   /// Any other record that arrives with `appMetadata` naming `ns` is sealed at
   /// that level, which the level it is filed at must be or end with: a
@@ -233,10 +237,9 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
             '${advertised.keys.map((k) => k.alg).toSet().join(', ')}, '
             'and $id can only seal to $keyAlgo');
       }
-      // NOTE: own-atSign keys only, sealed to the public half the held private
-      // derives. A peer's private is never held, so a share can rest only on
-      // the advertisement's signature.
-      if (nskeyOwner == context.atClient.getCurrentAtSign()) {
+      // NOTE: a sibling copy is sealed only to a generation this client holds,
+      // so it can reopen what it shares.
+      if (sibling != null) {
         final held = await heldOwnAfterStartUpAsk(
             keyRing, nskeyOwner, namespace, usable.kid,
             until: StartUpSeeding.boundFromNow());

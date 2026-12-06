@@ -815,8 +815,8 @@ void main() {
 
   group('Given a fetch that is still filing when the miss stops waiting', () {
     test(
-        'when a write seals to its own key, then it is refused once '
-        'fetchOnMissTimeout passes, and goes through after the filing lands',
+        'when a read opens a record sealed to its own key, then it fails once '
+        'fetchOnMissTimeout passes, and opens after the filing lands',
         () async {
       final privates = await filing();
       final kem = SecretSharingAlgos.kemFor(SecretSharingAlgos.xWing)!;
@@ -847,12 +847,13 @@ void main() {
         ..namespace = namespace
         ..sharedBy = alice
         ..metadata = Metadata();
+      final sealed = await provider.encrypt(context, conveyance, ck.toBase64());
       logs.records.clear();
 
-      await expectLater(provider.encrypt(context, conveyance, ck.toBase64()),
-          throwsA(isA<NskeyPrivateNotHeldException>()));
+      await expectLater(provider.decrypt(context, conveyance, sealed),
+          throwsA(isA<NskeyPrivateUnavailableException>()));
       expect(filed.isCompleted, isFalse,
-          reason: 'the fetch was still held when the write gave up, so the '
+          reason: 'the fetch was still held when the read gave up, so the '
               'bound ended the wait and not the fetch');
       expect(logs.at('INFO').where((m) => m.contains('has run past 50ms')),
           hasLength(1),
@@ -860,10 +861,9 @@ void main() {
 
       release.complete();
       await filed.future;
-      expect(await provider.encrypt(context, conveyance, ck.toBase64()),
-          isNotEmpty,
+      expect(await provider.decrypt(context, conveyance, sealed), ck.toBase64(),
           reason: 'the fetch went on past the bound, and once its filing '
-              'landed the same write seals');
+              'landed the same read opens');
     });
   });
 }

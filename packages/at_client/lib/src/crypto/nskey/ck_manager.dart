@@ -8,8 +8,6 @@ import 'package:at_client/src/client/request_options.dart';
 import 'package:at_client/src/crypto/crypto.dart';
 import 'package:at_client/src/crypto/crypto_runtime.dart' show CryptoRuntime;
 import 'package:at_client/src/crypto/nskey/current_ck_pointer.dart';
-import 'package:at_client/src/crypto/nskey/nskey_key_ring.dart'
-    show heldOwnAfterStartUpAsk;
 import 'package:at_client/src/crypto/nskey/start_up_seeding.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show
@@ -154,12 +152,14 @@ class CkManager {
   /// value whose content key is filed beneath the level of its own key, and
   /// drops it.
   /// A write to this client's own atSign with [sealToNamespace] is sealed to
-  /// this atSign's key at that namespace alone, never a broader one, and needs
-  /// this client to hold its private, as every own write does.
+  /// this atSign's key at that namespace alone, never a broader one. Every
+  /// write to this client's own atSign is sealed to the key advertised, whether
+  /// or not this client holds its private, and its content key is filed as a
+  /// share's is.
   /// [sealToNamespace] is refused for a namespace [valueKey]'s name does not
   /// end with after a dot.
   ///
-  /// Throws [ContentKeyFilingRefusedException] for a share no grant lets this
+  /// Throws [ContentKeyFilingRefusedException] for a write no grant lets this
   /// enrollment file at that level or any such namespace, before a content key
   /// is cut.
   ///
@@ -171,10 +171,8 @@ class CkManager {
   /// [sealToNamespace], finding no key there, it waits for seeding only when
   /// start-up seeds exactly that namespace, and otherwise only until start-up
   /// says what it seeds.
-  /// When it holds no private for its key and start-up is asking for one, it
-  /// waits for that ask and its answer before cutting a content key, within
-  /// [StartUpSeeding.wait] of the write's start, so other writes' cuts never
-  /// queue behind the wait.
+  /// A client that does not hold the private of its own atSign's key does not
+  /// resume the content key it last wrote under after a restart.
   ///
   /// With [useRemoteAtServer] true, when this client's sync queue still holds
   /// the record conveying the content key the write is to be sealed under, it
@@ -254,9 +252,8 @@ class CkManager {
       throw NamespaceKeyUnavailableException(owner, namespace);
     }
     final sealNs = advertised.namespace;
-    final ckNs = sharing
-        ? await _filingLevel(context, valueKey, owner, sealNs, until: until)
-        : sealNs;
+    final ckNs =
+        await _filingLevel(context, valueKey, owner, sealNs, until: until);
     final chosen = (
       namespace:
           sharing ? await resolver.startLevelOf(holder, valueKey) : namespace,
@@ -291,7 +288,12 @@ class CkManager {
       }
     }
 
-    if (current == null) {
+    // NOTE: opening an own record sealed to a key this client does not hold
+    // fetches and asks the other enrollments for a private it is never sent.
+    if (current == null &&
+        (sharing ||
+            await keyRing.heldPublic(owner, sealNs, advertised.nskeyKid) !=
+                null)) {
       final resumed = await _resumeCurrent(
           context, valueKey, owner, ckNs, advertised.nskeyKid, ownGeneration);
       if (resumed) return chosen;
@@ -300,11 +302,6 @@ class CkManager {
     var target = advertised;
     final rotate = rotateOwnNamespaceKeyIfAsked;
     if (rotate != null && holder != null && !sharing) {
-      // NOTE: a required namespace whose private this client does not hold
-      // is refused before the rotation policy can replace that key.
-      if (sealToNamespace != null) {
-        await _awaitOwnPrivate(owner, ckNs, advertised.alg, until: until);
-      }
       if (await rotate(ckNs)) {
         // NOTE: the rotation published a new generation; sealing to the one
         // read before it would convey to a key this atSign has moved off.
@@ -318,33 +315,16 @@ class CkManager {
     await _cutAndConvey(context, valueKey, owner, ckNs, target.nskeyKid,
         sealNs: sealNs,
         keyAlgo: target.alg,
-        until: until,
         useRemoteAtServer: useRemoteAtServer,
         replacing: current?.ckKid,
         ownGeneration: ownGeneration);
     return chosen;
   }
 
-  /// Waits until [until], before the cut takes its turn, for start-up's ask
-  /// for the private of [owner]'s own generation a cut in [ckNs] seals to
-  /// under [keyAlgo], and throws as sealing would when it is still not held,
-  /// so no cut waits while holding the turn.
-  Future<void> _awaitOwnPrivate(String owner, String ckNs, String keyAlgo,
-      {required DateTime until}) async {
-    final usable =
-        (await keyRing.currentPublic(owner, ckNs))?.usableFor([keyAlgo]);
-    if (usable == null) return;
-    if (await heldOwnAfterStartUpAsk(keyRing, owner, ckNs, usable.kid,
-            until: until) ==
-        null) {
-      throw NskeyPrivateNotHeldException(owner, ckNs, usable.kid);
-    }
-  }
-
   /// Rotates the content key for the destination [valueKey] addresses: cuts a
-  /// fresh CK, conveys it, and makes it what new writes encrypt under. A
-  /// share's is filed at the level [ensureCurrent] would file it at, which is
-  /// where the superseded one it replaces was filed.
+  /// fresh CK, conveys it, and makes it what new writes encrypt under. It is
+  /// filed at the level [ensureCurrent] would file it at, which is where the
+  /// superseded one it replaces was filed.
   ///
   /// [deleteSuperseded] deletes the record carrying the old CK, so nothing can
   /// unwrap it again and data written under it becomes undecryptable by design.
@@ -354,7 +334,7 @@ class CkManager {
   /// first and a failed one throws, so a rotation that did not deliver its
   /// forward secrecy never reports success.
   ///
-  /// Throws [ContentKeyFilingRefusedException] for a share no grant lets this
+  /// Throws [ContentKeyFilingRefusedException] for a write no grant lets this
   /// enrollment file, before anything is deleted or cut, as [ensureCurrent]
   /// does.
   ///
@@ -382,9 +362,8 @@ class CkManager {
       throw NamespaceKeyUnavailableException(owner, found.namespace);
     }
     final sealNs = advertised.namespace;
-    final ckNs = sharing
-        ? await _filingLevel(context, valueKey, owner, sealNs, until: until)
-        : sealNs;
+    final ckNs =
+        await _filingLevel(context, valueKey, owner, sealNs, until: until);
 
     // NOTE: the pointer is consulted as well as the cache because the process
     // that cut the superseded CK may have been a different one.
@@ -402,7 +381,6 @@ class CkManager {
     return _cutAndConvey(context, valueKey, owner, ckNs, advertised.nskeyKid,
         sealNs: sealNs,
         keyAlgo: advertised.alg,
-        until: until,
         useRemoteAtServer: useRemoteAtServer,
         force: true);
   }
@@ -416,9 +394,6 @@ class CkManager {
   /// the caller holds one, returns that key instead of cutting a second one,
   /// unless [force] asks for a fresh one regardless.
   ///
-  /// A cut for this client's own atSign first waits, until [until], for any
-  /// start-up ask for its key's private, as [_awaitOwnPrivate] does.
-  ///
   /// [sealNs] is the level of the key [nskeyKid] names, which [ckNs], the
   /// level the key is filed at, is or ends with.
   Future<ContentKey> _cutAndConvey(
@@ -429,15 +404,11 @@ class CkManager {
     String nskeyKid, {
     required String sealNs,
     required String keyAlgo,
-    required DateTime until,
     bool? useRemoteAtServer,
     String? replacing,
     String? ownGeneration,
     bool force = false,
   }) async {
-    if (!_isShare(owner, context.atClient.getCurrentAtSign())) {
-      await _awaitOwnPrivate(owner, ckNs, keyAlgo, until: until);
-    }
     return _inTurn(() async {
       final current = cache.current(owner, ckNs);
       if (!force &&
@@ -821,9 +792,9 @@ class CkManager {
   /// the name ends with.
   static const String _anyCkKid = '0000000000000000';
 
-  /// The level a share of [valueKey] with [owner], sealed to [owner]'s key at
+  /// The level a write of [valueKey] to [owner], sealed to [owner]'s key at
   /// [sealNs], files its content key at: [sealNs] when this enrollment may
-  /// write the recipient's record there, else the most specific namespace
+  /// write the record there, else the most specific namespace
   /// beneath [sealNs] that this enrollment holds a grant on and may write in,
   /// as start-up decides what it seeds, that [valueKey]'s name ends with, and
   /// at which it may write the record.

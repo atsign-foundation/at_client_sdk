@@ -103,8 +103,8 @@ class CryptoRuntime {
   /// Whether [atSign] advertises a namespace key at exactly [namespace] that
   /// this client can seal to: what a share with that `sealToNamespace` needs.
   /// A key at a broader namespace does not count. For this client's own
-  /// atSign, true does not say this client holds that key's private, which a
-  /// write to it also needs.
+  /// atSign, true does not say this client holds that key's private, without
+  /// which this client cannot read back what it wrote there after a restart.
   ///
   /// Asked of the atServer whatever a share found missing, and answered from
   /// a key found within the key ring's cache. Never throws: false also for a

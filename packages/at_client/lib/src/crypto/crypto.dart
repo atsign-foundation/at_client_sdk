@@ -85,16 +85,15 @@ class NskeyPrivateUnavailableException extends AtDecryptionException {
             '$nskeyKid — $reason');
 }
 
-/// This client was asked to seal a content key to its own atSign's nskey
-/// generation [nskeyKid] without holding that generation's private half.
+/// This client was asked to seal the sibling copy of a content key it shares to
+/// its own atSign's nskey generation [nskeyKid] without holding that
+/// generation's private half.
 ///
-/// A content key is sealed to this atSign's own key only for a generation whose
-/// private this client holds, and only to the public half that private derives.
-/// Thrown once the client has fetched the conveyance records addressed to it
-/// and asked the other enrollments, so the private has not been conveyed to
-/// this enrollment yet. Never answered by falling back to the legacy path.
-/// Writes in [namespace] go through once this client holds the private, which
-/// `AtReachabilityResult.holdsPrivate` reports.
+/// A sibling copy is sealed only to a generation whose private this client
+/// holds, so that it can reopen it. Thrown once the client has fetched the
+/// conveyance records addressed to it and asked the other enrollments, so the
+/// private has not been conveyed to this enrollment yet. Never answered by
+/// falling back to the legacy path.
 class NskeyPrivateNotHeldException extends AtEncryptionException {
   final String atSign;
   final String namespace;
