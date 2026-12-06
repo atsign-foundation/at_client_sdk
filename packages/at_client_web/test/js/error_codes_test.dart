@@ -3,9 +3,26 @@ import 'dart:async';
 import 'package:at_auth/at_auth.dart' show AtEnrollmentResponse;
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart' show KeyPackageStatus;
+import 'package:at_client/passkey.dart'
+    show PasskeyLostException, PkamRefusedException;
 import 'package:at_client_web/src/exceptions.dart';
 import 'package:at_client_web/src/js/error_codes.dart';
+import 'package:at_client_web/src/log_text.dart' show singleLine;
+import 'package:at_lookup/at_lookup.dart' show AtLookUpException;
 import 'package:test/test.dart';
+
+import 'error_code_inventory.dart';
+
+/// A `TypeError` raised the way one is in practice.
+TypeError _typeError() {
+  try {
+    Object value = 'text';
+    value as int;
+  } on TypeError catch (e) {
+    return e;
+  }
+  throw StateError('unreachable');
+}
 
 void main() {
   final cases = <String, (Object, String)>{
@@ -65,6 +82,30 @@ void main() {
     ),
     'AtNoCredentialException': (AtNoCredentialException('@alice'), 'bad_key'),
     'InvalidAtSignException': (InvalidAtSignException('bad'), 'bad_key'),
+    'AtClientException': (
+      AtClientException('AT0001', 'Unable to connect'),
+      'internal'
+    ),
+    'AlreadyOpenException': (AlreadyOpenException(), 'already_open'),
+    'SetupLockTimeoutException': (SetupLockTimeoutException('lock'), 'timeout'),
+    'PasskeyLostException': (
+      PasskeyLostException('@alice', 'prompt cancelled'),
+      'passkey_lost'
+    ),
+    'PasskeyLostException (pkam refused)': (
+      PasskeyLostException('@alice', 'refused',
+          cause: PkamRefusedException('eid')),
+      'pkam_refused'
+    ),
+    'IndexedDbException': (
+      IndexedDbException('open failed', browserError: 'QuotaExceededError'),
+      'storage_failed'
+    ),
+    'AtLookUpException AT0001': (AtLookUpException('AT0001', 'x'), 'internal'),
+    'AtLookUpException AT0401': (
+      AtLookUpException('AT0401', 'x'),
+      'pkam_refused'
+    ),
     'NotifyFailedException send failed': (
       NotifyFailedException(NotifyFailure.sendFailed),
       'notify_failed'
@@ -122,7 +163,6 @@ void main() {
       'COLLECTION_ITEM_TOO_DEEP'
     ),
     'an unknown Exception': (Exception('x'), 'internal'),
-    'an unknown Error': (StateError('x'), 'internal'),
     'a non-exception value': ('text', 'internal'),
   };
 
@@ -130,11 +170,25 @@ void main() {
     test('$name maps to $code', () => expect(errorCodeOf(error), code));
   }
 
+  test('an at_lookup failure is told from its error code', () {
+    for (final (code, mapped) in [
+      ('AT0401', 'pkam_refused'),
+      ('AT0021', 'internal'),
+      ('AT0023', 'internal'),
+      ('AT9999', 'internal'),
+    ]) {
+      expect(errorCodeOf(AtLookUpException(code, inventorySentinel)), mapped,
+          reason: code);
+    }
+  });
+
   test('every code the bridge can reject with is produced by one mapping', () {
     const mapped = {
       'pkam_refused',
+      'passkey_lost',
       'offline',
       'timeout',
+      'storage_failed',
       'onboarding_incomplete',
       'enrollment_conveyance_failed',
       'enrollment_denied',
@@ -143,6 +197,7 @@ void main() {
       'closed',
       'unsupported',
       'bad_key',
+      'already_open',
       'notify_failed',
       'internal',
     };
@@ -162,6 +217,48 @@ void main() {
         produced.where((c) => c.startsWith('COLLECTION_')).toSet(), collection);
   });
 
+  test(
+      'every inventoried exception maps to the code the table pins and a bounded, one-line message that echoes no value',
+      () {
+    for (final (:error, :code) in exceptionInventory) {
+      final name = error.runtimeType.toString();
+      expect(errorCodeOf(error), code, reason: name);
+      final message = atErrorMessage(error);
+      expect(singleLine(message), message, reason: '$name is one line');
+      expect(message.length, lessThanOrEqualTo(maxErrorMessageLength),
+          reason: '$name is bounded');
+      expect(message, isNot(contains(inventorySentinel)),
+          reason: '$name echoes a value');
+      expect(message, isNot(contains('Exception')),
+          reason: '$name leaks a type');
+    }
+  });
+
+  test(
+      'a Dart Error and the types the table pins as unexpected map to internal',
+      () {
+    final errors = <Object>[
+      StateError(inventorySentinel),
+      ArgumentError(inventorySentinel),
+      RangeError(inventorySentinel),
+      AssertionError(inventorySentinel),
+      _typeError(),
+    ];
+    for (final error in errors) {
+      expect(errorCodeOf(error), 'internal', reason: '${error.runtimeType}');
+      expect(atErrorMessage(error), 'internal error');
+    }
+    // An unexpected non-Error type is internal too; FormatException is not
+    // the AtKeys format exception the map names.
+    for (final error in [
+      FormatException(inventorySentinel),
+      inventorySentinel
+    ]) {
+      expect(errorCodeOf(error), 'internal');
+      expect(atErrorMessage(error), 'internal error');
+    }
+  });
+
   test('every closed rejection carries the same fixed message', () {
     for (final error in [
       StoppedException('the session is closed'),
@@ -177,6 +274,43 @@ void main() {
       () {
     expect(atErrorMessage(SessionClosedException()),
         atErrorMessage(StoppedException('x')));
+  });
+
+  test('a setup lock that is not granted rejects timeout with a fixed message',
+      () {
+    final error = SetupLockTimeoutException(inventorySentinel);
+    expect(errorCodeOf(error), 'timeout');
+    expect(atErrorMessage(error), 'another tab is setting up this atSign');
+  });
+
+  test(
+      'a passkey sign-in that did not complete rejects passkey_lost with a fixed message',
+      () {
+    final error = PasskeyLostException('@alice', inventorySentinel,
+        cause: Exception(inventorySentinel));
+    expect(errorCodeOf(error), 'passkey_lost');
+    expect(atErrorMessage(error),
+        'the passkey sign-in did not complete; try again or reset this browser');
+  });
+
+  test(
+      'a passkey lost to an atServer refusal rejects pkam_refused with a fixed message',
+      () {
+    final error = PasskeyLostException('@alice', inventorySentinel,
+        cause: PkamRefusedException('eid'));
+    expect(errorCodeOf(error), 'pkam_refused');
+    expect(
+        atErrorMessage(error), 'the atServer refused this passkey enrollment');
+  });
+
+  test('a storage failure names the browser error and never a value', () {
+    final quota = atErrorMessage(IndexedDbException(inventorySentinel,
+        browserError: 'QuotaExceededError'));
+    expect(quota, contains('QuotaExceededError'));
+    expect(quota, isNot(contains(inventorySentinel)));
+    final blocked = IndexedDbException('open blocked by another connection');
+    expect(errorCodeOf(blocked), 'storage_failed');
+    expect(atErrorMessage(blocked), 'the browser storage failed');
   });
 
   test('an invalid_argument message is cut at the shared bound', () {
@@ -302,6 +436,61 @@ void main() {
           'key must be a string');
     });
 
+    test('each alternative of a shared message arm is worded with that message',
+        () {
+      const expected = {
+        alreadyOpenMessage: [
+          'AlreadyOpenException',
+          'AtStorageInUseException',
+        ],
+        'the atServer refused the session': [
+          'UnAuthenticatedException',
+          'PkamRefusedException',
+        ],
+        'onboarding is incomplete: log in with the passkey to finish it': [
+          'PasskeyOnboardingIncompleteException',
+          'MissingAtKeysDocumentException',
+        ],
+        'the enrollment request was denied or is not pending': [
+          'AtEnrollmentException',
+          'AtInvalidEnrollmentException',
+        ],
+        'the keys cannot be used': [
+          'AtKeysUnusableException',
+          'AtKeysValidationException',
+          'AtKeysParseException',
+          'AtKeysFormatException',
+          'AtKeysSourceAbsentException',
+          'AtKeysFileOverwriteException',
+        ],
+        'the key was refused': [
+          'AtKeyException',
+          'InvalidAtKeyException',
+          'AtKeyNotFoundException',
+          'KeyNotFoundException',
+        ],
+        'the key material cannot sign or be verified': [
+          'AtSigningException',
+          'AtSigningVerificationException',
+        ],
+        'the key material cannot encrypt or decrypt': [
+          'AtEncryptionException',
+          'AtDecryptionException',
+        ],
+      };
+      final byType = {
+        for (final (:error, code: _) in exceptionInventory)
+          error.runtimeType.toString(): error
+      };
+      for (final MapEntry(key: message, value: types) in expected.entries) {
+        for (final type in types) {
+          final error = byType[type];
+          expect(error, isNotNull, reason: '$type is in the inventory');
+          expect(atErrorMessage(error!), message, reason: type);
+        }
+      }
+    });
+
     test('a notify failure is worded from its kind, never from at_client text',
         () {
       const expected = {
@@ -382,7 +571,7 @@ void main() {
         ]): '2 key-level write(s) failed',
         JsCollectionsError(CollectionFailure.notOwner,
                 id: 'A1', owner: '@bob', collectionOwner: '@alice'):
-            'item "a1" is owned by @bob, not @alice',
+            'item "A1" is owned by @bob, not @alice',
         JsCollectionsError(CollectionFailure.wrongType,
             id: 'a1',
             foundType: 'Note',

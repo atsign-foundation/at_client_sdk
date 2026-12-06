@@ -1,4 +1,20 @@
+import 'package:at_auth/at_auth.dart';
+import 'package:at_auth/passkey.dart'
+    show
+        PasskeyCeremonyException,
+        PasskeyRecordAuthenticationException,
+        PrfUnavailableException,
+        UnsupportedPasskeyRecordException;
 import 'package:at_client/at_client.dart';
+import 'package:at_client/passkey.dart'
+    show
+        AtServerAtKeysWriteException,
+        MissingAtKeysDocumentException,
+        PasskeyLostException,
+        PasskeyOnboardingIncompleteException,
+        PkamRefusedException,
+        PublicKeyMismatchException;
+import 'package:at_lookup/at_lookup.dart' show AtLookUpException;
 
 import '../collections/js_collections_adapter.dart' show maxItemDataDepth;
 import '../exceptions.dart';
@@ -23,25 +39,69 @@ String errorCodeOf(Object error) => switch (error) {
           NotifyFailure.offline => 'offline',
           NotifyFailure.timeout => 'timeout',
         },
-      AtOpenRefusedException() => 'pkam_refused',
+      // A lost passkey is split on the runtime type of its cause alone. An
+      // atServer refusal of the key this passkey derives is terminal, so it
+      // takes the refusal code; anything else, a cancelled prompt included,
+      // is a passkey this browser cannot use right now.
+      PasskeyLostException(cause: PkamRefusedException()) => 'pkam_refused',
+      PasskeyLostException() => 'passkey_lost',
+      AtOpenRefusedException() ||
+      AtCredentialRefusedException() ||
+      PkamRefusedException() ||
+      UnAuthenticatedException() =>
+        'pkam_refused',
       PortalSessionOfflineException() => 'offline',
+      SetupLockTimeoutException() => 'timeout',
+      IndexedDbException() ||
+      AtServerAtKeysWriteException() =>
+        'storage_failed',
       AtEnrollmentPendingException() => 'onboarding_incomplete',
+      PasskeyOnboardingIncompleteException() ||
+      MissingAtKeysDocumentException() =>
+        'onboarding_incomplete',
       EnrollmentConveyanceException() => 'enrollment_conveyance_failed',
       EnrollmentInFlightException() => 'enrollment_in_flight',
-      // `AtEnrollmentException` is also thrown locally, for an approval that
-      // landed and then lost its record or for a missing key package, so this
-      // code means the enrolment failed, not only that the atServer refused it.
-      AtEnrollmentException() => 'enrollment_denied',
+      AtEnrollmentException() ||
+      AtInvalidEnrollmentException() =>
+        'enrollment_denied',
       SessionClosedException() || StoppedException() => 'closed',
       UnsupportedKeyMaterialException() ||
       UnsupportedOperationException() ||
       UnsupportedError() ||
-      ManageAccessRequiredException() =>
+      ManageAccessRequiredException() ||
+      PrfUnavailableException() ||
+      UnsupportedPasskeyRecordException() =>
         'unsupported',
+      AlreadyOpenException() || AtStorageInUseException() => 'already_open',
       InvalidKeyException() ||
-      AtNoCredentialException() ||
-      InvalidAtSignException() =>
+      InvalidAtSignException() ||
+      AtKeysUnusableException() ||
+      AtKeysValidationException() ||
+      AtKeysParseException() ||
+      AtKeysFormatException() ||
+      AtKeysSourceAbsentException() ||
+      AtKeysFileOverwriteException() ||
+      AtKeyException() ||
+      InvalidAtKeyException() ||
+      AtKeyNotFoundException() ||
+      KeyNotFoundException() ||
+      AtSigningException() ||
+      AtSigningVerificationException() ||
+      AtEncryptionException() ||
+      AtDecryptionException() ||
+      PasskeyRecordAuthenticationException() ||
+      PublicKeyMismatchException() ||
+      PasskeyCeremonyException() ||
+      AtAuthenticationException() =>
         'bad_key',
+      AtLookUpException(:final errorCode) => _lookUpCode(errorCode),
+      _ => 'internal',
+    };
+
+/// The code for an at_lookup failure, from its own error code: a failed
+/// authentication keeps its meaning, and any other code is unexpected.
+String _lookUpCode(String errorCode) => switch (errorCode) {
+      'AT0401' => 'pkam_refused',
       _ => 'internal',
     };
 
@@ -64,6 +124,7 @@ String collectionErrorCode(CollectionFailure kind) => switch (kind) {
 /// closed set, sorted. `tool/manifest.dart` publishes it as `errorCodes` in
 /// `bridge-manifest.json`.
 const atErrorCodes = <String>[
+  'already_open',
   'bad_key',
   'closed',
   'enrollment_conveyance_failed',
@@ -74,7 +135,9 @@ const atErrorCodes = <String>[
   'notify_failed',
   'offline',
   'onboarding_incomplete',
+  'passkey_lost',
   'pkam_refused',
+  'storage_failed',
   'timeout',
   'unsupported',
 ];
@@ -111,14 +174,20 @@ String atErrorMessage(Object error) => switch (error) {
         },
       AtOpenRefusedException(:final state) =>
         'the atServer refused the session (${state.cause?.name ?? 'refused'})',
+      AtCredentialRefusedException(:final state) =>
+        'the atServer refused the credential (${state.cause?.name ?? 'refused'})',
       PortalSessionOfflineException(:final state) =>
         'the session could not reach the atServer (${state.cause?.name ?? 'offline'})',
       AtEnrollmentPendingException() =>
         'onboarding is incomplete: no usable credential',
+      PasskeyOnboardingIncompleteException() ||
+      MissingAtKeysDocumentException() =>
+        'onboarding is incomplete: log in with the passkey to finish it',
       EnrollmentConveyanceException(:final keyPackageStatus) =>
         'enrollment approved on server, but key conveyance failed (${keyPackageStatus.name})',
       EnrollmentInFlightException() => enrollmentInFlightMessage,
-      AtEnrollmentException() =>
+      AtEnrollmentException() ||
+      AtInvalidEnrollmentException() =>
         'the enrollment request was denied or is not pending',
       SessionClosedException() || StoppedException() => sessionClosedMessage,
       UnsupportedKeyMaterialException() =>
@@ -131,11 +200,64 @@ String atErrorMessage(Object error) => switch (error) {
       // An UnsupportedError maps by type alone: its text is never read or
       // shown, whoever raised it (the setup lock's included).
       UnsupportedError() => 'the operation is not supported here',
+      PrfUnavailableException() =>
+        'passkey PRF is not available in this browser',
+      UnsupportedPasskeyRecordException() =>
+        'the stored passkey record is not supported',
       InvalidKeyException() => _keyMessage(error),
-      AtNoCredentialException() => 'keys hold no usable credential',
+      AtKeysUnusableException() ||
+      AtKeysValidationException() ||
+      AtKeysParseException() ||
+      AtKeysFormatException() ||
+      AtKeysSourceAbsentException() ||
+      AtKeysFileOverwriteException() =>
+        'the keys cannot be used',
+      AtKeyException() ||
+      InvalidAtKeyException() ||
+      AtKeyNotFoundException() ||
+      KeyNotFoundException() =>
+        'the key was refused',
+      AtSigningException() ||
+      AtSigningVerificationException() =>
+        'the key material cannot sign or be verified',
+      AtEncryptionException() ||
+      AtDecryptionException() =>
+        'the key material cannot encrypt or decrypt',
+      PasskeyLostException(cause: PkamRefusedException()) =>
+        _pkamRefusedMessage,
+      PasskeyLostException() => _passkeyLostMessage,
+      PasskeyRecordAuthenticationException() =>
+        'the passkey record could not be authenticated',
+      PublicKeyMismatchException() =>
+        'the keys do not match the published public keys',
+      PasskeyCeremonyException() =>
+        'the passkey ceremony did not produce a credential',
+      AtAuthenticationException() => 'authentication failed',
       InvalidAtSignException() => 'atSign is not valid',
+      UnAuthenticatedException() ||
+      PkamRefusedException() =>
+        'the atServer refused the session',
+      SetupLockTimeoutException() => _setupLockTimeoutMessage,
+      IndexedDbException(:final browserError) => browserError == null
+          ? 'the browser storage failed'
+          : 'the browser storage failed ($browserError)',
+      AtServerAtKeysWriteException() =>
+        'the passkey key store is not available',
+      AlreadyOpenException() || AtStorageInUseException() => alreadyOpenMessage,
+      AtLookUpException(:final errorCode) => switch (_lookUpCode(errorCode)) {
+          'pkam_refused' => 'the atServer refused the session',
+          _ => 'internal error',
+        },
       _ => 'internal error',
     };
+
+// The fixed messages the passkey and setup-lock arms word. None
+// reads a field of the exception it came from: not the atSign, the reason,
+// the lock name, the enrollment id or the browser's error text.
+const _pkamRefusedMessage = 'the atServer refused this passkey enrollment';
+const _passkeyLostMessage =
+    'the passkey sign-in did not complete; try again or reset this browser';
+const _setupLockTimeoutMessage = 'another tab is setting up this atSign';
 
 /// [value] on one line and at most [maxErrorMessageLength] long: the one bound
 /// every message and every echoed rejection field shares, so a peer-chosen id

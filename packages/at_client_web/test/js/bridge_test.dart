@@ -24,6 +24,7 @@ import 'package:at_client_web/src/keys/indexeddb_store.dart';
 import 'package:at_client_web/src/log_text.dart' show singleLine;
 import 'package:at_client_web/src/session/at_client_session.dart';
 import 'package:at_client_web/src/session/session_options.dart';
+import 'package:at_client_web/src/session/session_queue.dart';
 import 'package:at_client_web/src/session/web_passkey_entry.dart'
     show openEntryHintStore;
 import 'package:at_lookup/at_lookup_web.dart' show HttpsSecondaryAddressFinder;
@@ -244,6 +245,15 @@ Map<String, Object?> _nested(int levels) {
   return inner! as Map<String, Object?>;
 }
 
+/// A JS object with [levels] objects inside the first, built in a loop.
+JSObject _jsNested(int levels) {
+  var o = jsObject({});
+  for (var i = 0; i < levels; i++) {
+    o = jsObject({'n': o});
+  }
+  return o;
+}
+
 /// A JS object built by `JSON.parse`, so it can carry a `__proto__` key.
 JSObject _json(String text) =>
     (globalContext['JSON']! as JSObject).callMethod('parse'.toJS, text.toJS)!
@@ -300,6 +310,7 @@ void main() {
   late List<SessionOptions> opened;
   late bool secure;
   late Object? openFailure;
+  late bool liveClient;
   late JSObject api;
 
   setUp(() {
@@ -307,13 +318,15 @@ void main() {
     opened = [];
     secure = true;
     openFailure = null;
+    liveClient = false;
     api = createJSInteropWrapper(BridgeEntry(
         open: (o) async {
           opened.add(o);
           if (openFailure case final error?) throw error;
           return session;
         },
-        isSecureContext: () => secure));
+        isSecureContext: () => secure,
+        hasLiveClient: (_) => liveClient));
   });
 
   const keysJson = '{"@alice":{"k":"v"}}';
@@ -436,6 +449,24 @@ void main() {
         expect(r.code, 'invalid_argument');
         expect(r.message, contains('rootDomain'));
         expect(r.message, isNot(contains('sentinel')));
+      }
+      expect(opened, isEmpty);
+    });
+
+    test('options are read without Object.hasOwn', () async {
+      final objectClass = globalContext['Object']! as JSObject;
+      final saved = objectClass['hasOwn'];
+      expect(saved, isNotNull, reason: 'this engine has Object.hasOwn');
+      objectClass.delete('hasOwn'.toJS);
+      try {
+        final r = await rejected(invoke(api, 'create', [
+          jsObject(opts({'namespace': 5}))
+        ]));
+
+        expect(r.code, 'invalid_argument');
+        expect(r.message, contains('namespace'));
+      } finally {
+        objectClass['hasOwn'] = saved;
       }
       expect(opened, isEmpty);
     });
@@ -594,13 +625,40 @@ void main() {
 
     test('an unmapped exception rejects internal with a fixed message',
         () async {
-      openFailure = StateError('sentinel-secret-5');
+      openFailure = Exception('sentinel-secret-5');
 
       final r = await rejected(invoke(api, 'create', [jsObject(opts())]));
 
       expect(r.code, 'internal');
       expect(r.message, 'internal error');
       expect(r.message, isNot(contains('sentinel')));
+    });
+
+    test(
+        'A second create for an atSign with a live session is refused with already_open',
+        () async {
+      // at_client refuses a second live client for the same atSign, and its
+      // registry still holds that client when the refusal reaches the bridge.
+      openFailure = StateError('a client for the atSign is already live');
+      liveClient = true;
+
+      final r = await rejected(invoke(api, 'create', [jsObject(opts())]));
+
+      expect(r.code, 'already_open');
+      expect(r.message, 'the session for this atSign is already open');
+    });
+
+    test('a StateError that is not the live-client refusal rejects internal',
+        () async {
+      // Every other StateError is a Dart Error; only the atSign that already
+      // has a live client is already_open.
+      openFailure = StateError('a key store was used after close');
+
+      final r = await rejected(invoke(api, 'create', [jsObject(opts())]));
+
+      expect(r.code, 'internal');
+      expect(r.message, 'internal error');
+      expect(r.message, isNot(contains('key store')));
     });
 
     test(
@@ -697,6 +755,32 @@ void main() {
         passkey.stopGate!.complete();
         await closing;
         expect(closed, isTrue);
+      });
+
+      test('a bridge session queues its close behind the open lock', () async {
+        final passkey = GatedPasskeySession(PasskeyClient())
+          ..stopGate = Completer<void>();
+        final login = RecordingPasskeyLogin(passkey);
+        final bridge = createJSInteropWrapper(BridgeEntry(
+            open: (o) => openJsSession(o, passkeyOpen: login.call),
+            isSecureContext: () => true));
+
+        final result =
+            await resolved(invoke(bridge, 'create', [jsObject(passkeyOpts())]))
+                as JSObject;
+
+        var ran = false;
+        final closing = resolved(invoke(result, 'close'));
+        await pumpEventQueue();
+        final behind = queuedOpen(login.lock, () async => ran = true);
+        await pumpEventQueue();
+        expect(ran, isFalse,
+            reason: 'the close holds the lock its open was queued on');
+
+        passkey.stopGate!.complete();
+        await closing;
+        await behind;
+        expect(ran, isTrue);
       });
 
       test(
@@ -1255,6 +1339,48 @@ void main() {
         expect(data.keys, containsAll(['__proto__', 'a']));
       });
 
+      test('an undefined data member is dropped', () async {
+        final data = withUndefinedMembers({
+          'a': 1,
+          'nested': withUndefinedMembers({'d': 2}, ['c'])
+        }, [
+          'b'
+        ]);
+
+        await resolved(invoke(c, 'create', [data]));
+        final (created, _, _) =
+            adapter.last! as (Map<String, dynamic>, String?, List<String>);
+        expect(created, {
+          'a': 1,
+          'nested': {'d': 2}
+        });
+
+        await resolved(invoke(c, 'update', [
+          jsObject({'id': 'i1'}),
+          data
+        ]));
+        final (id, owner, updated) =
+            adapter.last! as (String, String, Map<String, dynamic>);
+        expect((id, owner), ('i1', '@alice'));
+        expect(updated, {
+          'a': 1,
+          'nested': {'d': 2}
+        });
+      });
+
+      test('an undefined array element stays null', () async {
+        await resolved(invoke(c, 'create', [
+          jsObject({
+            'list': arrayWithUndefined(2, {0: 1})
+          })
+        ]));
+        final (data, _, _) =
+            adapter.last! as (Map<String, dynamic>, String?, List<String>);
+        expect(data, {
+          'list': [1, null]
+        });
+      });
+
       test('collection get defaults the owner to the session and resolves null',
           () async {
         await resolved(invoke(c, 'get', [
@@ -1612,14 +1738,6 @@ void main() {
 
       test('collection data that is an array or too deep rejects naming data',
           () async {
-        JSObject nested(int levels) {
-          var o = jsObject({});
-          for (var i = 0; i < levels; i++) {
-            o = jsObject({'n': o});
-          }
-          return o;
-        }
-
         final cyclic = jsObject({});
         cyclic['self'] = cyclic;
         for (final (promise, message) in [
@@ -1636,7 +1754,7 @@ void main() {
             ]),
             'an object'
           ),
-          (invoke(c, 'create', [nested(100)]), 'levels deep'),
+          (invoke(c, 'create', [_jsNested(100)]), 'levels deep'),
           (invoke(c, 'create', [cyclic]), 'levels deep'),
         ]) {
           final r = await rejected(promise);
@@ -1644,6 +1762,23 @@ void main() {
           expect(r.message, contains('data'));
           expect(r.message, contains(message));
         }
+      });
+
+      test('collection data nested exactly 64 levels deep from JS is accepted',
+          () async {
+        await resolved(invoke(c, 'create', [_jsNested(63)]));
+        var levels = 0;
+        Object? at =
+            (adapter.last! as (Map<String, dynamic>, String?, List<String>)).$1;
+        while (at is Map) {
+          levels++;
+          at = at['n'];
+        }
+        expect(levels, 64);
+
+        final r = await rejected(invoke(c, 'create', [_jsNested(64)]));
+        expect(r.code, 'invalid_argument');
+        expect(r.message, contains('levels deep'));
       });
 
       test(

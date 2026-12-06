@@ -113,10 +113,31 @@ Feature: Every failure carries a code the caller branches on
 
   Scenario: every code the bridge can reject with is produced by one mapping
     Given the bridge's list of error codes
-    Then it holds invalid_argument, enrollment_in_flight, pkam_refused, offline, timeout, onboarding_incomplete, enrollment_conveyance_failed, enrollment_denied, closed, unsupported, bad_key, notify_failed, internal and the eleven COLLECTION_ codes, and no other
+    Then it holds invalid_argument, enrollment_in_flight, pkam_refused, offline, timeout, storage_failed, onboarding_incomplete, enrollment_conveyance_failed, enrollment_denied, closed, unsupported, bad_key, already_open, passkey_lost, notify_failed, internal and the eleven COLLECTION_ codes, and no other
     And each code is produced by at least one exception the mapping test names
 
   Scenario: a transport failure outside notify keeps the code and message it had
     Given an at_client connection, timeout or unauthorized exception from a call other than notify
     When the bridge maps it
     Then it rejects with internal and the message internal error
+
+  Scenario: a setup lock that is not granted rejects timeout with a fixed message
+    Given a passkey setup that gives up waiting for the atSign's setup lock
+    When the bridge maps it
+    Then it rejects with code timeout and the message 'another tab is setting up this atSign'
+
+  Scenario: a passkey sign-in that did not complete rejects passkey_lost with a fixed message
+    Given a passkey that cannot open the atSign, its cause not an atServer refusal
+    When the bridge maps it
+    Then it rejects with code passkey_lost and the message 'the passkey sign-in did not complete; try again or reset this browser'
+    And nothing the exception or its cause printed is in the message
+
+  Scenario: a passkey lost to an atServer refusal rejects pkam_refused with a fixed message
+    Given a passkey that cannot open the atSign because the atServer refused the key it derives
+    When the bridge maps it
+    Then it rejects with code pkam_refused and the message 'the atServer refused this passkey enrollment'
+
+  Scenario: each alternative of a shared message arm is worded with that message
+    Given one exception of each type the bridge words with a message several types share, such as the unusable-keys family or the signing pair
+    When the bridge words each
+    Then every type gets the shared message and none falls to the generic one
