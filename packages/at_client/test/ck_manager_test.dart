@@ -1748,10 +1748,16 @@ void main() {
       await c.manager.rotateContentKey(c.context, selfValue('treaty'),
           deleteSuperseded: true);
 
-      expect(c.deleted.map((k) => k.key), ['${superseded.ckKid}.__ck'],
+      expect(
+          c.deleted.map((k) => k.toString()),
+          [
+            '${superseded.ckKid}.__ck.app_1.my_apps@alice',
+            '@alice:${superseded.ckKid}.__ck.app_1.my_apps@alice',
+          ],
           reason: 'the record carrying the old CK is what makes it '
               'unwrappable — the nskey private cannot help once no sealed '
-              'copy survives');
+              'copy survives — and at_client 4.2.0 filed an own key under '
+              'the @alice: name when an @alice: value cut it');
       expect(c.cache.get(owner, namespace, superseded.ckKid), isNull,
           reason: 'and this client must stop using the copy it already '
               'unwrapped, or the deletion closes off nobody');
@@ -1798,8 +1804,14 @@ void main() {
               deleteSuperseded: true),
           throwsA(isA<SecondaryConnectException>()));
 
-      expect(c.deleted.map((k) => k.key), ['${superseded.ckKid}.__ck'],
-          reason: 'the superseded conveyance goes before anything is cut');
+      expect(
+          c.deleted.map((k) => k.toString()),
+          [
+            '${superseded.ckKid}.__ck.app_1.my_apps@alice',
+            '@alice:${superseded.ckKid}.__ck.app_1.my_apps@alice',
+          ],
+          reason: 'the superseded conveyance goes before anything is cut, '
+              'under both names an own key may be filed at');
       expect(c.cache.current(owner, namespace), isNull);
 
       await c.manager.ensureCurrent(c.context, selfValue('treaty'));
@@ -1846,7 +1858,12 @@ void main() {
       await cold.rotateContentKey(c.context, selfValue('treaty'),
           deleteSuperseded: true);
 
-      expect(c.deleted.map((k) => k.key), ['${superseded.ckKid}.__ck'],
+      expect(
+          c.deleted.map((k) => k.toString()),
+          [
+            '${superseded.ckKid}.__ck.app_1.my_apps@alice',
+            '@alice:${superseded.ckKid}.__ck.app_1.my_apps@alice',
+          ],
           reason: 'without the pointer a rotation from a freshly started '
               'client supersedes nothing and leaves the old conveyance live — '
               'the FS it was asked for silently not done');

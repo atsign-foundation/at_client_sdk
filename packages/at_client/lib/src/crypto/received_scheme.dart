@@ -100,16 +100,27 @@ extension ReceivedSchemes on AtClient {
   Future<Metadata?> _metadataOf(AtKey key) async =>
       await _localMetadataOf(key) ?? await _remoteMetadataOf(key);
 
-  /// The metadata of [key], which another atSign owns, as the atServer serves
-  /// it without the value.
+  /// The metadata of [key] as the atServer serves it without the value: under
+  /// [key]'s own name for a record of this client's atSign, else as its owner
+  /// serves it.
   Future<Metadata?> _remoteMetadataOf(AtKey key) async {
-    final lookup = LookupVerbBuilder()
-      ..atKey = (AtKey()
-        ..key = key.key
-        ..namespace = key.namespace
-        ..sharedBy = key.sharedBy)
-      ..auth = true
-      ..operation = 'meta';
+    final me = getCurrentAtSign();
+    final VerbBuilder lookup =
+        me != null && key.sharedBy?.toAtsign() == me.toAtsign()
+            ? (LLookupVerbBuilder()
+              ..atKey = (AtKey()
+                ..key = key.key
+                ..namespace = key.namespace
+                ..sharedBy = key.sharedBy
+                ..sharedWith = key.sharedWith)
+              ..operation = 'meta')
+            : (LookupVerbBuilder()
+              ..atKey = (AtKey()
+                ..key = key.key
+                ..namespace = key.namespace
+                ..sharedBy = key.sharedBy)
+              ..auth = true
+              ..operation = 'meta');
     final response = await getRemoteSecondary()!.executeVerb(lookup);
     return AtClientUtil.prepareMetadata(
         JsonUtils.decodeJson(DefaultResponseParser().parse(response).response),
@@ -150,15 +161,29 @@ extension ReceivedSchemes on AtClient {
       ..sharedBy = conveyance.sharedBy
       ..sharedWith = conveyance.sharedWith
       ..metadata = (Metadata()..isCached = true);
+    final filedBy420 = selfCkConveyanceKeyOf420(value, ckKid, ckNs);
+    final names = [conveyance, if (filedBy420 != null) filedBy420];
     try {
-      for (final candidate in [cachedCopy, conveyance]) {
+      for (final candidate in [cachedCopy, ...names]) {
         final local = await _localMetadataOf(candidate);
         if (local?.appMetadata != null) {
           return _keyAlgorithmOf(local!.appMetadata!.providerId);
         }
       }
-      return _keyAlgorithmOf(
-          (await _remoteMetadataOf(conveyance))?.appMetadata?.providerId);
+      for (final candidate in names) {
+        final Metadata? served;
+        try {
+          served = await _remoteMetadataOf(candidate);
+        } on AtKeyNotFoundException {
+          continue;
+        } on KeyNotFoundException {
+          continue;
+        }
+        if (served?.appMetadata != null) {
+          return _keyAlgorithmOf(served!.appMetadata!.providerId);
+        }
+      }
+      return null;
     } catch (e) {
       if (e is StoppedException) rethrow;
       _logger.info('Could not read the conveyance $conveyance, so the'

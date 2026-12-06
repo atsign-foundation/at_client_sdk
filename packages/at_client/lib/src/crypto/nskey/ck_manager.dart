@@ -16,7 +16,8 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
         ckConveyanceMarker,
         ckSiblingCopyKey,
         currentCkPointerRecordName,
-        parseCkConveyanceKey;
+        parseCkConveyanceKey,
+        selfCkConveyanceKeyOf420;
 import 'package:at_client/src/enroll/authorised_namespaces.dart'
     show grantCovering, mayWriteIn;
 import 'package:at_client/src/secret_sharing/algo_ids.dart';
@@ -1216,8 +1217,9 @@ class CkManager {
   }
 
   /// Deletes the conveyance records carrying [ckKid] — for a shared key, the
-  /// recipient's and the sibling copy — and drops the key from this client's
-  /// cache.
+  /// recipient's and the sibling copy, for an own key, its one name and the
+  /// name at_client 4.2.0 may have filed it under — and drops the key from
+  /// this client's cache.
   ///
   /// Neither half is sufficient alone: the deletion stops anyone unwrapping the
   /// CK again, the eviction stops this client using the copy it already has.
@@ -1227,6 +1229,8 @@ class CkManager {
       String owner, String ckNs, String ckKid) async {
     await context.atClient.delete(
         SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs));
+    final filedBy420 = selfCkConveyanceKeyOf420(valueKey, ckKid, ckNs);
+    if (filedBy420 != null) await context.atClient.delete(filedBy420);
     final sender = context.atClient.getCurrentAtSign();
     if (sender != null && owner != sender) {
       await context.atClient

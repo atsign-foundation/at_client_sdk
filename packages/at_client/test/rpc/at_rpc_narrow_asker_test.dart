@@ -200,10 +200,12 @@ class _Side {
   }
 
   /// The kid of the namespace key the conveyance to [owner], filed at
-  /// [ckNs], was sealed to.
+  /// [ckNs], was sealed to. A conveyance to this side's own atSign names no
+  /// recipient.
   String? sealedTo(String owner, String ckNs) {
-    final names = stored.keys.where(
-        (k) => k.startsWith('$owner:') && k.contains('.__ck.$ckNs$atSign'));
+    final names = stored.keys.where((k) =>
+        k.contains('.__ck.$ckNs$atSign') &&
+        (owner == atSign ? !k.contains(':') : k.startsWith('$owner:')));
     if (names.isEmpty) return null;
     return stored[names.single]!.metadata.appMetadata!.additional!['nskeyKid']
         as String?;
