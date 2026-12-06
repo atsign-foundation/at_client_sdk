@@ -755,7 +755,7 @@ void main() {
           throwsA(isA<ContentKeyUnavailableException>()));
       expect(cache.lookups, greaterThan(0));
       verify(() => mockAtClient.get(any(),
-          getRequestOptions: any(named: 'getRequestOptions'))).called(4);
+          getRequestOptions: any(named: 'getRequestOptions'))).called(2);
     });
   });
 

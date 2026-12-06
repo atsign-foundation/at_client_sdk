@@ -169,31 +169,15 @@ extension ReceivedSchemes on AtClient {
       ..sharedBy = conveyance.sharedBy
       ..sharedWith = conveyance.sharedWith
       ..metadata = (Metadata()..isCached = true);
-    final filedBy420 = selfCkConveyanceKeyOf420(value, ckKid, ckNs);
-    final names = [conveyance, if (filedBy420 != null) filedBy420];
     try {
-      for (final candidate in [cachedCopy, ...names]) {
+      for (final candidate in [cachedCopy, conveyance]) {
         final local = await _localMetadataOf(candidate);
         if (local?.appMetadata != null) {
           return _keyAlgorithmOf(local!.appMetadata!.providerId);
         }
       }
-      for (final candidate in names) {
-        final Metadata? served;
-        try {
-          served = await _remoteMetadataOf(candidate);
-        } on AtKeyNotFoundException {
-          continue;
-        } on KeyNotFoundException {
-          continue;
-        }
-        if (served?.appMetadata != null) {
-          return _keyAlgorithmOf(served!.appMetadata!.providerId);
-        }
-      }
-      _logger.info('Could not read the conveyance ${names.join(' or ')}, so '
-          'the algorithm its content key was sealed under is unknown');
-      return null;
+      return _keyAlgorithmOf(
+          (await _remoteMetadataOf(conveyance))?.appMetadata?.providerId);
     } catch (e) {
       if (e is StoppedException) rethrow;
       _logger.info('Could not read the conveyance $conveyance, so the'

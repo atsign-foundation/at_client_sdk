@@ -46,8 +46,8 @@ class _Enrollment {
   _Enrollment(this.client, this.context, this.nskey, this.manager, this.data);
 }
 
-/// An own write's content key is filed under one name, and a reader still
-/// opens one at_client 4.2.0 filed under the `@alice:` name.
+/// An own write's content key is filed under one name, and another
+/// enrollment reads it, and reports the scheme of an own record, by that name.
 ///
 /// Two enrollments of @alice, each with its own cache and manager, share one
 /// store standing in for local storage and the atServer, which answer alike.
@@ -178,23 +178,8 @@ void main() {
       w.key.metadata.appMetadata!.additional!['ckKid'] as String;
 
   String oneName(String ckKid) => '$ckKid.__ck.todos@alice';
-  String atAliceName(String ckKid) => '@alice:$ckKid.__ck.todos@alice';
-
   Iterable<String> conveyances() =>
       store.keys.where((k) => k.contains('.__ck.'));
-
-  /// Files the record at [oneName] under [atAliceName] instead, as at_client
-  /// 4.2.0 files a key an `@alice:` value cut, or under both with [keepOne].
-  void fileAtAliceName(String ckKid, {bool keepOne = false}) {
-    final held =
-        keepOne ? store[oneName(ckKid)]! : store.remove(oneName(ckKid))!;
-    store[atAliceName(ckKid)] = (
-      key: AtKey.fromString(atAliceName(ckKid))
-        ..metadata.appMetadata = held.key.metadata.appMetadata,
-      value: held.value,
-      sealed: held.sealed,
-    );
-  }
 
   test(
       'a put and then a notify to alice\'s own atSign both open on another '
@@ -260,30 +245,6 @@ void main() {
             '<ckKid>.__ck.todos@alice, and nothing at the @alice: name');
   });
 
-  test(
-      'a content key at_client 4.2.0 filed under the @alice: name still '
-      'opens', () async {
-    final e1 = enrollment('e1');
-    final x = await put(e1, own('x'), 'one');
-    final ckKid = ckKidOf(x);
-    fileAtAliceName(ckKid);
-    expect(conveyances(), [atAliceName(ckKid)]);
-
-    final e2 = enrollment('e2');
-    expect(await read(e2, x), 'one',
-        reason: 'A content key at_client 4.2.0 filed under the @alice: name '
-            'still opens');
-    expect(
-        e2.asked,
-        [
-          oneName(ckKid),
-          '${oneName(ckKid)} (remote)',
-          atAliceName(ckKid),
-        ],
-        reason: 'A content key at_client 4.2.0 filed under the @alice: name '
-            'still opens: the one name is asked for in both places first');
-  });
-
   /// Answers [e]'s metadata reads for `schemeOf`. Local storage holds the
   /// store's records when [synced]. When [served], the atServer answers as
   /// at_server's does: `llookup:meta` by the name asked, with `data:null` for
@@ -327,22 +288,6 @@ void main() {
     });
   }
 
-  test(
-      'the scheme of a value whose key is filed under the @alice: name is '
-      'reported', () async {
-    final e1 = enrollment('e1');
-    final x = await put(e1, own('x'), 'one');
-    fileAtAliceName(ckKidOf(x));
-
-    final e2 = enrollment('e2');
-    answerMetadata(e2, synced: true, served: false);
-
-    final scheme = await e2.client.schemeOf(asReceived(x));
-    expect(scheme.keyAlgorithm, SecretSharingAlgos.xWing,
-        reason: 'The scheme of a value whose key is filed under the @alice: '
-            'name is reported');
-  });
-
   /// Files the value [w] wrote as the atServer holds it.
   void fileValue(_Written w) =>
       store[w.key.toString()] = (key: w.key, value: w.cipher, sealed: false);
@@ -372,26 +317,19 @@ void main() {
   });
 
   test(
-      'another enrollment reports the scheme of a content key filed under '
-      'either name from the atServer', () async {
+      'another enrollment reports the scheme of an own content key from the '
+      'atServer', () async {
     final e1 = enrollment('e1');
     final x = await put(e1, own('x'), 'one');
-    fileAtAliceName(ckKidOf(x));
-    await e1.manager.rotateContentKey(e1.context, own('y'));
-    final y = await put(e1, own('y'), 'two');
-    expect(conveyances(),
-        unorderedEquals([atAliceName(ckKidOf(x)), oneName(ckKidOf(y))]));
+    expect(conveyances(), [oneName(ckKidOf(x))]);
 
     final e2 = enrollment('e2');
     answerMetadata(e2, synced: false, served: true);
 
-    for (final w in [x, y]) {
-      final scheme = await e2.client.schemeOf(asReceived(w));
-      expect(scheme.keyAlgorithm, SecretSharingAlgos.xWing,
-          reason: 'Another enrollment reports the scheme of a content key '
-              'filed under either name from the atServer: '
-              '${conveyances().firstWhere((n) => n.contains(ckKidOf(w)))}');
-    }
+    final scheme = await e2.client.schemeOf(asReceived(x));
+    expect(scheme.keyAlgorithm, SecretSharingAlgos.xWing,
+        reason: 'Another enrollment reports the scheme of an own content key '
+            'from the atServer, at ${oneName(ckKidOf(x))}');
   });
 
   test(
@@ -459,8 +397,8 @@ void main() {
   });
 
   test(
-      'a content key found under neither name leaves the algorithm unknown, '
-      'and says so', () async {
+      'a content key that cannot be read leaves the algorithm unknown, and '
+      'says so', () async {
     final e1 = enrollment('e1');
     final x = await put(e1, own('x'), 'one');
     final ckKid = ckKidOf(x);
@@ -474,21 +412,22 @@ void main() {
     final scheme = await e2.client.schemeOf(listed(x));
     expect((scheme.providerId, scheme.keyAlgorithm),
         (symmetricAesGcmCryptoProviderId, null),
-        reason: 'A content key found under neither name leaves the algorithm '
+        reason: 'A content key that cannot be read leaves the algorithm '
             'unknown');
     expect(
         _logged.where((l) => l.startsWith('INFO|ReceivedSchemes|')),
         [
           'INFO|ReceivedSchemes|Could not read the conveyance '
-              '${oneName(ckKid)} or ${atAliceName(ckKid)}, so the algorithm '
-              'its content key was sealed under is unknown'
+              '${oneName(ckKid)}, so the algorithm its content key was sealed '
+              'under is unknown: Exception: ${oneName(ckKid)} does not exist '
+              'in keystore'
         ],
-        reason: 'A content key found under neither name leaves the algorithm '
+        reason: 'A content key that cannot be read leaves the algorithm '
             'unknown, and an info line names the record that could not be '
             'read');
   });
 
-  test('a content key filed under neither name is still reported unavailable',
+  test('a content key that is not filed is still reported unavailable',
       () async {
     final e1 = enrollment('e1');
     final x = await put(e1, own('x'), 'one');
@@ -499,41 +438,15 @@ void main() {
     final e2 = enrollment('e2');
     await expectLater(
         read(e2, x), throwsA(isA<ContentKeyUnavailableException>()),
-        reason: 'A content key filed under neither name is still reported '
+        reason: 'A content key that is not filed is still reported '
             'unavailable');
-    expect(
-        e2.asked,
-        [
-          oneName(ckKid),
-          '${oneName(ckKid)} (remote)',
-          atAliceName(ckKid),
-          '${atAliceName(ckKid)} (remote)',
-        ],
-        reason: 'A content key filed under neither name is still reported '
-            'unavailable, after both names are asked for in both places');
+    expect(e2.asked, [oneName(ckKid), '${oneName(ckKid)} (remote)'],
+        reason: 'A content key that is not filed is still reported '
+            'unavailable, after its one name is asked for locally and then '
+            'remotely');
   });
 
-  test('rotating out a content key deletes it under both names', () async {
-    final e1 = enrollment('e1');
-    final x = await put(e1, own('x'), 'one');
-    final superseded = ckKidOf(x);
-    fileAtAliceName(superseded, keepOne: true);
-    expect(conveyances(),
-        unorderedEquals([oneName(superseded), atAliceName(superseded)]));
-
-    await e1.manager
-        .rotateContentKey(e1.context, own('x'), deleteSuperseded: true);
-
-    expect(store.keys, isNot(contains(oneName(superseded))),
-        reason: 'Rotating out a content key deletes it under both names: the '
-            'one name');
-    expect(store.keys, isNot(contains(atAliceName(superseded))),
-        reason: 'Rotating out a content key deletes it under both names: the '
-            '@alice: name');
-  });
-
-  test('rotating out a content key filed under one name only succeeds',
-      () async {
+  test('rotating out a content key deletes its record', () async {
     final e1 = enrollment('e1');
     final x = await put(e1, own('x'), 'one');
     final superseded = ckKidOf(x);
@@ -542,40 +455,16 @@ void main() {
     final successor = await e1.manager
         .rotateContentKey(e1.context, own('x'), deleteSuperseded: true);
 
+    expect(deleted, [oneName(superseded)],
+        reason: 'Rotating out a content key deletes its record: '
+            '<ckKid>.__ck.todos@alice, and only that');
+    expect(store.keys, isNot(contains(oneName(superseded))),
+        reason: 'Rotating out a content key deletes its record: nothing is '
+            'left at <ckKid>.__ck.todos@alice');
     expect(successor.ckKid, isNot(superseded));
     expect(e1.manager.cache.current(alice, todos)?.ckKid, successor.ckKid,
-        reason: 'Rotating out a content key filed under one name only '
-            'succeeds, and its successor is current');
-    expect(deleted, contains(atAliceName(superseded)),
-        reason: 'Rotating out a content key filed under one name only '
-            'succeeds, though the @alice: name held nothing to delete');
-  });
-
-  test(
-      'a writer whose current key is filed under the @alice: name files a '
-      'fresh one after a restart', () async {
-    final e1 = enrollment('e1');
-    final before = await put(e1, own('x'), 'one');
-    final remembered = ckKidOf(before);
-    fileAtAliceName(remembered);
-
-    final restarted = enrollment('e1');
-    final x = await put(restarted, own('x'), 'two');
-
-    expect(restarted.asked,
-        [oneName(remembered), '${oneName(remembered)} (remote)'],
-        reason: 'A writer whose current key is filed under the @alice: name '
-            'files a fresh one after a restart: it looks for the key its '
-            'pointer names under the one name only');
-    expect(ckKidOf(x), isNot(remembered),
-        reason: 'A writer whose current key is filed under the @alice: name '
-            'files a fresh one after a restart: a fresh content key is cut');
-    expect(conveyances(), contains(oneName(ckKidOf(x))),
-        reason: 'A writer whose current key is filed under the @alice: name '
-            'files a fresh one after a restart, at its one name');
-    expect(await read(enrollment('e2'), x), 'two',
-        reason: 'A writer whose current key is filed under the @alice: name '
-            'files a fresh one after a restart, and E2 reads it');
+        reason: 'Rotating out a content key deletes its record, and the '
+            'rotation succeeds with its successor current');
   });
 
   test('a share\'s content key is filed as before', () async {

@@ -14,8 +14,7 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
         ckConveyanceKey,
         ckSiblingCopyKey,
         requireRecordKid,
-        requireRecordNamespace,
-        selfCkConveyanceKeyOf420;
+        requireRecordNamespace;
 import 'package:at_client/src/signing/envelope_signature.dart' show quotedClaim;
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/util/swallowed_error.dart';
@@ -329,9 +328,6 @@ class SymmetricAesGcmProvider
   /// The conveyance itself is read after it, since one written before shares
   /// carried a `ttr` has no cached copy.
   ///
-  /// **For an own value, the name at_client 4.2.0 may have filed it under**,
-  /// once the one name is found in neither place.
-  ///
   /// **Each first where the client's preference routes a read, which is local
   /// storage by default, then from the atServer.** The remote leg is not an
   /// optimisation: a value delivered remote-only — which every notification is
@@ -408,14 +404,12 @@ class SymmetricAesGcmProvider
       }
     }
 
-    final filedBy420 = selfCkConveyanceKeyOf420(value, ckKid, namespace);
-    for (final record in [conveyance, if (filedBy420 != null) filedBy420]) {
-      for (final remote in const [false, true]) {
-        if (await read(record, remote: remote)) {
-          final hit = cache.get(owner, namespace, ckKid);
-          if (hit != null) return hit;
-        }
-      }
+    if (await read(conveyance, remote: false)) {
+      final local = cache.get(owner, namespace, ckKid);
+      if (local != null) return local;
+    }
+    if (await read(conveyance, remote: true)) {
+      return cache.get(owner, namespace, ckKid);
     }
     return null;
   }

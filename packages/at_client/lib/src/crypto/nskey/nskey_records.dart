@@ -240,15 +240,6 @@ AtKey ckConveyanceKey(AtKey value, String ckKid, String ckNs) => AtKey()
         ..ccd = true)
       : Metadata();
 
-/// The name at_client 4.2.0 gave the CK conveyance of an own [value] addressed
-/// to its owner, `@<owner>:<ckKid>.__ck.<ckNs>@<owner>`, or null for a share.
-///
-/// It exists only to read and delete records that version wrote.
-AtKey? selfCkConveyanceKeyOf420(AtKey value, String ckKid, String ckNs) =>
-    _isSelf(value) && value.sharedBy != null
-        ? (ckConveyanceKey(value, ckKid, ckNs)..sharedWith = value.sharedBy)
-        : null;
-
 /// The at-key of a shared CK's **sibling copy**: `<ckKid>.__ck.<ckNs>@<sender>`,
 /// the sender's own record of a key it conveyed to a recipient.
 ///
