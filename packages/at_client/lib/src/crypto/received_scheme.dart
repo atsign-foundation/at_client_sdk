@@ -59,6 +59,10 @@ extension ReceivedSchemes on AtClient {
   /// suite come from the record that conveyed its content key, read the same
   /// way, and are null when that record cannot be read.
   ///
+  /// Throws [KeyNotFoundException] when [key] has no `appMetadata` and its
+  /// record does not exist, or is this atSign's own and is expired or not yet
+  /// live.
+  ///
   /// Every value @alice has shared with this client, grouped by how it was
   /// sealed:
   ///
@@ -103,28 +107,32 @@ extension ReceivedSchemes on AtClient {
   /// The metadata of [key] as the atServer serves it without the value: under
   /// [key]'s own name for a record of this client's atSign, else as its owner
   /// serves it.
+  ///
+  /// Throws [KeyNotFoundException] for a record of this client's atSign that
+  /// is absent, expired or not yet live, which the atServer does not serve.
   Future<Metadata?> _remoteMetadataOf(AtKey key) async {
     final me = getCurrentAtSign();
-    final VerbBuilder lookup =
-        me != null && key.sharedBy?.toAtsign() == me.toAtsign()
-            ? (LLookupVerbBuilder()
-              ..atKey = (AtKey()
-                ..key = key.key
-                ..namespace = key.namespace
-                ..sharedBy = key.sharedBy
-                ..sharedWith = key.sharedWith)
-              ..operation = 'meta')
-            : (LookupVerbBuilder()
-              ..atKey = (AtKey()
-                ..key = key.key
-                ..namespace = key.namespace
-                ..sharedBy = key.sharedBy)
-              ..auth = true
-              ..operation = 'meta');
+    final own = me != null && key.sharedBy?.toAtsign() == me.toAtsign();
+    final asked = AtKey()
+      ..key = key.key
+      ..namespace = key.namespace
+      ..sharedBy = key.sharedBy;
+    final VerbBuilder lookup = own
+        ? (LLookupVerbBuilder()
+          ..atKey = (asked..sharedWith = key.sharedWith)
+          ..operation = 'meta')
+        : (LookupVerbBuilder()
+          ..atKey = asked
+          ..auth = true
+          ..operation = 'meta');
     final response = await getRemoteSecondary()!.executeVerb(lookup);
-    return AtClientUtil.prepareMetadata(
+    final metadata = AtClientUtil.prepareMetadata(
         JsonUtils.decodeJson(DefaultResponseParser().parse(response).response),
         false);
+    if (own && metadata == null) {
+      throw KeyNotFoundException('$asked does not exist in keystore');
+    }
+    return metadata;
   }
 
   Future<Metadata?> _localMetadataOf(AtKey key) async {
@@ -183,6 +191,8 @@ extension ReceivedSchemes on AtClient {
           return _keyAlgorithmOf(served!.appMetadata!.providerId);
         }
       }
+      _logger.info('Could not read the conveyance ${names.join(' or ')}, so '
+          'the algorithm its content key was sealed under is unknown');
       return null;
     } catch (e) {
       if (e is StoppedException) rethrow;

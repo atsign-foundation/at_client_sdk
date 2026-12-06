@@ -5,6 +5,7 @@ import 'package:at_client/at_client.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart'
     show AtData, AtKeyValueStore, AtMetaData;
+import 'package:at_utils/at_logger.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -12,6 +13,15 @@ import 'test_utils/mocks.dart';
 
 class _MockKeyStore extends Mock
     implements AtKeyValueStore<String, AtData, AtMetaData?> {}
+
+/// Every log line at info or above, as `LEVEL|logger|message`.
+final List<String> _logged = [];
+
+class _Capture implements LoggingHandler {
+  @override
+  void call(record) => _logged
+      .add('${record.level.name}|${record.loggerName}|${record.message}');
+}
 
 /// What the shared store holds under a record name: the at-key it was written
 /// with, and whether the value is sealed to a namespace key.
@@ -56,6 +66,8 @@ void main() {
   late List<String> deleted;
 
   setUpAll(() async {
+    AtSignLogger.defaultLoggingHandler = _Capture();
+    AtSignLogger.root_level = 'info';
     aliceTodos = await XWingKeyPair.generate();
     bobTodos = await XWingKeyPair.generate();
     registerFallbackValue(AtKey());
@@ -273,12 +285,16 @@ void main() {
   });
 
   /// Answers [e]'s metadata reads for `schemeOf`. Local storage holds the
-  /// store's records when [synced]. When [served], the atServer answers
-  /// `llookup:meta` by the name asked, and `lookup:meta` of an own name from
-  /// its `@alice:` name, as at_server's lookup does; otherwise it must not be
-  /// asked.
+  /// store's records when [synced]. When [served], the atServer answers as
+  /// at_server's does: `llookup:meta` by the name asked, with `data:null` for
+  /// a record named in [notLive]; `lookup:meta` of an own name from its
+  /// `@alice:` name, live or not; and a name it does not hold with AT0015,
+  /// which the client throws as [KeyNotFoundException]. Otherwise it must not
+  /// be asked.
   void answerMetadata(_Enrollment e,
-      {required bool synced, required bool served}) {
+      {required bool synced,
+      required bool served,
+      Set<String> notLive = const {}}) {
     final local = MockLocalSecondary();
     final keyStore = _MockKeyStore();
     when(() => e.client.getLocalSecondary()).thenReturn(local);
@@ -303,7 +319,10 @@ void main() {
               ? '$alice:${lookup.group(1)}'
               : throw StateError('unexpected command: $command');
       final held = store[name];
-      if (held == null) throw AtKeyNotFoundException(name);
+      if (held == null) {
+        throw KeyNotFoundException('$name does not exist in keystore');
+      }
+      if (llookup != null && notLive.contains(name)) return 'data:null';
       return 'data:${jsonEncode(held.key.metadata.toJson())}';
     });
   }
@@ -324,36 +343,149 @@ void main() {
             'name is reported');
   });
 
+  /// Files the value [w] wrote as the atServer holds it.
+  void fileValue(_Written w) =>
+      store[w.key.toString()] = (key: w.key, value: w.cipher, sealed: false);
+
+  /// [w]'s key as a listing of keys gives it, with no `appMetadata`.
+  AtKey listed(_Written w) => AtKey.fromString(w.key.toString());
+
   test(
-      'a cold enrollment reports the scheme of an own value from its key\'s '
-      'record at the one name on the atServer', () async {
+      'another enrollment reports the scheme of alice\'s own live values from '
+      'the atServer', () async {
     final e1 = enrollment('e1');
     final x = await put(e1, own('x'), 'one');
-    expect(conveyances(), [oneName(ckKidOf(x))]);
+    final y = await put(e1, toAlice('y'), 'two');
+    fileValue(x);
+    fileValue(y);
 
     final e2 = enrollment('e2');
     answerMetadata(e2, synced: false, served: true);
 
-    final scheme = await e2.client.schemeOf(asReceived(x));
-    expect(scheme.keyAlgorithm, SecretSharingAlgos.xWing,
-        reason: 'the record is on the atServer only, at the one name, which '
-            'the atServer serves to its own atSign under that name');
+    for (final w in [x, y]) {
+      final scheme = await e2.client.schemeOf(listed(w));
+      expect((scheme.providerId, scheme.keyAlgorithm),
+          (symmetricAesGcmCryptoProviderId, SecretSharingAlgos.xWing),
+          reason: 'Another enrollment reports the scheme of alice\'s own live '
+              'values from the atServer: ${w.key}');
+    }
   });
 
   test(
-      'a cold enrollment reports the scheme of an own value from its key\'s '
-      'record at the @alice: name on the atServer', () async {
+      'another enrollment reports the scheme of a content key filed under '
+      'either name from the atServer', () async {
     final e1 = enrollment('e1');
     final x = await put(e1, own('x'), 'one');
     fileAtAliceName(ckKidOf(x));
+    await e1.manager.rotateContentKey(e1.context, own('y'));
+    final y = await put(e1, own('y'), 'two');
+    expect(conveyances(),
+        unorderedEquals([atAliceName(ckKidOf(x)), oneName(ckKidOf(y))]));
 
     final e2 = enrollment('e2');
     answerMetadata(e2, synced: false, served: true);
 
-    final scheme = await e2.client.schemeOf(asReceived(x));
-    expect(scheme.keyAlgorithm, SecretSharingAlgos.xWing,
-        reason: 'The scheme of a value whose key is filed under the @alice: '
-            'name is reported, when that record is on the atServer only');
+    for (final w in [x, y]) {
+      final scheme = await e2.client.schemeOf(asReceived(w));
+      expect(scheme.keyAlgorithm, SecretSharingAlgos.xWing,
+          reason: 'Another enrollment reports the scheme of a content key '
+              'filed under either name from the atServer: '
+              '${conveyances().firstWhere((n) => n.contains(ckKidOf(w)))}');
+    }
+  });
+
+  test(
+      'the sharer\'s other enrollment reports the scheme of a share from its '
+      'sibling copy', () async {
+    final e1 = enrollment('e1');
+    final shared = await put(e1, own('x')..sharedWith = bob, 'for bob');
+    fileValue(shared);
+
+    final e2 = enrollment('e2');
+    answerMetadata(e2, synced: false, served: true);
+
+    final scheme = await e2.client.schemeOf(listed(shared));
+    expect((scheme.providerId, scheme.keyAlgorithm),
+        (symmetricAesGcmCryptoProviderId, SecretSharingAlgos.xWing),
+        reason: 'The sharer\'s other enrollment reports the scheme of a share '
+            'from its sibling copy at ${oneName(ckKidOf(shared))}');
+  });
+
+  test('another enrollment reports an own legacy value as legacy', () async {
+    store['x.todos@alice'] = (
+      key: own('x')..metadata = (Metadata()..isEncrypted = true),
+      value: 'legacy ciphertext',
+      sealed: false,
+    );
+
+    final e2 = enrollment('e2');
+    answerMetadata(e2, synced: false, served: true);
+
+    final scheme = await e2.client.schemeOf(AtKey.fromString('x.todos@alice'));
+    expect(scheme, const ReceivedScheme(providerId: legacyCryptoProviderId),
+        reason: 'Another enrollment reports an own legacy value as legacy');
+  });
+
+  test(
+      'an own value that is expired or not yet live is reported unavailable, '
+      'never legacy', () async {
+    final e1 = enrollment('e1');
+    final x = await put(e1, own('x'), 'one');
+    fileValue(x);
+
+    final e2 = enrollment('e2');
+    answerMetadata(e2,
+        synced: false, served: true, notLive: {x.key.toString()});
+    Object? notLive;
+    try {
+      notLive = await e2.client.schemeOf(listed(x));
+    } catch (e) {
+      notLive = e;
+    }
+
+    store.remove(x.key.toString());
+    Object? absent;
+    try {
+      absent = await e2.client.schemeOf(listed(x));
+    } catch (e) {
+      absent = e;
+    }
+
+    expect(absent, isA<KeyNotFoundException>());
+    expect((notLive.runtimeType, '$notLive'), (absent.runtimeType, '$absent'),
+        reason: 'An own value that is expired or not yet live is reported '
+            'unavailable, as for a value that does not exist, never legacy; '
+            'the atServer answers either with data:null');
+  });
+
+  test(
+      'a content key found under neither name leaves the algorithm unknown, '
+      'and says so', () async {
+    final e1 = enrollment('e1');
+    final x = await put(e1, own('x'), 'one');
+    final ckKid = ckKidOf(x);
+    fileValue(x);
+    store.remove(oneName(ckKid));
+
+    final e2 = enrollment('e2');
+    answerMetadata(e2, synced: false, served: true);
+    _logged.clear();
+
+    final scheme = await e2.client.schemeOf(listed(x));
+    expect((scheme.providerId, scheme.keyAlgorithm),
+        (symmetricAesGcmCryptoProviderId, null),
+        reason: 'A content key found under neither name leaves the algorithm '
+            'unknown');
+    expect(
+        _logged.where((l) => l.startsWith('INFO|ReceivedSchemes|')),
+        [
+          'INFO|ReceivedSchemes|Could not read the conveyance '
+              '${oneName(ckKid)} or ${atAliceName(ckKid)}, so the algorithm '
+              'its content key was sealed under is unknown'
+        ],
+        reason: 'A content key found under neither name leaves the algorithm '
+            'unknown, and an info line names the record that could not be '
+            'read');
   });
 
   test('a content key filed under neither name is still reported unavailable',
