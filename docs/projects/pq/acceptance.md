@@ -1326,8 +1326,8 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
   and a rotation that finds the lock held **fails** instead of adopting what is
   there: adopting would have rotated nothing while reporting success, leaving the
   revoked enrollment on the live generation. A rotation that takes the lock and finds
-  the generation it meant to replace changed, replaced or added to by another
-  client, stands down.
+  the generation it meant to replace changed (replaced, or added to by another
+  client) or no longer verifying stands down.
 - **Then (b):** new CKs are sealed to the successor nskey and their conveyances carry
   the new `nskeyKid`; each surviving enrollment **retains** the prior private, so
   retained history still opens. A peer notices at its first `ensureCurrent` once its
@@ -2185,9 +2185,9 @@ absence are indistinguishable under mocks.
   Once the lock is gone, whether its ttl lapsed or its holder deleted it, the
   same call from the same client for the same namespace is **accepted**, which
   is the control that makes the refusal mean something. A rotation that takes
-  the lock and finds the generation it meant to replace changed, replaced or
-  added to by another client, **stands down** and says so, rather than
-  rotating twice.
+  the lock and finds the generation it meant to replace changed (replaced, or
+  added to by another client) or no longer verifying **stands down** and says
+  so, rather than rotating twice.
   ⚠️ `revokeEnrollmentAndRotate` revokes first, so a refusal here leaves the
   enrollment cut off from the atServer while still holding the live generation.
   It catches per namespace, logs `severe`, and carries on to the others rather

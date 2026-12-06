@@ -485,8 +485,8 @@ retrying, and a lock taken with a lease under 60 seconds is likewise left to exp
 
 A rotation of a namespace whose lock is still held is refused rather than queued
 ([ruling 105.6](detail/decisions.md#1056-built-the-cooldown-binds-rotation-too)). A rotation
-that takes the lock re-reads the published key and stands down if the generation changed:
-replaced, or added to by another client.
+that takes the lock re-reads the published key and stands down if the generation changed
+(replaced, or added to by another client) or no longer verifies.
 Because `NskeyRotation.revokeEnrollmentAndRotate` revokes first and rotates after, a rotation the
 held lock refuses leaves the revoked enrollment cut off from the atServer while still holding
 the live generation, until the caller retries. Release at expiry needs at_server c3.16.2 or

@@ -108,7 +108,8 @@ class NskeyRotation {
   /// content-key lifetime.
   ///
   /// [decidedOn] is the generation the caller decided to rotate; the rotation
-  /// stands down if another has been published since.
+  /// stands down if that generation was replaced, added to, or no longer
+  /// verifies by the time it holds the lock.
   Future<NskeyRotationOutcome> rotateNamespaceKey(
     String namespace, {
     Set<String> excludeEnrollmentIds = const {},
