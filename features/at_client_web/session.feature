@@ -44,6 +44,12 @@ Feature: create opens a session and close ends it
     When the opener then returns a session
     Then create resolves with that session
 
+  Scenario: A second create for an atSign with a live session is refused with already_open
+    Given a session open for an atSign
+    When create is called again for that atSign
+    Then it rejects with code already_open and the message 'the session for this atSign is already open'
+    And the first session stays open
+
   Scenario: keys may be an object as well as the document text
     Given create options whose keys are the parsed .atKeys object instead of its JSON text
     When create is called

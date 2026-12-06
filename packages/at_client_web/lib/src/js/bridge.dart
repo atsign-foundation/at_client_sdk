@@ -4,7 +4,7 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:at_client/at_client.dart'
-    show AtClient, AtSignLogger, Atsign, InvalidAtSignException;
+    show AtClient, AtClientImpl, AtSignLogger, Atsign, InvalidAtSignException;
 import 'package:at_client/passkey.dart' show PasskeySession;
 import 'package:web/web.dart' as web;
 
@@ -696,16 +696,21 @@ class BridgeCollection {
 
 /// The JS surface of the package: what `AtClient.create` calls.
 ///
-/// The opener and the secure-context check are injectable; they default to
-/// this browser's. Only the members carrying a member-level `@JSExport` reach
-/// JS.
+/// The opener, the secure-context check and the live-client query are
+/// injectable; they default to this browser's and to at_client's own registry.
+/// Only the members carrying a member-level `@JSExport` reach JS.
 class BridgeEntry {
-  BridgeEntry({OpenJsSession? open, bool Function()? isSecureContext})
+  BridgeEntry(
+      {OpenJsSession? open,
+      bool Function()? isSecureContext,
+      bool Function(String atSign)? hasLiveClient})
       : _open = open ?? _openSession,
-        _isSecureContext = isSecureContext ?? _pageIsSecure;
+        _isSecureContext = isSecureContext ?? _pageIsSecure,
+        _hasLiveClient = hasLiveClient ?? AtClientImpl.holdsLiveClient;
 
   final OpenJsSession _open;
   final bool Function() _isSecureContext;
+  final bool Function(String atSign) _hasLiveClient;
 
   static bool _pageIsSecure() => web.window.isSecureContext;
 
@@ -722,7 +727,25 @@ class BridgeEntry {
           throw UnsupportedOperationException(
               UnsupportedOperation.secureContext);
         }
-        final session = await _open(_options(opts));
+        final options = _options(opts);
+        final Session session;
+        try {
+          session = await _open(options);
+        } on StateError catch (error, stack) {
+          // at_client refuses a second client for an atSign that already has
+          // a live one with a StateError, before building anything; that is
+          // the only StateError that means the atSign is already open. Ask
+          // at_client's own registry, which still holds the client that
+          // refused this open, rather than reading the error's text. Every
+          // other StateError is a Dart Error and stays `internal`; a store
+          // held open by another process is its own type
+          // (`AtStorageInUseException`), mapped as `already_open` by
+          // `error_codes.dart`.
+          if (!_hasLiveClient(options.atSign)) {
+            Error.throwWithStackTrace(error, stack);
+          }
+          throw AlreadyOpenException();
+        }
         return createJSInteropWrapper(BridgeSession(session));
       });
 

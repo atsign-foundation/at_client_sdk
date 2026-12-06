@@ -300,6 +300,7 @@ void main() {
   late List<SessionOptions> opened;
   late bool secure;
   late Object? openFailure;
+  late bool liveClient;
   late JSObject api;
 
   setUp(() {
@@ -307,13 +308,15 @@ void main() {
     opened = [];
     secure = true;
     openFailure = null;
+    liveClient = false;
     api = createJSInteropWrapper(BridgeEntry(
         open: (o) async {
           opened.add(o);
           if (openFailure case final error?) throw error;
           return session;
         },
-        isSecureContext: () => secure));
+        isSecureContext: () => secure,
+        hasLiveClient: (_) => liveClient));
   });
 
   const keysJson = '{"@alice":{"k":"v"}}';
@@ -594,13 +597,40 @@ void main() {
 
     test('an unmapped exception rejects internal with a fixed message',
         () async {
-      openFailure = StateError('sentinel-secret-5');
+      openFailure = Exception('sentinel-secret-5');
 
       final r = await rejected(invoke(api, 'create', [jsObject(opts())]));
 
       expect(r.code, 'internal');
       expect(r.message, 'internal error');
       expect(r.message, isNot(contains('sentinel')));
+    });
+
+    test(
+        'A second create for an atSign with a live session is refused with already_open',
+        () async {
+      // at_client refuses a second live client for the same atSign, and its
+      // registry still holds that client when the refusal reaches the bridge.
+      openFailure = StateError('a client for the atSign is already live');
+      liveClient = true;
+
+      final r = await rejected(invoke(api, 'create', [jsObject(opts())]));
+
+      expect(r.code, 'already_open');
+      expect(r.message, 'the session for this atSign is already open');
+    });
+
+    test('a StateError that is not the live-client refusal rejects internal',
+        () async {
+      // Every other StateError is a Dart Error; only the atSign that already
+      // has a live client is already_open.
+      openFailure = StateError('a key store was used after close');
+
+      final r = await rejected(invoke(api, 'create', [jsObject(opts())]));
+
+      expect(r.code, 'internal');
+      expect(r.message, 'internal error');
+      expect(r.message, isNot(contains('key store')));
     });
 
     test(
