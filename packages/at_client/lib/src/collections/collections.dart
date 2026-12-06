@@ -14,6 +14,8 @@ import 'dart:typed_data';
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/data_event.dart';
 import 'package:at_client/src/client/request_options.dart';
+import 'package:at_client/src/lifecycle/at_connection.dart'
+    show isTransportFailure;
 import 'package:at_client/src/preference/at_client_preference.dart'
     show RemoteLocalPref;
 import 'package:at_client/src/response/at_notification.dart';
@@ -1288,7 +1290,32 @@ interface class AtCollection<T> {
   /// If [cascade] is true, every self-owned descendant (at any depth) is
   /// deleted before [item] itself.
   Future<void> delete(CItem<T> item, {bool cascade = false}) async {
-    final results = await _delete(item, cascade: cascade);
+    final results = await _delete(item.id, item.owner, cascade: cascade);
+    if (results.any((r) => r is OpFailure)) {
+      throw CollectionOpException<T>(results);
+    }
+    await _awaitLocalEmissions();
+  }
+
+  /// Deletes the item stored under [id] in this collection, owned by this
+  /// atSign, and every one of its recipient copies. Throws
+  /// [CollectionOpException] on any key-level failure.
+  ///
+  /// The counterpart of [delete] for an item this device cannot read, whose
+  /// [CItem] cannot be built: the delete is addressed by [id] alone, so an
+  /// undecodable stored record is still removable. The bookkeeping is
+  /// [delete]'s — the [cascade] refusal while self-owned descendants exist,
+  /// the seen-id cache eviction, the [CItemDeleted] event and the ancestors'
+  /// [CSubItemDeleted] events.
+  ///
+  /// [id] is folded to lower case. Throws [ArgumentError] before any read
+  /// when [id] is empty or contains `.`, `:`, `@`, whitespace or a control
+  /// character. When nothing at all is stored under that id, nothing is
+  /// deleted and nothing fails. When the item's own key is gone but self-owned
+  /// sub-items under that id remain, they still count as descendants: without
+  /// [cascade] the call throws a [StateError] and deletes nothing.
+  Future<void> deleteById(String id, {bool cascade = false}) async {
+    final results = await _delete(_foldedId(id), atSign, cascade: cascade);
     if (results.any((r) => r is OpFailure)) {
       throw CollectionOpException<T>(results);
     }
@@ -1485,7 +1512,9 @@ interface class AtCollection<T> {
   /// **Decode-error policy:** one record this device cannot read, such as
   /// one sealed to a key it does not hold yet, fails the list with a
   /// [CItemReadException] naming it. To list the rest, use
-  /// [getItemsAsStream] with an `onError` handler.
+  /// [getItemsAsStream] with an `onError` handler. A read that fails in
+  /// transit — a timeout, or an atServer that cannot be reached — is not a
+  /// decode failure and fails the list with that error itself.
   ///
   /// Items with the same `owner+id` across self and shared copies are
   /// deduplicated and their `sharedWith` sets are unioned.
@@ -1514,6 +1543,10 @@ interface class AtCollection<T> {
   ///     without stopping.
   ///   - `.handleError(...)` chained before consumption → restore a
   ///     silent-skip posture.
+  ///
+  /// A read that fails in transit — a timeout, or an atServer that cannot
+  /// be reached — says nothing about the record, so it is not wrapped: the
+  /// stream fails with that error itself.
   ///
   /// All higher-level read methods ([get], [getOrNull], [getItems]) are
   /// thin wrappers over this stream.
@@ -1682,6 +1715,12 @@ interface class AtCollection<T> {
         continue;
       } catch (e, st) {
         if (e is StoppedException) rethrow;
+        // A read that failed in transit — a timeout, or an atServer that
+        // could not be reached — says nothing about the record, so it is
+        // yielded raw: the listing fails with the transport error instead
+        // of calling a record unreadable that may only have been slow to
+        // arrive.
+        if (isTransportFailure(e)) rethrow;
         // Per-key decode failures are yielded as stream errors rather
         // than logged-and-skipped. The stream continues after an error
         // — subsequent iterations of this for-loop produce further
@@ -2952,7 +2991,7 @@ interface class AtCollection<T> {
   /// CSubItemDeleted has fully-populated ancestor owners. Apps that
   /// hand-listen to deletes can take advantage; apps that
   /// match-on-id-only continue to work unchanged.
-  void _emitAncestorSubDeleted(CItem<T> item) {
+  void _emitAncestorSubDeleted(Atsign owner, String id) {
     if (_parentItem == null) return;
     final links = <CAncestor>[
       CAncestor(
@@ -2964,8 +3003,8 @@ interface class AtCollection<T> {
     AtCollection<dynamic>? cursor = _parentCollection;
     while (cursor != null) {
       cursor._emit(CSubItemDeleted(
-        owner: item.owner,
-        id: item.id,
+        owner: owner,
+        id: id,
         ancestry: links.reversed.toList(),
       ));
       if (cursor._parentItem == null) break;
@@ -3590,15 +3629,19 @@ interface class AtCollection<T> {
     return results;
   }
 
-  /// Deletes [item] and its recipient copies; if [cascade] is true also
-  /// deletes self-owned descendants. Never throws on key-level failure —
-  /// [delete] wraps this and raises [CollectionOpException] if any op
-  /// failed.
+  /// Deletes the item [id] owned by [owner] and its recipient copies; if
+  /// [cascade] is true also deletes self-owned descendants. Never throws on
+  /// key-level failure — [delete] and [deleteById] wrap this and raise
+  /// [CollectionOpException] if any op failed.
+  ///
+  /// Keyed by `(id, owner)` rather than by a [CItem] so an item whose stored
+  /// value cannot be decoded, and so has no [CItem], can still be deleted.
   Future<List<OpResult>> _delete(
-    CItem<T> item, {
+    String id,
+    Atsign owner, {
     bool cascade = false,
   }) async {
-    if (item.owner != atSign) {
+    if (owner != atSign) {
       throw ArgumentError('You may not delete items owned by other atSigns');
     }
 
@@ -3609,13 +3652,13 @@ interface class AtCollection<T> {
     // sub-items on a DIFFERENT-owner's same-id parent) are rejected.
     final expectedChainPrefix = <Atsign>[..._expectedAncestorOwners(), self];
     final descendants = await _selfOwnedDescendantKeysFiltered(
-      item.id,
+      id,
       expectedChainPrefix,
     );
     if (descendants.isNotEmpty && !cascade) {
       throw StateError(
-        'Cannot delete item ${item.id}: ${descendants.length} self-owned '
-        'descendant(s) still exist. Call delete(item, cascade: true) to '
+        'Cannot delete item $id: ${descendants.length} self-owned '
+        'descendant(s) still exist. Call it again with cascade: true to '
         'also remove them, or delete them explicitly first.',
       );
     }
@@ -3632,7 +3675,7 @@ interface class AtCollection<T> {
         }
       }
     }
-    for (final k in await _getKeysInternal(id: item.id, owner: atSign)) {
+    for (final k in await _getKeysInternal(id: id, owner: atSign)) {
       try {
         await atClient.delete(k);
         results.add(OpSuccess(k, CollectionOp.delete));
@@ -3642,9 +3685,9 @@ interface class AtCollection<T> {
         // create()/update() probes correctly. Same gate fires the
         // local CEvent emission — see [_put] for the rationale.
         if (k.sharedWith == null) {
-          _seenSelfIds.remove(item.id);
-          _emit(CItemDeleted(owner: item.owner, id: item.id));
-          _emitAncestorSubDeleted(item);
+          _seenSelfIds.remove(id);
+          _emit(CItemDeleted(owner: owner, id: id));
+          _emitAncestorSubDeleted(owner, id);
         }
       } catch (e) {
         if (e is StoppedException) rethrow;
@@ -5483,7 +5526,9 @@ final class CollectionOpException<T> implements Exception {
 
 /// A record a collection could not read, such as one sealed to a key this
 /// device does not hold yet: yielded as an error by
-/// [AtCollection.getItemsAsStream], with the stack its read failed on.
+/// [AtCollection.getItemsAsStream], with the stack its read failed on. A
+/// read that failed in transit is not one of these: it is yielded raw,
+/// because the record may be perfectly readable.
 final class CItemReadException implements Exception {
   /// The record that could not be read.
   final AtKey key;

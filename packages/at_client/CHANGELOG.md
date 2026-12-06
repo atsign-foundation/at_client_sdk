@@ -1,5 +1,21 @@
 ## 4.3.0
 
+- feat: `AtCollection.deleteById` deletes an own item by its id, so a record
+  this device cannot decode can still be removed. It keeps `delete`'s
+  bookkeeping: the refusal while self-owned descendants exist, the seen-id
+  cache eviction, the `CItemDeleted` event and the ancestors'
+  `CSubItemDeleted` events. It is on the `AtCollection` interface, so a class
+  outside this package that implements it must add the method. The
+  `StateError` that `delete` and `deleteById` throw while self-owned
+  descendants exist now reads "Call it again with cascade: true" instead of
+  naming `delete(item, cascade: true)`.
+- fix: `AtCollection.getItemsAsStream`, and the `get`, `getOrNull` and
+  `getItems` paths over it, report a read that fails in transit, a timeout or
+  an atServer that cannot be reached, as that error instead of wrapping it in
+  `CItemReadException`; any other failure to read a record, such as a record
+  this device cannot decode or a read the atServer refuses, is still reported
+  as `CItemReadException`. `isTransportFailure` exposes the distinction.
+
 ## 4.2.0
 
 - feat: `AtNotifyErrorReplyException`, an `AtClientException`, is what
