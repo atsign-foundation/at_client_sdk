@@ -202,6 +202,9 @@ abstract class NotificationService {
   ///* [AtClientException] when keys to encrypt the data are not found.
   ///* [AtClientException] when [notificationParams.notifier] is null when [notificationParams.strategy] is set to latest.
   ///* [AtClientException] when fails to connect to cloud secondary server.
+  ///* [AtClientException] when the record of the content key the notification
+  ///is sealed under, which a local-first put left for sync, cannot be written
+  ///to the atServer first; the notification is not sent.
   ///* [AtNotifyErrorReplyException] when the atServer answers the notify with
   ///an `error:` reply that names a code; for AT0015 it is also an
   ///[AtKeyNotFoundException].

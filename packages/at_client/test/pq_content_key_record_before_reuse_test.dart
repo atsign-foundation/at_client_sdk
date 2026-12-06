@@ -423,13 +423,14 @@ void main() {
         held.value);
   }
 
-  /// The update command [c]'s sync would send for the record [name], built
-  /// as sync builds it from local storage.
-  Future<String> syncCommandFor(_Client c, String name) async {
-    final stored = (await c.store.get(name))!;
-    return 'update${SyncServiceImpl.metadataToString(stored.metaData)}:$name '
-        '${stored.data}';
-  }
+  /// The update command sync builds for the record [name] stored as [stored].
+  String syncCommandOf(String name, AtData stored) =>
+      'update${SyncServiceImpl.metadataToString(stored.metaData)}:$name '
+      '${stored.data}';
+
+  /// The update command [c]'s sync would send for the record [name].
+  Future<String> syncCommandFor(_Client c, String name) async =>
+      syncCommandOf(name, (await c.store.get(name))!);
 
   test('A notify straight after a local-first put opens on another enrollment',
       () async {
@@ -489,6 +490,7 @@ void main() {
     final record = '$bob:${ckKidOf(shared)}.__ck.todos@alice';
     expect(await e1.local.peekSyncQueue(), contains(record),
         reason: 'positive control: the share filed bob\'s record local-first');
+    final sent = await syncCommandFor(e1, record);
 
     final notified =
         await write(e1, own('y')..sharedWith = bob, 'y', remote: true);
@@ -499,6 +501,11 @@ void main() {
     expect(await open(bobsClient, notified), 'y',
         reason: 'A notify to bob straight after a local-first share opens for '
             'bob: bob opens it before E1\'s sync runs');
+    expect(conveyanceUpdates().where((u) => u.contains(record)), [sent],
+        reason: 'A notify to bob straight after a local-first share opens for '
+            'bob: bob\'s record reached the atServer once, as sync would '
+            'send it');
+    expect(await e1.local.readSyncQueueEntry(record), isNull);
   });
 
   test('The same holds after the writer restarts before its sync runs',
@@ -576,6 +583,11 @@ void main() {
         await expectLater(
             client.put(own('y'), 'y', putRequestOptions: straight()),
             throwsA(isA<AtClientException>()
+                .having(
+                    (e) => e.message,
+                    'message',
+                    contains('could not be written to the atServer, so the '
+                        'write was not sent'))
                 .having((e) => e.message, 'message', contains(cause))),
             reason: 'a write that goes straight to the atServer must not go '
                 'out citing a key whose record did not get there');
@@ -982,11 +994,17 @@ void main() {
     await client.put(own('x'), 'x');
     expect(conveyanceUpdates(), isEmpty,
         reason: 'control: the local-first put left its record queued');
+    final local = client.getLocalSecondary()!;
+    final record = (await local.peekSyncQueue())
+        .singleWhere((name) => name.contains('.__ck.'));
+    final sent = syncCommandOf(record, (await local.keyStore!.get(record))!);
 
     await client.put(own('y'), 'y', putRequestOptions: straight());
 
-    expect(conveyanceUpdates(), hasLength(1),
-        reason: 'the record went to the atServer ahead of the value');
+    expect(conveyanceUpdates(), [sent],
+        reason: 'the record went to the atServer ahead of the value, as the '
+            'update sync would send from local storage');
+    expect(await local.readSyncQueueEntry(record), isNull);
     expect(await openHeld(e2, 'y.todos@alice'), 'y');
   });
 }
