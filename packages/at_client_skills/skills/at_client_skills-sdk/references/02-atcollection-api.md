@@ -170,8 +170,10 @@ Deletes the item and all recipient copies.
 ### `Future<void> deleteById(String id, {bool cascade = false})`
 
 Deletes this atsign's own item by `id` and all its recipient copies, with no
-`CItem` needed. Use it to remove an item this device cannot read, which
-`getItems` reports as a `CItemReadException` and `delete` cannot be handed.
+`CItem` needed. Use it to remove an item whose stored value cannot be decoded,
+which `getItems` reports as a `CItemReadException` with `isUndecodable` true
+and `delete` cannot be handed. Remove only when `isUndecodable` is true: any
+other unreadable record, such as a refused read, is left.
 
 - Same bookkeeping as `delete`: the `cascade` refusal (`StateError`) while
   self-owned descendants exist, the `CItemDeleted` event, and the ancestors'
@@ -187,7 +189,9 @@ Deletes this atsign's own item by `id` and all its recipient copies, with no
 try {
   await collection.getItems();
 } on CItemReadException catch (e) {
-  // e.key names the record; remove it by id when it is yours to discard
+  // e.key names the record; e.isUndecodable says its stored value is not an
+  // item envelope. Remove it by id only then, and only when it is yours to
+  // discard
 }
 await collection.deleteById('known-id');
 ```
@@ -238,7 +242,7 @@ Two different failures come out of a read, and they are told apart by type:
 
 | What failed | What you get | What it says |
 |---|---|---|
-| The record this device holds cannot be read: it does not decode, is sealed to a key this device lacks, carries an unusable `type`, or the read is refused | `CItemReadException` (`key`, `cause`) | The record is unreadable; `deleteById` can remove an own one |
+| The record this device holds cannot be read: it does not decode, is sealed to a key this device lacks, carries an unusable `type`, or the read is refused | `CItemReadException` (`key`, `cause`, `isUndecodable`) | The record is unreadable. `isUndecodable` is true only when the record was read and its stored value is not an item envelope (not JSON, not a JSON object, no `obj`, or an unusable `type`); `deleteById` can then remove an own one. For a refused read, a decryption that fails on get or an envelope this collection cannot turn into its type, it is false: leave the record. A legacy record flagged unencrypted that does not decrypt is read as stored, so it is true |
 | The read itself failed in transit: an `AtTimeoutException`, a `TimeoutException`, or an atServer that cannot be reached | The transport error itself, **not** wrapped | Nothing is known about the record; retry |
 
 This holds for `getItemsAsStream` and for `get`, `getOrNull` and `getItems`

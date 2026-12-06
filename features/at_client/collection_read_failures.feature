@@ -21,7 +21,10 @@ Feature: A collection read that fails in transit fails the listing, not the item
   # Forgery: a peer cannot make a transient failure look like corrupt data and
   #   trigger cleanup, because only a decode failure is reported per item:
   #   "a read that times out fails the listing instead of marking the item
-  #   unreadable".
+  #   unreadable". A refusal or a decryption that fails on get is not
+  #   marked undecodable either, so a caller that removes undecodable records
+  #   leaves it: "a CItemReadException says whether the stored value was
+  #   undecodable".
   # Impersonation: a refusal is still reported per item, and never read as a
   #   transport failure: "a read refused as unauthorised is still reported
   #   unreadable".
@@ -58,3 +61,9 @@ Feature: A collection read that fails in transit fails the listing, not the item
     When the collection is listed
     Then the listing fails with a CItemReadException naming the item
     And a type of 128 characters or fewer with no such line break is read
+
+  Scenario: a CItemReadException says whether the stored value was undecodable
+    Given a collection holding one item whose stored value is not JSON, is not a JSON object, has no obj, or has an unusable type
+    When the collection is listed
+    Then the CItemReadException has isUndecodable true
+    And for a read refused as unauthorised, a decryption that fails on get, or a well-formed envelope this collection cannot turn into its type, isUndecodable is false

@@ -1327,9 +1327,13 @@ interface class AtCollection<T> {
   /// atSign, and every one of its recipient copies. Throws
   /// [CollectionOpException] on any key-level failure.
   ///
-  /// The counterpart of [delete] for an item this device cannot read, whose
-  /// [CItem] cannot be built: the delete is addressed by [id] alone, so an
-  /// undecodable stored record is still removable. The bookkeeping is
+  /// The counterpart of [delete] for an item whose stored value cannot be
+  /// decoded, so its [CItem] cannot be built: the delete is addressed by [id]
+  /// alone, so such a record is still removable. A caller that removes
+  /// unreadable records should do so only when
+  /// [CItemReadException.isUndecodable] is true: any other failure to read a
+  /// record, a refused read for one, says nothing certain about its stored
+  /// value, so the record is left. The bookkeeping is
   /// [delete]'s — the [cascade] refusal while self-owned descendants exist,
   /// the seen-id cache eviction, the [CItemDeleted] event and the ancestors'
   /// [CSubItemDeleted] events.
@@ -1689,8 +1693,18 @@ interface class AtCollection<T> {
             );
             continue;
           }
-          final decoded = _decodeEnvelope(v.value!, k);
-          _checkPeerType(decoded['type']);
+          final Map<String, dynamic> decoded;
+          try {
+            decoded = _decodeEnvelope(v.value!, k);
+            _checkPeerType(decoded['type']);
+          } on FormatException catch (e, st) {
+            // The record was read, and what it holds is not an item
+            // envelope. Only this says the stored value is undecodable:
+            // any other failure to read it leaves that open.
+            yield* Stream<CItem<T>>.error(
+                CItemReadException(k, e, isUndecodable: true), st);
+            continue;
+          }
           // Parent-owner ancestry filter. Legacy items whose envelope
           // lacks `parents` are accepted lenient-ly as matching this
           // sub-collection's expected chain.
@@ -1698,6 +1712,14 @@ interface class AtCollection<T> {
           if (parsedParents != null && !_ancestryMatches(parsedParents)) {
             // Item belongs to a different parent-owner chain at the
             // same key shape — skip.
+            continue;
+          }
+          if (decoded['obj'] == null) {
+            yield* Stream<CItem<T>>.error(
+                CItemReadException(
+                    k, const FormatException('item envelope has no obj'),
+                    isUndecodable: true),
+                StackTrace.current);
             continue;
           }
           pending = CItem._(
@@ -5571,7 +5593,20 @@ final class CItemReadException implements Exception {
   /// What reading it failed with.
   final Object cause;
 
-  CItemReadException(this.key, this.cause);
+  /// True only when the record was read and its stored value is not an item
+  /// envelope: not JSON, not a JSON object, with no `obj`, or with a `type`
+  /// that is not a string, is longer than 128 characters or holds a CR, LF,
+  /// U+2028 or U+2029. False for every other failure to read it: a read the
+  /// atServer refused, a value this device cannot decrypt, or a well-formed
+  /// envelope this collection cannot turn into its own type. Those say
+  /// nothing certain about the stored value, so a caller that removes
+  /// unreadable records, with [AtCollection.deleteById], should remove only
+  /// when this is true. One case reads as true though a key is missing: a
+  /// legacy record flagged unencrypted that this device cannot decrypt is
+  /// returned as stored, so what is read is ciphertext, not an envelope.
+  final bool isUndecodable;
+
+  CItemReadException(this.key, this.cause, {this.isUndecodable = false});
 
   @override
   String toString() => 'CItemReadException: could not read $key: $cause';
