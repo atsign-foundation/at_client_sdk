@@ -169,6 +169,37 @@ void main() {
       expect(scheme.suite, SecretSharingAlgos.mlKem1024Rfc9180);
     });
 
+    test(
+        'a value read without naming the reader takes its KEM from the '
+        'conveyance to the reader', () async {
+      final stamped = AppMetadata(
+          providerId: symmetricAesGcmCryptoProviderId,
+          additional: {'ckKid': 'ck1', 'ns': 'orders.my_app'});
+      final toMe = SymmetricAesGcmProvider.openableConveyanceKeyFor(
+          sharedValue(appMetadata: stamped), 'ck1', 'orders.my_app', me);
+      final cached = AtKey()
+        ..key = toMe.key
+        ..namespace = toMe.namespace
+        ..sharedBy = toMe.sharedBy
+        ..sharedWith = toMe.sharedWith
+        ..metadata = (Metadata()..isCached = true);
+      final sharerOnly = AtKey()
+        ..key = 'order42'
+        ..namespace = 'orders.my_app'
+        ..sharedBy = sender
+        ..metadata = (Metadata()..appMetadata = stamped);
+
+      final scheme = await clientWith({
+        cached.toString(): Metadata()
+          ..appMetadata = AppMetadata(providerId: mlKemNskeyCryptoProviderId),
+      }).schemeOf(sharerOnly);
+
+      expect(scheme.keyAlgorithm, SecretSharingAlgos.mlKem1024,
+          reason: 'the atServer serves x.orders.my_app@alice to bob as the '
+              'copy shared with bob, so its content key is the one conveyed '
+              'to bob');
+    });
+
     test('a conveyance that cannot be read leaves the KEM unknown', () async {
       final scheme = await clientWith({}).schemeOf(sharedValue(
           appMetadata: AppMetadata(

@@ -15,9 +15,8 @@ Feature: A value read from another atSign without naming the reader opens as one
   passed is not changed. A key that names alice as recipient is read as
   before, and so is a record of the client's own atSign.
 
-  Asking which scheme such a value was received under is unchanged: it
-  reports the value's provider, and no algorithm when the content key's
-  record is not found under the name the key gives.
+  Asking which scheme such a value was received under reads its content
+  key's record the same way, so it reports the algorithm too.
 
   Races: none new; the reader is decided from the key and this client's
   atSign before the value is opened.
@@ -56,3 +55,7 @@ Feature: A value read from another atSign without naming the reader opens as one
     Given bob shares @alice:y.todos@bob with alice, sealed the legacy way
     When alice's client reads y.todos@bob, naming bob and no recipient
     Then it gets the value bob shared
+
+  Scenario: Asking the scheme of a shared value without naming the reader reports its algorithm
+    When alice's client asks which scheme x.todos@bob was received under, naming bob and no recipient
+    Then the answer names the algorithm the content key bob conveyed to alice was sealed with

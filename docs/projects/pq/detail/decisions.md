@@ -16346,8 +16346,9 @@ found no recipient, and looked for bob's own content key, so the read failed.
 2. **The recipient stays in the value's integrity check**, so a value opens only if it was sealed
    for this client.
 
-**What it leaves.** `schemeOf` on such a key reports no algorithm when the content key's record is
-not found under the name the key gives.
+`schemeOf` reads such a key's content-key record as the one conveyed to this client too, so it
+reports the algorithm the value's content key was sealed with; added on 2026-12-06 from the 4.3.0
+table, "Accept all (Recommended)".
 
 **Built** in at_client. Proven in-process by `pq_received_without_sharedwith_test.dart`. The
 scenarios are in `features/at_client/pq_received_without_sharedwith.feature`.
