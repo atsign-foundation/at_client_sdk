@@ -223,19 +223,19 @@ void main() {
     final remoteWrite = PutRequestOptions()..useRemoteAtServer = true;
     final remoteRead = GetRequestOptions()..useRemoteAtServer = true;
 
-    // ── before any conveyance: the rollout-1 install cannot write ──
-    // It holds no private for the shared generation, and a client seals to its
-    // own atSign's key only when it holds the private.
+    // ── before any conveyance: the rollout-1 install writes all the same ──
+    // It holds no private for the shared generation, and seals to the
+    // advertised key, verified as a share verifies a peer's.
     final fromRolled = AtKey()
       ..key = 'ladder_new_$runId'
       ..namespace = namespace
       ..sharedBy = atSign;
-    await expectLater(
-        rolled.client.put(fromRolled, 'written by the rollout-1 install',
+    expect(
+        await rolled.client.put(fromRolled, 'written by the rollout-1 install',
             putRequestOptions: remoteWrite),
-        throwsA(isA<NskeyPrivateNotHeldException>()),
-        reason: 'an install that has not been conveyed the private must not '
-            'seal to the advertisement it was served');
+        isTrue,
+        reason: 'an install that has not been conveyed the private seals to '
+            'the advertisement it was served');
 
     // NOTE: a holder answers a request from its secret store, which the mint
     // does not fill — the bootstrap would prime it from the filing at every

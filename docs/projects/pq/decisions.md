@@ -222,13 +222,14 @@ first, `enroll:updateMetadata`, and they still resolve.
 | [162] | The 2026-11-07 plan review settles nine open questions                                       | 2026-11-07 | AMENDED 2026-11-09 |
 | [163] | An envelope names its signer's Atsign, and verifies offline                                  | 2026-11-07 | LIVE               |
 | [164] | A narrow sender files its content key at its own level                                       | 2026-11-28 | AMENDED 2026-12-04 |
-| [165] | A write to the client's own Atsign can require the namespace key it is sealed to             | 2026-12-05 | LIVE               |
+| [165] | A write to the client's own Atsign can require the namespace key it is sealed to             | 2026-12-05 | AMENDED 2026-12-06 |
 | [166] | A program can read what post-quantum start-up did                                            | 2026-12-05 | LIVE               |
 | [167] | A namespace key's mint lock is released once its turn is done                                | 2026-12-06 | LIVE               |
 | [168] | An own write's content key is filed under one name                                           | 2026-12-06 | LIVE               |
 | [169] | A post-quantum write carries a public key hash older clients skip                            | 2026-12-06 | LIVE               |
 | [170] | A shared value read without naming the reader opens                                          | 2026-12-06 | LIVE               |
 | [171] | A write that goes straight to the atServer does not cite a content key while its record is still waiting in this client's sync queue | 2026-12-06 | LIVE               |
+| [172] | A write to the client's own Atsign seals as a share does                                     | 2026-12-06 | LIVE               |
 
 [1]: detail/decisions.md#1-adr-0001--d1-as-two-tiers-superseded
 [2]: detail/decisions.md#2-adr-0002--d1-is-single-tier-nskey-atpqmls-is-d2-accepted
@@ -402,3 +403,4 @@ first, `enroll:updateMetadata`, and they still resolve.
 [169]: detail/decisions.md#169-a-post-quantum-write-carries-a-public-key-hash-older-clients-skip-2026-12-06
 [170]: detail/decisions.md#170-a-shared-value-read-without-naming-the-reader-opens-2026-12-06
 [171]: detail/decisions.md#171-a-write-that-goes-straight-to-the-atserver-does-not-cite-a-content-key-while-its-record-is-still-waiting-in-this-clients-sync-queue-2026-12-06
+[172]: detail/decisions.md#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06

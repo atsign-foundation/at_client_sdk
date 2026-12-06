@@ -8,16 +8,19 @@
 /// intended change (there should be none) edits the pin in the same commit,
 /// and that edit is the review.
 ///
-/// | record             | shape                                                        |
-/// |--------------------|--------------------------------------------------------------|
-/// | advertisement      | `public:__nskey.<ns>@<owner>`                                |
-/// | nskey mint lock    | `_nskeylock.<ns>@<owner>`                                    |
-/// | CK conveyance      | `<ckKid>.__ck.<ckNs>@<owner>` for an own value, and          |
-/// |                    | `@<recipient>:<ckKid>.__ck.<ckNs>@<sender>` for a share      |
-/// | CK sibling copy    | `<ckKid>.__ck.<ckNs>@<sender>`, naming its recipient         |
-/// | current-CK pointer | `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>` |
-/// | signing root       | `public:pq_signing_root@<atSign>`                            |
-/// | root mint lock     | `_rootlock@<atSign>`                                         |
+/// | record             | shape                                                                 |
+/// |--------------------|-----------------------------------------------------------------------|
+/// | advertisement      | `public:__nskey.<ns>@<owner>`                                         |
+/// | nskey mint lock    | `_nskeylock.<ns>@<owner>`                                             |
+/// | CK conveyance      | `<ckKid>.__ck.<ckNs>@<owner>` for an own value, and                   |
+/// |                    | `@<recipient>:<ckKid>.__ck.<ckNs>@<sender>` for a share               |
+/// | CK sibling copy    | `<ckKid>.__ck.<ckNs>@<sender>`, naming its recipient                  |
+/// | current-CK pointer | `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>`          |
+/// |                    | for a key sealed at `<ckNs>`, and                                     |
+/// |                    | `__ckcur.<destination>.<ckNs>.seal-<n>.<enrollmentId>.a.__e@<atSign>` |
+/// |                    | for one sealed at the last `<n>` labels of `<ckNs>`                   |
+/// | signing root       | `public:pq_signing_root@<atSign>`                                     |
+/// | root mint lock     | `_rootlock@<atSign>`                                                  |
 ///
 /// At-rest ids freeze the same way — existing keyfiles hold them and scans
 /// match on them: the `nskey.<ns>.<kid>` AtKeys id and the `__nskey.<kid>`
@@ -114,12 +117,24 @@ const Duration mintLockTtl = Duration(minutes: 2);
 const Duration signingRootMintLockTtl = Duration(seconds: 15);
 
 /// The leading segment of the current-CK pointer record:
-/// `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>`.
+/// `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>` for a key
+/// sealed at its filing level, and
+/// `__ckcur.<destination>.<ckNs>.seal-<n>.<enrollmentId>.a.__e@<atSign>` for
+/// one sealed above it.
 const String currentCkPointerRecordName = '__ckcur';
 
 /// The at-key remembering which CK [enrollmentId] of [sharedBy] is currently
-/// writing under for [destination] in [ckNs], the level that CK is filed at:
-/// the level of the destination's nskey, or a level beneath it.
+/// writing under for [destination] in [ckNs], the level that CK is filed at,
+/// sealed to the destination's nskey at [sealNs], which is [ckNs] or a level
+/// [ckNs] ends with.
+///
+/// A key sealed at [ckNs] has the name every pointer at_client 4.0 to 4.2
+/// wrote has, `__ckcur.<destination>.<ckNs>`; from 4.1.0-rc.2 that includes
+/// a share's key sealed above its filing level. One sealed above it adds
+/// a last label `seal-<n>`, `<n>` counting the labels of [sealNs]. A
+/// namespace's last label holds only word characters, so no name of the
+/// first shape ends in a label with a hyphen, and a destination holds no dot,
+/// so each name belongs to one destination, filing level and seal level.
 ///
 /// It lives in the enrollment's own reserved namespace, which the atServer
 /// lets that enrollment alone read and write, and moves aside when the
@@ -130,10 +145,12 @@ AtKey currentCkPointerKey(
         {required String? sharedBy,
         required String enrollmentId,
         required String destination,
-        required String ckNs}) =>
+        required String ckNs,
+        required String sealNs}) =>
     AtKey()
       ..key = '$currentCkPointerRecordName.${destination.replaceAll('@', '')}'
           '.$ckNs'
+          '${sealNs == ckNs ? '' : '.seal-${sealNs.split('.').length}'}'
       ..namespace = '$enrollmentId.${EnrollmentConstants.perEnrollmentApproved}'
       ..sharedBy = sharedBy
       ..metadata = Metadata();

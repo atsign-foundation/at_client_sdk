@@ -16248,7 +16248,8 @@ send) leaves two gaps: a key named `ping.<device>` in namespace `sshnp` still st
    as every own write does ([section 7.3](../design.md#73-self-data)), checked where the key is
    used (`_awaitOwnPrivate`, `NskeyProvider.encrypt`), not where the level is chosen, and for a
    required namespace before the rotation policy is asked, so a client that does not hold the
-   key never replaces it. Rejected:
+   key never replaces it. **Amended 2026-12-06** by [172](#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06): an own write no longer needs the private, and only a
+   client holding it is asked about the key's rotation. Rejected:
    accepting the namespace and ignoring it, which makes the parameter mean "that namespace or
    nothing" for a share and "that namespace or anything broader" for an own write; and keeping
    the refusal, which leaves NoPorts the two gaps above.
@@ -16256,7 +16257,8 @@ send) leaves two gaps: a key named `ping.<device>` in namespace `sshnp` still st
    existing put and notify fallbacks write legacy where the posture and
    `allowLegacyCryptoFallback` allow. A key advertised there whose private this client does not
    hold gives `NskeyPrivateNotHeldException`, which no fallback takes. A namespace the key's name
-   does not end with after a dot is still `ArgumentError`.
+   does not end with after a dot is still `ArgumentError`. **Amended 2026-12-06** by [172](#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06): a key whose private
+   this client does not hold is sealed to; the exception is thrown for a sibling copy only.
 3. **It is looked up every time** (`NskeyResolver.resolveAt`), never from a remembered miss.
    Rejected: the share's lookup (`resolveRequired`), which remembers a miss for 30 seconds and
    would hold off a key this client's own start-up had just published.
@@ -16273,10 +16275,14 @@ send) leaves two gaps: a key named `ping.<device>` in namespace `sshnp` still st
 5. **The opposite direction stays refused.** A narrow client requiring its role's broader
    namespace, as AtRpc's narrow asker would on one Atsign, holds no private there, so the write
    throws `NskeyPrivateNotHeldException`. AtRpc does not require a namespace on its own Atsign.
+   **Amended 2026-12-06** by [172](#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06): the narrow client seals to that namespace's published key and files its
+   content key at its own grant.
 
 **What it leaves.** On one Atsign a key at the required namespace says that some enrollment of
-the Atsign published it and that this client holds its private, not which enrollment will read
-the value. A client on the primary enrollment, or with a `*` grant, whose preference namespace is
+the Atsign published it, not which enrollment will read the value. This said it also meant that
+this client holds its private. **Amended 2026-12-06** by
+[172](#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06): an own write is
+sealed to the published key whether or not this client holds its private. A client on the primary enrollment, or with a `*` grant, whose preference namespace is
 `<device>.sshnp` publishes that key itself at start-up, and then seals post-quantum to a daemon
 that cannot read it. `rotateContentKey` takes no namespace, so for an own write it rotates the
 content key at the write's start level, which is the required one only when the two are equal.
@@ -16519,3 +16525,104 @@ waiting, and such a write cites a key whose record the atServer does not hold.
 
 **Built** in at_client. Proven in-process by `pq_content_key_record_before_reuse_test.dart`. The
 scenarios are in `features/at_client/pq_content_key_record_before_reuse.feature`.
+
+## 172. A write to the client's own Atsign seals as a share does (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: which at_client rule was the defect, in the NoPorts window
+("Own Atsign same as a share"); every own write sealed to the verified published key, after an
+independent second opinion that preferred keeping today's refusal for enrollments whose grants
+cover the namespace ("Uniform please"); and the scenarios ("Agree as written (Recommended)").
+What a writer without the private keeps follows his view, which a second opinion then tested
+against at_client and NoPorts and found holds: in a typical app every program shares one
+namespace and one set of grants and reads back what it wrote, while a NoPorts program sending a
+notification never needs to decrypt it, rarely needs to read back what it put, and can keep its
+own copy when it does. One current-key pointer per seal level (item 7) was his answer later that
+day to a question that set it beside a field in the one pointer and documenting the gap, after
+an independent second opinion chose it too: "(N) Pointer per seal level (Recommended)".
+
+Under [165](#165-a-write-to-the-clients-own-atsign-can-require-the-namespace-key-it-is-sealed-to-2026-12-05)
+a write to the client's own Atsign needed the client to hold the private of the key it sealed to,
+and filed its content key at the seal level. Programs of different kinds on one Atsign, each
+enrolled for only what it needs, could not write to one another: a NoPorts client sealing a
+request to a device's key, or a daemon granted `<device>.sshnp` sealing to the `sshnp` key its
+clients hold, until that key's private had been conveyed to it, which for the daemon never
+happens.
+
+1. **Every own write is sealed to the published namespace key, after the same verification a
+   share makes of a peer's advertisement, whether or not the writer holds its private.** The
+   advertisement goes through `AdvertisedKeyVerifier.verify` as a peer's does; one that does not
+   verify refuses the write before anything is sent. Rejected: keeping the refusal for an
+   enrollment whose grants cover the namespace, which keeps the self-data rule of
+   [design 7.3](../design.md#73-self-data) where the writer could ever hold the private but makes
+   the wide NoPorts client wait for a device's private; and sealing to the derived public half
+   when that generation is held, which seals to the same bytes as the advertised entry whenever
+   it succeeds and so defends nothing the refusal did not.
+2. **The content key is filed where the writer's grants allow, as a share's is**
+   ([164](#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28)): at the seal
+   level, or the most specific grant beneath it the value's name ends with.
+3. **A writer that does not hold the private keeps nothing it can reopen.** It writes no copy of
+   its own, does not try to resume its last content key after a restart, and cuts a fresh one.
+   Rejected: a writer's copy under a new name, a stored shape older readers do not know, sealed
+   to the writer's broadest held key, which widens who can open a content key the pin addressed
+   to one device.
+4. **Nobody waits for a private before writing.** An own write no longer waits for start-up's
+   ask to the other enrollments.
+5. **A writer that does not hold the private of the key it seals to never asks for that key's
+   rotation**, pinned or not, so a NoPorts client cannot replace a device's key; nor does a
+   holder whose content key is filed beneath the level it seals at, since its grants do not let
+   it publish a key there. A holder's rotation is asked about the key sealed to.
+6. **A write that names no key to seal to picks its level as before**: it starts at the level the
+   held namespaces lengthen the key's own namespace to (`NskeyResolver.startLevelOf`) and takes
+   the first key advertised from there upward, whether or not the client holds its private. A
+   preference for a level whose private is held was built and withdrawn on 2026-12-06: during
+   another enrollment's rotation, before the successor's private is filed, it moved writes to a
+   broader key that the narrower level's readers cannot open, made the level depend on start-up
+   timing, and could pick a broader key of an algorithm the write cannot seal to.
+7. **The pointer naming the current content key is kept per filing level and seal level.** One
+   sealed at its filing level keeps the record name it had,
+   `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>`; one sealed above it adds a last
+   label `seal-<n>`, `<n>` counting the seal level's labels. A namespace's last label has no
+   hyphen, so the two shapes never meet. After a restart each seal level resumes its own key, and
+   collection keeps every key a pointer names. `rotateContentKey` with `deleteSuperseded` deletes
+   the key current at every seal level under its filing level, whatever generation each is sealed
+   to, as it deleted a filing level's one key before, and retires each one's pointer; a write at
+   another level then cuts a fresh key. Without `deleteSuperseded` it replaces only the key of the
+   level an unpinned write seals at, since nothing is deleted and the other levels' keys stay
+   governed by `ckRotationPolicy`. The pointer at the filing level's own name may be one
+   at_client 4.1.0-rc.2 to 4.2.0 wrote for a share's key sealed above it, so a resume takes a key
+   read there only when its generation matches, and a deleting rotation only when the record
+   conveying it does not say another level. Where the atServer
+   answers that no pointer for a seal level above the filing level exists, the one at the filing
+   level's own name is read instead: a resume takes its key when its generation matches, and a
+   deleting rotation when its record says that level. A deleting rotation reads that pointer
+   once, and throws before retiring or deleting anything when a pointer it needs cannot be read;
+   a resume takes nothing from a read that fails. Deleting a key that pointer names retires it
+   too, whether the key was read there or is held in memory. Every pointer is retired before any
+   key is evicted or any record deleted; when retiring one fails, the rotation deletes the keys
+   whose pointers it retired, since nothing names them any more, keeps the rest, and throws.
+   Collection counts a key as superseded from the next key cut at its own seal level, not at
+   another level under the same filing level, reading a share key's level from the recipient's
+   record rather than its sibling copy. Rejected: a seal-level field in the one pointer, which still names one key
+   per filing level, so the other level's key is neither resumed nor kept after a restart; and
+   documenting the gap, which leaves a deleting rotation reporting forward secrecy it did not
+   deliver.
+
+**What it leaves.** Own post-quantum data now rests on what the atServer serves, as a share does
+([design 7.3](../design.md#73-self-data)). A writer without the private cannot read its own
+earlier values after a restart, and cuts one more content key per start for each filing level
+and seal level it writes at. A sibling copy is still sealed only to a generation its writer
+holds. A writer keeps a current content key per Atsign, filing level and seal level, so writes
+sealed at two levels under one filing level each keep their own key, local-first or straight to
+the atServer. `rotateContentKey` takes no namespace to seal to, so without `deleteSuperseded` it
+replaces only the key of the level an unpinned write would seal at; a key a pinned write cut at
+another level is replaced by the `ckRotationPolicy` or a namespace-key rotation. A holder whose private is still on its way from
+start-up's ask when it first writes does not resume and is not asked about rotation until a
+write after the private has arrived, since resuming needs the private and item 4 does not wait
+for it.
+
+**Built** in at_client. Proven in-process by `pq_own_seal_like_share_test.dart`. The scenarios are
+in `features/at_client/pq_own_seal_like_share.feature`.
+
+Amends [165](#165-a-write-to-the-clients-own-atsign-can-require-the-namespace-key-it-is-sealed-to-2026-12-05)
+items 1, 2 and 5, and extends
+[164](#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28) item 1 to own writes.

@@ -121,7 +121,7 @@ Future<T> _atOnce<T>(Future<T> future) =>
 
 /// A write to the client's own atSign that requires a namespace is sealed to
 /// this atSign's key at exactly that namespace, or falls back or is refused,
-/// and never climbs, mints or seals to a key whose private it does not hold.
+/// and never climbs or mints.
 ///
 /// Catalogue: features/at_client/pq_own_write_required_namespace.feature
 void main() {
@@ -196,9 +196,6 @@ void main() {
   ({AtKey key, String value}) conveyanceAt(String ckNs) =>
       store[store.keys.singleWhere((k) => k.contains('.__ck.$ckNs$_alice'),
           orElse: () => fail('no content key conveyed at $ckNs'))]!;
-
-  /// Whether [c] has no content key current at x.todos.
-  bool cacheHoldsNone(_Client c) => c.cache.current(_alice, 'x.todos') == null;
 
   /// Alice's lookups of her own keys.
   List<String> ownLookups(_Ring ring) =>
@@ -338,24 +335,22 @@ void main() {
         reason: 'todos is never looked up');
   });
 
-  test('A required namespace whose private the writer does not hold is refused',
-      () async {
+  test(
+      'A required namespace whose private the writer does not hold is sealed '
+      'there', () async {
     final (c, _) = await background();
     final kid = await _publish(c.ring, _alice, 'x.todos');
     wire(c);
+    final key = AtKey.fromString('a.x.todos$_alice');
 
-    await expectLater(
-        write(c, AtKey.fromString('a.x.todos$_alice'), sealTo: 'x.todos'),
-        throwsA(allOf(
-            isA<NskeyPrivateNotHeldException>()
-                .having((e) => e.atSign, 'atSign', _alice)
-                .having((e) => e.namespace, 'namespace', 'x.todos')
-                .having((e) => e.nskeyKid, 'nskeyKid', kid),
-            isNot(isA<NamespaceKeyUnavailableException>()))),
-        reason: 'no legacy fallback takes it');
+    await write(c, key, sealTo: 'x.todos');
 
-    expect(store, isEmpty);
-    expect(cacheHoldsNone(c), isTrue);
+    expect(stamped(key)['ckNs'], 'x.todos');
+    final conveyance = conveyanceAt('x.todos');
+    expect(conveyance.key.metadata.appMetadata!.additional!['ns'], 'x.todos');
+    expect(conveyance.key.metadata.appMetadata!.additional!['nskeyKid'], kid,
+        reason: 'sealed to the advertised key, as a share is');
+    expect(store.keys.where((k) => k.contains('.__ck.todos$_alice')), isEmpty);
   });
 
   test('A required namespace mints nothing', () async {
@@ -631,28 +626,6 @@ void main() {
           reason: 'the next write reuses that content key rather than '
               'cutting another');
       expect(stamped(next)['ckKid'], stamped(key)['ckKid']);
-    });
-
-    test(
-        'a required namespace whose private is not held is refused before the '
-        'rotation hook is asked', () async {
-      final (c, _) = await background();
-      final kid = await _publish(c.ring, _alice, 'x.todos');
-      final rotationsAsked = <String>[];
-      c.manager.rotateOwnNamespaceKeyIfAsked = (namespace) async {
-        rotationsAsked.add(namespace);
-        return true;
-      };
-      wire(c);
-
-      await expectLater(
-          write(c, AtKey.fromString('a.x.todos$_alice'), sealTo: 'x.todos'),
-          throwsA(isA<NskeyPrivateNotHeldException>()
-              .having((e) => e.namespace, 'namespace', 'x.todos')
-              .having((e) => e.nskeyKid, 'nskeyKid', kid)));
-
-      expect(rotationsAsked, isEmpty);
-      expect(store, isEmpty);
     });
 
     test(

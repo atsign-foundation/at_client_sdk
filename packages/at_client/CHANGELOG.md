@@ -3,7 +3,29 @@
 - feat: `sealToNamespace` works on a put or notify to the client's own
   Atsign: the value is sealed to the Atsign's key at exactly that namespace,
   never a broader one, or falls back to legacy or is refused as a share
-  is. It needs this client to hold that key's private.
+  is.
+- fix: programs enrolled for different namespaces on one Atsign can write
+  to each other: a put or notify to the client's own Atsign no longer needs
+  the namespace key's private. Without it a client cannot read back what it
+  wrote after a restart.
+  - Such a write no longer throws `NskeyPrivateNotHeldException`, and no
+    longer waits for a private to arrive; it is sealed to the key advertised
+    at once. A client that caught that exception to retry later no longer
+    sees it from its own writes.
+  - A write that names no namespace key picks its level as before: the most
+    specific key advertised from its start level upward, now whether or not
+    the client holds that key's private.
+  - For a client that seeds namespace keys and reads its grants in time, an
+    own write can now throw `ContentKeyFilingRefusedException`, before
+    anything is written, when no grant of the enrollment lets it write the
+    content key's record at the key's namespace or beneath it. An
+    enrollment granted only beneath that namespace files its content key
+    at its grant. A client that does not seed, or whose grants cannot be
+    read in time, files the record at the key's namespace, where the
+    atServer refuses it instead.
+  - A reader on 4.1.0-rc.1 or earlier cannot open an own value whose
+    content key is filed beneath its namespace key's level; 4.1.0-rc.2 and
+    later open it. Upgrade such readers first.
 - feat: `pqBootstrap.startupReport` says what post-quantum start-up did:
   how it ended, the retrofit's outcome, whether each signing key this
   enrollment holds has a link recorded, and which signing keys it holds.

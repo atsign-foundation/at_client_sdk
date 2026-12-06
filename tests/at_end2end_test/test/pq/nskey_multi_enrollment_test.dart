@@ -217,8 +217,8 @@ void main() {
     aliceSecond.client.getPreferences()!.crypto =
         CryptoConfig.nskey(keyRing: aliceSecondRing);
 
-    // A client seals to its own atSign's key only when it holds the private,
-    // and UC-A4.3's table gives aE2 that private. Approval conveys it in
+    // A client seals a share's sibling copy to its own atSign's key only when
+    // it holds the private, and UC-A4.3's table gives aE2 that private. Approval conveys it in
     // production; it is copied from alice1's keyfile here, because the
     // conveyance is proven live by the functional pack's rollout ladder.
     final heldByFirst = (await NskeyPrivateFiling(

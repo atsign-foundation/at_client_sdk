@@ -49,13 +49,18 @@ class AtReachabilityResult {
   final Object? error;
 
   /// Whether this client holds the private half of every key the namespace
-  /// offers peers to seal to, and so can open what a peer seals there now.
+  /// offers peers to seal to, and so can open what a peer seals there now,
+  /// and, after a restart, what it wrote there to its own atSign.
   ///
   /// Checked for both reachable outcomes and false for every other. False on a
   /// reachable namespace means peers can seal to it and this client cannot
   /// open what they seal: another enrollment published the key and its
-  /// private has not reached this one. Also false when the check itself could
-  /// not be made, which never changes [outcome].
+  /// private has not reached this one, or never will because its grants do
+  /// not cover the namespace. A write of its own sealed at that namespace,
+  /// named with `sealToNamespace` or reached by the unpinned walk from its
+  /// start level, still succeeds, sealed to that key, and is what it cannot
+  /// read back. Also false when the check itself could not be made, which
+  /// never changes [outcome].
   final bool holdsPrivate;
 
   const AtReachabilityResult(this.outcome,

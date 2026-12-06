@@ -90,6 +90,7 @@ class SymmetricAesGcmProvider
       _chosen[atKey] = (
         namespace: chosen.namespace,
         ckNs: chosen.ckNs,
+        sealNs: chosen.sealNs,
         ckKid: useRemoteAtServer == true ? chosen.ckKid : null,
       );
     }
@@ -99,8 +100,8 @@ class SymmetricAesGcmProvider
   /// write pipeline carries from there to [encrypt].
   /// A write that goes straight to the atServer also holds the content key
   /// whose record the pre-pass put there.
-  final Expando<({String namespace, String ckNs, String? ckKid})> _chosen =
-      Expando();
+  final Expando<({String namespace, String ckNs, String sealNs, String? ckKid})>
+      _chosen = Expando();
 
   /// Answers the question a write would otherwise answer by failing: has
   /// [atSign] published an nskey for [namespace]?
@@ -136,18 +137,23 @@ class SymmetricAesGcmProvider
 
     final pinned = chosen?.ckKid;
     final ck = pinned == null
-        ? cache.current(owner, ckNs)
+        ? cache.current(owner, ckNs, sealedAt: chosen?.sealNs)
         : cache.get(owner, ckNs, pinned);
     if (pinned != null && ckManager!.isRetired(atKey, ckNs, pinned)) {
       throw CkManager.retiredContentKey(pinned, ckNs);
     }
     if (ck == null) {
-      throw AtEncryptionException(pinned == null
-          ? 'no content key established for $owner:$ckNs — convey a CK via '
-              'an $nskeyCryptoProviderId record before writing data'
-          : 'The content key $pinned at $ckNs that this write chose is no '
+      throw AtEncryptionException(pinned != null
+          ? 'The content key $pinned at $ckNs that this write chose is no '
               'longer held by this client, so the write was not sent; sending '
-              'it again chooses a key afresh');
+              'it again chooses a key afresh'
+          : chosen != null
+              ? 'No content key is current for $owner:$ckNs sealed at '
+                  '${chosen.sealNs} any more: a deleting rotation retired the '
+                  'one this write was prepared under, so the write was not '
+                  'sent; sending it again chooses a new key'
+              : 'no content key established for $owner:$ckNs — convey a CK '
+                  'via an $nskeyCryptoProviderId record before writing data');
     }
 
     final salt = _freshSalt();

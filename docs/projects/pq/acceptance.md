@@ -956,10 +956,13 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
 - **Given:** `@alice` publishes generation G1 of the nskey for `app_1.my_apps`, a
   conveyance record for G1 sealed to E2's key package may be waiting on the atServer, and
   E2's client has not filed G1's private.
-- **When:** E2's client puts or gets a value in `app_1.my_apps`.
+- **When:** E2's client gets a value in `app_1.my_apps` sealed under G1.
+- **Then:** a put needs none of this: it is sealed to G1, verified as a share verifies a
+  peer's advertisement, whether or not the client holds G1's private, and neither fetches,
+  asks nor waits (ruling 172, `pq_own_seal_like_share.feature`).
 - **Then:** when an own advertisement the client holds names G1, it fetches the conveyance
-  records addressed to it from the atServer, files the private one carries, and the write
-  is sealed to G1, or the read opens.
+  records addressed to it from the atServer, files the private one carries, and the read
+  opens.
 - **Then:** when none it holds names G1, and the record that names G1 is not one `@alice`
   wrote, it first reads
   `public:__nskey.app_1.my_apps@alice` from the atServer, at most once per `askCooldown`
@@ -977,13 +980,9 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
   record another atSign sealed naming a generation no own advertisement names is refused
   with no fetch and no ask.
 - **Then:** with no record waiting, it asks the other enrollments for G1's private.
-- **Then:** the put then fails with `NskeyPrivateNotHeldException`, saying the private key
-  for `@alice:app_1.my_apps` generation G1 has not yet been conveyed to this enrollment; a
-  read fails with `NskeyPrivateUnavailableException`, the type a parked notification is
-  re-driven on. A put made while the client's start-up is yet to ask for G1, or is waiting
-  for the answer to its own ask, first waits for that ask and its answer, at most
-  `StartUpSeeding.wait` (30 s) in all, and goes on once it is filed; an ask a miss made
-  does not hold a put up.
+- **Then:** the read then fails with `NskeyPrivateUnavailableException`, the type a parked
+  notification is re-driven on, saying the private key for `@alice:app_1.my_apps`
+  generation G1 has not yet been conveyed to this enrollment.
 - **Then:** concurrent misses share one fetch, whichever generations they name.
 - **Then:** a miss within `askCooldown` (5 s) of an on-miss fetch does not fetch again,
   whichever generation it names, and the startup collection does not start that
@@ -1001,7 +1000,7 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
   releases whatever parked waiting for it.
 - **Why:** a record already on the atServer needs no other enrollment to be online, so
   only a private nobody has conveyed yet is asked for. `Atsign.open` does not wait for the
-  startup collection, so the fetch is what lets a write straight after it go through. A
+  startup collection, so the fetch is what lets a read straight after it open. A
   shared record names its own namespace and generation, so what a miss costs the atServer
   is bounded by what this atSign holds, grants and advertises: nothing for a namespace the
   client holds nothing for and is not granted, one read per cooldown for a generation not
@@ -2429,13 +2428,13 @@ one over every file a `provenIn` citation names.
 | `packages/at_client/test/rotation_policy_test.dart` | the two developer-facing rotation defaults — `rotateCkAfterOneYear` and `rotateNskeyAfterOneYear`, each with its period pinned as a raw literal and its boundary inclusive — that every config the SDK builds carries them, the weekly and never alternatives, and that `now` is a parameter rather than a clock read, which is what makes an application&#39;s policy testable. Cited by **UC-A5.4** and **UC-A5.5**. |
 | `packages/at_client/test/ck_manager_test.dart` | where the content-key rotation policy is ASKED — before the current key is returned, with the destination in its context — and where the namespace-key hook is asked only for this Atsign&#39;s own key. Also the restart arm, where a resumed key takes its age from the conveyance record rather than this process&#39;s clock. Cited by **UC-A5.4** and **UC-A5.5**. |
 | `packages/at_client/test/nskey_private_ask_test.dart` | that asking the Atsign's other enrollments for an own namespace-key private it does not hold keeps its cooldown when the ask fails, so a read miss cannot ask on every write. |
-| `packages/at_client/test/nskey_own_seal_test.dart` | that a content key sealed to the Atsign's own namespace key goes to the public half the held private derives, never to the one the atServer serves, including for a generation this client minted with nowhere to file its private. |
+| `packages/at_client/test/nskey_own_seal_test.dart` | that a sibling copy, the sender's own copy of a content key it shares, is sealed to the public half the held private derives, never to the one the atServer serves. An own value is sealed to the verified published key ([ruling 172](detail/decisions.md#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06)). |
 | `packages/at_client/test/legacy_client_refusal_test.dart` | that a legacy-only install — one whose posture registers no post-quantum providers at all — refuses a record stamped `at/symmetric/AES/GCM`, asserted on `CryptoProviderNotRegistered` and on its message naming the id, with the same install reading a `legacy`-stamped record as the control. Cited by **UC-B4.3**. |
 | `packages/at_client/test/nskey_ladder_refusal_test.dart` | one generation advertising both X-Wing and ML-KEM-1024, and two writers differing only in `sealsToKeyAlgorithms`: each stamps its own conveyance provider, and a sibling install holding only the X-Wing conveyance provider cannot open the ML-KEM-sealed record — refused with `CryptoProviderNotRegistered` naming the missing id and listing what it does hold, with the same sibling opening an X-Wing record as the control. Cited by **UC-G2.11** and **UC-G2.10**. |
 | `packages/at_client/test/nskey_seeding_test.dart` | the namespace-key policy&#39;s second ask point and every condition under which it is skipped or its yes declined: nothing published, the posture not seeding, no substrate to convey over, and a policy that throws. Cited by **UC-A5.5** and **UC-A5.6**. |
 | `packages/at_client/test/nskey_rotation_test.dart` | what a namespace-key yes actually does — a fresh generation published, the superseded private kept, and the successor pushed to every authorised enrollment. Cited by **UC-A5.5**. |
 | `packages/at_client/test/ck_collection_test.dart` | when a superseded content key is collected: it is kept while a record still cites it, collected by the rotation once nothing does, and its grace (8 days by default) counts from its successor's cut, not its own. Cited by **UC-A5.4**. |
-| `packages/at_client/test/current_ck_pointer_test.dart` | the `__ckcur` pointer's shape, including one written before the own generation was recorded, and the retired pointer `{}`, written to the atServer and read as none. Cited by **UC-A5.7**. |
+| `packages/at_client/test/current_ck_pointer_test.dart` | the `__ckcur` pointer's shape, including one written before the own generation was recorded, the name ending `seal-<n>` for a key sealed above its filing level, a record read that is absent only when the atServer answers that it holds none (never on a read that fails otherwise), and the retired pointer `{}`, written to the atServer and read as none. Cited by **UC-A5.7**. |
 | `packages/at_client/test/envelope_signing_test.dart` | envelope verification against a withdrawn `_apsk`: a signer whose `_apsk` moved to `.r.__e` is refused as revoked or superseded. Cited by **UC-G2.7**. |
 | `packages/at_client/test/apkam_signing_keys_test.dart` | an enrollment's client data signing keys: one signature per held key, republishing an `_apsk` that differs from what is held, and which keypair a keyfile client signs with. Cited by UC-G2.9, UC-G3.3, UC-G3.6 and UC-G3.8. |
 | `packages/at_client/test/cold_start_test.dart` | a self write to a namespace with no key refuses, and the readiness query answers yes once the destination has published. Cited by UC-A3.3 and UC-B4.4. |

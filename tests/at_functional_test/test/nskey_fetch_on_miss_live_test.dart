@@ -15,8 +15,8 @@ import 'package:test/test.dart';
 import 'test_utils.dart';
 
 /// A namespace key minted after a client started reaches that client at its
-/// first write, from the conveyance record the minter stored before it
-/// published.
+/// first read that needs it, from the conveyance record the minter stored
+/// before it published; its own writes before then need none of it.
 ///
 /// Catalogue: docs/projects/pq/acceptance.md UC-A3.6, UC-A3.7
 void main() {
@@ -88,13 +88,13 @@ void main() {
 
   test(
       'a client that started before the key was minted fetches the record '
-      'waiting for it at its first write', () async {
+      'waiting for it at its first read that needs it', () async {
     final reader = await enrol('reader', writesWithoutSeeding);
     // NOTE: the reader's listener is stopped, so no background sweep files the
-    // record before the write does: what the write finds missing, it fetches.
+    // record before the read does: what the read finds missing, it fetches.
     AtClientSecretSharing.forClient(reader.enrolled.client).stopListening();
 
-    await enrol('minter', PqPosture.pqActive);
+    final minter = await enrol('minter', PqPosture.pqActive);
     final published =
         await PublishedNskeyKeyRing(owner).currentPublic(atSign, namespace);
     expect(published, isNotNull,
@@ -111,7 +111,7 @@ void main() {
             'the atServer');
     final filing = NskeyPrivateFiling(keysIo: reader.keys, atSign: atSign);
     expect(await filing.read(namespace, published!.nskeyKid), isNull,
-        reason: 'the precondition: the reader has filed nothing, so the write '
+        reason: 'the precondition: the reader has filed nothing, so the read '
             'below misses');
 
     final advertised = await createdAt('public:__nskey.$namespace$atSign');
@@ -122,14 +122,33 @@ void main() {
               'commit point');
     }
 
-    final key = AtKey()
+    final own = AtKey()
+      ..key = 'own$runId'
+      ..namespace = namespace
+      ..sharedBy = atSign;
+    expect(await reader.enrolled.client.put(own, 'written-without-it'), isTrue,
+        reason: 'UC-A3.6: a put needs none of this: it is sealed to G1 whether '
+            'or not the client holds its private, and neither fetches, asks nor '
+            'waits');
+    expect(await filing.read(namespace, published.nskeyKid), isNull,
+        reason: 'UC-A3.6: so the write fetched nothing');
+
+    final minted = AtKey()
       ..key = 'fom$runId'
       ..namespace = namespace
       ..sharedBy = atSign;
-    expect(await reader.enrolled.client.put(key, 'fetched-on-miss'), isTrue,
-        reason: 'the write misses the private, fetches the record and goes on; '
-            'without the fetch it asks and fails');
-    expect((await reader.enrolled.client.get(key)).value, 'fetched-on-miss');
+    expect(
+        await minter.enrolled.client.put(minted, 'fetched-on-miss',
+            putRequestOptions: PutRequestOptions()..useRemoteAtServer = true),
+        isTrue);
+    expect(
+        (await reader.enrolled.client.get(minted,
+                getRequestOptions: GetRequestOptions()
+                  ..useRemoteAtServer = true))
+            .value,
+        'fetched-on-miss',
+        reason: 'UC-A3.6: the read of a value sealed under G1 misses the '
+            'private, fetches the record and opens');
     expect(await filing.read(namespace, published.nskeyKid), isNotNull,
         reason: 'and the fetch filed the private it carried');
   });

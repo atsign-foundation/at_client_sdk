@@ -95,9 +95,9 @@ class PutRequestOptions extends RequestOptions {
   /// end with it after a dot. Where none is advertised there, the put is
   /// refused, or falls back to legacy as
   /// [AtClientPreference.allowLegacyCryptoFallback] allows. A put to this
-  /// client's own atSign also needs this client to hold that key's private,
-  /// and is refused with `NskeyPrivateNotHeldException` otherwise; it says
-  /// nothing about which of the atSign's enrollments will read the value.
+  /// client's own atSign is sealed there whether or not this client holds
+  /// that key's private; it says nothing about which of the atSign's
+  /// enrollments will read the value.
   /// With no [cryptoProviderId], the put uses the namespace-key provider,
   /// `symmetricAesGcmCryptoProviderId`, and is refused where this client's
   /// config does not register it, as at `PqPosture.legacy`.
