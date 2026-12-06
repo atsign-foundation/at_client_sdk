@@ -16610,7 +16610,9 @@ happens.
 **What it leaves.** Own post-quantum data now rests on what the atServer serves, as a share does
 ([design 7.3](../design.md#73-self-data)). A writer without the private cannot read its own
 earlier values after a restart, and cuts one more content key per start for each filing level
-and seal level it writes at. A sibling copy is still sealed only to a generation its writer
+and seal level it writes at; collection removes those only in a client whose local storage
+holds the whole Atsign, so one with a `syncRegex` or no store leaves them on the atServer. A
+sibling copy is still sealed only to a generation its writer
 holds. A writer keeps a current content key per Atsign, filing level and seal level, so writes
 sealed at two levels under one filing level each keep their own key, local-first or straight to
 the atServer. `rotateContentKey` takes no namespace to seal to, so without `deleteSuperseded` it

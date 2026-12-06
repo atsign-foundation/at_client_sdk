@@ -62,7 +62,9 @@
 - fix: `schemeOf` on an enrollment that holds nothing locally reports the
   scheme of the Atsign's own records, and reports an own value that has
   expired or is not yet live as not available, throwing
-  `KeyNotFoundException` as for one that does not exist.
+  `KeyNotFoundException` as for one that does not exist. A `local:` key this
+  enrollment does not hold now throws `KeyNotFoundException` too, where it
+  reported the scheme of the record of the same name without `local:`.
 - fix: revoking the enrollment that signed an Atsign's namespace key soon
   after it was minted no longer leaves the Atsign's other clients refused a
   new key for minutes.

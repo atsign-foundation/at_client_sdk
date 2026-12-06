@@ -20,11 +20,20 @@ Feature: A write to the client's own Atsign seals like a share
   earlier values, it does not try to resume its last content key after a
   restart, and its next write cuts a fresh one. A writer that does hold it
   reads its own writes as before. A program that needs a value back later
-  keeps its own copy. A write that names no namespace key to seal to picks
-  its level from the keys the client holds, as before.
+  keeps its own copy. A write that names no namespace key to seal to is
+  sealed, as before, to the most specific key advertised from its start level
+  upward, now whether or not the client holds that key's private.
 
-  Races: none new; the content key is cut and conveyed as a share's is.
-  Replay: nothing new crosses the wire.
+  Races: a deleting rotation retires the content key current at every seal
+  level under its filing level, so a write prepared at another of those
+  levels before it and encrypted after it is refused, saying a rotation
+  retired its key, and sent again cuts a new one, as a filing level's one key
+  was before; collection checks the pointer for a key's own seal level just
+  before it deletes, so a pointer another process writes during its scan
+  keeps that key.
+  Replay: one new record crosses the wire, a current-key pointer per seal
+  level, which only the writing enrollment can read or write; an older copy
+  of it could come only from that enrollment or its atServer.
   DoS: a writer without the private may cut one more content key per start.
   Forgery and impersonation: the published key is verified as a share
   verifies a peer's.
@@ -48,6 +57,46 @@ Feature: A write to the client's own Atsign seals like a share
     When E3 puts x.list.todos@alice sealed to alice's key at todos
     Then the content key's record is filed at list.todos
     And E1 reads the value
+
+  Scenario: A narrow writer resumes the content key of each level it seals at
+    Given enrollment E3, granted list.todos rw only, not holding the private of alice's key at todos, and holding a key of its own at list.todos
+    And E3 put x.list.todos@alice sealed to alice's key at todos
+    And E3 put y.list.todos@alice sealed to its key at list.todos
+    And E3 restarted
+    When E3 puts z.list.todos@alice sealed to alice's key at todos
+    Then it is written under the content key x was written under
+    And collection keeps the content keys of both levels
+
+  Scenario: A deleting rotation retires the content key of every seal level under its filing level
+    Given enrollment E3, granted list.todos rw only, not holding the private of alice's key at todos, and holding a key of its own at list.todos
+    And E3 put x.list.todos@alice sealed to alice's key at todos
+    And E3 put y.list.todos@alice sealed to its key at list.todos
+    When E3 rotates the content key for list.todos, deleting the superseded
+    Then the records of both content keys are deleted
+    And E3's next write at either level cuts a fresh content key
+
+  Scenario: A deleting rotation that cannot learn a level's content key changes nothing
+    Given enrollment E3, granted list.todos rw only, not holding the private of alice's key at todos, and holding a key of its own at list.todos
+    And E3 put x.list.todos@alice sealed to alice's key at todos
+    And E3 put y.list.todos@alice sealed to its key at list.todos
+    And E3 restarted
+    And E3 cannot read its record of the content key current at todos
+    When E3 rotates the content key for list.todos, deleting the superseded
+    Then the rotation fails
+    And no content key record is deleted
+
+  Scenario: A content key a 4.1.0-rc.2 to 4.2.0 writer filed beneath its seal level is rotated and kept
+    Given enrollment E3, granted list.todos rw only, not holding the private of alice's key at todos, and holding a key of its own at list.todos
+    And E3, on at_client 4.2.0, put x.list.todos@alice sealed to alice's key at todos
+    And E3 upgraded and restarted
+    Then collection keeps the content key x was written under
+    And a deleting rotation of the content key for list.todos deletes it
+
+  Scenario: Collection counts a content key superseded only by its own seal level
+    Given enrollment E3, granted list.todos rw only, not holding the private of alice's key at todos, and holding a key of its own at list.todos
+    And E3 put x.list.todos@alice sealed to alice's key at todos
+    When E3 cuts a new content key for its key at list.todos
+    Then the content key x was written under is not counted as superseded
 
   Scenario: A writer without the private cannot read back its own earlier value
     Given E2 put x.todos@alice and then restarted

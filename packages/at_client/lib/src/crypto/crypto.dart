@@ -70,7 +70,9 @@ class LegacyEncryptionRefusedException extends AtEncryptionException {
 /// Its own type because it is the one decryption failure worth retrying: the
 /// private is conveyed to an enrollment at approval and filed asynchronously,
 /// so a value that arrives in that gap is openable moments later. Everything
-/// else that fails to decrypt is final.
+/// else that fails to decrypt is final. An enrollment whose grants do not
+/// cover the namespace is never conveyed that private, so for it a retry
+/// does not help; `AtReachabilityResult.holdsPrivate` tells the two apart.
 class NskeyPrivateUnavailableException extends AtDecryptionException {
   /// The atSign whose namespace key this is — not necessarily the reader.
   final String owner;

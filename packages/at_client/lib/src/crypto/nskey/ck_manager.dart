@@ -380,7 +380,8 @@ class CkManager {
     final holdsOwnKey = !sharing &&
         await keyRing.heldPublic(owner, sealNs, advertised.nskeyKid) != null;
     // NOTE: opening an own record sealed to a key this client does not hold
-    // fetches and asks the other enrollments for a private it is never sent.
+    // fetches and asks the other enrollments for a private it may never be
+    // sent.
     if (current == null && (sharing || holdsOwnKey)) {
       final resumed = await _resumeCurrent(context, valueKey, owner, ckNs,
           sealNs, advertised.nskeyKid, ownGeneration);
@@ -1018,7 +1019,8 @@ class CkManager {
       _logger.warning('${context.atClient.getCurrentAtSign()} files the '
           'content key for $name, written to $owner, at $sealNs, because '
           'the grants of enrollment ${context.atClient.enrollmentId} could '
-          'not be read: $e');
+          'not be read, so the atServer refuses the write if that enrollment '
+          'may not write there: $e');
       return null;
     }
     if (grants == null || grants.isEmpty) return null;
