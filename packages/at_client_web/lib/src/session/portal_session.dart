@@ -117,7 +117,8 @@ Future<AtClient> portalSession({
   }
   // `buildAtClient` checks for a live client and registers its own across
   // awaits, so two opens running together would both pass the check. It
-  // files clients by (atSign, enrollment), so that is what opens queue on.
+  // files clients by (atSign, enrollment), so that is what opens queue on;
+  // the live check runs inside that queue, after any queued teardown.
   return queuedOpen(openLock(normalized, enrollmentId), () async {
     if (prefs != null) _checkRoot(prefs, transport.root);
     return openOnline(

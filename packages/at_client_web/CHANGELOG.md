@@ -1,5 +1,8 @@
 ## Unreleased
 
+- A session's teardown now runs inside the same per-(atSign, enrollment) open queue as its open, so a `create` issued after an unawaited `close()` of the same atSign waits for the old client to leave the queue instead of racing it and failing.
+- A collection item data member whose JS value is `undefined` is dropped when the data crosses to Dart, as `JSON.stringify` drops it, while an `undefined` array element stays null.
+- A subscribe callback or a collection watch callback that throws is logged and delivery continues, as a status listener's already is, so one bad callback no longer turns every later notification on the stream into an uncaught error; the bridge reads options and payloads with `Object.prototype.hasOwnProperty`, so an engine without `Object.hasOwn` still rejects a bad option as `invalid_argument` instead of reporting `internal`.
 - `tool/build.sh` builds `dart2js` (default) or `dart2wasm` for one target and accepts an optional bridge entry (proposed decision D-38, pending review).
 - The release workflow builds one target per dispatch, resolves the workspace's dependencies at dispatch time (no lock is committed), records the Dart SDK version and the resolved `pubspec.lock`'s sha256 in the release notes, and publishes its files under a target-specific tag with build provenance and an SLSA provenance file.
 - `bridge-manifest.json` publishes the exported bridge surface and error codes, generated from the Dart constants.

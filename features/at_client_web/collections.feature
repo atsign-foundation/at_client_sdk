@@ -117,6 +117,16 @@ Feature: Collections store, read and share items through the session
     Then the data and each object inside it have no prototype
     And all of its keys are present
 
+  Scenario: an undefined data member is dropped
+    Given an item whose data has a member whose JS value is undefined
+    When create and update are called
+    Then the undefined data member is dropped and the rest of the data arrives as written
+
+  Scenario: an undefined array element stays null
+    Given an array holding JS undefined elements
+    When create is called with that array in its data
+    Then the undefined array element arrives as null
+
   Scenario: a data key named __proto__ arrives as data, not a prototype
     Given item data from JSON with a key named __proto__
     When create is called

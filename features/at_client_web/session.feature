@@ -15,7 +15,12 @@ Feature: create opens a session and close ends it
   #
   # Race: two concurrent close calls share one teardown so the second does not
   #   resolve before the client has stopped ("concurrent close awaits the first
-  #   stop"), and portalSession serializes opens per (atSign, enrollment).
+  #   stop"); portalSession serializes opens per (atSign, enrollment), and a
+  #   session's teardown runs inside that same queue, so a create after an
+  #   unawaited close waits for the client to leave it ("create waits for an
+  #   unawaited close of the same atSign", "close then create is queued for the
+  #   keys and the passkey session forms", "a bridge session queues its close
+  #   behind the open lock").
   # Replay: no session handle or challenge is persisted or reused across close;
   #   every post-close call rejects ("close stops the session and later calls
   #   reject with closed").
@@ -23,7 +28,10 @@ Feature: create opens a session and close ends it
   #   credential-less keys before opening a connection ("create rejects with
   #   unsupported outside a secure context", "invalid or empty atSign rejects
   #   naming atSign", "invalid or empty namespace rejects naming namespace",
-  #   "credential-less keys reject with bad_key").
+  #   "credential-less keys reject with bad_key"); options are read with
+  #   `Object.prototype.hasOwnProperty`, so an engine without `Object.hasOwn`
+  #   still rejects a bad option as invalid_argument instead of reporting the
+  #   open as internal ("options are read without Object.hasOwn").
   # Forgery: options are read only as own plain properties and keys are parsed
   #   into AtKeys rather than trusted as strings ("keys may be an object as
   #   well as the document text").
@@ -85,6 +93,25 @@ Feature: create opens a session and close ends it
     Then the client stops only once
     And the second close waits until the first stop completes
 
+  @race
+  Scenario: create waits for an unawaited close of the same atSign
+    Given a session for one atSign and enrollment whose stop is held
+    When close is called without awaiting it and create opens the same pair
+    Then create stays pending until that stop completes
+    And create then resolves with a fresh session
+
+  @race
+  Scenario: close then create is queued for the keys and the passkey session forms
+    Given a keys session and a passkey session, each built with the lock its open queued on, whose stops are held
+    When each is closed without awaiting it and create opens the same pair
+    Then each create stays pending until its session's stop completes
+    And each create then resolves
+
+  Scenario: a bridge session queues its close behind the open lock
+    Given a bridge session opened with the lock its open used
+    When close is called without awaiting it and an open is queued on that lock
+    Then the queued open starts only after the session's stop completes
+
   Scenario: invalid or empty atSign rejects naming atSign
     Given create options with an empty or malformed atSign
     When create is called
@@ -130,6 +157,13 @@ Feature: create opens a session and close ends it
     When create is called with each
     Then the first two reject with code bad_key, naming no value
     And the third rejects with code invalid_argument naming namespace
+    And no session is opened
+
+  @dos
+  Scenario: options are read without Object.hasOwn
+    Given create options with an invalid option and an engine whose Object has no hasOwn
+    When create is called
+    Then it rejects with invalid_argument naming that option, not internal
     And no session is opened
 
   @dos

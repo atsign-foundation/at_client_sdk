@@ -24,6 +24,7 @@ import 'package:at_client_web/src/keys/indexeddb_store.dart';
 import 'package:at_client_web/src/log_text.dart' show singleLine;
 import 'package:at_client_web/src/session/at_client_session.dart';
 import 'package:at_client_web/src/session/session_options.dart';
+import 'package:at_client_web/src/session/session_queue.dart';
 import 'package:at_client_web/src/session/web_passkey_entry.dart'
     show openEntryHintStore;
 import 'package:at_lookup/at_lookup_web.dart' show HttpsSecondaryAddressFinder;
@@ -443,6 +444,24 @@ void main() {
       expect(opened, isEmpty);
     });
 
+    test('options are read without Object.hasOwn', () async {
+      final objectClass = globalContext['Object']! as JSObject;
+      final saved = objectClass['hasOwn'];
+      expect(saved, isNotNull, reason: 'this engine has Object.hasOwn');
+      objectClass.delete('hasOwn'.toJS);
+      try {
+        final r = await rejected(invoke(api, 'create', [
+          jsObject(opts({'namespace': 5}))
+        ]));
+
+        expect(r.code, 'invalid_argument');
+        expect(r.message, contains('namespace'));
+      } finally {
+        objectClass['hasOwn'] = saved;
+      }
+      expect(opened, isEmpty);
+    });
+
     test('a caller mistake at create opens no connection', () async {
       for (final bad in <Map<String, Object?>>[
         opts({'atSign': 'not an atsign'}),
@@ -727,6 +746,32 @@ void main() {
         passkey.stopGate!.complete();
         await closing;
         expect(closed, isTrue);
+      });
+
+      test('a bridge session queues its close behind the open lock', () async {
+        final passkey = GatedPasskeySession(PasskeyClient())
+          ..stopGate = Completer<void>();
+        final login = RecordingPasskeyLogin(passkey);
+        final bridge = createJSInteropWrapper(BridgeEntry(
+            open: (o) => openJsSession(o, passkeyOpen: login.call),
+            isSecureContext: () => true));
+
+        final result =
+            await resolved(invoke(bridge, 'create', [jsObject(passkeyOpts())]))
+                as JSObject;
+
+        var ran = false;
+        final closing = resolved(invoke(result, 'close'));
+        await pumpEventQueue();
+        final behind = queuedOpen(login.lock, () async => ran = true);
+        await pumpEventQueue();
+        expect(ran, isFalse,
+            reason: 'the close holds the lock its open was queued on');
+
+        passkey.stopGate!.complete();
+        await closing;
+        await behind;
+        expect(ran, isTrue);
       });
 
       test(
@@ -1283,6 +1328,48 @@ void main() {
         final (data, _, _) =
             adapter.last! as (Map<String, dynamic>, Object?, Object?);
         expect(data.keys, containsAll(['__proto__', 'a']));
+      });
+
+      test('an undefined data member is dropped', () async {
+        final data = withUndefinedMembers({
+          'a': 1,
+          'nested': withUndefinedMembers({'d': 2}, ['c'])
+        }, [
+          'b'
+        ]);
+
+        await resolved(invoke(c, 'create', [data]));
+        final (created, _, _) =
+            adapter.last! as (Map<String, dynamic>, String?, List<String>);
+        expect(created, {
+          'a': 1,
+          'nested': {'d': 2}
+        });
+
+        await resolved(invoke(c, 'update', [
+          jsObject({'id': 'i1'}),
+          data
+        ]));
+        final (id, owner, updated) =
+            adapter.last! as (String, String, Map<String, dynamic>);
+        expect((id, owner), ('i1', '@alice'));
+        expect(updated, {
+          'a': 1,
+          'nested': {'d': 2}
+        });
+      });
+
+      test('an undefined array element stays null', () async {
+        await resolved(invoke(c, 'create', [
+          jsObject({
+            'list': arrayWithUndefined(2, {0: 1})
+          })
+        ]));
+        final (data, _, _) =
+            adapter.last! as (Map<String, dynamic>, String?, List<String>);
+        expect(data, {
+          'list': [1, null]
+        });
       });
 
       test('collection get defaults the owner to the session and resolves null',
