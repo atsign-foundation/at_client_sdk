@@ -136,3 +136,8 @@ Feature: Every failure carries a code the caller branches on
     Given a passkey that cannot open the atSign because the atServer refused the key it derives
     When the bridge maps it
     Then it rejects with code pkam_refused and the message 'the atServer refused this passkey enrollment'
+
+  Scenario: each alternative of a shared message arm is worded with that message
+    Given one exception of each type the bridge words with a message several types share, such as the unusable-keys family or the signing pair
+    When the bridge words each
+    Then every type gets the shared message and none falls to the generic one

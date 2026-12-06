@@ -170,6 +170,11 @@ Feature: Collections store, read and share items through the session
     When create or update is called with an array as the data, or create with data nested 100 levels deep or with a cyclic object
     Then each rejects with code invalid_argument and a message naming data
 
+  Scenario: collection data nested exactly 64 levels deep from JS is accepted
+    Given an open collection
+    When create is called with data nested 64 levels deep, then with data nested 65 levels deep
+    Then the first reaches the adapter with all 64 levels and the second rejects with code invalid_argument and a message naming levels deep
+
   Scenario: collection item data nested deeper than 64 levels rejects with COLLECTION_ITEM_TOO_DEEP
     Given a collection whose item data nests 65 levels, and one that nests 64
     When get is called

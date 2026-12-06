@@ -436,6 +436,61 @@ void main() {
           'key must be a string');
     });
 
+    test('each alternative of a shared message arm is worded with that message',
+        () {
+      const expected = {
+        alreadyOpenMessage: [
+          'AlreadyOpenException',
+          'AtStorageInUseException',
+        ],
+        'the atServer refused the session': [
+          'UnAuthenticatedException',
+          'PkamRefusedException',
+        ],
+        'onboarding is incomplete: log in with the passkey to finish it': [
+          'PasskeyOnboardingIncompleteException',
+          'MissingAtKeysDocumentException',
+        ],
+        'the enrollment request was denied or is not pending': [
+          'AtEnrollmentException',
+          'AtInvalidEnrollmentException',
+        ],
+        'the keys cannot be used': [
+          'AtKeysUnusableException',
+          'AtKeysValidationException',
+          'AtKeysParseException',
+          'AtKeysFormatException',
+          'AtKeysSourceAbsentException',
+          'AtKeysFileOverwriteException',
+        ],
+        'the key was refused': [
+          'AtKeyException',
+          'InvalidAtKeyException',
+          'AtKeyNotFoundException',
+          'KeyNotFoundException',
+        ],
+        'the key material cannot sign or be verified': [
+          'AtSigningException',
+          'AtSigningVerificationException',
+        ],
+        'the key material cannot encrypt or decrypt': [
+          'AtEncryptionException',
+          'AtDecryptionException',
+        ],
+      };
+      final byType = {
+        for (final (:error, code: _) in exceptionInventory)
+          error.runtimeType.toString(): error
+      };
+      for (final MapEntry(key: message, value: types) in expected.entries) {
+        for (final type in types) {
+          final error = byType[type];
+          expect(error, isNotNull, reason: '$type is in the inventory');
+          expect(atErrorMessage(error!), message, reason: type);
+        }
+      }
+    });
+
     test('a notify failure is worded from its kind, never from at_client text',
         () {
       const expected = {

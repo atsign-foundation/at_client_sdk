@@ -245,6 +245,15 @@ Map<String, Object?> _nested(int levels) {
   return inner! as Map<String, Object?>;
 }
 
+/// A JS object with [levels] objects inside the first, built in a loop.
+JSObject _jsNested(int levels) {
+  var o = jsObject({});
+  for (var i = 0; i < levels; i++) {
+    o = jsObject({'n': o});
+  }
+  return o;
+}
+
 /// A JS object built by `JSON.parse`, so it can carry a `__proto__` key.
 JSObject _json(String text) =>
     (globalContext['JSON']! as JSObject).callMethod('parse'.toJS, text.toJS)!
@@ -1729,14 +1738,6 @@ void main() {
 
       test('collection data that is an array or too deep rejects naming data',
           () async {
-        JSObject nested(int levels) {
-          var o = jsObject({});
-          for (var i = 0; i < levels; i++) {
-            o = jsObject({'n': o});
-          }
-          return o;
-        }
-
         final cyclic = jsObject({});
         cyclic['self'] = cyclic;
         for (final (promise, message) in [
@@ -1753,7 +1754,7 @@ void main() {
             ]),
             'an object'
           ),
-          (invoke(c, 'create', [nested(100)]), 'levels deep'),
+          (invoke(c, 'create', [_jsNested(100)]), 'levels deep'),
           (invoke(c, 'create', [cyclic]), 'levels deep'),
         ]) {
           final r = await rejected(promise);
@@ -1761,6 +1762,23 @@ void main() {
           expect(r.message, contains('data'));
           expect(r.message, contains(message));
         }
+      });
+
+      test('collection data nested exactly 64 levels deep from JS is accepted',
+          () async {
+        await resolved(invoke(c, 'create', [_jsNested(63)]));
+        var levels = 0;
+        Object? at =
+            (adapter.last! as (Map<String, dynamic>, String?, List<String>)).$1;
+        while (at is Map) {
+          levels++;
+          at = at['n'];
+        }
+        expect(levels, 64);
+
+        final r = await rejected(invoke(c, 'create', [_jsNested(64)]));
+        expect(r.code, 'invalid_argument');
+        expect(r.message, contains('levels deep'));
       });
 
       test(
