@@ -185,6 +185,10 @@ void main() {
           proves: 'a lock whose value is not the one this take wrote is not '
               'deleted');
       provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
+          'A lock taken again by a second ring of this process is not deleted',
+          proves: 'a lock the same enrollment took again in the same process '
+              'names a different take, and is not deleted');
+      provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
           'Too little of the lease left by elapsed time',
           proves: 'a holder with less than a minute of its lease left by its '
               'own stopwatch deletes nothing');

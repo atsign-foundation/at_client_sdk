@@ -23,7 +23,8 @@
   `NskeyRotation.rotateNamespaceKey` take an optional `decidedOn`, the
   generation the caller decided to replace. `rotate` now throws a
   `StateError` instead of rotating when another client published a changed
-  generation first, or when nothing published there verifies.
+  generation first, or when, once it holds the lock, nothing published there
+  verifies.
 
 ## 4.2.0
 

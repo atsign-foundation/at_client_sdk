@@ -682,8 +682,7 @@ class PublishedNskeyKeyRing
         replacedBy = current == null
             ? 'key it meant to replace, ${superseded.nskeyKid}, is no longer '
                 'published there in a form that verifies'
-            : current.nskeyKid == superseded.nskeyKid &&
-                    current.createdAt.isAtSameMomentAs(superseded.createdAt)
+            : current.createdAt.isAtSameMomentAs(superseded.createdAt)
                 ? 'generation it meant to replace, ${superseded.nskeyKid}, '
                     'had its key set changed: another client published first'
                 : 'key it meant to replace, ${superseded.nskeyKid}, was '

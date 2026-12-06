@@ -10562,7 +10562,7 @@ invisible to mocks by construction, which is why it took the live run.
 **gkc ruled: accept it.** Step 6 stands as specified and applies to rotation as
 well as to the mint election. Two things follow, both built:
 
-*Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* a rotation is refused only while the lock is still held, which after a mint is now the case when the holder's lease was under 60 seconds or its turn failed. A rotation that takes the lock re-reads the published key under it and stands down if it was already replaced.
+*Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* a rotation is refused only while the lock is still held, which after a mint is now the case when the holder's lease was under 60 seconds or its turn failed. A rotation that takes the lock re-reads the published key under it and stands down if the generation changed: replaced, or added to by another client.
 
 - **`mintLockTtl` is injectable** — `PublishedNskeyKeyRing.lockTtl` and
   `PqSigningRoot.lockTtl`, defaulting to the constant. Without it every live

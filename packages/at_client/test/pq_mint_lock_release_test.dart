@@ -592,8 +592,8 @@ void main() {
                 use: SecretSharingAlgos.useEnc, alg: alg, pub: pub)
         ]);
     expect(grown.nskeyKid, decided.kid,
-        reason: 'the control: the generation gained a key and kept the key a '
-            'sender prefers, as an add leaves it');
+        reason: 'the control: the generation gained a key, and the key a '
+            'sender prefers is unchanged');
     server.advertised[namespace] = decided.payload;
     final grownPayload = await signedBy('enroll-sibling', grown);
     server.onTake = () async => server.advertised[namespace] = grownPayload;
@@ -610,6 +610,52 @@ void main() {
         reason: 'A rotation whose key was replaced while it waited stands '
             'down: a generation another client added to is reported as '
             'changed, not as replaced by the same key');
+    expect(server.advertisementWrites('enroll-a'), isEmpty);
+    expect(server.locks, isEmpty, reason: 'and the lock is released');
+  });
+
+  test(
+      'A rotation stands down when another client\'s add changed the key a '
+      'sender prefers', () async {
+    final server = _AtServer();
+    final keyRing = await ring(client(server));
+    final createdAt = DateTime.utc(2026, 1, 1);
+    final mlKem = SecretSharingAlgos.kemFor(SecretSharingAlgos.mlKem1024)!;
+    final mlKemKey = PackageKey.fromBytes(
+        use: SecretSharingAlgos.useEnc,
+        alg: SecretSharingAlgos.mlKem1024,
+        pub: (await mlKem.keyPairFromSeed(mlKem.newSeed())).publicKey);
+    final xWingKey = PackageKey.fromBytes(
+        use: SecretSharingAlgos.useEnc,
+        alg: SecretSharingAlgos.xWing,
+        pub: (await XWingKeyPair.generate()).publicKeyBytes);
+    final decided = NskeyAdvertisement(
+        v: nskeyAdvertisementVersion, createdAt: createdAt, keys: [mlKemKey]);
+    final grown = NskeyAdvertisement(
+        v: nskeyAdvertisementVersion,
+        createdAt: createdAt,
+        keys: [mlKemKey, xWingKey]);
+    expect(grown.nskeyKid, isNot(decided.nskeyKid),
+        reason: 'the control: adding X-Wing to an ML-KEM-only generation '
+            'changes the key a sender prefers');
+    server.advertised[namespace] = await signedBy('enroll-sibling', decided);
+    final grownPayload = await signedBy('enroll-sibling', grown);
+    server.onTake = () async => server.advertised[namespace] = grownPayload;
+
+    await expectLater(
+        keyRing.rotate(namespace),
+        throwsA(isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+                contains('the generation it meant to replace, '
+                    '${decided.nskeyKid}, had its key set changed: another '
+                    'client published first'),
+                isNot(contains('already replaced'))))),
+        reason: 'A rotation whose key was replaced while it waited stands '
+            'down: a generation another client added to keeps its createdAt, '
+            'and is reported as changed even when the key a sender prefers '
+            'moved');
     expect(server.advertisementWrites('enroll-a'), isEmpty);
     expect(server.locks, isEmpty, reason: 'and the lock is released');
   });
