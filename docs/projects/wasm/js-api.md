@@ -491,14 +491,14 @@ does not exist yet.
 
 | Operation | `AtCollection` call | Rule |
 | --- | --- | --- |
-| `open(client, namespace, type, expirationMs, eventSource?)` | `AtClient.collection(namespace, Duration(ms), eventSource, writeTypeTag: type)` | namespace verbatim; an omitted `eventSource` leaves upstream's default; `type` must be non-blank and `expirationMs` must be positive, else `COLLECTION_INVALID_ARGUMENT` |
-| `create(data, {id, sharedWith})` | `create` | a given `id` must match the item-id rule below |
+| `open(client, namespace, type, expirationMs, eventSource?)` | `AtClient.collection(namespace, Duration(ms), eventSource, writeTypeTag: type)` | namespace verbatim; an omitted `eventSource` leaves upstream's default; `type` must be non-blank and not `binary` (at_client's tag for byte items, which no JS value is), `expirationMs` must be positive, and a reopen of an open collection must give the `expirationMs` it was opened with, else `COLLECTION_INVALID_ARGUMENT` |
+| `create(data, {id, sharedWith})` | `create` | a given `id` must match the item-id rule below; a given `id` is looked up first, and a lookup against the atServer that fails rejects `COLLECTION_FAILED` and writes nothing |
 | `get({id, owner})` | `getOrNull(id, owner)` | items are addressed by id **and** owner; null when absent; an unreadable item rejects `COLLECTION_ITEM_UNREADABLE` |
 | `list()` | `getItemsAsStream()` with a per-item error handler | resolves `{items, unreadable}` (below); upstream order; never re-sorted |
 | `query([{path, op, value}])` | `getItemsAsStream()` with a per-item error handler, then each clause's `Predicate` applied to the readable items | clauses AND together; resolves `{items, unreadable}`; upstream order |
 | `update({id, owner}, data)` | re-read `get`, then `update(draft, unshareWithOthers: false)` | the draft keeps the re-read `sharedWith`, `expiresAt`, `availableAt` |
 | `share({id, owner}, atSigns)` | re-read `get`, then `updateSharedWith(item, reread ∪ atSigns, unshareWithOthers: false)` | add-only; never `update` with a stale `sharedWith` |
-| `remove({id, owner}, {cascade})` | re-read `get`, then `delete` | |
+| `remove({id, owner}, {cascade})` | re-read `get`, then `delete`; an own item reported unreadable is removed with `deleteById` | an unreadable item of another atSign rejects `COLLECTION_ITEM_NOT_OWNER` |
 | `watch(onEvent, {onError}) → cancel` | `watch().listen` | callbacks (D-9); `cancel()` returns a Future that completes once the subscription is cancelled |
 
 **Item ids.** AtCollection checks every id. It folds the id to lower case, and the call
@@ -514,7 +514,7 @@ starting with `_`, and a new item's id must match `^[a-z0-9][a-z0-9_-]{0,63}$`. 
 `unreadable` holds one `{id, owner, code}` per record this device cannot read, where `code`
 is `COLLECTION_ITEM_UNREADABLE` or `COLLECTION_ITEM_TOO_DEEP`; an unreadable record does not fail the call. A record whose key
 names no Atsign is left out of both, and a warning names its key. `get()` of an unreadable item
-still rejects with `COLLECTION_ITEM_UNREADABLE`, and `get()` of an over-deep item rejects with `COLLECTION_ITEM_TOO_DEEP`.
+still rejects with `COLLECTION_ITEM_UNREADABLE`, and `get()` of an over-deep item rejects with `COLLECTION_ITEM_TOO_DEEP`. A read that fails in transit, as a timeout or an unreachable atServer does, rejects the call with `COLLECTION_FAILED` and is not reported as unreadable.
 
 **Concurrency and limits.**
 
@@ -675,17 +675,17 @@ collection, which is why the item codes carry `ITEM`. On the Dart side `JsCollec
 
 | Code | Raised for | Upstream source |
 | --- | --- | --- |
-| `COLLECTION_INVALID_ARGUMENT` | unknown `eventSource` or operator, non-positive `expirationMs`, blank `type` (empty or whitespace-only) or path segment, an ordering operator without a number or string value, an invalid collection `name`, or an item id AtCollection refuses | `JsCollectionsError` of kind `invalidArgument`, raised by the adapter (malformed JS shapes such as non-object `data`, non-array `where`/`atSigns`, non-integer `expiration`, or non-plain `opts`, and an invalid `address.owner`, reject at the bridge boundary with `invalid_argument` naming the parameter) |
+| `COLLECTION_INVALID_ARGUMENT` | unknown `eventSource` or operator, non-positive `expirationMs`, blank `type` (empty or whitespace-only), the `type` `binary`, a reopen of an open collection with another `expirationMs`, a blank path segment, an ordering operator without a number or string value, an `==` or `!=` whose value is an object or an array, an invalid collection `name`, or an item id AtCollection refuses | `JsCollectionsError` of kind `invalidArgument`, raised by the adapter (malformed JS shapes such as non-object `data`, non-array `where`/`atSigns`, non-integer `expiration`, or non-plain `opts`, a `where` `value` that is `undefined`, and an invalid `address.owner`, reject at the bridge boundary with `invalid_argument` naming the parameter) |
 | `COLLECTION_ITEM_NOT_FOUND` | no item at `{id, owner}` for update, share or remove | `AtKeyNotFoundException`; `StateError` from `update`/`updateSharedWith` |
 | `COLLECTION_ITEM_NOT_OWNER` | update, share or remove of an item another atSign owns | adapter check, mirroring upstream's `ArgumentError` |
-| `COLLECTION_ITEM_ALREADY_EXISTS` | create with an id that exists | `StateError` from `create` with an id |
+| `COLLECTION_ITEM_ALREADY_EXISTS` | create with an id that exists, or whose lookup in local storage fails | `StateError` from `create` with an id |
 | `COLLECTION_ITEM_HAS_SUB_ITEMS` | remove without cascade of an item with self-owned sub-items | `StateError` from `delete` |
-| `COLLECTION_ITEM_UNREADABLE` | a record this device cannot read: rejects `get` and arrives on the watch stream; `list` and `query` report it as an `unreadable` entry instead of failing, or leave it out with a warning naming its key when the key names no Atsign | `CItemReadException`. The message names the id and, when the key names one, the owner, not the cause |
+| `COLLECTION_ITEM_UNREADABLE` | a record this device cannot decode, or a read the atServer refuses: rejects `get` and arrives on the watch stream; `list` and `query` report it as an `unreadable` entry instead of failing, or leave it out with a warning naming its key when the key names no Atsign | `CItemReadException`. The message names the id and, when the key names one, the owner, not the cause |
 | `COLLECTION_ITEM_TOO_DEEP` | an item whose data nests deeper than 64 levels: rejects `get` and `share` of it (`share` writes nothing); `update` replaces its data and `remove` deletes it, both resolving; `list` and `query` report it as an `unreadable` entry with this code instead of failing | The message names no data; id and owner are set where known |
 | `COLLECTION_ITEM_WRONG_TYPE` | update of an item whose stored type tag is another type's. An untagged (`n/a`) item is adopted. Share and remove work on an item of any type | adapter check on the item as just re-read |
 | `COLLECTION_TYPE_MISMATCH` | an ordering `where` met a value of another type at its path | `TypeError` (VM, dart2wasm) or `ArgumentError` from `compareTo` (dart2js) during the query |
 | `COLLECTION_PARTIAL_FAILURE` | some key-level writes failed; `failures` holds `{op, recipient, kind}` for each | `CollectionOpException` |
-| `COLLECTION_FAILED` | anything else; `kind` names it | |
+| `COLLECTION_FAILED` | anything else, including a read, or the existence check of a `create` with an id against the atServer, that fails in transit; `kind` names it | |
 
 Schema errors get a `COLLECTION_*` code from §6.1 when the persisted collection record and its schema validation
 land. Until then no adapter operation validates data against a schema.
