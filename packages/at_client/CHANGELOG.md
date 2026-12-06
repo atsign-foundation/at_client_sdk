@@ -31,8 +31,8 @@
   `AtEncryptionException` when a rotation deleting that key retired it, or
   this client otherwise stopped holding it, before the write was sealed. A
   local-first write no longer fails with "no content key established" when a
-  rotation deleting its key lands while the rotation policy decides; it cuts
-  a fresh key.
+  rotation deleting its key lands while the rotation policy decides; it is
+  sealed under a key the rotation keeps.
 - fix: `schemeOf` on an enrollment that holds nothing locally reports the
   scheme of the Atsign's own records, and reports an own value that has
   expired or is not yet live as not available, throwing

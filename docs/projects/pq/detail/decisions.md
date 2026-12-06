@@ -16395,7 +16395,8 @@ under the outgoing key. The reader a rotation excludes, such as a revoked device
 that key and everything sealed under it, and a write racing the rotation is indistinguishable
 from one sent just before it. The write is refused only when a rotation that deletes the key it
 replaces has retired it, which this client records beside the eviction and checks when the write
-is sealed and when a write resumes a key in this process. Decided by gkc on 2026-12-06:
+is sealed and when a write resumes a key in this process, or when this client no longer holds the
+key. Decided by gkc on 2026-12-06:
 "(S) Simplify (Recommended)".
 
 The sync queue is taken as the record's state on the atServer, so a record sync dropped for good,
