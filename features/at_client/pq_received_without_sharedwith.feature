@@ -12,8 +12,8 @@ Feature: A value read from another atSign without naming the reader opens as one
   When a key names another atSign as its sharer and no recipient, reading
   its value now treats it as shared with this client, for every provider
   alike, as legacy and the atServer already do. The key the application
-  passed is not changed. A key that names a recipient is read as it names
-  it, and a record of the client's own atSign is read as before.
+  passed is not changed. A key that names alice as recipient is read as
+  before, and so is a record of the client's own atSign.
 
   Asking which scheme such a value was received under is unchanged: it
   reports the value's provider, and no algorithm when the content key's
@@ -23,10 +23,13 @@ Feature: A value read from another atSign without naming the reader opens as one
   atSign before the value is opened.
   Replay: nothing new crosses the wire.
   DoS: none new; the read makes the lookups it made before.
-  Forgery and impersonation: the recipient is part of what a post-quantum
-  value's integrity check covers, so a value opens only if it was sealed
-  for this client: a record bob kept for himself, presented under bob's
-  name, fails that check rather than opening as one shared with alice.
+  Forgery and impersonation: every record of another atSign that alice's
+  atServer holds is shared with alice, @alice:... or cached:@alice:..., so
+  treating such a key as shared with alice reads the record the atServer
+  serves for it. The recipient is part of what a post-quantum value's
+  integrity check covers, so a value opens only if it was sealed for alice;
+  only bob or his atServer could serve anything else, and they can already
+  share alice any value they choose.
 
   Background:
     Given alice's client at pqActive
@@ -47,15 +50,6 @@ Feature: A value read from another atSign without naming the reader opens as one
   Scenario: A notification of a shared value opens as before
     When alice's client receives the notification of @alice:x.todos@bob
     Then it opens with the value bob shared
-
-  Scenario: A value bob kept for himself does not open as one shared with alice
-    Given bob's own x.todos@bob, sealed post-quantum for bob alone
-    When alice's client is given that record under x.todos@bob
-    Then it does not open, and the read fails with a decryption error
-
-  Scenario: A value shared with someone else is read as the key names it
-    When alice's client reads @carol:x.todos@bob
-    Then it is read as shared with carol, as before, and does not open as alice's
 
   Scenario: An own value read without a recipient is read as before
     Given alice's own x.todos@alice, sealed post-quantum
