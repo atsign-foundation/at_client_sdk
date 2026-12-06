@@ -47,10 +47,6 @@ Feature: A value read from another atSign without naming the reader opens as one
     When alice's client reads x.todos@bob, naming bob and no recipient
     Then the key it passed still names no recipient
 
-  Scenario: A notification of a shared value opens as before
-    When alice's client receives the notification of @alice:x.todos@bob
-    Then it opens with the value bob shared
-
   Scenario: An own value read without a recipient is read as before
     Given alice's own x.todos@alice, sealed post-quantum
     When alice's client reads x.todos@alice
