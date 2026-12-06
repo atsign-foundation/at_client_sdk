@@ -312,7 +312,9 @@ class CkManager {
   /// late-joining enrollment read history. A client that already decapsulated
   /// the old CK keeps reading until it observes the deletion. The delete comes
   /// first and a failed one throws, so a rotation that did not deliver its
-  /// forward secrecy never reports success.
+  /// forward secrecy never reports success. With [deleteSuperseded], a client
+  /// with an enrollment id needs its atServer: the rotation throws before
+  /// deleting anything when it cannot reach it.
   ///
   /// Throws [ContentKeyFilingRefusedException] for a share no grant lets this
   /// enrollment file, before anything is deleted or cut, as [ensureCurrent]
