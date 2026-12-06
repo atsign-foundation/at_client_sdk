@@ -717,11 +717,11 @@ provider never touches asymmetric crypto:
    `<ckKid>.__ck.<ckNs>@<owner>` stamping `nskeyKid`. The conveyance travels the same route as
    the write that cut the CK; a notification's is written remote-first. A write that goes
    straight to the atServer and reuses a CK whose conveyance a local-first write left in the
-   sync queue first writes that conveyance to the atServer, as local storage holds it, takes
-   it off the queue. It is sealed only under a CK that is still current: one replaced while
-   its conveyance was being written is chosen again, at most three times, and a write whose
-   CK is replaced after its pre-pass returns fails unsent. A rotation that deletes a CK waits for a write of its
-   conveyance already under way before queueing the delete
+   sync queue first writes that conveyance to the atServer, as local storage holds it, and
+   takes it off the queue. It is sealed under that CK even if another has become current
+   since, and is refused, unsent, when a rotation deleting that CK has retired it. A rotation
+   that deletes a CK waits for a write of its conveyance already under way before queueing
+   the delete
    ([ruling 171](detail/decisions.md#171-a-write-that-goes-straight-to-the-atserver-does-not-cite-a-content-key-while-its-record-is-still-waiting-in-this-clients-sync-queue-2026-12-06)).
    - **Where a share's is filed.** `ckNs` is the filing level, and the record's `ns` the level
      it is sealed at. They are the same level, the one the recipient's key was found at,

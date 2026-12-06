@@ -16393,6 +16393,14 @@ the recipient before the record did; the reader found no key and the notificatio
 **What it leaves.** A share's sibling copy is not checked: only this Atsign's other enrollments
 read it, and they read it once sync runs.
 
+A write that goes straight to the atServer is sealed under the content key whose record it
+pushed, even when another key has become current since: one overlapping a rotation is sealed
+under the outgoing key. The reader a rotation excludes, such as a revoked device, already holds
+that key and everything sealed under it, and a write racing the rotation is indistinguishable
+from one sent just before it. The write is refused only when a rotation that deletes the key it
+replaces has retired it, which this client records beside the eviction and checks at the push,
+at sealing and at a resume. Decided by gkc on 2026-12-06: "(S) Simplify (Recommended)".
+
 **Built** in at_client. Proven in-process by `pq_content_key_record_before_reuse_test.dart`. The
 scenarios are in `features/at_client/pq_content_key_record_before_reuse.feature`.
 
