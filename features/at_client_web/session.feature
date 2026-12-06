@@ -148,10 +148,20 @@ Feature: create opens a session and close ends it
     When create is called
     Then the error is rethrown after the opened client or passkey session is stopped
 
-  Scenario: close removes the network listeners even when a stop step fails
-    Given a session listening for the browser going online and offline, whose status subscription fails to cancel
+  Scenario: close runs every step when a status cancel throws an Exception
+    Given a session listening for the browser going online and offline, whose status subscription fails to cancel with an Exception
     When close is called
-    Then the online and offline listeners are still removed and the failure is logged
+    Then the online and offline listeners are still removed, the failure is logged, and the client is still stopped
+
+  Scenario: close rethrows an Error once every teardown step has run
+    Given a session listening for the browser going online and offline, whose status subscription fails to cancel with an Error
+    When close is called
+    Then it rejects with that Error after removing the online and offline listeners and stopping the client
+
+  Scenario: close rethrows a watch cancel Error once the stop step has run
+    Given a session with two collection watches whose cancel throws an Error
+    When close is called
+    Then it rejects with that Error after cancelling both watches and stopping the client
 
   Scenario: a close whose stop failed returns the same failure when called again
     Given a session whose stop fails on the first close

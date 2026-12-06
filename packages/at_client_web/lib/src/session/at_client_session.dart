@@ -90,7 +90,9 @@ abstract interface class Session {
   /// Stops the client and every subscription. The first call starts the
   /// teardown; every later call, concurrent or sequential, returns that same
   /// future, whether it succeeded or failed, so nothing re-runs and a close
-  /// whose teardown failed stays failed and returns the same error.
+  /// whose teardown failed stays failed and returns the same error. Every step
+  /// runs even when one fails: a failed cancel is logged, and a failed client
+  /// stop is rethrown once every step has run.
   Future<void> close();
 }
 
@@ -650,6 +652,15 @@ class AtClientSession implements Session {
   /// future, whether it succeeded or failed, so nothing re-runs and a close
   /// whose stop failed stays failed.
   ///
+  /// Every step runs (A17): a cancel step that throws an `Exception` is
+  /// logged as a warning and stepped over, and a Dart `Error` from any step,
+  /// or any failure of the client's stop, is held and rethrown once every
+  /// later step has run, so one failing step never hides another. The stop's
+  /// failure is held even when it is an `Exception`, not only an `Error`:
+  /// a passkey session's stop closes the vault and zeroes keys, so swallowing
+  /// its failure would lose data. When more than one step fails this way the
+  /// first failure is the one rethrown, and each later one is logged.
+  ///
   /// A keys session's close makes no time bound of its own: it awaits the
   /// client's `stop()`, whatever that takes. A passkey session's close is
   /// bounded by D-30's vault settle, the client's stop plus 10 seconds plus
@@ -661,30 +672,44 @@ class AtClientSession implements Session {
     _closed = true;
     _itemLocks.clear();
     _statusListeners.clear();
-    for (final cancel in [_connection.cancel, _network?.cancel]) {
+    Object? heldError;
+    StackTrace? heldStack;
+    Future<void> step(Future<void> Function() action, String what,
+        {bool holdFailures = false}) async {
       try {
-        await cancel?.call();
-      } on Object catch (_) {
-        _warn('Failed to cancel status subscription on close');
+        await action();
+      } on Object catch (error, stack) {
+        final hold = holdFailures || error is Error;
+        if (hold && heldError == null) {
+          heldError = error;
+          heldStack = stack;
+        } else {
+          // A cancel step's Exception, or a later failure while one is
+          // already held: log it, never drop it, so a second failed step is
+          // not hidden.
+          _warn('Failed to $what');
+        }
       }
     }
+
+    for (final cancel in [_connection.cancel, _network?.cancel]) {
+      await step(() async {
+        await cancel?.call();
+      }, 'cancel status subscription on close');
+    }
     for (final subscription in [..._subscriptions]) {
-      try {
-        await subscription.cancel();
-      } on Object catch (_) {
-        _warn('Failed to cancel notification subscription on close');
-      }
+      await step(
+          subscription.cancel, 'cancel notification subscription on close');
     }
     _subscriptions.clear();
     for (final cancelWatch in [..._watchCancels]) {
-      try {
-        await cancelWatch();
-      } on Object catch (_) {
-        _warn('Failed to cancel collection watch on close');
-      }
+      await step(cancelWatch, 'cancel collection watch on close');
     }
     _watchCancels.clear();
-    await _stop();
+    await step(_stop, 'stop the client on close', holdFailures: true);
+    if (heldError case final error?) {
+      Error.throwWithStackTrace(error, heldStack!);
+    }
   }
 }
 
