@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Requires `at_client` `^4.3.0`, which adds `AtCollection.deleteById`, the collection `remove` of an unreadable own item uses.
 - A session's teardown now runs inside the same per-(atSign, enrollment) open queue as its open, so a `create` issued after an unawaited `close()` of the same atSign waits for the old client to leave the queue instead of racing it and failing.
 - A collection item data member whose JS value is `undefined` is dropped when the data crosses to Dart, as `JSON.stringify` drops it, while an `undefined` array element stays null.
 - A collection `where` clause of `==`, `!=`, `<`, `<=`, `>`, `>=` whose `value` is JS `undefined` rejects `invalid_argument` naming `value` instead of matching the null it used to arrive as, and `isNull`/`isNotNull` still ignore `value`.
