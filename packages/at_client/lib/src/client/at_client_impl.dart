@@ -410,8 +410,11 @@ class AtClientImpl implements AtClient {
   /// This client's PQ startup — the owner of the one key ring, filing,
   /// secret-sharing and signing-root instance set, and of the ordered
   /// fire-and-forget startup steps. Null only for a client whose `_init` has
-  /// not run. Await its `startupComplete` to know the startup tail has
-  /// finished — tests do; production code must not.
+  /// not run.
+  ///
+  /// A program may await its `startupComplete`, or its `startupReport` for
+  /// what start-up did, bounding the wait itself with a timeout. Its other
+  /// members are this client's own.
   PqClientBootstrap? get pqBootstrap => _pqBootstrap;
 
   @override
@@ -438,6 +441,13 @@ class AtClientImpl implements AtClient {
   /// such member (see [signingAlgoType]).
   static SigningAlgoType signingAlgoOf(AtClient atClient) =>
       resolved_algo.signingAlgoOf(atClient);
+
+  RetrofitOutcome? _retrofitOutcome;
+
+  /// What the retrofit did when [atClient] opened, or null when [atClient] is
+  /// not an [AtClientImpl] or has not finished opening.
+  static RetrofitOutcome? retrofitOutcomeOf(AtClient atClient) =>
+      atClient is AtClientImpl ? atClient._retrofitOutcome : null;
 
   /// Every client this PROCESS has built, keyed by [instanceKey] — the
   /// `(atSign, enrollmentId)` pair, since two enrollments of one atSign are
@@ -1054,6 +1064,7 @@ class AtClientImpl implements AtClient {
       gates: _preference?.resolvedPqStartupGates ?? const PqStartupGates(),
       createsSigningRoot:
           _configuredPreference?.posture.configuresPqProviders ?? true,
+      retrofit: _retrofitOutcome,
       privilege: EnrollmentRecordPrivilegeResolver(this,
           listEnrollments: EnrollmentServiceImpl(
                   this, enrollmentFor(_preference?.atClientParticulars))
@@ -2252,11 +2263,26 @@ class AtClientImpl implements AtClient {
       } on Exception catch (e) {
         _logger.warning('Could not read key material for enrollment $id, so '
             'whether a retrofit is due cannot be decided. Coming up on $id: $e');
+        _retrofitOutcome = RetrofitOutcome.notReplaced(
+            RetrofitNotReplacedReason.keyfileUnreadable,
+            error: '$e');
+        return;
+      } on Error catch (e, stackTrace) {
+        _logger.severe('Reading key material for enrollment $id failed with '
+            'an error rather than an exception, which names a defect, so '
+            'whether a retrofit is due cannot be decided. Coming up on $id: '
+            '$e\n$stackTrace');
+        _retrofitOutcome = RetrofitOutcome.notReplaced(
+            RetrofitNotReplacedReason.keyfileUnreadable,
+            error: '$e');
         return;
       }
     }
 
-    if (!retrofitIsDue(wanted: wanted, held: held)) return;
+    if (!retrofitIsDue(wanted: wanted, held: held)) {
+      _retrofitOutcome = const RetrofitOutcome.notDue();
+      return;
+    }
 
     _logger.info('$subject authenticates with ${held.name} and this '
         'posture requires ${wanted.name}; retrofitting');
@@ -2282,6 +2308,8 @@ class AtClientImpl implements AtClient {
           _logger.warning('Enrollment $id is due a retrofit, but its record '
               'does not name an app and device to carry over. Coming up on '
               '$id.');
+          _retrofitOutcome = const RetrofitOutcome.notReplaced(
+              RetrofitNotReplacedReason.noAppOrDeviceToCarryOver);
           return;
         }
         appName = names.appName;
@@ -2314,6 +2342,8 @@ class AtClientImpl implements AtClient {
       if (newId == null || newId == id) {
         _logger.warning('The retrofit of $subject returned no new enrollment '
             'id. Coming up on $subject.');
+        _retrofitOutcome = const RetrofitOutcome.notReplaced(
+            RetrofitNotReplacedReason.noNewEnrollmentId);
         return;
       }
 
@@ -2322,18 +2352,26 @@ class AtClientImpl implements AtClient {
       supersededInstanceKeys[instanceKey(_atSign, id)] =
           instanceKey(_atSign, newId);
       enrollmentId = newId;
+      _retrofitOutcome = RetrofitOutcome.replaced(
+          previousEnrollmentId: ownKeys ? null : id, newEnrollmentId: newId);
       await _rederiveFromEnrollment(previousEnrollmentId: id);
       _logger
           .info('Retrofitted $subject to $newId; this client runs as $newId');
     } on Exception catch (e) {
       _logger.warning('The retrofit of $subject did not complete, so this '
           'client comes up on $subject and the next start will try again: $e');
+      _retrofitOutcome ??= RetrofitOutcome.notReplaced(
+          RetrofitNotReplacedReason.threw,
+          error: '$e');
     } on Error catch (e, stackTrace) {
       // NOTE: an escaping Error would fail construction, and it is reachable:
       // an `AtKeysIo` is free to throw from `read`.
       _logger.severe('The retrofit of $subject failed with an error rather '
           'than an exception, which names a defect rather than a passing '
           'condition. This client comes up on $subject: $e\n$stackTrace');
+      _retrofitOutcome ??= RetrofitOutcome.notReplaced(
+          RetrofitNotReplacedReason.threw,
+          error: '$e');
     }
   }
 
