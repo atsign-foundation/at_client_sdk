@@ -1227,6 +1227,9 @@ class CkManager {
   /// record going, whose name carries the recipient's scope.
   Future<void> _deleteConveyance(CryptoContext context, AtKey valueKey,
       String owner, String ckNs, String ckKid) async {
+    // NOTE: evicted first, so a delete that fails part way never leaves a key
+    // whose record is gone as the current one.
+    cache.evict(owner, ckNs, ckKid);
     await context.atClient.delete(
         SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs));
     final ownerAddressed = ownerAddressedCkConveyanceKey(valueKey, ckKid, ckNs);
@@ -1236,7 +1239,6 @@ class CkManager {
       await context.atClient
           .delete(ckSiblingCopyKey(sender: sender, ckKid: ckKid, ckNs: ckNs));
     }
-    cache.evict(owner, ckNs, ckKid);
   }
 
   /// Re-adopts the CK this sender was last writing under for `(owner, ckNs)`,

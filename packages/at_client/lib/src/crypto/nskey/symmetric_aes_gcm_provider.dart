@@ -330,7 +330,7 @@ class SymmetricAesGcmProvider
   /// carried a `ttr` has no cached copy.
   ///
   /// **For an own value, the name at_client 4.0 to 4.2 may have filed it
-  /// under**, once the one name is found in neither place.
+  /// under**, after the one name: both locally, then both remotely.
   ///
   /// **Each first where the client's preference routes a read, which is local
   /// storage by default, then from the atServer.** The remote leg is not an
@@ -410,11 +410,11 @@ class SymmetricAesGcmProvider
 
     final ownerAddressed =
         ownerAddressedCkConveyanceKey(value, ckKid, namespace);
-    for (final record in [
-      conveyance,
-      if (ownerAddressed != null) ownerAddressed
-    ]) {
-      for (final remote in const [false, true]) {
+    for (final remote in const [false, true]) {
+      for (final record in [
+        conveyance,
+        if (ownerAddressed != null) ownerAddressed
+      ]) {
         if (await read(record, remote: remote)) {
           final hit = cache.get(owner, namespace, ckKid);
           if (hit != null) return hit;

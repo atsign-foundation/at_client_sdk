@@ -275,16 +275,11 @@ void main() {
         reason:
             'A content key at_client 4.0 to 4.2 filed under the @alice: name '
             'still opens');
-    expect(
-        e2.asked,
-        [
-          oneName(ckKid),
-          '${oneName(ckKid)} (remote)',
-          atAliceName(ckKid),
-        ],
+    expect(e2.asked, [oneName(ckKid), atAliceName(ckKid)],
         reason:
             'A content key at_client 4.0 to 4.2 filed under the @alice: name '
-            'still opens: the one name is asked for in both places first');
+            'still opens: both names are asked for locally before either is '
+            'asked for remotely, so a synced record costs no remote miss');
   });
 
   /// Answers [e]'s metadata reads for `schemeOf`. Local storage holds the
@@ -526,7 +521,10 @@ void main() {
     expect(absent, isA<KeyNotFoundException>(),
         reason: 'the atServer answers a record it does not hold with AT0015, '
             'which the client throws as KeyNotFoundException');
-    expect(notLive, isA<KeyNotFoundException>(),
+    expect(
+        notLive,
+        isA<KeyNotFoundException>().having((e) => e.message, 'message',
+            contains('the atServer reports no live record named')),
         reason: 'An own value that is expired or not yet live is reported '
             'unavailable, as for a value that does not exist, never legacy; '
             'the atServer answers a record that is not live with data:null');
@@ -562,6 +560,37 @@ void main() {
             'read');
   });
 
+  test(
+      'a conveyance read that fails leaves the algorithm unknown, and names '
+      'both records', () async {
+    final e1 = enrollment('e1');
+    final x = await put(e1, own('x'), 'one');
+    final ckKid = ckKidOf(x);
+    fileValue(x);
+    store.remove(oneName(ckKid));
+
+    final e2 = enrollment('e2');
+    answerMetadata(e2, synced: true, served: false);
+    when(() => e2.client.getRemoteSecondary()!.executeVerb(any()))
+        .thenThrow(SecondaryConnectException('connection reset'));
+    _logged.clear();
+
+    final scheme = await e2.client.schemeOf(listed(x));
+    expect((scheme.providerId, scheme.keyAlgorithm),
+        (symmetricAesGcmCryptoProviderId, null));
+    expect(
+        _logged.where((l) => l.startsWith('INFO|ReceivedSchemes|')),
+        [
+          allOf(
+              startsWith('INFO|ReceivedSchemes|Could not read the conveyance '
+                  '${oneName(ckKid)} or ${atAliceName(ckKid)}, so the '
+                  'algorithm its content key was sealed under is unknown: '),
+              contains('connection reset'))
+        ],
+        reason: 'the failure stops the reads part way, so the line names '
+            'both records it may have been reading');
+  });
+
   test('a content key filed under neither name is still reported unavailable',
       () async {
     final e1 = enrollment('e1');
@@ -579,12 +608,13 @@ void main() {
         e2.asked,
         [
           oneName(ckKid),
-          '${oneName(ckKid)} (remote)',
           atAliceName(ckKid),
+          '${oneName(ckKid)} (remote)',
           '${atAliceName(ckKid)} (remote)',
         ],
         reason: 'A content key filed under neither name is still reported '
-            'unavailable, after both names are asked for in both places');
+            'unavailable, after both names are asked for locally and then '
+            'both remotely');
   });
 
   test('rotating out a content key deletes it under both names', () async {
