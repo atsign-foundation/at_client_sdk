@@ -57,6 +57,16 @@ Post-quantum only.
   `CItemReadException`; any other failure to read a record, such as a record
   this device cannot decode or a read the atServer refuses, is still reported
   as `CItemReadException`. `isTransportFailure` exposes the distinction.
+- feat: `CItemReadException.isUndecodable` is true only when the record was
+  read and its stored value is not an item envelope (not JSON, not a JSON
+  object, no `obj`, or an unusable `type`). A read the atServer refused, a
+  value this device cannot decrypt and an envelope this collection cannot turn
+  into its own type are false, except that a legacy record flagged unencrypted
+  which this device cannot decrypt is read as stored, ciphertext, and so is
+  true. A caller that removes unreadable records with `deleteById` should do so
+  only when it is true. The constructor gains an
+  optional `isUndecodable`, false by default. An envelope with no `obj` now
+  fails with a `FormatException` cause, where it failed with a `TypeError`.
 - fix: a collection item whose stored `type` is longer than 128 characters,
   holds a CR, LF, U+2028 or U+2029, or is not a string is reported unreadable
   (`CItemReadException`) instead of being read.

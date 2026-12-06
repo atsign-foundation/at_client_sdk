@@ -6,7 +6,9 @@ Feature: An own collection item can be deleted by id
   deleteById deletes that record by (id, owner) and keeps every piece of
   delete's bookkeeping: the refusal while self-owned descendants exist, the
   seen-id cache eviction, the CItemDeleted event on this collection and the
-  CSubItemDeleted events on its ancestors.
+  CSubItemDeleted events on its ancestors. A caller removes an unreadable
+  record this way only when its CItemReadException says the stored value is
+  undecodable; any other read failure leaves the record.
 
   # Threats. Each answer names the scenario that holds it.
   #

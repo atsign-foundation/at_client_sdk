@@ -113,6 +113,150 @@ void main() {
         isA<UnAuthorizedException>());
   });
 
+  group('a CItemReadException says whether the stored value was undecodable',
+      () {
+    Future<CItemReadException> readFailure(
+        AtCollection<String> collection) async {
+      final errors = await readErrors(collection);
+      expect(errors, hasLength(1));
+      return errors.single as CItemReadException;
+    }
+
+    test('it is undecodable for a value that is not an envelope', () async {
+      final collection = buildCollection();
+
+      for (final value in <String>[
+        'not json',
+        '[1, 2]',
+        '7',
+        jsonEncode({'type': 'n/a'}),
+        jsonEncode({'type': 'a\nb', 'obj': 'x'}),
+        jsonEncode({'type': 'a\rb', 'obj': 'x'}),
+        jsonEncode({'type': 'a\u2028b', 'obj': 'x'}),
+        jsonEncode({'type': 'a\u2029b', 'obj': 'x'}),
+        jsonEncode({'type': 't' * 129, 'obj': 'x'}),
+        jsonEncode({'type': 7, 'obj': 'x'}),
+        jsonEncode({'obj': 'x'}),
+      ]) {
+        when(() => atClient.get(any()))
+            .thenAnswer((_) async => storedValue(value));
+
+        final failure = await readFailure(collection);
+
+        expect(failure.isUndecodable, isTrue, reason: 'value $value');
+        expect(failure.cause, isA<FormatException>(), reason: 'value $value');
+        expect(failure.key.key, startsWith('id1.'), reason: 'value $value');
+      }
+    });
+
+    test('get, getOrNull and getItems carry it', () async {
+      final collection = buildCollection();
+      when(() => atClient.get(any()))
+          .thenAnswer((_) async => storedValue('not json'));
+      final owner = selfAtSign;
+
+      for (final read in <Future<Object?> Function()>[
+        () => collection.get('id1', owner),
+        () => collection.getOrNull('id1', owner),
+        collection.getItems,
+      ]) {
+        await expectLater(
+            read(),
+            throwsA(isA<CItemReadException>()
+                .having((e) => e.isUndecodable, 'isUndecodable', isTrue)));
+      }
+    });
+
+    test('the listing goes on past an undecodable record', () async {
+      final collection = buildCollection();
+      when(() => atClient.getAtKeys(regex: any(named: 'regex')))
+          .thenAnswer((_) async => [
+                AtKey.fromString('id1.$namespace$selfAtSignStr'),
+                AtKey.fromString('id2.$namespace$selfAtSignStr'),
+              ]);
+      when(() => atClient.get(any())).thenAnswer((i) async {
+        final key = i.positionalArguments.single as AtKey;
+        return storedValue(key.key.startsWith('id1.')
+            ? 'not json'
+            : jsonEncode({'type': 'n/a', 'obj': 'x'}));
+      });
+      final errors = <Object>[];
+
+      final items =
+          await collection.getItemsAsStream().handleError(errors.add).toList();
+
+      expect(
+          errors.single,
+          isA<CItemReadException>()
+              .having((e) => e.isUndecodable, 'flag', true));
+      expect(items.single.id, 'id2');
+    });
+
+    test(
+        'a record with no obj that belongs to another parent chain is left '
+        'out, not reported', () async {
+      final collection = buildCollection();
+      when(() => atClient.get(any()))
+          .thenAnswer((_) async => storedValue(jsonEncode({
+                'type': 'n/a',
+                'parents': [
+                  {'owner': '@bob', 'id': 'p1', 'subName': 'sub'}
+                ],
+              })));
+
+      final errors = await readErrors(collection);
+      final items =
+          await collection.getItemsAsStream().handleError((_) {}).toList();
+
+      expect(errors, isEmpty);
+      expect(items, isEmpty);
+    });
+
+    test('it is not undecodable for a read the atServer refused', () async {
+      final collection = buildCollection();
+      when(() => atClient.get(any()))
+          .thenThrow(UnAuthorizedException('not allowed'));
+
+      final failure = await readFailure(collection);
+
+      expect(failure.cause, isA<UnAuthorizedException>());
+      expect(failure.isUndecodable, isFalse);
+    });
+
+    test('it is not undecodable for a decryption that fails on get', () async {
+      final collection = buildCollection();
+      when(() => atClient.get(any()))
+          .thenThrow(AtDecryptionException('no key for this value'));
+
+      final failure = await readFailure(collection);
+
+      expect(failure.cause, isA<AtDecryptionException>());
+      expect(failure.isUndecodable, isFalse);
+    });
+
+    test(
+        'it is not undecodable for a well-formed envelope this reader cannot '
+        'turn into its own type', () async {
+      final collection = buildCollection();
+      when(() => atClient.get(any())).thenAnswer(
+          (_) async => storedValue(jsonEncode({'type': 'n/a', 'obj': 123})));
+
+      final failure = await readFailure(collection);
+
+      expect(failure.cause, isA<TypeError>());
+      expect(failure.isUndecodable, isFalse);
+    });
+
+    test('it is not undecodable unless the constructor is told so', () {
+      final key = AtKey.fromString('id1.$namespace$selfAtSignStr');
+
+      expect(CItemReadException(key, 'cause').isUndecodable, isFalse);
+      expect(
+          CItemReadException(key, 'cause', isUndecodable: true).isUndecodable,
+          isTrue);
+    });
+  });
+
   group('a peer-supplied type tag', () {
     AtValue envelope(Object? type) => storedValue(jsonEncode({
           'type': type,
