@@ -5,6 +5,7 @@ import 'package:at_base2e15/at_base2e15.dart';
 import 'package:at_chops/at_chops.dart';
 import 'package:at_chops/at_chops_ffi.dart'
     show XWingFfiAlgo, libCryptoSupportsMlKem768, tryLoadLibCrypto;
+import 'package:at_client/at_client.dart' show GetRequestOptions;
 import 'package:at_client/src/crypto/crypto.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:mocktail/mocktail.dart';
@@ -754,8 +755,21 @@ void main() {
               ciphertext),
           throwsA(isA<ContentKeyUnavailableException>()));
       expect(cache.lookups, greaterThan(0));
-      verify(() => mockAtClient.get(any(),
-          getRequestOptions: any(named: 'getRequestOptions'))).called(2);
+      final reads = verify(() => mockAtClient.get(captureAny(),
+          getRequestOptions: captureAny(named: 'getRequestOptions'))).captured;
+      final ckKid = additional['ckKid'];
+      expect([
+        for (var i = 0; i < reads.length; i += 2)
+          '${reads[i]}'
+              '${(reads[i + 1] as GetRequestOptions?)?.useRemoteAtServer == true ? ' (remote)' : ''}'
+      ], [
+        '$ckKid.__ck.$namespace$owner',
+        '$owner:$ckKid.__ck.$namespace$owner',
+        '$ckKid.__ck.$namespace$owner (remote)',
+        '$owner:$ckKid.__ck.$namespace$owner (remote)',
+      ],
+          reason: 'the one name and the name at_client 4.0 to 4.2 used, each '
+              'locally, then each remotely');
     });
   });
 

@@ -14,7 +14,8 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
         ckConveyanceKey,
         ckSiblingCopyKey,
         requireRecordKid,
-        requireRecordNamespace;
+        requireRecordNamespace,
+        ownerAddressedCkConveyanceKey;
 import 'package:at_client/src/signing/envelope_signature.dart' show quotedClaim;
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/util/swallowed_error.dart';
@@ -83,14 +84,23 @@ class SymmetricAesGcmProvider
       throw ArgumentError.value(sealToNamespace, 'sealToNamespace',
           'needs a content-key manager to seal with, and this provider has none');
     }
-    final chosen = await ckManager?.ensureCurrent(context, atKey,
+    final chosen = await ckManager?.ensureCurrentKey(context, atKey,
         useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
-    if (chosen != null) _chosen[atKey] = chosen;
+    if (chosen != null) {
+      _chosen[atKey] = (
+        namespace: chosen.namespace,
+        ckNs: chosen.ckNs,
+        ckKid: useRemoteAtServer == true ? chosen.ckKid : null,
+      );
+    }
   }
 
   /// What each write's [prepareForWrite] chose, held on the key object the
   /// write pipeline carries from there to [encrypt].
-  final Expando<({String namespace, String ckNs})> _chosen = Expando();
+  /// A write that goes straight to the atServer also holds the content key
+  /// whose record the pre-pass put there.
+  final Expando<({String namespace, String ckNs, String? ckKid})> _chosen =
+      Expando();
 
   /// Answers the question a write would otherwise answer by failing: has
   /// [atSign] published an nskey for [namespace]?
@@ -124,11 +134,20 @@ class SymmetricAesGcmProvider
         _namespaceOf(atKey);
     final ckNs = chosen?.ckNs ?? await _ckNamespaceOf(owner, namespace);
 
-    final ck = cache.current(owner, ckNs);
+    final pinned = chosen?.ckKid;
+    final ck = pinned == null
+        ? cache.current(owner, ckNs)
+        : cache.get(owner, ckNs, pinned);
+    if (pinned != null && ckManager!.isRetired(atKey, ckNs, pinned)) {
+      throw CkManager.retiredContentKey(pinned, ckNs);
+    }
     if (ck == null) {
-      throw AtEncryptionException(
-          'no content key established for $owner:$ckNs — convey a CK via '
-          'an $nskeyCryptoProviderId record before writing data');
+      throw AtEncryptionException(pinned == null
+          ? 'no content key established for $owner:$ckNs — convey a CK via '
+              'an $nskeyCryptoProviderId record before writing data'
+          : 'The content key $pinned at $ckNs that this write chose is no '
+              'longer held by this client, so the write was not sent; sending '
+              'it again chooses a key afresh');
     }
 
     final salt = _freshSalt();
@@ -328,6 +347,9 @@ class SymmetricAesGcmProvider
   /// The conveyance itself is read after it, since one written before shares
   /// carried a `ttr` has no cached copy.
   ///
+  /// **For an own value, the name at_client 4.0 to 4.2 may have filed it
+  /// under**, after the one name: both locally, then both remotely.
+  ///
   /// **Each first where the client's preference routes a read, which is local
   /// storage by default, then from the atServer.** The remote leg is not an
   /// optimisation: a value delivered remote-only — which every notification is
@@ -404,12 +426,18 @@ class SymmetricAesGcmProvider
       }
     }
 
-    if (await read(conveyance, remote: false)) {
-      final local = cache.get(owner, namespace, ckKid);
-      if (local != null) return local;
-    }
-    if (await read(conveyance, remote: true)) {
-      return cache.get(owner, namespace, ckKid);
+    final ownerAddressed =
+        ownerAddressedCkConveyanceKey(value, ckKid, namespace);
+    for (final remote in const [false, true]) {
+      for (final record in [
+        conveyance,
+        if (ownerAddressed != null) ownerAddressed
+      ]) {
+        if (await read(record, remote: remote)) {
+          final hit = cache.get(owner, namespace, ckKid);
+          if (hit != null) return hit;
+        }
+      }
     }
     return null;
   }

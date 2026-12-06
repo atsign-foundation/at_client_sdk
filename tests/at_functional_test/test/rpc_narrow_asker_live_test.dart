@@ -495,7 +495,7 @@ void main() {
     expect(requestStamp.additional!['ckNs'], pump);
     expect(
         await heldOn(plantOwner,
-            '$plant:${requestStamp.additional!['ckKid']}.__ck.$pump$plant'),
+            '${requestStamp.additional!['ckKid']}.__ck.$pump$plant'),
         containsPair('ns', pump),
         reason: "the request's content key is sealed to pump's own key, not "
             "to @plant's at dev");

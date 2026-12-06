@@ -16,7 +16,8 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
         ckConveyanceMarker,
         ckSiblingCopyKey,
         currentCkPointerRecordName,
-        parseCkConveyanceKey;
+        parseCkConveyanceKey,
+        ownerAddressedCkConveyanceKey;
 import 'package:at_client/src/enroll/authorised_namespaces.dart'
     show grantCovering, mayWriteIn;
 import 'package:at_client/src/secret_sharing/algo_ids.dart';
@@ -24,7 +25,7 @@ import 'package:at_client/src/secret_sharing/key_package.dart' show PackageKey;
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/service/sync_service.dart';
 import 'package:at_utils/at_logger.dart' show AtSignLogger;
-import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:meta/meta.dart' show internal, visibleForTesting;
 
 final _logger = AtSignLogger('CkManager');
 
@@ -175,11 +176,120 @@ class CkManager {
   /// [StartUpSeeding.wait] of the write's start, so other writes' cuts never
   /// queue behind the wait.
   ///
+  /// It writes nothing to the atServer for a content key it reuses, even when
+  /// that key's record is still waiting in this client's sync queue.
+  ///
   /// Returns the level this write starts at, which for a share is the value's
   /// own namespace as [NskeyResolver.startLevelOf] widens it, and the level
   /// the content key it is to be sealed under is filed at, or null for a key
   /// with no owner or namespace.
   Future<({String namespace, String ckNs})?> ensureCurrent(
+      CryptoContext context, AtKey valueKey,
+      {bool? useRemoteAtServer, String? sealToNamespace}) async {
+    final chosen = await _ensureCurrent(context, valueKey,
+        useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
+    return chosen == null
+        ? null
+        : (namespace: chosen.namespace, ckNs: chosen.ckNs);
+  }
+
+  /// [ensureCurrent], also returning the kid of the content key the write is
+  /// to be sealed under.
+  ///
+  /// With [useRemoteAtServer] true, when this client's sync queue still holds
+  /// an update of that key's record, it first writes the record to the
+  /// atServer as stored. When that write fails it throws an
+  /// [AtClientException] saying this write was not sent, with the failure's
+  /// message.
+  @internal
+  Future<({String namespace, String ckNs, String ckKid})?> ensureCurrentKey(
+      CryptoContext context, AtKey valueKey,
+      {bool? useRemoteAtServer, String? sealToNamespace}) async {
+    final chosen = await _ensureCurrent(context, valueKey,
+        useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
+    if (chosen != null && useRemoteAtServer == true) {
+      await _pushQueuedConveyance(context, valueKey, chosen.ckNs, chosen.ckKid);
+    }
+    return chosen;
+  }
+
+  /// Whether a rotation in this manager has retired the record conveying
+  /// [ckKid] at [ckNs] for [valueKey]'s owner, to delete it.
+  @internal
+  bool isRetired(
+          AtKey valueKey, String ckNs, String ckKid) =>
+      _retired.containsKey(
+          SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs)
+              .toString());
+
+  /// The refusal of a write that goes straight to the atServer whose content
+  /// key [ckKid] at [ckNs] a rotation retired before the write was sealed.
+  @internal
+  static AtEncryptionException retiredContentKey(String ckKid, String ckNs) =>
+      AtEncryptionException('The content key $ckKid at $ckNs was retired by '
+          'a rotation before this write was sealed, so the write was not '
+          'sent; sending it again chooses a new key');
+
+  /// How many rotations in this manager have retired each conveyance record,
+  /// by name; a rotation that fails before deleting anything takes back only
+  /// its own count.
+  ///
+  /// Kept for the manager's life, one entry per key the application's own
+  /// deleting rotations removed.
+  final Map<String, int> _retired = {};
+
+  /// The write to the atServer of each conveyance record under way, by name.
+  final Map<String, Future<void>> _pushing = {};
+
+  /// Writes the conveyance of [ckKid] at [ckNs] to the atServer as local
+  /// storage holds it, when this client's sync queue still holds an update of
+  /// it, and takes that update off the queue; a write of the same record
+  /// already under way is awaited rather than repeated.
+  Future<void> _pushQueuedConveyance(
+      CryptoContext context, AtKey valueKey, String ckNs, String ckKid) {
+    final record =
+        SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
+    final name = record.toString();
+    return _pushing[name] ??=
+        _pushQueued(context, record, name).whenComplete(() {
+      _pushing.remove(name);
+    });
+  }
+
+  Future<void> _pushQueued(
+      CryptoContext context, AtKey record, String name) async {
+    final local = context.atClient.getLocalSecondary();
+    if (local == null) return;
+    final queued = await local.readSyncQueueEntry(name);
+    if (queued == null) return;
+    // NOTE: a record already deleted here must not be put back on the
+    // atServer.
+    final stored = await local.keyStore!
+        .get(name)
+        .onError<KeyNotFoundException>((_, __) => null);
+    if (stored == null) return;
+    try {
+      await context.atClient.put(
+          record..metadata = stored.metaData!.toCommonsMetadata(), stored.data,
+          putRequestOptions: PutRequestOptions()
+            ..shouldEncrypt = false
+            ..alreadyEncrypted = true
+            ..useRemoteAtServer = true);
+    } on AtException catch (e) {
+      throw AtClientException.message(
+          'The record of the content key this write cites could not be '
+          'written to the atServer, so the write was not sent; sending it '
+          'again writes the record again. ${e.message}',
+          intent: e.intent,
+          exceptionScenario: e.exceptionScenario)
+        ..fromException(e);
+    }
+    await local.removeFromSyncQueueIfUnchanged(name, queued.seq);
+    _logger.info('Wrote $name to the atServer ahead of sync, for a write '
+        'that goes there straight and cites it');
+  }
+
+  Future<({String namespace, String ckNs, String ckKid})?> _ensureCurrent(
       CryptoContext context, AtKey valueKey,
       {bool? useRemoteAtServer, String? sealToNamespace}) async {
     final owner = valueKey.sharedWith ?? valueKey.sharedBy;
@@ -221,6 +331,9 @@ class CkManager {
           sharing ? await resolver.startLevelOf(holder, valueKey) : namespace,
       ckNs: ckNs,
     );
+    ({String namespace, String ckNs, String ckKid}) sealingUnder(
+            String ckKid) =>
+        (namespace: chosen.namespace, ckNs: ckNs, ckKid: ckKid);
     final ownGeneration =
         await _ownGenerationHeld(context, owner, ckNs, sealNs, valueKey);
     final current = cache.current(owner, ckNs);
@@ -236,7 +349,7 @@ class CkManager {
         // NOTE: with no recorded cut time the policy is not asked at all,
         // rather than told the key is fresh.
         final cutAt = cache.currentCutAt(owner, ckNs);
-        if (cutAt == null) return chosen;
+        if (cutAt == null) return sealingUnder(current.ckKid);
         final replace = await ckRotationPolicy(CkRotationContext(
           destination: owner,
           namespace: ckNs,
@@ -244,16 +357,22 @@ class CkManager {
           cutAt: cutAt,
           now: DateTime.now().toUtc(),
         ));
-        if (!replace) return chosen;
-        _logger.info('The rotation policy asked for a fresh content key for '
-            '$owner:$ckNs, replacing ${current.ckKid} cut at $cutAt');
+        if (!replace) {
+          // NOTE: re-read, as a rotation may have replaced or deleted the key
+          // while the policy was deciding.
+          final now = cache.current(owner, ckNs);
+          if (now != null) return sealingUnder(now.ckKid);
+        } else {
+          _logger.info('The rotation policy asked for a fresh content key for '
+              '$owner:$ckNs, replacing ${current.ckKid} cut at $cutAt');
+        }
       }
     }
 
     if (current == null) {
       final resumed = await _resumeCurrent(
           context, valueKey, owner, ckNs, advertised.nskeyKid, ownGeneration);
-      if (resumed) return chosen;
+      if (resumed != null) return sealingUnder(resumed);
     }
 
     var target = advertised;
@@ -274,14 +393,15 @@ class CkManager {
       }
     }
 
-    await _cutAndConvey(context, valueKey, owner, ckNs, target.nskeyKid,
+    final cut = await _cutAndConvey(
+        context, valueKey, owner, ckNs, target.nskeyKid,
         sealNs: sealNs,
         keyAlgo: target.alg,
         until: until,
         useRemoteAtServer: useRemoteAtServer,
         replacing: current?.ckKid,
         ownGeneration: ownGeneration);
-    return chosen;
+    return sealingUnder(cut.ckKid);
   }
 
   /// Waits until [until], before the cut takes its turn, for start-up's ask
@@ -311,7 +431,10 @@ class CkManager {
   /// late-joining enrollment read history. A client that already decapsulated
   /// the old CK keeps reading until it observes the deletion. The delete comes
   /// first and a failed one throws, so a rotation that did not deliver its
-  /// forward secrecy never reports success.
+  /// forward secrecy never reports success. With [deleteSuperseded], a client
+  /// with an enrollment id needs its atServer: the rotation throws before
+  /// deleting anything when it cannot reach it. It also waits for a write of
+  /// the old CK's record to the atServer already under way for another write.
   ///
   /// Throws [ContentKeyFilingRefusedException] for a share no grant lets this
   /// enrollment file, before anything is deleted or cut, as [ensureCurrent]
@@ -1216,40 +1339,60 @@ class CkManager {
   }
 
   /// Deletes the conveyance records carrying [ckKid] — for a shared key, the
-  /// recipient's and the sibling copy — and drops the key from this client's
-  /// cache.
+  /// recipient's and the sibling copy, for an own key, its one name and the
+  /// name at_client 4.0 to 4.2 may have filed it under — drops the key from
+  /// this client's cache, and retires this enrollment's pointer for
+  /// `(owner, ckNs)`.
   ///
   /// Neither half is sufficient alone: the deletion stops anyone unwrapping the
   /// CK again, the eviction stops this client using the copy it already has.
+  /// A failure to retire the pointer throws before anything is deleted.
   /// Another enrollment of this atSign evicts when it syncs the recipient's
   /// record going, whose name carries the recipient's scope.
   Future<void> _deleteConveyance(CryptoContext context, AtKey valueKey,
       String owner, String ckNs, String ckKid) async {
-    await context.atClient.delete(
-        SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs));
+    final record =
+        SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
+    final name = record.toString();
+    // NOTE: the eviction, the retired mark and the retire precede every delete.
+    cache.evict(owner, ckNs, ckKid);
+    _retired.update(name, (n) => n + 1, ifAbsent: () => 1);
+    try {
+      await pointer?.retire(context.atClient, owner, ckNs);
+    } catch (_) {
+      if (_retired.update(name, (n) => n - 1) == 0) _retired.remove(name);
+      rethrow;
+    }
+    // NOTE: a write of this record to the atServer still under way must land
+    // before its delete is queued, or sync can send the delete first.
+    await _pushing[name]?.then((_) {}, onError: (Object _) {});
+    await context.atClient.delete(record);
+    final ownerAddressed = ownerAddressedCkConveyanceKey(valueKey, ckKid, ckNs);
+    if (ownerAddressed != null) await context.atClient.delete(ownerAddressed);
     final sender = context.atClient.getCurrentAtSign();
     if (sender != null && owner != sender) {
       await context.atClient
           .delete(ckSiblingCopyKey(sender: sender, ckKid: ckKid, ckNs: ckNs));
     }
-    cache.evict(owner, ckNs, ckKid);
   }
 
   /// Re-adopts the CK this sender was last writing under for `(owner, ckNs)`,
   /// if the pointer names one, it is still sealed to [nskeyKid], and its
   /// sibling copy rests on [ownGeneration] whenever that is known.
   ///
-  /// Returns whether the cache now holds a current CK. A pointer to a stale
-  /// generation is ignored rather than repaired, so a fresh CK gets cut, and
-  /// so is a pointer with no `ownNskeyKid` field.
-  Future<bool> _resumeCurrent(CryptoContext context, AtKey valueKey,
+  /// Returns the kid of the CK the cache now holds as current, or null when it
+  /// resumed none. A pointer to a stale generation is ignored rather than
+  /// repaired, so a fresh CK gets cut, and so is a pointer with no
+  /// `ownNskeyKid` field, or one naming a key a rotation in this process has
+  /// retired.
+  Future<String?> _resumeCurrent(CryptoContext context, AtKey valueKey,
       String owner, String ckNs, String nskeyKid, String? ownGeneration) async {
     final remembered = await pointer?.read(context.atClient, owner, ckNs);
     if (remembered == null ||
         remembered.nskeyKid != nskeyKid ||
         !remembered.ownRecorded ||
         (ownGeneration != null && remembered.ownNskeyKid != ownGeneration)) {
-      return false;
+      return null;
     }
 
     // NOTE: reading the conveyance record routes back through the at/nskey
@@ -1274,13 +1417,15 @@ class CkManager {
             '${remembered.ckKid} for $owner:$ckNs (remote: $remote): $e');
       }
     }
-    if (!opened) return false;
+    if (!opened) return null;
 
     final resumed = cache.get(owner, ckNs, remembered.ckKid);
-    if (resumed == null) return false;
+    if (resumed == null || isRetired(valueKey, ckNs, resumed.ckKid)) {
+      return null;
+    }
     cache.putAsCurrent(owner, ckNs, resumed, nskeyKid,
         ownNskeyKid: remembered.ownNskeyKid, cutAt: conveyedAt);
-    return true;
+    return resumed.ckKid;
   }
 
   static Uint8List _freshKeyBytes() =>

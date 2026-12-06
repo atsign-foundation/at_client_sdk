@@ -14,6 +14,33 @@
   step no longer leaves `startupComplete` waiting for ever.
 - feat: `SealingSchemeMismatchException` can be caught by name from
   `package:at_client/at_client.dart`.
+- fix: a value an enrollment writes to its own Atsign under a post-quantum
+  key opens on the Atsign's other enrollments whether it was put or
+  notified, including values at_client 4.0 to 4.2 wrote. An enrollment
+  still on 4.0 to 4.2 does not open an own value addressed as
+  `@alice:x@alice`, put or notified, that an upgraded enrollment wrote, so
+  upgrade every enrollment of an Atsign together.
+- fix: a content-key rotation asked to delete the key it replaces no longer
+  leaves that key in use when one of its deletes fails. It now needs the
+  atServer, and throws before deleting anything when it cannot reach it.
+- fix: a notification, or a put sent straight to the atServer, that reuses
+  a content key a local-first write cut no longer reaches its reader before
+  that key's record does, so a notification is no longer dropped and a value
+  read at once opens. For a share, the sender's other enrollments still find
+  the key only once sync has run. Such a write now fails, and is not sent,
+  with an `AtClientException` saying so and giving the cause when that key's
+  record cannot be written to the atServer first, and with an
+  `AtEncryptionException` when a rotation deleting that key retired it, or
+  this client otherwise stopped holding it, before the write was sealed; a
+  put and `NotificationService.send` throw these, and a notify returns them
+  in its `NotificationResult`. A
+  local-first write no longer fails with "no content key established" when a
+  rotation deleting its key lands while the rotation policy decides; it is
+  sealed under a key the rotation keeps.
+- fix: `schemeOf` on an enrollment that holds nothing locally reports the
+  scheme of the Atsign's own records, and reports an own value that has
+  expired or is not yet live as not available, throwing
+  `KeyNotFoundException` as for one that does not exist.
 
 ## 4.2.0
 

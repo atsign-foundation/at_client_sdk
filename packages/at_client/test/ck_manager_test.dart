@@ -34,6 +34,18 @@ class InMemoryCkPointer extends CurrentCkPointer {
         ownRecorded: true,
       );
 
+  /// Whether [retire] throws, as a pointer the atServer cannot be written
+  /// would.
+  bool failRetire = false;
+
+  @override
+  Future<void> retire(AtClient atClient, String owner, String ckNs) async {
+    if (failRetire) {
+      throw SecondaryConnectException('pointer write failed');
+    }
+    _remembered.remove('$owner|$ckNs');
+  }
+
   /// Overwrite what is remembered for `(owner, ckNs)`, as an earlier version
   /// or a sibling's write would leave it.
   void remember(String owner, String ckNs, CurrentCk pointer) =>
@@ -158,12 +170,14 @@ void main() {
     void Function(Future<void> Function(AtKey key)? hold) holdWrites,
   }) client(
       {int failWrites = 0,
-      bool failDeletes = false,
+      int? deletesBeforeFailing,
+      bool deletesReachRemote = true,
       InMemoryNskeyKeyRing? keyRing,
       List<String> sealsToKeyAlgorithms = SecretSharingAlgos.keyAlgos,
       String nskeyKeyAlgo = SecretSharingAlgos.xWing,
       CkRotationPolicy ckRotationPolicy = rotateCkAfterOneWeek}) {
     var writesLeftToFail = failWrites;
+    var deletesLeft = deletesBeforeFailing;
     // NOTE: a fixed date — an assertion that matched `now` would pass whether
     // the age came from the record or from this device's clock.
     final conveyanceCreatedAt = DateTime.utc(2026, 3, 4, 5, 6, 7);
@@ -190,6 +204,8 @@ void main() {
     final conveyedKeys = <String, AtKey>{};
     final written = <AtKey>[];
     final deleted = <AtKey>[];
+    // Deleted from local storage while the atServer still holds them.
+    final goneLocally = <String>{};
     final providerIds = <String?>[];
     final routings = <bool?>[];
     Future<void> Function(AtKey key)? hold;
@@ -233,10 +249,18 @@ void main() {
             deleteRequestOptions: any(named: 'deleteRequestOptions')))
         .thenAnswer((inv) async {
       final key = inv.positionalArguments[0] as AtKey;
-      if (failDeletes) {
-        throw SecondaryConnectException('conveyance delete failed');
+      final left = deletesLeft;
+      if (left != null) {
+        if (left == 0) {
+          throw SecondaryConnectException('conveyance delete failed');
+        }
+        deletesLeft = left - 1;
       }
       deleted.add(key);
+      if (!deletesReachRemote) {
+        goneLocally.add(key.toString());
+        return true;
+      }
       conveyed.remove(key.toString());
       conveyedKeys.remove(key.toString());
       return true;
@@ -258,11 +282,18 @@ void main() {
             ..metadata = (Metadata()..createdAt = conveyanceCreatedAt));
     }
 
+    Future<AtValue> serveFrom(AtKey key, GetRequestOptions? options) =>
+        options?.useRemoteAtServer != true &&
+                goneLocally.contains(key.toString())
+            ? throw AtKeyNotFoundException('$key not found locally')
+            : serve(key);
+
     when(() => mockAtClient.get(any(),
             getRequestOptions: any(named: 'getRequestOptions')))
-        .thenAnswer((inv) => serve(inv.positionalArguments[0] as AtKey));
-    when(() => mockAtClient.get(any()))
-        .thenAnswer((inv) => serve(inv.positionalArguments[0] as AtKey));
+        .thenAnswer((inv) => serveFrom(inv.positionalArguments[0] as AtKey,
+            inv.namedArguments[#getRequestOptions] as GetRequestOptions?));
+    when(() => mockAtClient.get(any())).thenAnswer(
+        (inv) => serveFrom(inv.positionalArguments[0] as AtKey, null));
 
     return (
       manager: manager,
@@ -547,6 +578,20 @@ void main() {
               .ensureCurrent(c.context, selfValue('treaty')),
           chosen,
           reason: 'a key resumed after a restart');
+    });
+
+    test('ensureCurrent hands back the record type its callers name', () async {
+      final c = client();
+      c.ring.seedKeypair(owner, namespace,
+          publicKey: aliceNskey.publicKeyBytes,
+          privateKey: aliceNskey.privateKeyBytes);
+
+      // NOTE: the declared type is the pin: a return type that gains or loses
+      // a field stops this file compiling.
+      final ({String namespace, String ckNs})? chosen =
+          await c.manager.ensureCurrent(c.context, selfValue('treaty'));
+
+      expect(chosen, (namespace: namespace, ckNs: namespace));
     });
 
     test('a restart after the widening resumes rather than cutting another',
@@ -1748,10 +1793,16 @@ void main() {
       await c.manager.rotateContentKey(c.context, selfValue('treaty'),
           deleteSuperseded: true);
 
-      expect(c.deleted.map((k) => k.key), ['${superseded.ckKid}.__ck'],
+      expect(
+          c.deleted.map((k) => k.toString()),
+          [
+            '${superseded.ckKid}.__ck.app_1.my_apps@alice',
+            '@alice:${superseded.ckKid}.__ck.app_1.my_apps@alice',
+          ],
           reason: 'the record carrying the old CK is what makes it '
               'unwrappable — the nskey private cannot help once no sealed '
-              'copy survives');
+              'copy survives — and at_client 4.0 to 4.2 filed an own key under '
+              'the @alice: name when an @alice: value cut it');
       expect(c.cache.get(owner, namespace, superseded.ckKid), isNull,
           reason: 'and this client must stop using the copy it already '
               'unwrapped, or the deletion closes off nobody');
@@ -1798,8 +1849,14 @@ void main() {
               deleteSuperseded: true),
           throwsA(isA<SecondaryConnectException>()));
 
-      expect(c.deleted.map((k) => k.key), ['${superseded.ckKid}.__ck'],
-          reason: 'the superseded conveyance goes before anything is cut');
+      expect(
+          c.deleted.map((k) => k.toString()),
+          [
+            '${superseded.ckKid}.__ck.app_1.my_apps@alice',
+            '@alice:${superseded.ckKid}.__ck.app_1.my_apps@alice',
+          ],
+          reason: 'the superseded conveyance goes before anything is cut, '
+              'under both names an own key may be filed at');
       expect(c.cache.current(owner, namespace), isNull);
 
       await c.manager.ensureCurrent(c.context, selfValue('treaty'));
@@ -1811,7 +1868,60 @@ void main() {
     });
 
     test('a delete that fails throws, and nothing is cut', () async {
-      final c = client(failDeletes: true);
+      final c = client(deletesBeforeFailing: 0);
+      c.ring.seedKeypair(owner, namespace,
+          publicKey: aliceNskey.publicKeyBytes,
+          privateKey: aliceNskey.privateKeyBytes);
+      await c.manager.ensureCurrent(c.context, selfValue('treaty'));
+      final superseded = c.cache.current(owner, namespace)!;
+      final writtenBefore = c.written.length;
+
+      await expectLater(
+          c.manager.rotateContentKey(c.context, selfValue('treaty'),
+              deleteSuperseded: true),
+          throwsA(isA<SecondaryConnectException>()),
+          reason: 'a caller that rotated for forward secrecy has to learn it '
+              'did not get it');
+      expect(c.written.length, writtenBefore, reason: 'nothing is cut');
+
+      await c.manager.ensureCurrent(c.context, selfValue('treaty'));
+
+      expect(c.cache.current(owner, namespace)!.ckKid, isNot(superseded.ckKid),
+          reason: 'the pointer was retired before the delete, so the next '
+              'write cuts a fresh key, as the rotation asked');
+    });
+
+    test(
+        'a share whose sibling-copy delete fails is not resumed, and the next '
+        'write cuts one', () async {
+      final c = client(deletesBeforeFailing: 1);
+      c.ring.seedKeypair(owner, namespace,
+          publicKey: aliceNskey.publicKeyBytes,
+          privateKey: aliceNskey.privateKeyBytes);
+      c.ring.seedPublicOnly(bob, namespace, publicKey: bobNskey.publicKeyBytes);
+      await c.manager.ensureCurrent(c.context, sharedValue('pact'));
+      final superseded = c.cache.current(bob, namespace)!;
+
+      await expectLater(
+          c.manager.rotateContentKey(c.context, sharedValue('pact'),
+              deleteSuperseded: true),
+          throwsA(isA<SecondaryConnectException>()));
+      expect(c.deleted.map((k) => k.toString()),
+          ['@bob:${superseded.ckKid}.__ck.app_1.my_apps@alice'],
+          reason: 'bob\'s record went and the sibling copy, which a resume '
+              'opens, is still there');
+
+      await c.manager.ensureCurrent(c.context, sharedValue('pact'));
+
+      expect(c.cache.current(bob, namespace)!.ckKid, isNot(superseded.ckKid),
+          reason: 'a key whose record bob can no longer read is not resumed '
+              'from its sibling copy');
+    });
+
+    test(
+        'an own key deleted from local storage only is not resumed from the '
+        'atServer, and the next write cuts one', () async {
+      final c = client(deletesBeforeFailing: 1, deletesReachRemote: false);
       c.ring.seedKeypair(owner, namespace,
           publicKey: aliceNskey.publicKeyBytes,
           privateKey: aliceNskey.privateKeyBytes);
@@ -1821,13 +1931,69 @@ void main() {
       await expectLater(
           c.manager.rotateContentKey(c.context, selfValue('treaty'),
               deleteSuperseded: true),
-          throwsA(isA<SecondaryConnectException>()),
-          reason: 'a caller that rotated for forward secrecy has to learn it '
-              'did not get it');
+          throwsA(isA<SecondaryConnectException>()));
+      await expectLater(
+          c.serve(
+              AtKey.fromString('${superseded.ckKid}.__ck.app_1.my_apps@alice')),
+          completes,
+          reason: 'the atServer still holds the one name until sync carries '
+              'the delete');
+
+      await c.manager.ensureCurrent(c.context, selfValue('treaty'));
+
+      expect(c.cache.current(owner, namespace)!.ckKid, isNot(superseded.ckKid),
+          reason: 'a key whose delete has begun is not resumed from the leg '
+              'the delete has not reached');
+    });
+
+    test(
+        'a pointer that cannot be retired fails the rotation before anything '
+        'is deleted, and the next write keeps the key', () async {
+      final c = client();
+      c.ring.seedKeypair(owner, namespace,
+          publicKey: aliceNskey.publicKeyBytes,
+          privateKey: aliceNskey.privateKeyBytes);
+      await c.manager.ensureCurrent(c.context, selfValue('treaty'));
+      final superseded = c.cache.current(owner, namespace)!;
+      c.pointer.failRetire = true;
+
+      await expectLater(
+          c.manager.rotateContentKey(c.context, selfValue('treaty'),
+              deleteSuperseded: true),
+          throwsA(isA<SecondaryConnectException>()));
+      expect(c.deleted, isEmpty);
+
+      await c.manager.ensureCurrent(c.context, selfValue('treaty'));
 
       expect(c.cache.current(owner, namespace)!.ckKid, superseded.ckKid,
-          reason: 'the rotation did not happen, so writes carry on under the '
-              'key they had');
+          reason: 'nothing was deleted and the pointer still names the key, '
+              'so the next write resumes it');
+    });
+
+    test(
+        'a delete that fails after the first leaves no current key, and the '
+        'next write cuts one', () async {
+      final c = client(deletesBeforeFailing: 1);
+      c.ring.seedKeypair(owner, namespace,
+          publicKey: aliceNskey.publicKeyBytes,
+          privateKey: aliceNskey.privateKeyBytes);
+      await c.manager.ensureCurrent(c.context, selfValue('treaty'));
+      final superseded = c.cache.current(owner, namespace)!;
+
+      await expectLater(
+          c.manager.rotateContentKey(c.context, selfValue('treaty'),
+              deleteSuperseded: true),
+          throwsA(isA<SecondaryConnectException>()));
+      expect(c.deleted.map((k) => k.toString()),
+          ['${superseded.ckKid}.__ck.app_1.my_apps@alice'],
+          reason: 'the one name went, and the delete of the name at_client '
+              '4.0 to 4.2 used is the one that failed');
+
+      await c.manager.ensureCurrent(c.context, selfValue('treaty'));
+
+      expect(c.cache.current(owner, namespace)!.ckKid, isNot(superseded.ckKid),
+          reason: 'the key whose record is gone is no longer current, so the '
+              'next write cuts a fresh one rather than writing under it');
     });
 
     test('supersedes the CK a previous process cut, read off the pointer',
@@ -1846,7 +2012,12 @@ void main() {
       await cold.rotateContentKey(c.context, selfValue('treaty'),
           deleteSuperseded: true);
 
-      expect(c.deleted.map((k) => k.key), ['${superseded.ckKid}.__ck'],
+      expect(
+          c.deleted.map((k) => k.toString()),
+          [
+            '${superseded.ckKid}.__ck.app_1.my_apps@alice',
+            '@alice:${superseded.ckKid}.__ck.app_1.my_apps@alice',
+          ],
           reason: 'without the pointer a rotation from a freshly started '
               'client supersedes nothing and leaves the old conveyance live — '
               'the FS it was asked for silently not done');

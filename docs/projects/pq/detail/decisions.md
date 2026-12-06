@@ -16326,3 +16326,82 @@ report.
 
 **Built** in at_client. Proven in-process by `pq_startup_report_test.dart`. The scenarios are in
 `features/at_client/pq_startup_report.feature`.
+
+## 168. An own write's content key is filed under one name (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: one name for an own content key ("A alone"), after an
+independent second opinion, with the scenarios agreed ("This is core encryption code. So be
+careful about ripple effects. If it looks very complex then try to find an alternative fix path.
+But yes the scenarios look good"); `schemeOf`'s remote read fixed in the same change ("1"), its
+scenarios agreed ("76 as ruled; canonical later (Recommended)"); the unprefixed form preferred
+("No prefix: foo.bar@alice (Recommended)"); and, once it was clear at_client 4.0 to 4.2 had all
+filed under the other name and that values sealed under those keys would be lost for good, a
+reader for that name ("put the fallback back").
+
+Within one Atsign every own write at a namespace level shares that level's current content key,
+and the key reaches the Atsign's other enrollments in a record sealed to the namespace key. at_client
+4.0 to 4.2 named that record after the value that cut the key: `<ckKid>.__ck.<ns>@alice` for a value
+addressed `x.ns@alice`, `@alice:<ckKid>.__ck.<ns>@alice` for one addressed `@alice:x.ns@alice`, as a
+notification to the client's own Atsign is. Another enrollment whose first read was of the other
+form could not find the key, and a notification it cannot open is dropped.
+
+1. **An own content key's record has one name**, `<ckKid>.__ck.<ns>@alice`, the form
+   `AtKey.self` builds, whatever form of value cut it. Readers look there first, then under the
+   `@alice:` name at_client 4.0 to 4.2 used, so a key those releases filed still opens; a rotation
+   deletes both. Rejected: reading the one name only, which loses for good every value those
+   releases sealed under an `@alice:`-named key; a writer that conveys under every form it writes,
+   which needs new state; and folding `@alice:x@alice` into `x@alice` below at_client, which
+   belongs in the atServer (atsign-foundation/at_server#2965, filed the same day, proposing the
+   same unprefixed form). The second name can go once the atServer serves one form.
+2. **`schemeOf` reads an own record under its own name** (`llookup`). `lookup` of an own name
+   reads the `@alice:` form, so a cold enrollment missed own values, own content keys and sibling
+   copies. The atServer serves an own record by its own name only while it is live, so an own value
+   that has expired or is not yet live is reported as not available, as an absent one is.
+
+**What it leaves.** An enrollment still on at_client 4.0 to 4.2 does not open an own `@alice:` value
+whose key an upgraded writer cut. `schemeOf` still reports another Atsign's expired or not-yet-live
+value as legacy.
+
+**Built** in at_client. Proven in-process by `pq_own_content_key_one_name_test.dart`. The scenarios
+are in `features/at_client/pq_own_content_key_one_name.feature`.
+
+## 171. A write that goes straight to the atServer does not cite a content key while its record is still waiting in this client's sync queue (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: into the 4.3.0 bundle ("Join the 4.3.0 bundle"), then the
+mechanism, with the scenarios ("(b) Push the record first"), after an independent second opinion
+that preferred cutting a fresh key.
+
+A write at a namespace level reuses that level's current content key. A local-first put files the
+key's record in local storage, and sync pushes it later. A notification, which always goes straight
+to the atServer, or a put sent straight there, that reused the key could reach another enrollment or
+the recipient before the record did; the reader found no key and the notification was dropped.
+
+1. **Before a write that goes straight to the atServer reuses a content key, the client asks its
+   own sync queue whether the key's record is still waiting to be pushed**, and if so sends the
+   same record to the atServer first, already sealed, and takes it off the queue. If that push
+   fails, the write fails. Rejected: cutting a fresh key for such a write, which costs a key per
+   local-first cut and leaves the device unable to open its own later local-first values under that
+   key after an offline restart until it is online; filing every record straight to the atServer,
+   which makes a local-first write that cuts a key fail offline.
+2. **The sync queue decides**, so nothing new is stored, and a key resumed after a restart is
+   checked the same way.
+
+**What it leaves.** A share's sibling copy is not checked: only this Atsign's other enrollments
+read it, and they read it once sync runs.
+
+A write that goes straight to the atServer is sealed under the content key whose record it
+pushed, even when another key has become current since: one overlapping a rotation is sealed
+under the outgoing key. The reader a rotation excludes, such as a revoked device, already holds
+that key and everything sealed under it, and a write racing the rotation is indistinguishable
+from one sent just before it. The write is refused only when a rotation that deletes the key it
+replaces has retired it, which this client records beside the eviction and checks when the write
+is sealed and when a write resumes a key in this process, or when this client no longer holds the
+key. Decided by gkc on 2026-12-06:
+"(S) Simplify (Recommended)".
+
+The sync queue is taken as the record's state on the atServer, so a record sync dropped for good,
+after the atServer refused it or because local storage held no value for it, reads as not
+waiting, and such a write cites a key whose record the atServer does not hold.
+
+**Built** in at_client. Proven in-process by `pq_content_key_record_before_reuse_test.dart`. The
+scenarios are in `features/at_client/pq_content_key_record_before_reuse.feature`.
