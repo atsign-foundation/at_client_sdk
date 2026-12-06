@@ -35,8 +35,8 @@ Feature: An own write's content key is filed under one name
   and never as legacy. Another atSign's records are read as before.
 
   Races: each enrollment cuts and files its own keys, so two enrollments
-  never write one record name; a value addressed @alice: still waits for
-  its key's record as any own write does.
+  never write one record name. The record is written at the moment, and by
+  the route, it was before; only its name differs.
   Replay: nothing new crosses the wire. An atServer could go on serving a
   record a rotation deleted; it could do that under one name before, and a
   rotation now deletes both.
@@ -142,6 +142,12 @@ Feature: An own write's content key is filed under one name
     And E2 holds nothing of it locally
     When E2 asks which scheme x.todos@alice was received under
     Then the answer is legacy
+
+  Scenario: Another enrollment reports the scheme of an own public value from its public record
+    Given public:card.todos@alice, which names no provider, and beside it card.todos@alice sealed under a content key
+    And E2 holds neither locally
+    When E2 asks which scheme public:card.todos@alice was received under
+    Then the answer is legacy, read from public:card.todos@alice itself
 
   Scenario: An own value that is expired or not yet live is reported unavailable, never legacy
     Given x.todos@alice sealed under a content key, and either expired or not yet live

@@ -16475,4 +16475,3 @@ in `features/at_client/pq_own_seal_like_share.feature`.
 Amends [165](#165-a-write-to-the-clients-own-atsign-can-require-the-namespace-key-it-is-sealed-to-2026-12-05)
 items 1, 2 and 5, and extends
 [164](#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28) item 1 to own writes.
-
