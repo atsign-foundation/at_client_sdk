@@ -20,8 +20,8 @@ None.
 
 ## What
 
-<!-- The end state against the base branch, per component: what it does now that it did not, and what
-     it removes. No history. Then the docs, CHANGELOG, decisions and tests that moved with it. -->
+<!-- A short, abstracted summary of the end state against the base branch: what it does now that it
+     did not, and what it removes. No history, and not a file-by-file tour. -->
 
 -
 
