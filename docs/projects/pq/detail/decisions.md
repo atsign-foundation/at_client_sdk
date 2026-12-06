@@ -16460,7 +16460,9 @@ sealed only to a generation its writer holds. A writer keeps a current content k
 filing level and seal level, so writes sealed at two levels under one filing level each keep their
 own key, local-first or straight to the atServer. The pointer is still one per filing level and
 names the key last cut there, so after a restart only that key's seal level resumes, and
-`rotateContentKey` with `deleteSuperseded` may take the superseded key from it.
+`rotateContentKey` with `deleteSuperseded` takes the superseded key from it only when it is sealed
+to the generation being rotated: a key of another seal level is left alone, and so is one sealed
+to an older generation of the same key.
 
 **Built** in at_client. Proven in-process by `pq_own_seal_like_share_test.dart`. The scenarios are
 in `features/at_client/pq_own_seal_like_share.feature`.

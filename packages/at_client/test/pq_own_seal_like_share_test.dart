@@ -26,6 +26,7 @@ class _Server {
   final Map<String, _Held> records = {};
   final List<String> written = [];
   final List<String> asked = [];
+  final List<String> deleted = [];
 }
 
 /// One enrollment of @alice: its client, key ring and data provider.
@@ -73,6 +74,7 @@ void main() {
     registerFallbackValue(AtKey());
     registerFallbackValue(PutRequestOptions());
     registerFallbackValue(GetRequestOptions());
+    registerFallbackValue(DeleteRequestOptions());
   });
 
   setUp(() => server = _Server());
@@ -126,6 +128,17 @@ void main() {
     when(() => c.get(any(), getRequestOptions: any(named: 'getRequestOptions')))
         .thenAnswer(get);
     when(() => c.get(any())).thenAnswer(get);
+    Future<bool> delete(Invocation inv) async {
+      final name = (inv.positionalArguments[0] as AtKey).toString();
+      server.deleted.add(name);
+      server.records.remove(name);
+      return true;
+    }
+
+    when(() => c.delete(any(),
+            deleteRequestOptions: any(named: 'deleteRequestOptions')))
+        .thenAnswer(delete);
+    when(() => c.delete(any())).thenAnswer(delete);
     final data = crypto.lookup(symmetricAesGcmCryptoProviderId)
         as SymmetricAesGcmProvider;
     data.ckManager!.startUpSeeding = StartUpSeeding()
@@ -519,5 +532,59 @@ void main() {
                 'todos.app rather than cutting a fresh one');
       });
     }
+
+    test(
+        'after a restart, rotating the content key at one seal level with '
+        'deleteSuperseded leaves the key of another seal level the pointer '
+        'names', () async {
+      final own = await XWingKeyPair.generate();
+      NskeyKeyRing ringFor(MockAtClient _) {
+        final ring = InMemoryNskeyKeyRing();
+        ring.seedKeypair(_alice, 'todos.app',
+            publicKey: todos.publicKeyBytes, privateKey: todos.privateKeyBytes);
+        ring.seedKeypair(_alice, 'list.todos.app',
+            publicKey: own.publicKeyBytes, privateKey: own.privateKeyBytes);
+        return ring;
+      }
+
+      const grants = {'list.todos.app': 'rw', 'todos.app': 'r'};
+      _Client start() => clientOf('w-eid', grants, ringFor);
+      Future<void> rotateAfterRestart() {
+        final r = start();
+        return r.data.ckManager!.rotateContentKey(
+            r.context, AtKey.fromString('c.list.todos.app$_alice'),
+            deleteSuperseded: true);
+      }
+
+      final w = start();
+      await put(w, 'b.list.todos.app$_alice');
+      final pinned =
+          await put(w, 'a.list.todos.app$_alice', sealTo: 'todos.app');
+      final restarted = start();
+      expect(
+          (await const CurrentCkPointer()
+                  .read(restarted.client, _alice, 'list.todos.app'))
+              ?.ckKid,
+          stamped(pinned)['ckKid'],
+          reason: 'the premise: the pointer names the key sealed to '
+              'todos.app, cut last');
+
+      await restarted.data.ckManager!.rotateContentKey(
+          restarted.context, AtKey.fromString('c.list.todos.app$_alice'),
+          deleteSuperseded: true);
+
+      expect(server.deleted.where((n) => n.contains(stamped(pinned)['ckKid'])),
+          isEmpty,
+          reason: 'a rotation at list.todos.app does not delete the key '
+              'sealed to todos.app');
+      expect(about(conveyanceOf(pinned, 'list.todos.app'))['ns'], 'todos.app');
+
+      server.deleted.clear();
+      await put(start(), 'd.list.todos.app$_alice');
+      await rotateAfterRestart();
+      expect(server.deleted.where((n) => n.contains('.__ck.')), isNotEmpty,
+          reason: 'the control: when the pointer names a key sealed at the '
+              'level rotated, the rotation deletes it');
+    });
   });
 }

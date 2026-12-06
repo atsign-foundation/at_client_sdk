@@ -451,9 +451,15 @@ class CkManager {
         await _filingLevel(context, valueKey, owner, sealNs, until: until);
 
     // NOTE: the pointer is consulted as well as the cache because the process
-    // that cut the superseded CK may have been a different one.
-    final superseded = cache.current(owner, ckNs, sealedAt: sealNs)?.ckKid ??
-        (await pointer?.read(context.atClient, owner, ckNs))?.ckKid;
+    // that cut the superseded CK may have been a different one. It is one per
+    // filing level, so only a key sealed to this generation is taken from it.
+    var superseded = cache.current(owner, ckNs, sealedAt: sealNs)?.ckKid;
+    if (superseded == null) {
+      final remembered = await pointer?.read(context.atClient, owner, ckNs);
+      if (remembered?.nskeyKid == advertised.nskeyKid) {
+        superseded = remembered?.ckKid;
+      }
+    }
 
     if (deleteSuperseded && superseded != null) {
       // NOTE: before the successor is cut. A stop or failure between the two
