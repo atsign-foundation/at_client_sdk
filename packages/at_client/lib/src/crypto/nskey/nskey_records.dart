@@ -237,7 +237,7 @@ AtKey ckConveyanceKey(AtKey value, String ckKid, String ckNs) => AtKey()
 
 /// The name at_client 4.0 to 4.2 filed the CK of an own [value] under when the
 /// value named its owner as recipient, `@<owner>:<ckKid>.__ck.<ckNs>@<owner>`,
-/// or null for a share.
+/// or null for a share or a value that names no owner.
 ///
 /// It exists only to read and delete records those releases wrote.
 AtKey? ownerAddressedCkConveyanceKey(AtKey value, String ckKid, String ckNs) =>

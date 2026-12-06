@@ -25,7 +25,8 @@
   atServer, and throws before deleting anything when it cannot reach it.
 - fix: `schemeOf` on an enrollment that holds nothing locally reports the
   scheme of the Atsign's own records, and reports an own value that has
-  expired or is not yet live as not available.
+  expired or is not yet live as not available, throwing
+  `KeyNotFoundException` as for one that does not exist.
 
 ## 4.2.0
 

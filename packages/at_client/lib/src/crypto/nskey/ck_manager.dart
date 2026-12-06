@@ -1220,8 +1220,9 @@ class CkManager {
 
   /// Deletes the conveyance records carrying [ckKid] — for a shared key, the
   /// recipient's and the sibling copy, for an own key, its one name and the
-  /// name at_client 4.0 to 4.2 may have filed it under — and drops the key
-  /// from this client's cache and from this enrollment's pointer.
+  /// name at_client 4.0 to 4.2 may have filed it under — drops the key from
+  /// this client's cache, and retires this enrollment's pointer for
+  /// `(owner, ckNs)`.
   ///
   /// Neither half is sufficient alone: the deletion stops anyone unwrapping the
   /// CK again, the eviction stops this client using the copy it already has.
@@ -1230,8 +1231,7 @@ class CkManager {
   /// record going, whose name carries the recipient's scope.
   Future<void> _deleteConveyance(CryptoContext context, AtKey valueKey,
       String owner, String ckNs, String ckKid) async {
-    // NOTE: evicted and unpointed first, so a delete that fails part way
-    // never leaves a key whose record is gone for the next write to resume.
+    // NOTE: the eviction and the retire precede every delete.
     cache.evict(owner, ckNs, ckKid);
     await pointer?.retire(context.atClient, owner, ckNs);
     await context.atClient.delete(
