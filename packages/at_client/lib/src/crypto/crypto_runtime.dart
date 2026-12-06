@@ -293,23 +293,21 @@ class CryptoRuntime {
 
   /// [atKey], or, when another atSign owns it and it names no recipient, a
   /// copy naming this client: the record the atServer serves for that read.
-  /// The caller's key is not changed.
+  /// A provider's `decrypt` receives that copy, so its errors name the copy's
+  /// key; the caller's key is not changed.
   AtKey _asRead(AtKey atKey) {
     final sharedBy = atKey.sharedBy;
-    final me = _atClient.getCurrentAtSign();
-    if (atKey.sharedWith.isNotNullOrEmpty ||
-        sharedBy.isNullOrEmpty ||
-        me == null ||
-        sharedBy!.toAtsign() == me.toAtsign()) {
+    if (atKey.sharedWith.isNotNullOrEmpty || sharedBy.isNullOrEmpty) {
       return atKey;
     }
+    final me = _atClient.getCurrentAtSign()!;
+    if (sharedBy!.toAtsign() == me.toAtsign()) return atKey;
     return AtKey()
       ..key = atKey.key
       ..namespace = atKey.namespace
       ..sharedBy = sharedBy
       ..sharedWith = me
-      ..metadata = atKey.metadata
-      ..isRef = atKey.isRef;
+      ..metadata = atKey.metadata;
   }
 
   // The built-in fallback, always available for [legacyProviderId] without the

@@ -4,6 +4,7 @@
 library;
 
 import 'package:at_client/at_client.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import '../test_utils/mocks.dart';
@@ -53,6 +54,7 @@ void main() {
       final pq = _RecordingProvider(symmetricAesGcmCryptoProviderId);
 
       final client = MockAtClient();
+      when(() => client.getCurrentAtSign()).thenReturn('@alice');
       client.getPreferences().crypto = CryptoConfig(
           defaultProviderId: symmetricAesGcmCryptoProviderId,
           providers: [legacy, pq]);

@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/src/crypto/legacy/legacy_encryption.dart';
+import 'package:at_client/src/transformer/response_transformer/get_response_transformer.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -150,6 +153,42 @@ void main() {
     expect(alice.cache.get(_alice, _ns, ckKid), isNotNull,
         reason: "A shared value read without naming the reader opens: the "
             "content key is held in alice's scope");
+  });
+
+  test(
+      'A shared value read without naming the reader opens on the get path, '
+      'whichever record the atServer serves it from', () async {
+    final share = await bobShares('buy milk');
+    for (final served in [
+      '$_alice:x.$_ns$_bob',
+      'cached:$_alice:x.$_ns$_bob',
+    ]) {
+      final alice = reader(share.held, []);
+      final passed = AtKey()
+        ..key = 'x'
+        ..namespace = _ns
+        ..sharedBy = _bob;
+      final response = 'data:${jsonEncode({
+            'key': served,
+            'data': share.ciphertext,
+            'metaData': {
+              'isEncrypted': true,
+              'appMetadata': Metadata.encodeAppMetadata(share.stamped),
+            },
+          })}';
+
+      final read = await GetResponseTransformer(alice.client)
+          .transform(Tuple<AtKey, String>()
+            ..one = passed
+            ..two = response);
+
+      expect(read.value, 'buy milk',
+          reason: 'A shared value read without naming the reader opens, '
+              'served as $served');
+      expect(passed.metadata.isCached, served.startsWith('cached:'),
+          reason: 'A shared value read without naming the reader opens: the '
+              'served metadata reached the read, served as $served');
+    }
   });
 
   test('A shared value read naming the reader opens as before', () async {
