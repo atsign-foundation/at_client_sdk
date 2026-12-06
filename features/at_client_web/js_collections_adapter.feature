@@ -180,10 +180,11 @@ Feature: The JS collections adapter translates onto AtCollection
     When the adapter shares an id that does not exist
     Then the share rejects with COLLECTION_ITEM_NOT_FOUND
 
-  Scenario: A share with an invalid atSign rejects with COLLECTION_INVALID_ARGUMENT
-    Given an item
-    When the adapter shares it with "@a@b"
-    Then the share rejects with COLLECTION_INVALID_ARGUMENT and sharedWith is unchanged
+  Scenario: a recipient that is not an atSign rejects a collection refusal
+    Given a collection
+    When a caller shares an item with "@a@b" or creates one shared with it
+    Then the bridge rejects with COLLECTION_INVALID_ARGUMENT naming the invalid atSign
+    And the adapter never sees the call
 
   Scenario: A partial write failure rejects with COLLECTION_PARTIAL_FAILURE naming the recipient
     Given writes of @bob's recipient copy fail
@@ -226,8 +227,12 @@ Feature: The JS collections adapter translates onto AtCollection
     When the adapter queries that path with "<"
     Then the query rejects with COLLECTION_TYPE_MISMATCH
 
-  Scenario: An unknown or reserved operator or a bad path or value rejects with COLLECTION_INVALID_ARGUMENT
-    When the adapter queries with "like", "~", "=<" with a map value, an empty path segment or a map value for "<"
+  Scenario: an unknown where operator rejects a collection refusal
+    When a caller queries with "like", "~" or "=<"
+    Then each rejects with COLLECTION_INVALID_ARGUMENT naming the operator
+
+  Scenario: A bad path or value rejects with COLLECTION_INVALID_ARGUMENT
+    When the adapter queries with an empty path segment or a map value for "<"
     Then each rejects with COLLECTION_INVALID_ARGUMENT naming the problem
 
   Scenario: A query returns matching readable items and reports unreadable ones
