@@ -16326,3 +16326,40 @@ report.
 
 **Built** in at_client. Proven in-process by `pq_startup_report_test.dart`. The scenarios are in
 `features/at_client/pq_startup_report.feature`.
+
+## 168. An own write's content key is filed under one name (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: one name for an own content key ("A alone"), after an
+independent second opinion, with the scenarios agreed ("This is core encryption code. So be
+careful about ripple effects. If it looks very complex then try to find an alternative fix path.
+But yes the scenarios look good"); `schemeOf`'s remote read fixed in the same change ("1"), its
+scenarios agreed ("76 as ruled; canonical later (Recommended)"); the unprefixed form preferred
+("No prefix: foo.bar@alice (Recommended)"); and no reader for the names at_client 4.2.0 filed
+("Remove it (Recommended)", since "there has been no NoPorts release using at_client 4.2.0").
+
+Within one Atsign every own write at a namespace level shares that level's current content key,
+and the key reaches the Atsign's other enrollments in a record sealed to the namespace key. at_client
+4.2.0 named that record after the value that cut the key: `<ckKid>.__ck.<ns>@alice` for a value
+addressed `x.ns@alice`, `@alice:<ckKid>.__ck.<ns>@alice` for one addressed `@alice:x.ns@alice`, as a
+notification to the client's own Atsign is. Another enrollment whose first read was of the other
+form could not find the key, and a notification it cannot open is dropped.
+
+1. **An own content key's record has one name**, `<ckKid>.__ck.<ns>@alice`, the form
+   `AtKey.self` builds, whatever form of value cut it. Readers look there only, and a rotation
+   deletes it there. A key at_client 4.2.0 filed under the `@alice:` name is not read. Rejected: a
+   reader that tries both names, which keeps two names for one record for good; a writer that
+   conveys under every form it writes, which needs new state and leaves superseded keys unreadable;
+   and folding `@alice:x@alice` into `x@alice` below at_client, which belongs in the atServer
+   (atsign-foundation/at_server#2965, filed the same day, proposing the same unprefixed form).
+2. **`schemeOf` reads an own record under its own name** (`llookup`). `lookup` of an own name
+   reads the `@alice:` form, so a cold enrollment missed own values, own content keys and sibling
+   copies. The atServer serves an own record by its own name only while it is live, so an own value
+   that has expired or is not yet live is reported as not available, never as legacy.
+
+**What it leaves.** An enrollment still on at_client 4.2.0 does not open an own `@alice:` value
+whose key an upgraded writer cut. `schemeOf` still reports another Atsign's expired or not-yet-live
+value as legacy.
+
+**Built** in at_client. Proven in-process by `pq_own_content_key_one_name_test.dart`. The scenarios
+are in `features/at_client/pq_own_content_key_one_name.feature`.
+
