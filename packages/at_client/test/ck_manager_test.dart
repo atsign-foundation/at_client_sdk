@@ -12,22 +12,33 @@ import 'package:test/test.dart';
 
 import 'test_utils/mocks.dart';
 
-/// A [CurrentCkPointer] backed by a plain map, standing in for the self key the
-/// real one writes, and surviving a simulated restart.
+/// A [CurrentCkPointer] backed by a plain map, standing in for the records
+/// the real one writes, one per filing level and seal level, and surviving a
+/// simulated restart.
 class InMemoryCkPointer extends CurrentCkPointer {
-  final Map<String, CurrentCk> _remembered = {};
+  final Map<String, CurrentCk?> _remembered = {};
 
   InMemoryCkPointer() : super();
 
+  static String _at(String owner, String ckNs, String sealNs) =>
+      sealNs == ckNs ? '$owner|$ckNs' : '$owner|$ckNs|$sealNs';
+
   @override
-  Future<CurrentCk?> read(AtClient atClient, String owner, String ckNs) async =>
-      _remembered['$owner|$ckNs'];
+  Future<CurrentCk?> read(AtClient atClient, String owner, String ckNs,
+      {required String sealNs, String? sealedTo}) async {
+    final at = _at(owner, ckNs, sealNs);
+    if (_remembered.containsKey(at) || sealNs == ckNs || sealedTo == null) {
+      return _remembered[at];
+    }
+    final filingLevels = _remembered[_at(owner, ckNs, ckNs)];
+    return filingLevels?.nskeyKid == sealedTo ? filingLevels : null;
+  }
 
   @override
   Future<void> write(AtClient atClient, String owner, String ckNs, String ckKid,
           String nskeyKid,
-          {String? ownNskeyKid}) async =>
-      _remembered['$owner|$ckNs'] = (
+          {required String sealNs, String? ownNskeyKid}) async =>
+      _remembered[_at(owner, ckNs, sealNs)] = (
         ckKid: ckKid,
         nskeyKid: nskeyKid,
         ownNskeyKid: ownNskeyKid,
@@ -39,17 +50,18 @@ class InMemoryCkPointer extends CurrentCkPointer {
   bool failRetire = false;
 
   @override
-  Future<void> retire(AtClient atClient, String owner, String ckNs) async {
+  Future<void> retire(AtClient atClient, String owner, String ckNs,
+      {required String sealNs}) async {
     if (failRetire) {
       throw SecondaryConnectException('pointer write failed');
     }
-    _remembered.remove('$owner|$ckNs');
+    _remembered[_at(owner, ckNs, sealNs)] = null;
   }
 
-  /// Overwrite what is remembered for `(owner, ckNs)`, as an earlier version
-  /// or a sibling's write would leave it.
+  /// Overwrite what is remembered for `(owner, ckNs)` sealed at [ckNs], as an
+  /// earlier version or a sibling's write would leave it.
   void remember(String owner, String ckNs, CurrentCk pointer) =>
-      _remembered['$owner|$ckNs'] = pointer;
+      _remembered[_at(owner, ckNs, ckNs)] = pointer;
 }
 
 /// An [InMemoryNskeyKeyRing] whose advertisement for a namespace can gain a
@@ -897,8 +909,8 @@ void main() {
 
       // Same durable state, empty cache — a restart.
       final cold = c.coldManager(ContentKeyCache());
-      final resumed =
-          await c.pointer.read(c.context.atClient, owner, namespace);
+      final resumed = await c.pointer
+          .read(c.context.atClient, owner, namespace, sealNs: namespace);
       expect(resumed, isNotNull,
           reason: 'the control arm: the pointer is what survives the restart, '
               'so if it held nothing the recovery below would be measuring a '
@@ -1528,7 +1540,8 @@ void main() {
       final first = c.cache.current(bob, namespace)!.ckKid;
       final conveyed = c.written.length;
       expect(
-          (await c.pointer.read(c.context.atClient, bob, namespace))!
+          (await c.pointer
+                  .read(c.context.atClient, bob, namespace, sealNs: namespace))!
               .ownNskeyKid,
           g1,
           reason: 'the control: the pointer names G1');
@@ -2037,13 +2050,15 @@ void main() {
           .thenThrow(stopped);
 
       await expectLater(
-          const CurrentCkPointer().read(atClient, owner, namespace),
+          const CurrentCkPointer()
+              .read(atClient, owner, namespace, sealNs: namespace),
           throwsA(isA<StoppedException>()),
           reason: 'an unreadable pointer reads as nothing to resume, and '
               'cutting a fresh key over a stop conveys a record for nobody');
       await expectLater(
-          const CurrentCkPointer()
-              .write(atClient, owner, namespace, 'ck-1', 'nskey-1'),
+          const CurrentCkPointer().write(
+              atClient, owner, namespace, 'ck-1', 'nskey-1',
+              sealNs: namespace),
           throwsA(isA<StoppedException>()));
     });
 

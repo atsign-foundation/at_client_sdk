@@ -16266,8 +16266,10 @@ send) leaves two gaps: a key named `ping.<device>` in namespace `sshnp` still st
    content key at its own grant.
 
 **What it leaves.** On one Atsign a key at the required namespace says that some enrollment of
-the Atsign published it and that this client holds its private, not which enrollment will read
-the value. A client on the primary enrollment, or with a `*` grant, whose preference namespace is
+the Atsign published it, not which enrollment will read the value. This said it also meant that
+this client holds its private. **Amended 2026-12-06** by
+[172](#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06): an own write is
+sealed to the published key whether or not this client holds its private. A client on the primary enrollment, or with a `*` grant, whose preference namespace is
 `<device>.sshnp` publishes that key itself at start-up, and then seals post-quantum to a daemon
 that cannot read it. `rotateContentKey` takes no namespace, so for an own write it rotates the
 content key at the write's start level, which is the required one only when the two are equal.
@@ -16423,7 +16425,9 @@ required to be able to read what they wrote themselves ... For noports, for noti
 completely unnecessary for the sending program to be able to decrypt what it just sent in a
 notification. And it is rare in noports that a program which shares via put needs to read back
 what it stored; and if it does need to do that, then it should save its own copy for its own
-purposes".
+purposes". One current-key pointer per seal level (item 7) was his answer later that day to a
+question that set it beside a field in the one pointer and documenting the gap, after an
+independent second opinion chose it too: "(N) Pointer per seal level (Recommended)".
 
 Under [165](#165-a-write-to-the-clients-own-atsign-can-require-the-namespace-key-it-is-sealed-to-2026-12-05)
 a write to the client's own Atsign needed the client to hold the private of the key it sealed to,
@@ -16453,21 +16457,41 @@ happens.
 4. **Nobody waits for a private before writing.** An own write no longer waits for start-up's
    ask to the other enrollments.
 5. **A writer that does not hold the private of the key it seals to never asks for that key's
-   rotation**, pinned or not, so a NoPorts client cannot replace a device's key; a holder's
-   rotation is asked about the key sealed to, not the filing level.
+   rotation**, pinned or not, so a NoPorts client cannot replace a device's key; nor does a
+   holder whose content key is filed beneath the level it seals at, since its grants do not let
+   it publish a key there. A holder's rotation is asked about the key sealed to.
 6. **A write that names no key to seal to picks its level as before**, from the keys the client
-   holds, so NoPorts' own records a program reads back stay sealed to keys it holds.
+   holds, so NoPorts' own records a program reads back stay sealed to keys it holds: the most
+   specific key advertised along the name, unless the client holds no private for it and holds
+   one for a level above it, when the most specific of those.
+7. **The pointer naming the current content key is kept per filing level and seal level.** One
+   sealed at its filing level keeps the record name it had,
+   `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>`; one sealed above it adds a last
+   label `seal-<n>`, `<n>` counting the seal level's labels. A namespace's last label has no
+   hyphen, so the two shapes never meet. After a restart each seal level resumes its own key,
+   `rotateContentKey` with `deleteSuperseded` deletes the key the pointer for its seal level names
+   whatever generation it is sealed to, retiring only that pointer, and collection keeps every
+   key a pointer names. Where no pointer for a seal level above the filing level has been
+   written, the one at the filing level's name is read, as at_client 4.2 wrote it for such a
+   share's key, and taken only when it is sealed to the generation in hand. Collection counts a
+   key as superseded from the next key cut at its own seal level, not at another level under the
+   same filing level. Rejected: a seal-level field in the one pointer, which still names one key
+   per filing level, so the other level's key is neither resumed nor kept after a restart; and
+   documenting the gap, which leaves a deleting rotation reporting forward secrecy it did not
+   deliver.
 
 **What it leaves.** Own post-quantum data now rests on what the atServer serves, as a share does
 ([design 7.3](../design.md#73-self-data)). A writer without the private cannot read its own
-earlier values after a restart, and cuts one more content key per start. A sibling copy is still
-sealed only to a generation its writer holds. A writer keeps a current content key per Atsign,
-filing level and seal level, so writes sealed at two levels under one filing level each keep their
-own key, local-first or straight to the atServer. The pointer is still one per filing level and
-names the key last cut there, so after a restart only that key's seal level resumes, and
-`rotateContentKey` with `deleteSuperseded` takes the superseded key from it only when it is sealed
-to the generation being rotated: a key of another seal level is left alone, and so is one sealed
-to an older generation of the same key.
+earlier values after a restart, and cuts one more content key per start for each filing level
+and seal level it writes at. A sibling copy is still sealed only to a generation its writer
+holds. A writer keeps a current content key per Atsign, filing level and seal level, so writes
+sealed at two levels under one filing level each keep their own key, local-first or straight to
+the atServer. `rotateContentKey` takes no namespace to seal to, so it rotates only the level an
+unpinned write would seal at; a key a pinned write cut at another level is rotated by the
+ckRotationPolicy or a namespace-key rotation. A holder whose private is still on its way from
+start-up's ask when it first writes does not resume and is not asked about rotation until a
+write after the private has arrived, since resuming needs the private and item 4 does not wait
+for it.
 
 **Built** in at_client. Proven in-process by `pq_own_seal_like_share_test.dart`. The scenarios are
 in `features/at_client/pq_own_seal_like_share.feature`.

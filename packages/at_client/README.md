@@ -830,7 +830,10 @@ What each posture switches on:
   as a share's is, whether or not this client holds its private, so programs
   enrolled for different namespaces on one Atsign can write to each other. A
   client without that private cannot read back what it wrote after a
-  restart; `ensureReachable` reports `holdsPrivate`. `sealToNamespace` on a write to
+  restart; `ensureReachable` reports `holdsPrivate`, and a program that needs
+  a value back later keeps its own copy. A write that names no namespace key
+  is sealed to one whose private this client holds when one is advertised
+  along the key's name. `sealToNamespace` on a write to
   the client's own Atsign requires that one namespace, as for a share below:
   it is sealed to the Atsign's key there, never a broader one, and with no
   key there it throws `NamespaceKeyUnavailableException`, or uses legacy

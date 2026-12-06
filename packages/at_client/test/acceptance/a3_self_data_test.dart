@@ -521,11 +521,11 @@ void main() {
       provenIn(
         'tests/at_functional_test/test/nskey_fetch_on_miss_live_test.dart',
         'a client that started before the key was minted fetches the record '
-            'waiting for it at its first write',
+            'waiting for it at its first read that needs it',
         proves: 'against a live atServer: a client whose listener is stopped '
-            'and whose keyfile holds nothing for the generation writes, '
-            'reads the value back, and has filed the private the waiting '
-            'record carried',
+            'and whose keyfile holds nothing for the generation writes '
+            'without filing it, then reads a value another enrollment sealed '
+            'under it and has filed the private the waiting record carried',
         clauses: ['it fetches the conveyance records addressed to it'],
       );
       provenIn(
@@ -788,7 +788,7 @@ void main() {
       provenIn(
         'tests/at_functional_test/test/nskey_fetch_on_miss_live_test.dart',
         'a client that started before the key was minted fetches the record '
-            'waiting for it at its first write',
+            'waiting for it at its first read that needs it',
         proves: 'the atServer stored each conveyance record addressed to the '
             'other enrollment before it stored the advertisement, by the '
             'createdAt it stamps on both',

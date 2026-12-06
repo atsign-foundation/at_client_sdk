@@ -1,4 +1,6 @@
+import 'dart:async' show Completer;
 import 'dart:convert';
+import 'dart:typed_data' show Uint8List;
 
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
@@ -7,6 +9,8 @@ import 'package:at_client/src/crypto/nskey/start_up_seeding.dart';
 import 'package:at_client/src/signing/envelope_signature.dart'
     show ApkamSigningKeys, EnvelopeType, SignedEnvelope, signEnvelope;
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
+import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart'
+    show AtData, AtKeyValueStore, AtMetaData;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -27,6 +31,46 @@ class _Server {
   final List<String> written = [];
   final List<String> asked = [];
   final List<String> deleted = [];
+
+  /// The next content key record written waits here, once it has been
+  /// [reached], until this completes.
+  Completer<void>? _release;
+  Completer<void>? _reached;
+
+  /// Parks the next write of a content key record; [reached] completes when
+  /// it arrives, and completing [release] lets it land.
+  ({Future<void> reached, Completer<void> release}) parkNextConveyance() {
+    _reached = Completer<void>();
+    _release = Completer<void>();
+    return (reached: _reached!.future, release: _release!);
+  }
+}
+
+/// [_Server]'s records as a client's local storage holds them, once sync has
+/// caught up.
+class _ServerStore extends Mock
+    implements AtKeyValueStore<String, AtData, AtMetaData?> {
+  final _Server server;
+
+  _ServerStore(this.server);
+
+  @override
+  Future<Stream<String>> getKeys({String? regex}) async =>
+      Stream.fromIterable(server.records.keys.toList());
+
+  @override
+  Future<AtData?> get(String key) async {
+    final held = server.records[key];
+    return held == null ? null : (AtData()..data = held.value);
+  }
+
+  @override
+  Future<AtMetaData?> getMeta(String key) async {
+    final held = server.records[key];
+    return held == null
+        ? null
+        : AtMetaData.fromCommonsMetadata(held.key.metadata, _alice);
+  }
 }
 
 /// One enrollment of @alice: its client, key ring and data provider.
@@ -82,11 +126,21 @@ void main() {
   /// A client of @alice on [enrollmentId] granted [grants], whose start-up
   /// seeds those grants and has finished, over the ring [ringFor] builds,
   /// writing to and reading from [server].
+  ///
+  /// With [collects], its local storage holds what [server] does and sync
+  /// has caught up, so it collects unused content keys, keeping a superseded
+  /// one for [grace].
   _Client clientOf(String enrollmentId, Map<String, String> grants,
-      NskeyKeyRing Function(MockAtClient client) ringFor) {
+      NskeyKeyRing Function(MockAtClient client) ringFor,
+      {bool collects = false,
+      Duration grace = defaultSupersededCkGrace,
+      CkRotationPolicy ckRotationPolicy = rotateCkAfterOneWeek}) {
     final c = MockAtClient(posture: PqPosture.pqActive);
     final ring = ringFor(c);
-    final crypto = CryptoConfig.nskey(keyRing: ring);
+    final crypto = CryptoConfig.nskey(
+        keyRing: ring,
+        supersededCkGrace: grace,
+        ckRotationPolicy: ckRotationPolicy);
     c.getPreferences()
       ..crypto = crypto
       ..namespace = 'todos';
@@ -107,6 +161,12 @@ void main() {
         sealed = true;
       }
       final name = key.toString();
+      final release = server._release;
+      if (release != null && name.contains('.__ck.')) {
+        server._release = null;
+        server._reached!.complete();
+        await release.future;
+      }
       server.records[name] = (key: key, value: value, sealed: sealed);
       server.written.add(name);
       return true;
@@ -144,7 +204,14 @@ void main() {
     data.ckManager!.startUpSeeding = StartUpSeeding()
       ..seeding(grants.keys.toSet())
       ..finish();
-    stubEnrollment(c, () async => enrollmentHolding(grants));
+    final local = stubEnrollment(c, () async => enrollmentHolding(grants));
+    if (collects) {
+      when(() => local.keyStore).thenReturn(_ServerStore(server));
+      final sync = MockSyncService();
+      when(() => c.syncService).thenReturn(sync);
+      when(() => sync.isInSync()).thenAnswer((_) async => true);
+      when(() => sync.waitUntilCaughtUp()).thenAnswer((_) async {});
+    }
     return _Client(c, ring, data);
   }
 
@@ -172,11 +239,11 @@ void main() {
   _Client startE2() =>
       clientOf('e2-eid', {'todos': 'rw'}, inMemory(holds: false));
 
-  /// [c] writes [name] to alice's own Atsign, sealed to her key at [sealTo]
-  /// when given.
+  /// [c] writes [name], or [key] when given, to alice's own Atsign, sealed to
+  /// her key at [sealTo] when given.
   Future<_Written> put(_Client c, String name,
-      {String? sealTo, String plaintext = 'buy milk'}) async {
-    final key = AtKey.fromString(name);
+      {String? sealTo, String plaintext = 'buy milk', AtKey? key}) async {
+    key ??= AtKey.fromString(name);
     await c.data.prepareForWrite(c.context, key, sealToNamespace: sealTo);
     return (
       key: key,
@@ -273,7 +340,8 @@ void main() {
     final first = stamped(before)['ckKid'];
     final restarted = startE2();
     expect(
-        (await const CurrentCkPointer().read(restarted.client, _alice, 'todos'))
+        (await const CurrentCkPointer()
+                .read(restarted.client, _alice, 'todos', sealNs: 'todos'))
             ?.ckKid,
         first,
         reason: 'the premise: the pointer names the key E2 wrote under, so a '
@@ -301,23 +369,44 @@ void main() {
 
   test('A write that names no key to seal to picks its level as before',
       () async {
-    final e1 = startE1();
     final x = await XWingKeyPair.generate();
-    (e1.ring as InMemoryNskeyKeyRing)
-        .seedPublicOnly(_alice, 'x.todos', publicKey: x.publicKeyBytes);
+    NskeyKeyRing Function(MockAtClient) withDecoy({required bool holds}) =>
+        (client) {
+          final ring = inMemory(holds: holds)(client) as InMemoryNskeyKeyRing;
+          ring.seedPublicOnly(_alice, 'x.todos', publicKey: x.publicKeyBytes);
+          return ring;
+        };
+    // NOTE: built with its namespace in full, so the walk from x.todos
+    // reaches the key advertised there before alice's key at todos.
+    AtKey inXTodos(String id) => AtKey()
+      ..key = id
+      ..namespace = 'x.todos'
+      ..sharedBy = _alice;
 
-    final written = await put(e1, 'x.todos$_alice');
-    final deeper = await put(e1, 'a.x.todos$_alice');
+    final e1 = clientOf('e1-eid', {'todos': 'rw'}, withDecoy(holds: true));
+    final named = await put(e1, 'x.todos$_alice');
+    // NOTE: x.todos@alice has no level beneath todos, so the same write one
+    // level deeper is what puts the key at x.todos on the walk.
+    final deeper = await put(e1, '', key: inXTodos('y'));
 
-    for (final (name, w) in [('x.todos', written), ('a.x.todos', deeper)]) {
-      expect(stamped(w)['ckNs'], 'todos',
-          reason: 'A write that names no key to seal to picks its level as '
-              "before: $name is sealed to alice's key at todos");
-      expect(about(conveyanceOf(w, 'todos'))['nskeyKid'], todosKid(),
+    for (final (name, written) in [
+      ('x.todos', named),
+      ('y.x.todos', deeper),
+    ]) {
+      expect(stamped(written)['ckNs'], 'todos',
           reason: 'A write that names no key to seal to picks its level as '
               "before: $name is sealed to alice's key at todos, the one E1 "
               'holds, not the one at x.todos');
+      expect(about(conveyanceOf(written, 'todos'))['nskeyKid'], todosKid(),
+          reason: 'A write that names no key to seal to picks its level as '
+              "before: $name is sealed to alice's key at todos");
     }
+
+    final e2 = clientOf('e2-eid', {'todos': 'rw'}, withDecoy(holds: false));
+    final control = await put(e2, '', key: inXTodos('z'));
+    expect(stamped(control)['ckNs'], 'x.todos',
+        reason: 'the control: a client holding no key on the walk takes the '
+            'most specific key advertised, so the key at x.todos is on it');
   });
 
   test('A writer that holds the private reads back its own writes as before',
@@ -401,6 +490,24 @@ void main() {
   });
 
   group('Beyond the scenarios', () {
+    /// A ring holding alice's [keys], each seeded at its namespace.
+    NskeyKeyRing Function(MockAtClient) holding(Map<String, XWingKeyPair> keys,
+            {Map<String, XWingKeyPair> advertised = const {}}) =>
+        (_) {
+          final ring = InMemoryNskeyKeyRing();
+          for (final MapEntry(key: namespace, value: pair) in keys.entries) {
+            ring.seedKeypair(_alice, namespace,
+                publicKey: pair.publicKeyBytes,
+                privateKey: pair.privateKeyBytes);
+          }
+          for (final MapEntry(key: namespace, value: pair)
+              in advertised.entries) {
+            ring.seedPublicOnly(_alice, namespace,
+                publicKey: pair.publicKeyBytes);
+          }
+          return ring;
+        };
+
     /// Records each namespace [c]'s rotation hook is asked about, and, while
     /// [rotates], publishes a fresh generation there that [c] holds.
     List<String> rotationsAskedOf(_Client c, {bool rotates = false}) {
@@ -436,18 +543,14 @@ void main() {
     });
 
     test(
-        'a rotation asked by a writer filing beneath the level it seals at '
-        'replaces the key it seals to', () async {
+        'a writer filing beneath the level it seals at never asks for that '
+        "key's rotation", () async {
       // NOTE: a grant on a key's last label wins at the atServer, so a writer
       // that may read the level it seals at and write only beneath it needs a
       // seal level of two labels.
-      final e3 =
-          clientOf('e3-eid', {'list.todos.app': 'rw', 'todos.app': 'r'}, (_) {
-        final ring = InMemoryNskeyKeyRing();
-        ring.seedKeypair(_alice, 'todos.app',
-            publicKey: todos.publicKeyBytes, privateKey: todos.privateKeyBytes);
-        return ring;
-      });
+      final own = await XWingKeyPair.generate();
+      final e3 = clientOf('e3-eid', {'list.todos.app': 'rw', 'todos.app': 'r'},
+          holding({'todos.app': todos, 'list.todos.app': own}));
       final asked = rotationsAskedOf(e3, rotates: true);
 
       final written =
@@ -456,26 +559,13 @@ void main() {
       expect(stamped(written)['ckNs'], 'list.todos.app',
           reason: 'the premise: todos.app is read-only to it, so it files at '
               'list.todos.app');
-      expect(asked, ['todos.app'],
-          reason: 'the key asked about is the one sealed to, not the filing '
-              'level');
-      final rotated =
-          (await e3.ring.currentPublic(_alice, 'todos.app'))!.keys.single.kid;
-      expect(rotated, isNot(todosKid()), reason: 'the premise: it rotated');
-      final record = conveyanceOf(written, 'list.todos.app');
-      expect(about(record)['ns'], 'todos.app');
-      expect(about(record)['nskeyKid'], rotated,
-          reason: 'sealed to the generation the rotation published');
-      expect(
-          e3.data.ckManager!.cache
-              .currentNskeyKid(_alice, 'list.todos.app', sealedAt: 'todos.app'),
-          rotated,
-          reason: 'and recorded against it, so the next write reuses it');
-
-      e3.data.ckManager!.rotateOwnNamespaceKeyIfAsked = null;
-      final next =
-          await put(e3, 'y.list.todos.app$_alice', sealTo: 'todos.app');
-      expect(stamped(next)['ckKid'], stamped(written)['ckKid']);
+      expect(asked, isEmpty,
+          reason: 'it may not publish a key at todos.app, so a rotation there '
+              'could only fail after minting and conveying a successor');
+      await put(e3, 'y.list.todos.app$_alice');
+      expect(asked, ['list.todos.app'],
+          reason: 'the control: its write sealed at the level it files at, '
+              'where it may write, is asked about that key');
     });
 
     for (final remote in [false, true]) {
@@ -483,18 +573,6 @@ void main() {
           'writes in flight at one filing level, one pinned to a broader key, '
           'are each sealed at their own level (remote: $remote)', () async {
         final own = await XWingKeyPair.generate();
-        NskeyKeyRing Function(MockAtClient) holding(
-                Map<String, XWingKeyPair> keys) =>
-            (_) {
-              final ring = InMemoryNskeyKeyRing();
-              for (final MapEntry(key: namespace, value: pair)
-                  in keys.entries) {
-                ring.seedKeypair(_alice, namespace,
-                    publicKey: pair.publicKeyBytes,
-                    privateKey: pair.privateKeyBytes);
-              }
-              return ring;
-            };
         final w = clientOf('w-eid', {'list.todos.app': 'rw', 'todos.app': 'r'},
             holding({'todos.app': todos, 'list.todos.app': own}));
         final a = AtKey.fromString('a.list.todos.app$_alice');
@@ -533,58 +611,236 @@ void main() {
       });
     }
 
+    const narrow = {'list.todos.app': 'rw', 'todos.app': 'r'};
+
+    String ckOf(_Written written) => stamped(written)['ckKid'] as String;
+
+    Iterable<String> deletedOf(String ckKid) =>
+        server.deleted.where((name) => name.contains(ckKid));
+
+    Future<ContentKey> rotate(_Client c, String name,
+            {bool deleteSuperseded = true}) =>
+        c.data.ckManager!.rotateContentKey(c.context, AtKey.fromString(name),
+            deleteSuperseded: deleteSuperseded);
+
+    Future<String?> pointerFor(_Client c, String ckNs, String sealNs) async =>
+        (await const CurrentCkPointer()
+                .read(c.client, _alice, ckNs, sealNs: sealNs))
+            ?.ckKid;
+
+    /// Backdates the record conveying [ckKid], filed at [ckNs], to say it was
+    /// cut [ago].
+    void cutAgo(String ckKid, String ckNs, Duration ago) => server
+            .records['$ckKid.__ck.$ckNs$_alice']!
+            .key
+            .metadata
+            .appMetadata!
+            .additional!['cutAt'] =
+        DateTime.now().toUtc().subtract(ago).toIso8601String();
+
     test(
-        'after a restart, rotating the content key at one seal level with '
-        'deleteSuperseded leaves the key of another seal level the pointer '
-        'names', () async {
-      final own = await XWingKeyPair.generate();
-      NskeyKeyRing ringFor(MockAtClient _) {
-        final ring = InMemoryNskeyKeyRing();
-        ring.seedKeypair(_alice, 'todos.app',
-            publicKey: todos.publicKeyBytes, privateKey: todos.privateKeyBytes);
-        ring.seedKeypair(_alice, 'list.todos.app',
-            publicKey: own.publicKeyBytes, privateKey: own.privateKeyBytes);
+        'after its namespace key rotates and a restart, a deleting rotation '
+        'deletes the content key sealed to the older generation', () async {
+      final next = await XWingKeyPair.generate();
+      final before = await put(startE1(), 'x.todos$_alice');
+      final restarted = clientOf('e1-eid', {'todos': 'rw'}, (client) {
+        final ring = inMemory(holds: true)(client) as InMemoryNskeyKeyRing;
+        ring.seedKeypair(_alice, 'todos',
+            publicKey: next.publicKeyBytes, privateKey: next.privateKeyBytes);
         return ring;
-      }
+      });
+      expect(
+          (await restarted.ring.currentPublic(_alice, 'todos'))!
+              .keys
+              .single
+              .kid,
+          isNot(todosKid()),
+          reason: 'the premise: the namespace key has rotated since the '
+              'content key was cut');
 
-      const grants = {'list.todos.app': 'rw', 'todos.app': 'r'};
-      _Client start() => clientOf('w-eid', grants, ringFor);
-      Future<void> rotateAfterRestart() {
-        final r = start();
-        return r.data.ckManager!.rotateContentKey(
-            r.context, AtKey.fromString('c.list.todos.app$_alice'),
-            deleteSuperseded: true);
-      }
+      await rotate(restarted, 'y.todos$_alice');
 
-      final w = start();
-      await put(w, 'b.list.todos.app$_alice');
+      expect(server.deleted, contains('${ckOf(before)}.__ck.todos$_alice'),
+          reason: 'the pointer for todos is the one for the level rotated, '
+              'whatever generation its key is sealed to');
+    });
+
+    test(
+        'two seal levels at one filing level both resume after a restart, and '
+        "collection keeps both levels' keys", () async {
+      final own = await XWingKeyPair.generate();
+      final keys = holding({'todos.app': todos, 'list.todos.app': own});
+      final w = clientOf('w-eid', narrow, keys);
+      final first = await put(w, 'a.list.todos.app$_alice');
+      final unpinned =
+          await rotate(w, 'b.list.todos.app$_alice', deleteSuperseded: false);
+      final pinned =
+          await put(w, 'c.list.todos.app$_alice', sealTo: 'todos.app');
+
+      final restarted =
+          clientOf('w-eid', narrow, keys, collects: true, grace: Duration.zero);
+      await restarted.data.ckManager!.collectUnused(restarted.context);
+
+      expect(deletedOf(ckOf(first)), isNotEmpty,
+          reason: 'the control: the key the rotation superseded, which no '
+              'pointer names, is collected');
+      expect(deletedOf(unpinned.ckKid), isEmpty,
+          reason: 'the key current at list.todos.app is kept');
+      expect(deletedOf(ckOf(pinned)), isEmpty,
+          reason: 'and so is the one current at todos.app');
+
+      final unpinnedAgain = await put(restarted, 'd.list.todos.app$_alice');
+      final pinnedAgain =
+          await put(restarted, 'e.list.todos.app$_alice', sealTo: 'todos.app');
+      expect(ckOf(unpinnedAgain), unpinned.ckKid,
+          reason: 'a local-first write at list.todos.app resumes its key');
+      expect(ckOf(pinnedAgain), ckOf(pinned),
+          reason: 'and one pinned to todos.app resumes its own');
+    });
+
+    test(
+        'in one process, a deleting rotation deletes only the key of the seal '
+        'level it rotates', () async {
+      final own = await XWingKeyPair.generate();
+      final w = clientOf('w-eid', narrow,
+          holding({'todos.app': todos, 'list.todos.app': own}));
+      final unpinned = await put(w, 'a.list.todos.app$_alice');
+      final pinned =
+          await put(w, 'b.list.todos.app$_alice', sealTo: 'todos.app');
+
+      await rotate(w, 'c.list.todos.app$_alice');
+
+      expect(server.deleted,
+          contains('${ckOf(unpinned)}.__ck.list.todos.app$_alice'));
+      expect(deletedOf(ckOf(pinned)), isEmpty,
+          reason: 'the key sealed to todos.app, made current last, is not the '
+              'one rotated');
+      expect(await pointerFor(w, 'list.todos.app', 'todos.app'), ckOf(pinned));
+    });
+
+    test(
+        "a deleting rotation of a narrow writer's content key files the "
+        'successor where it may write, and retires only the pointer for the '
+        'seal level it rotates', () async {
+      final list = await XWingKeyPair.generate();
+      final e3 = clientOf('e3-eid', narrow,
+          holding({'todos.app': todos}, advertised: {'list.todos.app': list}));
+      final unpinned = await put(e3, 'a.list.todos.app$_alice');
+      final pinned =
+          await put(e3, 'b.list.todos.app$_alice', sealTo: 'list.todos.app');
+      expect(about(conveyanceOf(unpinned, 'list.todos.app'))['ns'], 'todos.app',
+          reason: 'the premise: its unpinned key is sealed to todos.app and '
+              'filed at list.todos.app, beside the pinned one');
+
+      final rotated = await rotate(e3, 'c.list.todos.app$_alice');
+
+      expect(server.records,
+          contains('${rotated.ckKid}.__ck.list.todos.app$_alice'),
+          reason: 'todos.app is read-only to it, so the successor is filed at '
+              'list.todos.app');
+      expect(server.deleted,
+          contains('${ckOf(unpinned)}.__ck.list.todos.app$_alice'));
+      expect(
+          await pointerFor(e3, 'list.todos.app', 'todos.app'), rotated.ckKid);
+      expect(await pointerFor(e3, 'list.todos.app', 'list.todos.app'),
+          ckOf(pinned),
+          reason: 'the pointer for the key sealed at list.todos.app still '
+              'names it, so a restart resumes it');
+    });
+
+    test(
+        'a write straight to the atServer queued behind a replacement at one '
+        "seal level, with a cut at another between them, takes the "
+        "replacement's key", () async {
+      final own = await XWingKeyPair.generate();
+      String? stale;
+      final w = clientOf(
+          'w-eid', narrow, holding({'todos.app': todos, 'list.todos.app': own}),
+          ckRotationPolicy: (context) async => context.ckKid == stale);
+      stale = ckOf(await put(w, 'a.list.todos.app$_alice'));
+      final first = AtKey.fromString('b.list.todos.app$_alice');
+      final between = AtKey.fromString('c.list.todos.app$_alice');
+      final queued = AtKey.fromString('d.list.todos.app$_alice');
+
+      // NOTE: the replacing cut is held before it makes its key current, so
+      // the cut at todos.app queues behind it and the write at
+      // list.todos.app, still finding the replaced key, queues behind both.
+      final park = server.parkNextConveyance();
+      final replacing =
+          w.data.prepareForWrite(w.context, first, useRemoteAtServer: true);
+      await park.reached;
+      final cutBetween = w.data.prepareForWrite(w.context, between,
+          sealToNamespace: 'todos.app', useRemoteAtServer: true);
+      // NOTE: enough turns of the event queue for a write's preparation to
+      // reach the cut queue, which has no signal of its own.
+      await pumpEventQueue(times: 500);
+      final cutQueued =
+          w.data.prepareForWrite(w.context, queued, useRemoteAtServer: true);
+      await pumpEventQueue(times: 500);
+      park.release.complete();
+      await Future.wait([replacing, cutBetween, cutQueued]);
+      final written = [
+        for (final key in [first, between, queued])
+          (key: key, ciphertext: await w.data.encrypt(w.context, key, 'x'))
+      ];
+
+      expect(ckOf(written[0]), isNot(stale),
+          reason: 'the premise: the policy replaced the key');
+      expect(
+          about(conveyanceOf(written[1], 'list.todos.app'))['ns'], 'todos.app');
+      expect(ckOf(written[2]), ckOf(written[0]),
+          reason: 'the queued write at list.todos.app takes the key that '
+              'replaced the one it found, not the one cut at todos.app, and '
+              'cuts no third');
+    });
+
+    test(
+        "replacing one seal level's key does not make it count as superseded "
+        "from the cut of another level's key", () async {
+      final own = await XWingKeyPair.generate();
+      final w = clientOf(
+          'w-eid', narrow, holding({'todos.app': todos, 'list.todos.app': own}),
+          collects: true);
       final pinned =
           await put(w, 'a.list.todos.app$_alice', sealTo: 'todos.app');
-      final restarted = start();
-      expect(
-          (await const CurrentCkPointer()
-                  .read(restarted.client, _alice, 'list.todos.app'))
-              ?.ckKid,
-          stamped(pinned)['ckKid'],
-          reason: 'the premise: the pointer names the key sealed to '
-              'todos.app, cut last');
+      final oldest = await put(w, 'b.list.todos.app$_alice');
+      final unpinned =
+          await rotate(w, 'c.list.todos.app$_alice', deleteSuperseded: false);
+      await w.data.ckManager!.idle;
+      cutAgo(ckOf(oldest), 'list.todos.app', const Duration(days: 150));
+      cutAgo(ckOf(pinned), 'list.todos.app', const Duration(days: 100));
+      cutAgo(unpinned.ckKid, 'list.todos.app', const Duration(days: 99));
+      final next = await XWingKeyPair.generate();
+      (w.ring as InMemoryNskeyKeyRing).seedKeypair(_alice, 'todos.app',
+          publicKey: next.publicKeyBytes, privateKey: next.privateKeyBytes);
 
-      await restarted.data.ckManager!.rotateContentKey(
-          restarted.context, AtKey.fromString('c.list.todos.app$_alice'),
-          deleteSuperseded: true);
+      final replacing =
+          await put(w, 'd.list.todos.app$_alice', sealTo: 'todos.app');
+      await w.data.ckManager!.idle;
+      await w.data.ckManager!.collectUnused(w.context);
 
-      expect(server.deleted.where((n) => n.contains(stamped(pinned)['ckKid'])),
-          isEmpty,
-          reason: 'a rotation at list.todos.app does not delete the key '
-              'sealed to todos.app');
-      expect(about(conveyanceOf(pinned, 'list.todos.app'))['ns'], 'todos.app');
+      expect(ckOf(replacing), isNot(ckOf(pinned)),
+          reason: 'the premise: the new generation replaced the key');
+      expect(deletedOf(ckOf(oldest)), isNotEmpty,
+          reason: 'the control: a key superseded at its own level 99 days '
+              'ago is collected');
+      expect(deletedOf(ckOf(pinned)), isEmpty,
+          reason: 'the key replaced at todos.app just now, which a '
+              'notification may still cite, is kept for its grace');
+    });
 
-      server.deleted.clear();
-      await put(start(), 'd.list.todos.app$_alice');
-      await rotateAfterRestart();
-      expect(server.deleted.where((n) => n.contains('.__ck.')), isNotEmpty,
-          reason: 'the control: when the pointer names a key sealed at the '
-              'level rotated, the rotation deletes it');
+    test(
+        'the own generations current in a filing level are those of its keys '
+        'at every seal level, and only those', () {
+      final cache = ContentKeyCache();
+      cache.putAsCurrent(
+          _bob, 'list.todos.app', ContentKey(Uint8List(32)), 'nskey-1',
+          ownNskeyKid: 'own-1', sealedAt: 'todos.app');
+
+      expect(cache.currentOwnNskeyKidsIn('list.todos.app'), contains('own-1'));
+      expect(cache.currentOwnNskeyKidsIn('todos.app'), isEmpty,
+          reason: 'a key filed at list.todos.app rests on nothing filed at '
+              'todos.app');
     });
   });
 }

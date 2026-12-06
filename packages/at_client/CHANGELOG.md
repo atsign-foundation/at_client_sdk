@@ -8,6 +8,17 @@
   to each other: a put or notify to the client's own Atsign no longer needs
   the namespace key's private. Without it a client cannot read back what it
   wrote after a restart.
+  - Such a write no longer throws `NskeyPrivateNotHeldException`, and no
+    longer waits for a private to arrive; it is sealed to the key advertised
+    at once. A client that caught that exception to retry later no longer
+    sees it from its own writes.
+  - A write that names no namespace key is sealed to one whose private the
+    client holds when one is advertised along the name.
+  - An own write can now throw `ContentKeyFilingRefusedException`, before
+    anything is written, when no grant of the enrollment lets it write the
+    content key's record at the key's namespace or beneath it. An
+    enrollment granted only beneath that namespace files its content key
+    at its grant.
 - feat: `pqBootstrap.startupReport` says what post-quantum start-up did:
   how it ended, the retrofit's outcome, whether each signing key this
   enrollment holds has a link recorded, and which signing keys it holds.
