@@ -130,6 +130,16 @@
       "id": 26,
       "prompt": "How do I know whether my AtClient is online, and what happens if the device has no network when the app starts?",
       "expected_output": "Explains that Atsign.open (and PkamDialog) makes one bounded connect attempt and hands the client back either way: client.connection.current is online, offline or refused with a cause, client.connection.changes streams every change, awaitOnline(budget:) waits and attempt() retries now. Offline, the client serves its local store and writes sync when the atServer is reached; refused (revoked, unauthenticated, invalidEnrollment, enrollmentNotApproved, enrollmentDenied) means the atServer rejected the keys and the app decides. Mentions the one throw: the first open of these keys on a device that is refused throws AtOpenRefusedException because nothing is held locally. Does NOT describe an offline open as a failed login."
+    },
+    {
+      "id": 27,
+      "prompt": "My app lists a collection with getItemsAsStream and skips every item that errors, but one item keeps failing with a decode error. How do I tell a bad item from a flaky network, and how do I get rid of the bad one?",
+      "expected_output": "Says an item this device cannot read, including one whose stored type is longer than 128 characters, holds a line break or is not a string, arrives as a CItemReadException carrying its key and cause, while a read that fails in transit (AtTimeoutException, TimeoutException, an unreachable atServer) arrives as that error itself, not wrapped, so the app should handle CItemReadException only and retry on a transport failure; isTransportFailure(error) tells them apart. To remove an own item that stays unreadable, call collection.deleteById(id) (cascade: true for self-owned descendants); nothing happens if nothing is stored under that id. Does NOT suggest skipping every stream error, and does NOT build a CItem to call delete."
+    },
+    {
+      "id": 28,
+      "prompt": "I open the same todos collection in two places with different default expirations, and create items with a fixed id. What errors should I expect?",
+      "expected_output": "Says atClient.collection is cached per (namespace, eventSource) and a collection's defaultExpiration is final, so reopening it with another defaultExpiration throws ArgumentError naming defaultExpiration (the same expiration returns the cached instance): use one expiration, or another namespace. Says create with an id asks the store on every call, throws StateError if an item with the id is held, and when the atServer fails the check throws the lookup's own error and writes nothing instead of overwriting; upsert is the idempotent write."
     }
   ]
 }

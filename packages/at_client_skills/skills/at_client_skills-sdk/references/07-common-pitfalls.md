@@ -78,6 +78,12 @@ collection
 final items = await collection.getItems();
 ```
 
+Test for `CItemReadException` only. A read that fails in transit, such as a
+timeout or an unreachable atServer, arrives as that error itself: it says
+nothing about the item, so retry rather than skip or delete it
+(`isTransportFailure(e)` tells them apart). To remove an own item that stays
+unreadable, use `collection.deleteById(id)`.
+
 ---
 
 ## 5. Deriving `typeTag` from `T.toString()` or `runtimeType`
