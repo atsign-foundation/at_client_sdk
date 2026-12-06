@@ -203,6 +203,12 @@ bool _replaceableOwnAdvertisement(Object e) =>
     e is AtKeyNotFoundException ||
     e is KeyNotFoundException;
 
+/// What an advertisement record holds once verified, and the atServer's stamp.
+typedef _PublishedRecord = ({
+  NskeyAdvertisement advertisement,
+  DateTime? updatedAt,
+});
+
 /// One freshly minted key: the seed that is filed, and the pair it derives.
 typedef _MintedKey = ({
   String keyAlgo,
@@ -568,7 +574,8 @@ class PublishedNskeyKeyRing
             owner, namespace, lease, prepared, conveyFirst, afterPublish));
     if (minted != null) return minted;
 
-    final published = await publishedAdvertisement(owner, namespace);
+    final read = await _readPublished(owner, namespace);
+    final published = read.record?.advertisement;
     if (published != null) {
       await _warnIfPrivateMissing(
           owner,
@@ -579,10 +586,16 @@ class PublishedNskeyKeyRing
       return published;
     }
 
-    throw StateError('another client of this atSign holds the mint lock for '
-        '$owner:$namespace and has published no advertisement yet, so this client has no namespace key '
-        'to seal to and must not mint a second one; retry after the lock\'s '
-        'ttl elapses');
+    final unverified = read.unverified;
+    throw StateError(unverified == null
+        ? 'another client of this atSign holds the mint lock for '
+            '$owner:$namespace and has published no advertisement yet, so this '
+            'client has no namespace key to seal to and must not mint a second '
+            'one; retry after the lock\'s ttl elapses'
+        : 'another client of this atSign holds the mint lock for '
+            '$owner:$namespace, and the advertisement published there does not '
+            'verify ($unverified), so this client has no namespace key to seal '
+            'to; a new one can be minted once the lock\'s ttl elapses');
   }
 
   /// Says so when this client adopts an advertisement it cannot open with.
@@ -1363,7 +1376,13 @@ class PublishedNskeyKeyRing
   /// fetch what it is checked against, and an advertisement that verifies but
   /// names nothing this build can seal to, throw at both.
   Future<({NskeyAdvertisement advertisement, DateTime? updatedAt})?>
-      publishedRecord(String owner, String namespace) async {
+      publishedRecord(String owner, String namespace) async =>
+          (await _readPublished(owner, namespace)).record;
+
+  /// [publishedRecord], and why an own advertisement that is there reads as
+  /// none: the error it failed verification with.
+  Future<({_PublishedRecord? record, Object? unverified})> _readPublished(
+      String owner, String namespace) async {
     final AtValue value;
     try {
       value = await _atClient.get(
@@ -1371,11 +1390,11 @@ class PublishedNskeyKeyRing
         getRequestOptions: GetRequestOptions()..useRemoteAtServer = true,
       );
     } on KeyNotFoundException {
-      return null;
+      return (record: null, unverified: null);
     } on AtKeyNotFoundException {
-      return null;
+      return (record: null, unverified: null);
     }
-    if (value.value == null) return null;
+    if (value.value == null) return (record: null, unverified: null);
 
     final NskeyAdvertisement advertisement;
     try {
@@ -1388,7 +1407,7 @@ class PublishedNskeyKeyRing
           'Our own advertisement at ${nskeyAdvertisementKey(owner, namespace)} '
           'does not verify ($e) — treating it as unpublished so a mint can '
           'replace it');
-      return null;
+      return (record: null, unverified: e);
     }
     _remote[_scope(owner, namespace)] = (
       advertisement: advertisement,
@@ -1398,7 +1417,13 @@ class PublishedNskeyKeyRing
     if (_isOwn(owner)) {
       await _rememberVerified(owner, namespace, value.value as String);
     }
-    return (advertisement: advertisement, updatedAt: value.metadata?.updatedAt);
+    return (
+      record: (
+        advertisement: advertisement,
+        updatedAt: value.metadata?.updatedAt
+      ),
+      unverified: null
+    );
   }
 
   /// A miss on an own generation fetches this enrollment's conveyance records
