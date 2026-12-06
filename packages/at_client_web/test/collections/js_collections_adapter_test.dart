@@ -1267,7 +1267,8 @@ void main() {
       expect(await notes.getItems(), isEmpty);
     });
 
-    test('an unreadable own item can be removed', () async {
+    test('an own item whose stored value cannot be decoded can be removed',
+        () async {
       final todos = await open();
       await todos.create({'title': 'x'}, id: 'u1');
       final raw = rawCollection(alice, _ns, writeTypeTag: 'Todo');
@@ -1311,6 +1312,21 @@ void main() {
 
       await expectLater(todos.remove(mine('u1')),
           _rejectsWith(CollectionFailure.failed, id: 'u1', owner: '@alice'));
+
+      expect(server.hasKey('u1.$_ns@alice'), isTrue);
+    });
+
+    test('an own item whose read the atServer refuses is not removed',
+        () async {
+      final todos = await open();
+      await todos.create({'title': 'x'}, id: 'u1');
+      when(() => alice.mock.get(any()))
+          .thenThrow(UnAuthorizedException('not permitted'));
+
+      await expectLater(
+          todos.remove(mine('u1')),
+          _rejectsWith(CollectionFailure.unreadable,
+              id: 'u1', owner: '@alice'));
 
       expect(server.hasKey('u1.$_ns@alice'), isTrue);
     });

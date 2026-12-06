@@ -498,7 +498,7 @@ does not exist yet.
 | `query([{path, op, value}])` | `getItemsAsStream()` with a per-item error handler, then each clause's `Predicate` applied to the readable items | clauses AND together; resolves `{items, unreadable}`; upstream order |
 | `update({id, owner}, data)` | re-read `get`, then `update(draft, unshareWithOthers: false)` | the draft keeps the re-read `sharedWith`, `expiresAt`, `availableAt` |
 | `share({id, owner}, atSigns)` | re-read `get`, then `updateSharedWith(item, reread ∪ atSigns, unshareWithOthers: false)` | add-only; never `update` with a stale `sharedWith` |
-| `remove({id, owner}, {cascade})` | re-read `get`, then `delete`; an own item reported unreadable is removed with `deleteById` | an unreadable item of another atSign rejects `COLLECTION_ITEM_NOT_OWNER` |
+| `remove({id, owner}, {cascade})` | re-read `get`, then `delete`; an own item whose stored value cannot be decoded is removed with `deleteById`; an own item whose read fails otherwise is kept and rejects `COLLECTION_ITEM_UNREADABLE` | an unreadable item of another atSign rejects `COLLECTION_ITEM_NOT_OWNER` |
 | `watch(onEvent, {onError}) → cancel` | `watch().listen` | callbacks (D-9); `cancel()` returns a Future that completes once the subscription is cancelled |
 
 **Item ids.** AtCollection checks every id. It folds the id to lower case, and the call
