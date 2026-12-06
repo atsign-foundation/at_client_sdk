@@ -448,8 +448,10 @@ void main() {
     final scheme =
         await e2.client.schemeOf(AtKey.fromString('public:card.todos@alice'));
     expect(scheme, const ReceivedScheme(providerId: legacyCryptoProviderId),
-        reason: 'public:card.todos@alice is read from its own record, which '
-            'names no provider, not from card.todos@alice beside it');
+        reason: 'Another enrollment reports the scheme of an own public value '
+            'from its public record: public:card.todos@alice is read from '
+            'its own record, which names no provider, not from '
+            'card.todos@alice beside it');
   });
 
   test(
@@ -498,36 +500,61 @@ void main() {
       'never legacy', () async {
     final e1 = enrollment('e1');
     final x = await put(e1, own('x'), 'one');
+    final y = await put(e1, toAlice('y'), 'two');
     fileValue(x);
+    fileValue(y);
 
     final e2 = enrollment('e2');
     answerMetadata(e2,
-        synced: false, served: true, notLive: {x.key.toString()});
-    Object? notLive;
-    try {
-      notLive = await e2.client.schemeOf(listed(x));
-    } catch (e) {
-      notLive = e;
-    }
+        synced: false,
+        served: true,
+        notLive: {x.key.toString(), y.key.toString()});
+    for (final w in [x, y]) {
+      Object? notLive;
+      try {
+        notLive = await e2.client.schemeOf(listed(w));
+      } catch (e) {
+        notLive = e;
+      }
 
-    store.remove(x.key.toString());
-    Object? absent;
-    try {
-      absent = await e2.client.schemeOf(listed(x));
-    } catch (e) {
-      absent = e;
-    }
+      store.remove(w.key.toString());
+      Object? absent;
+      try {
+        absent = await e2.client.schemeOf(listed(w));
+      } catch (e) {
+        absent = e;
+      }
 
-    expect(absent, isA<KeyNotFoundException>(),
-        reason: 'the atServer answers a record it does not hold with AT0015, '
-            'which the client throws as KeyNotFoundException');
-    expect(
-        notLive,
-        isA<KeyNotFoundException>().having((e) => e.message, 'message',
-            contains('the atServer reports no live record named')),
-        reason: 'An own value that is expired or not yet live is reported '
-            'unavailable, as for a value that does not exist, never legacy; '
-            'the atServer answers a record that is not live with data:null');
+      expect(absent, isA<KeyNotFoundException>(),
+          reason: 'the atServer answers a record it does not hold with '
+              'AT0015, which the client throws as KeyNotFoundException: '
+              '${w.key}');
+      expect(
+          notLive,
+          isA<KeyNotFoundException>().having((e) => e.message, 'message',
+              contains('the atServer reports no live record named')),
+          reason: 'An own value that is expired or not yet live is reported '
+              'unavailable, as for a value that does not exist, never '
+              'legacy; the atServer answers a record that is not live with '
+              'data:null: ${w.key}');
+    }
+  });
+
+  test(
+      'a local value local storage does not hold is not read from the record '
+      'beside it', () async {
+    final e1 = enrollment('e1');
+    final x = await put(e1, own('card'), 'one');
+    fileValue(x);
+
+    final e2 = enrollment('e2');
+    answerMetadata(e2, synced: false, served: true);
+
+    await expectLater(
+        e2.client.schemeOf(AtKey.fromString('local:card.todos@alice')),
+        throwsA(isA<KeyNotFoundException>()),
+        reason: 'local:card.todos@alice is asked for under its own name, '
+            'which the atServer does not hold, not as card.todos@alice');
   });
 
   test(

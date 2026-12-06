@@ -67,7 +67,8 @@ extension ReceivedSchemes on AtClient {
   ///
   /// Throws [KeyNotFoundException] when [key] has no `appMetadata` and its
   /// record does not exist, or is this atSign's own, not held locally, and
-  /// expired or not yet live.
+  /// expired or not yet live, where [AtClient.getMeta] asked of the atServer
+  /// returns null.
   ///
   /// Every value @alice has shared with this client, grouped by how it was
   /// sealed:
@@ -119,18 +120,15 @@ extension ReceivedSchemes on AtClient {
   Future<Metadata?> _remoteMetadataOf(AtKey key) async {
     final me = getCurrentAtSign();
     final own = me != null && key.sharedBy == me;
-    final asked = AtKey()
-      ..key = key.key
-      ..namespace = key.namespace
-      ..sharedBy = key.sharedBy;
     final VerbBuilder lookup = own
         ? (LLookupVerbBuilder()
-          ..atKey = (asked
-            ..sharedWith = key.sharedWith
-            ..metadata = (Metadata()..isPublic = key.metadata.isPublic))
+          ..atKey = key
           ..operation = 'meta')
         : (LookupVerbBuilder()
-          ..atKey = asked
+          ..atKey = (AtKey()
+            ..key = key.key
+            ..namespace = key.namespace
+            ..sharedBy = key.sharedBy)
           ..auth = true
           ..operation = 'meta');
     final response = await getRemoteSecondary()!.executeVerb(lookup);
@@ -139,7 +137,7 @@ extension ReceivedSchemes on AtClient {
         false);
     if (own && metadata == null) {
       throw KeyNotFoundException(
-          'the atServer reports no live record named $asked');
+          'the atServer reports no live record named $key');
     }
     return metadata;
   }

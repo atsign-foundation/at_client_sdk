@@ -237,6 +237,25 @@ void main() {
               'serves no metadata for is refused; another atSign\'s reads as '
               'legacy');
     });
+
+    test('a value naming no owner asks for its content key record once',
+        () async {
+      final value = AtKey()
+        ..key = 'order42'
+        ..namespace = 'orders.my_app'
+        ..metadata = (Metadata()
+          ..appMetadata = AppMetadata(
+              providerId: symmetricAesGcmCryptoProviderId,
+              additional: {'ckKid': 'ck1', 'ns': 'orders.my_app'}));
+      final sent = <String>[];
+
+      final scheme = await clientWith({}, sent: sent).schemeOf(value);
+
+      expect(scheme.keyAlgorithm, isNull);
+      expect(sent, hasLength(1),
+          reason: 'a value with no owner has no owner-addressed name for its '
+              'content key record, so the one name is asked for once');
+    });
   });
 
   group('AtClientBindings.notify', () {

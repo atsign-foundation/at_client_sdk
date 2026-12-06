@@ -420,7 +420,9 @@ class CkManager {
   /// late-joining enrollment read history. A client that already decapsulated
   /// the old CK keeps reading until it observes the deletion. The delete comes
   /// first and a failed one throws, so a rotation that did not deliver its
-  /// forward secrecy never reports success.
+  /// forward secrecy never reports success. With [deleteSuperseded], a client
+  /// with an enrollment id needs its atServer: the rotation throws before
+  /// deleting anything when it cannot reach it.
   ///
   /// Throws [ContentKeyFilingRefusedException] for a share no grant lets this
   /// enrollment file, before anything is deleted or cut, as [ensureCurrent]
@@ -1326,8 +1328,9 @@ class CkManager {
 
   /// Deletes the conveyance records carrying [ckKid] — for a shared key, the
   /// recipient's and the sibling copy, for an own key, its one name and the
-  /// name at_client 4.0 to 4.2 may have filed it under — and drops the key
-  /// from this client's cache and from this enrollment's pointer.
+  /// name at_client 4.0 to 4.2 may have filed it under — drops the key from
+  /// this client's cache, and retires this enrollment's pointer for
+  /// `(owner, ckNs)`.
   ///
   /// Neither half is sufficient alone: the deletion stops anyone unwrapping the
   /// CK again, the eviction stops this client using the copy it already has.
@@ -1339,8 +1342,7 @@ class CkManager {
     final record =
         SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
     final name = record.toString();
-    // NOTE: evicted, retired and unpointed first, so a delete that fails part
-    // way never leaves a key whose record is gone for the next write to use.
+    // NOTE: the eviction, the retired mark and the retire precede every delete.
     cache.evict(owner, ckNs, ckKid);
     _retired.update(name, (n) => n + 1, ifAbsent: () => 1);
     try {
