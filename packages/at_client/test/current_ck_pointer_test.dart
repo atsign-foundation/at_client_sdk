@@ -317,7 +317,7 @@ void main() {
       const sealLevels =
           '__ckcur.alice.list.todos.app.seal-2.enr-1.a.__e@alice';
 
-      Future<({CurrentCk? ck, bool absent})> readSealLevels(
+      Future<({CurrentCk? ck, bool absent, Object? failure})> readSealLevels(
               ({MockAtClient client, List<dynamic> puts}) c) =>
           const CurrentCkPointer().readRecord(
               c.client, '@alice', 'list.todos.app',
@@ -327,23 +327,31 @@ void main() {
         final c = client();
         serving(c, {});
 
-        expect(await readSealLevels(c), (ck: null, absent: true));
+        final read = await readSealLevels(c);
+        expect((read.ck, read.absent, read.failure), (null, true, null));
       });
 
-      test('is not known absent when the atServer cannot be reached', () async {
+      test(
+          'is not known absent, and says why, when the atServer cannot be '
+          'reached', () async {
         final c = client();
         serving(c, {}, unreachable: true);
 
-        expect(await readSealLevels(c), (ck: null, absent: false),
+        final read = await readSealLevels(c);
+        expect((read.ck, read.absent), (null, false),
             reason: 'an offline read knows nothing, so nothing may stand in '
                 'for the record, which a rotation may have retired');
+        expect(read.failure, isA<AtClientException>(),
+            reason: 'and a deleting rotation must not take it for a pointer '
+                'naming none');
       });
 
       test('once retired, names no key and is not absent', () async {
         final c = client();
         serving(c, {sealLevels: '{}'});
 
-        expect(await readSealLevels(c), (ck: null, absent: false));
+        final read = await readSealLevels(c);
+        expect((read.ck, read.absent, read.failure), (null, false, null));
       });
     });
 

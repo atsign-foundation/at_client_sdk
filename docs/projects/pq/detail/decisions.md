@@ -16417,18 +16417,14 @@ scenarios are in `features/at_client/pq_content_key_record_before_reuse.feature`
 **Decided by gkc on 2026-12-06**: which at_client rule was the defect, in the NoPorts window
 ("Own Atsign same as a share"); every own write sealed to the verified published key, after an
 independent second opinion that preferred keeping today's refusal for enrollments whose grants
-cover the namespace ("Uniform please. And please stop worrying about "evil atServer""); and the
-scenarios ("Agree as written (Recommended)"). What a writer without the private keeps follows
-his opinion, which a second opinion then tested against at_client and NoPorts and found holds:
-"For most typical applications (e.gf. a todos app which needs to run on many devices) all of the
-stuff will be in the same namespaces and all the apps will have the same grants, and are
-required to be able to read what they wrote themselves ... For noports, for notifications, it is
-completely unnecessary for the sending program to be able to decrypt what it just sent in a
-notification. And it is rare in noports that a program which shares via put needs to read back
-what it stored; and if it does need to do that, then it should save its own copy for its own
-purposes". One current-key pointer per seal level (item 7) was his answer later that day to a
-question that set it beside a field in the one pointer and documenting the gap, after an
-independent second opinion chose it too: "(N) Pointer per seal level (Recommended)".
+cover the namespace ("Uniform please"); and the scenarios ("Agree as written (Recommended)").
+What a writer without the private keeps follows his view, which a second opinion then tested
+against at_client and NoPorts and found holds: in a typical app every program shares one
+namespace and one set of grants and reads back what it wrote, while a NoPorts program sending a
+notification never needs to decrypt it, rarely needs to read back what it put, and can keep its
+own copy when it does. One current-key pointer per seal level (item 7) was his answer later that
+day to a question that set it beside a field in the one pointer and documenting the gap, after
+an independent second opinion chose it too: "(N) Pointer per seal level (Recommended)".
 
 Under [165](#165-a-write-to-the-clients-own-atsign-can-require-the-namespace-key-it-is-sealed-to-2026-12-05)
 a write to the client's own Atsign needed the client to hold the private of the key it sealed to,
@@ -16479,11 +16475,14 @@ happens.
    another level then cuts a fresh key. Without `deleteSuperseded` it replaces only the key of the
    level an unpinned write seals at, since nothing is deleted and the other levels' keys stay
    governed by `ckRotationPolicy`. The pointer at the filing level's own name may be one
-   at_client 4.2 wrote for a share's key sealed above it, so a key read there is taken only when
-   the record conveying it does not say another level. Where the atServer answers that no
-   pointer for a seal level above the filing level exists, the one at the filing level's own
-   name is read instead, and its key taken only when its record says that level; a read that
-   fails any other way takes nothing. Deleting a key found that way retires that pointer too.
+   at_client 4.1.0-rc.2 to 4.2.0 wrote for a share's key sealed above it, so a key read there is
+   taken only when the record conveying it does not say another level. Where the atServer
+   answers that no pointer for a seal level above the filing level exists, the one at the filing
+   level's own name is read instead: a resume takes its key when its generation matches, and a
+   deleting rotation when its record says that level. A deleting rotation reads that pointer
+   once, and throws before retiring or deleting anything when a pointer it needs cannot be read;
+   a resume takes nothing from a read that fails. Deleting a key found that way retires that
+   pointer too. Every pointer is retired before any key is evicted or any record deleted.
    Collection counts a key as superseded from the next key cut at its own seal level, not at
    another level under the same filing level, reading a share key's level from the recipient's
    record rather than its sibling copy. Rejected: a seal-level field in the one pointer, which still names one key

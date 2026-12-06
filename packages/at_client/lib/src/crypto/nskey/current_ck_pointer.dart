@@ -58,15 +58,20 @@ class CurrentCkPointer {
           {required String sealNs}) async =>
       (await readRecord(atClient, owner, ckNs, sealNs: sealNs)).ck;
 
-  /// What [read] answers, and whether the record is known not to exist: the
-  /// atServer answered that it holds none, and local storage holds none
-  /// either. A read that failed any other way knows nothing.
-  Future<({CurrentCk? ck, bool absent})> readRecord(
+  /// What [read] answers, whether the record is known not to exist, and why
+  /// nothing could be read.
+  ///
+  /// `absent` is true when the atServer answered that it holds no such record
+  /// and local storage gave no value for it. `failure` is what the atServer
+  /// read threw when no value was read and the record is not known absent; a
+  /// record that names no CK, such as a retired `{}`, has neither.
+  Future<({CurrentCk? ck, bool absent, Object? failure})> readRecord(
       AtClient atClient, String owner, String ckNs,
       {required String sealNs}) async {
     final key = keyFor(atClient, owner, ckNs, sealNs: sealNs);
-    if (key == null) return (ck: null, absent: false);
+    if (key == null) return (ck: null, absent: false, failure: null);
     var absentRemotely = false;
+    Object? remoteFailure;
     for (final remote in const [true, false]) {
       final String? value;
       try {
@@ -80,18 +85,16 @@ class CurrentCkPointer {
         if (remote) {
           absentRemotely =
               e is AtKeyNotFoundException || e is KeyNotFoundException;
+          if (!absentRemotely) remoteFailure = e;
         }
         _logger.finer('No current-CK pointer at $key for $owner:$ckNs '
             '(remote: $remote): $e');
         continue;
       }
-      if (value == null) {
-        if (remote) absentRemotely = true;
-        continue;
-      }
-      return (ck: _decoded(value), absent: false);
+      if (value == null) continue;
+      return (ck: _decoded(value), absent: false, failure: null);
     }
-    return (ck: null, absent: absentRemotely);
+    return (ck: null, absent: absentRemotely, failure: remoteFailure);
   }
 
   /// The pointer [value] holds, or null for one naming no CK, such as a

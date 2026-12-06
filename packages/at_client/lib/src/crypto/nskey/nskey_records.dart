@@ -118,7 +118,10 @@ const Duration mintLockTtl = Duration(minutes: 2);
 const Duration signingRootMintLockTtl = Duration(seconds: 15);
 
 /// The leading segment of the current-CK pointer record:
-/// `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>`.
+/// `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>` for a key
+/// sealed at its filing level, and
+/// `__ckcur.<destination>.<ckNs>.seal-<n>.<enrollmentId>.a.__e@<atSign>` for
+/// one sealed above it.
 const String currentCkPointerRecordName = '__ckcur';
 
 /// The at-key remembering which CK [enrollmentId] of [sharedBy] is currently
@@ -126,12 +129,13 @@ const String currentCkPointerRecordName = '__ckcur';
 /// sealed to the destination's nskey at [sealNs], which is [ckNs] or a level
 /// [ckNs] ends with.
 ///
-/// A key sealed at [ckNs] has the name every pointer at_client 4.2 writes
-/// has, `__ckcur.<destination>.<ckNs>`. One sealed above it adds a last label
-/// `seal-<n>`, `<n>` counting the labels of [sealNs]. A namespace's last
-/// label holds only word characters, so no name of the first shape ends in a
-/// label with a hyphen, and a destination holds no dot, so each name
-/// belongs to one destination, filing level and seal level.
+/// A key sealed at [ckNs] has the name every pointer at_client 4.0 to 4.2
+/// wrote has, `__ckcur.<destination>.<ckNs>`; from 4.1.0-rc.2 that includes
+/// a share's key sealed above its filing level. One sealed above it adds
+/// a last label `seal-<n>`, `<n>` counting the labels of [sealNs]. A
+/// namespace's last label holds only word characters, so no name of the
+/// first shape ends in a label with a hyphen, and a destination holds no dot,
+/// so each name belongs to one destination, filing level and seal level.
 ///
 /// It lives in the enrollment's own reserved namespace, which the atServer
 /// lets that enrollment alone read and write, and moves aside when the

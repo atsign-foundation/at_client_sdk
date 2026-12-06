@@ -143,12 +143,17 @@ class SymmetricAesGcmProvider
       throw CkManager.retiredContentKey(pinned, ckNs);
     }
     if (ck == null) {
-      throw AtEncryptionException(pinned == null
-          ? 'no content key established for $owner:$ckNs — convey a CK via '
-              'an $nskeyCryptoProviderId record before writing data'
-          : 'The content key $pinned at $ckNs that this write chose is no '
+      throw AtEncryptionException(pinned != null
+          ? 'The content key $pinned at $ckNs that this write chose is no '
               'longer held by this client, so the write was not sent; sending '
-              'it again chooses a key afresh');
+              'it again chooses a key afresh'
+          : chosen != null
+              ? 'No content key is current for $owner:$ckNs sealed at '
+                  '${chosen.sealNs} any more: a deleting rotation retired the '
+                  'one this write was prepared under, so the write was not '
+                  'sent; sending it again chooses a new key'
+              : 'no content key established for $owner:$ckNs — convey a CK '
+                  'via an $nskeyCryptoProviderId record before writing data');
     }
 
     final salt = _freshSalt();

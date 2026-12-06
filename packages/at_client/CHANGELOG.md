@@ -15,11 +15,17 @@
   - A write that names no namespace key picks its level as before: the most
     specific key advertised from its start level upward, now whether or not
     the client holds that key's private.
-  - An own write can now throw `ContentKeyFilingRefusedException`, before
+  - For a client that seeds namespace keys and reads its grants in time, an
+    own write can now throw `ContentKeyFilingRefusedException`, before
     anything is written, when no grant of the enrollment lets it write the
     content key's record at the key's namespace or beneath it. An
     enrollment granted only beneath that namespace files its content key
-    at its grant.
+    at its grant. A client that does not seed, or whose grants cannot be
+    read in time, files the record at the key's namespace, where the
+    atServer refuses it instead.
+  - A reader on 4.1.0-rc.1 or earlier cannot open an own value whose
+    content key is filed beneath its namespace key's level; 4.1.0-rc.2 and
+    later open it. Upgrade such readers first.
 - feat: `pqBootstrap.startupReport` says what post-quantum start-up did:
   how it ended, the retrofit's outcome, whether each signing key this
   enrollment holds has a link recorded, and which signing keys it holds.

@@ -15,6 +15,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import 'test_utils/mocks.dart';
+import 'test_utils/recorded_logs.dart';
 import 'test_utils/test_keypairs.dart';
 
 const _alice = '@alice';
@@ -34,6 +35,18 @@ class _Server {
 
   /// Names whose reads fail as an atServer out of reach does.
   final Set<String> unreachable = {};
+
+  /// Whether every current-CK pointer's read fails so.
+  bool pointersUnreachable = false;
+
+  /// Names whose writes the atServer refuses.
+  final Set<String> refused = {};
+
+  /// Names whose writes the atServer accepts this many more of, then refuses.
+  final Map<String, int> refusedAfter = {};
+
+  /// Runs once, at the first metadata a scan of local storage reads.
+  void Function()? duringScan;
 
   /// Whether a scan lists a share's sibling copy before the recipient's
   /// record, as a store sorting its keys does for a key id starting with a
@@ -80,6 +93,9 @@ class _ServerStore extends Mock
 
   @override
   Future<AtMetaData?> getMeta(String key) async {
+    final during = server.duringScan;
+    server.duringScan = null;
+    during?.call();
     final held = server.records[key];
     return held == null
         ? null
@@ -126,8 +142,10 @@ class _Verifier implements AdvertisedKeyVerifier {
 void main() {
   late XWingKeyPair todos;
   late _Server server;
+  final logs = RecordedLogs();
 
   setUpAll(() async {
+    logs.installOn();
     todos = await XWingKeyPair.generate();
     registerFallbackValue(AtKey());
     registerFallbackValue(PutRequestOptions());
@@ -175,6 +193,11 @@ void main() {
         sealed = true;
       }
       final name = key.toString();
+      final allowed = server.refusedAfter[name];
+      if (allowed != null) server.refusedAfter[name] = allowed - 1;
+      if (server.refused.contains(name) || (allowed != null && allowed <= 0)) {
+        throw AtClientException.message('the atServer refused $name');
+      }
       final release = server._release;
       if (release != null && name.contains('.__ck.')) {
         server._release = null;
@@ -188,7 +211,8 @@ void main() {
     Future<AtValue> get(Invocation inv) async {
       final asked = (inv.positionalArguments[0] as AtKey).toString();
       server.asked.add(asked);
-      if (server.unreachable.contains(asked)) {
+      if (server.unreachable.contains(asked) ||
+          (server.pointersUnreachable && asked.startsWith('__ckcur.'))) {
         throw AtClientException.message('the atServer is unreachable');
       }
       final held = server.records[asked];
@@ -380,6 +404,9 @@ void main() {
             'earlier value: the read fails as a value whose key it does not '
             'hold');
 
+    expect(server.asked.where((n) => n.contains('.__ck.')), isNotEmpty,
+        reason: 'the control: the read above tried to open the record, and '
+            'the instrument saw it');
     server.asked.clear();
     final next = await put(restarted, 'y.todos$_alice');
     expect(stamped(next)['ckKid'], isNot(first),
@@ -725,8 +752,8 @@ void main() {
     });
 
     /// Moves [c]'s pointer for list.todos.app sealed at todos.app to the
-    /// filing level's own name, the one pointer at_client 4.2 kept for a
-    /// narrow sender's key sealed above its filing level.
+    /// filing level's own name, the one pointer at_client 4.1.0-rc.2 to 4.2.0
+    /// kept for a narrow sender's key sealed above its filing level.
     void as42(_Client c) {
       final sealLevels = const CurrentCkPointer()
           .keyFor(c.client, _alice, 'list.todos.app', sealNs: 'todos.app')
@@ -804,9 +831,150 @@ void main() {
               'is retired');
     });
 
+    test(
+        'a writer without the private says once, at info, that it cannot read '
+        'back what it seals to that key', () async {
+      // NOTE: a policy replacing every content key, so each write cuts one.
+      final e2 = clientOf('e2-eid', {'todos': 'rw'}, inMemory(holds: false),
+          ckRotationPolicy: (_) async => true);
+      logs.records.clear();
+      final first = await put(e2, 'x.todos$_alice');
+      final second = await put(e2, 'y.todos$_alice');
+      expect(ckOf(second), isNot(ckOf(first)),
+          reason: 'the premise: the second write cut a second key');
+      await put(startE1(), 'z.todos$_alice');
+
+      expect(
+          logs.at('INFO').where((m) => m.contains('cannot be read back')),
+          [
+            '$_alice holds no private for its own namespace key ${todosKid()} '
+                'at todos, so what it writes there sealed to that key cannot '
+                'be read back by this enrollment after a restart'
+          ],
+          reason: 'once for E2, which does not hold it, and not for E1, '
+              'which does');
+    });
+
+    group('Given a writer with keys at two seal levels under one filing level',
+        () {
+      late NskeyKeyRing Function(MockAtClient) keys;
+      late _Client w;
+      late _Written unpinned;
+      late _Written pinned;
+
+      setUp(() async {
+        final own = await XWingKeyPair.generate();
+        keys = holding({'todos.app': todos, 'list.todos.app': own});
+        w = clientOf('w-eid', narrow, keys);
+        unpinned = await put(w, 'a.list.todos.app$_alice');
+        pinned = await put(w, 'b.list.todos.app$_alice', sealTo: 'todos.app');
+      });
+
+      String pointerName(String sealNs) => const CurrentCkPointer()
+          .keyFor(w.client, _alice, 'list.todos.app', sealNs: sealNs)
+          .toString();
+
+      test(
+          'a deleting rotation after a restart that cannot read one level\'s '
+          'pointer throws, having retired and deleted nothing', () async {
+        server.unreachable.add(pointerName('todos.app'));
+
+        await expectLater(
+            rotate(clientOf('w-eid', narrow, keys), 'c.list.todos.app$_alice'),
+            throwsA(isA<AtClientException>()),
+            reason: 'it cannot know the key current at todos.app, so it '
+                'cannot deliver the forward secrecy it was asked for');
+        expect(server.deleted, isEmpty,
+            reason: 'not even the key it could find, at list.todos.app');
+        server.unreachable.clear();
+        expect(await pointerFor(w, 'list.todos.app', 'list.todos.app'),
+            ckOf(unpinned));
+        expect(await pointerFor(w, 'list.todos.app', 'todos.app'), ckOf(pinned),
+            reason: 'and no pointer was retired');
+      });
+
+      test(
+          'a deleting rotation after a restart that can read no pointer '
+          'throws, having deleted nothing', () async {
+        server.pointersUnreachable = true;
+
+        await expectLater(
+            rotate(clientOf('w-eid', narrow, keys), 'c.list.todos.app$_alice'),
+            throwsA(isA<AtClientException>()));
+        expect(server.deleted, isEmpty);
+      });
+
+      test(
+          'a deleting rotation whose retire of one pointer is refused evicts '
+          'and deletes nothing, and keeps retired only the key whose pointer '
+          'it retired', () async {
+        final manager = w.data.ckManager!;
+        server.refused.add(pointerName('todos.app'));
+
+        await expectLater(rotate(w, 'c.list.todos.app$_alice'),
+            throwsA(isA<AtClientException>()));
+
+        expect(server.deleted, isEmpty);
+        expect(
+            manager.cache
+                .current(_alice, 'list.todos.app', sealedAt: 'list.todos.app')
+                ?.ckKid,
+            ckOf(unpinned),
+            reason: 'nothing is evicted until every pointer is retired');
+        expect(
+            manager.cache
+                .current(_alice, 'list.todos.app', sealedAt: 'todos.app')
+                ?.ckKid,
+            ckOf(pinned));
+        expect(
+            manager.isRetired(unpinned.key, 'list.todos.app', ckOf(unpinned)),
+            isTrue,
+            reason: 'its pointer was retired, so a write straight to the '
+                'atServer under it is still refused');
+        expect(manager.isRetired(pinned.key, 'list.todos.app', ckOf(pinned)),
+            isFalse,
+            reason: 'its pointer was not, so it stays usable');
+      });
+
+      test(
+          'a local-first write prepared at another seal level before a '
+          'deleting rotation is refused, saying the rotation retired its key',
+          () async {
+        final inFlight = AtKey.fromString('d.list.todos.app$_alice');
+        await w.data
+            .prepareForWrite(w.context, inFlight, sealToNamespace: 'todos.app');
+
+        await rotate(w, 'c.list.todos.app$_alice');
+
+        await expectLater(
+            w.data.encrypt(w.context, inFlight, 'x'),
+            throwsA(isA<AtEncryptionException>().having(
+                (e) => e.message,
+                'message',
+                contains('a deleting rotation retired the one this write was '
+                    'prepared under'))));
+      });
+
+      test(
+          'collection keeps a key whose pointer for its seal level another '
+          'process writes while the scan runs', () async {
+        final sealLevels = pointerName('todos.app');
+        final pointer = server.records.remove(sealLevels)!;
+        server.duringScan = () => server.records[sealLevels] = pointer;
+
+        final restarted = clientOf('w-eid', narrow, keys,
+            collects: true, grace: Duration.zero);
+        await restarted.data.ckManager!.collectUnused(restarted.context);
+
+        expect(deletedOf(ckOf(pinned)), isEmpty,
+            reason: 'the check made before deleting reads the pointer for the '
+                "key's own seal level, todos.app");
+      });
+    });
+
     group(
-        'Given the pointer at_client 4.2 kept for a key sealed above its '
-        'filing level', () {
+        'Given the pointer at_client 4.1.0-rc.2 to 4.2.0 kept for a key '
+        'sealed above its filing level', () {
       test(
           'a write after a restart does not take that key when the pointer '
           'for its seal level cannot be read', () async {
@@ -840,7 +1008,7 @@ void main() {
             sealTo: 'todos.app');
         expect(ckOf(control), ckOf(pinned),
             reason: 'the control: once the atServer answers that it holds no '
-                'pointer for todos.app, the 4.2 pointer resumes its key');
+                'pointer for todos.app, the older pointer resumes its key');
       });
 
       test(
@@ -891,10 +1059,47 @@ void main() {
             clientOf('e3-eid', narrow, keys), 'b.list.todos.app$_alice');
 
         expect(server.deleted, contains(conveyanceName(ckOf(sealedAbove))),
-            reason: 'the rotation at todos.app finds its key through the 4.2 '
+            reason: 'the rotation at todos.app finds its key through the older '
                 'pointer, whose record says todos.app');
         expect(await pointerFor(e3, 'list.todos.app', 'list.todos.app'), isNull,
             reason: 'and that pointer no longer names the deleted key');
+      });
+
+      test(
+          'a deleting rotation takes nothing from it for a level whose own '
+          'pointer was retired', () async {
+        final list = await XWingKeyPair.generate();
+        final keys =
+            holding({'todos.app': todos}, advertised: {'list.todos.app': list});
+        final e3 = clientOf('e3-eid', narrow, keys);
+        final older = await put(e3, 'a.list.todos.app$_alice');
+        final sealLevels = const CurrentCkPointer()
+            .keyFor(e3.client, _alice, 'list.todos.app', sealNs: 'todos.app')
+            .toString();
+        final filingLevels = const CurrentCkPointer()
+            .keyFor(e3.client, _alice, 'list.todos.app',
+                sealNs: 'list.todos.app')
+            .toString();
+        server.records[filingLevels] = server.records[sealLevels]!;
+        final next = await XWingKeyPair.generate();
+        (e3.ring as InMemoryNskeyKeyRing).seedKeypair(_alice, 'todos.app',
+            publicKey: next.publicKeyBytes, privateKey: next.privateKeyBytes);
+        await put(e3, 'b.list.todos.app$_alice');
+        // NOTE: the retire lands and the successor's pointer does not, so the
+        // pointer for todos.app is left retired.
+        server.refusedAfter[sealLevels] = 1;
+        await rotate(clientOf('e3-eid', narrow, (_) => e3.ring),
+            'c.list.todos.app$_alice');
+        expect(server.records[sealLevels]?.value, '{}',
+            reason: 'the premise: the pointer for todos.app is retired');
+        server.deleted.clear();
+
+        await rotate(clientOf('e3-eid', narrow, (_) => e3.ring),
+            'd.list.todos.app$_alice');
+
+        expect(deletedOf(ckOf(older)), isEmpty,
+            reason: 'a retired pointer names no key, so the older pointer does '
+                'not stand in for it');
       });
 
       test('collection after a restart keeps the key it names', () async {
@@ -914,7 +1119,7 @@ void main() {
         expect(deletedOf(ckOf(first)), isNotEmpty,
             reason: 'the control: the superseded key no pointer names goes');
         expect(deletedOf(named.ckKid), isEmpty,
-            reason: 'the key only the 4.2 pointer names is kept');
+            reason: 'the key only the older pointer names is kept');
       });
     });
 

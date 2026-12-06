@@ -830,13 +830,18 @@ What each posture switches on:
   as a share's is, whether or not this client holds its private, so programs
   enrolled for different namespaces on one Atsign can write to each other. A
   client without that private cannot read back what it wrote after a
-  restart; `ensureReachable` reports `holdsPrivate`, and a program that needs
-  a value back later keeps its own copy. A write that names no namespace key
+  restart, and a program that needs a value back later keeps its own copy.
+  `ensureReachable` reports `holdsPrivate`, but publishes a key itself when
+  none is there and the client seeds, so call it only for a namespace this
+  program is meant to own; for another program's namespace, `canSealTo`
+  says whether a write can be sealed, and reading back is not assumed. A
+  reader on 4.1.0-rc.1 or earlier cannot open a value whose content key is
+  filed beneath its namespace key's level, as a narrow writer files it;
+  4.1.0-rc.2 and later can. A write that names no namespace key
   is sealed to the most specific key advertised from its start level upward,
   whether or not this client holds that key's private. `sealToNamespace` on
   a write to the client's own Atsign requires that one namespace, as for a
-  share below:
-  it is sealed to the Atsign's key there, never a broader one, and with no
+  share below: it is sealed to the Atsign's key there, never a broader one, and with no
   key there it throws `NamespaceKeyUnavailableException`, or uses legacy
   encryption where `allowLegacyCryptoFallback` allows. A daemon on the
   client's own Atsign that advertises no `<device>.sshnp` key then gets
