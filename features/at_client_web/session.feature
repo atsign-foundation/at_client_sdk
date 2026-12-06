@@ -107,6 +107,11 @@ Feature: create opens a session and close ends it
     Then each create stays pending until its session's stop completes
     And each create then resolves
 
+  Scenario: the open queue key of the client the gateway opens reaches onOpenLock
+    Given a passkey server side built with an onOpenLock callback
+    When its gateway opens the client of @alice's enrollment eid1
+    Then the callback hears the open lock of @alice and eid1, once
+
   Scenario: a bridge session queues its close behind the open lock
     Given a bridge session opened with the lock its open used
     When close is called without awaiting it and an open is queued on that lock
