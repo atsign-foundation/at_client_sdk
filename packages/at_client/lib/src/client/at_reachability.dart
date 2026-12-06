@@ -119,11 +119,9 @@ enum RetrofitNotReplacedReason {
   /// The retrofit returned no new enrollment id.
   noNewEnrollmentId,
 
-  /// The retrofit threw an exception; the next start tries again.
-  exception,
-
-  /// The retrofit threw an error, which names a defect.
-  error,
+  /// The retrofit threw before the client switched to a new enrollment; the
+  /// next start tries again.
+  threw,
 }
 
 /// What the retrofit did when this client opened, settled before
@@ -187,7 +185,8 @@ class PqStartupReport {
   /// The atSign the client runs as.
   final String atSign;
 
-  /// The enrollment the client runs as; null for the atSign's own credential.
+  /// The client's `enrollmentId` as it holds it: for the atSign's own
+  /// credential that is null, empty or `primary`.
   final String? enrollmentId;
 
   final PqStartupEnd end;
@@ -199,17 +198,22 @@ class PqStartupReport {
   /// What the retrofit did before start-up began.
   final RetrofitOutcome? retrofit;
 
-  /// True when every signing key this enrollment holds has a link in its
-  /// record as start-up last read it, false when one does not.
+  /// True when every signing key this enrollment holds has a link recorded in
+  /// its own advertisement, as start-up last read it; that is not a check that
+  /// the link verifies to the signing root.
   ///
-  /// Null when that does not apply or is not known: for
-  /// [PqStartupEnd.nothingAsked], for a client on the atSign's own
-  /// credential, whose keys take no link, for an enrollment holding no signing
-  /// key, and when the keys or their links could not be read.
+  /// False when one does not, whatever the reason: a refused link, or no
+  /// enrollment yet able to vouch for it. Null when it does not apply or is
+  /// not known: start-up was asked nothing, the client is on the atSign's own
+  /// credential, whose keys take no link, the enrollment holds no signing key,
+  /// or the keys or their links could not be read. A program that needs linked
+  /// keys requires true.
   final bool? ownKeysLinked;
 
-  /// The algorithm of each signing key this enrollment holds.
-  final List<SigningAlgoType> signingKeyAlgorithms;
+  /// The algorithm of each signing key this enrollment holds that this build
+  /// can sign with; empty when it holds none, and null when they were not
+  /// read.
+  final List<SigningAlgoType>? signingKeyAlgorithms;
 
   PqStartupReport({
     required this.atSign,
@@ -218,12 +222,14 @@ class PqStartupReport {
     this.error,
     required this.retrofit,
     required this.ownKeysLinked,
-    required List<SigningAlgoType> signingKeyAlgorithms,
-  }) : signingKeyAlgorithms = List.unmodifiable(signingKeyAlgorithms);
+    required List<SigningAlgoType>? signingKeyAlgorithms,
+  }) : signingKeyAlgorithms = signingKeyAlgorithms == null
+            ? null
+            : List.unmodifiable(signingKeyAlgorithms);
 
   @override
   String toString() => 'PqStartupReport($atSign, ${enrollmentId ?? 'primary'}, '
       '${end.name}${error == null ? '' : ': $error'}, retrofit: $retrofit, '
       'ownKeysLinked: $ownKeysLinked, signing keys: '
-      '${signingKeyAlgorithms.map((a) => a.name).join(', ')})';
+      '${signingKeyAlgorithms?.map((a) => a.name).join(', ') ?? 'not read'})';
 }

@@ -2343,16 +2343,16 @@ class AtClientImpl implements AtClient {
       supersededInstanceKeys[instanceKey(_atSign, id)] =
           instanceKey(_atSign, newId);
       enrollmentId = newId;
+      _retrofitOutcome = RetrofitOutcome.replaced(
+          previousEnrollmentId: ownKeys ? null : id, newEnrollmentId: newId);
       await _rederiveFromEnrollment(previousEnrollmentId: id);
       _logger
           .info('Retrofitted $subject to $newId; this client runs as $newId');
-      _retrofitOutcome = RetrofitOutcome.replaced(
-          previousEnrollmentId: ownKeys ? null : id, newEnrollmentId: newId);
     } on Exception catch (e) {
       _logger.warning('The retrofit of $subject did not complete, so this '
           'client comes up on $subject and the next start will try again: $e');
-      _retrofitOutcome = RetrofitOutcome.notReplaced(
-          RetrofitNotReplacedReason.exception,
+      _retrofitOutcome ??= RetrofitOutcome.notReplaced(
+          RetrofitNotReplacedReason.threw,
           error: '$e');
     } on Error catch (e, stackTrace) {
       // NOTE: an escaping Error would fail construction, and it is reachable:
@@ -2360,8 +2360,8 @@ class AtClientImpl implements AtClient {
       _logger.severe('The retrofit of $subject failed with an error rather '
           'than an exception, which names a defect rather than a passing '
           'condition. This client comes up on $subject: $e\n$stackTrace');
-      _retrofitOutcome = RetrofitOutcome.notReplaced(
-          RetrofitNotReplacedReason.error,
+      _retrofitOutcome ??= RetrofitOutcome.notReplaced(
+          RetrofitNotReplacedReason.threw,
           error: '$e');
     }
   }

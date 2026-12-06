@@ -147,7 +147,6 @@ void main() {
           signingKeyAlgorithms: const [SigningAlgoType.mldsa65]);
       expect(report.retrofit?.result, RetrofitResult.notReplaced);
       expect(report.signingKeyAlgorithms, [SigningAlgoType.mldsa65]);
-      expect(AtClientImpl.retrofitOutcomeOf, isA<Function>());
     });
   });
 

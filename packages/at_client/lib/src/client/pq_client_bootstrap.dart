@@ -212,9 +212,11 @@ class PqClientBootstrap {
         _privilege = privilege,
         _sweepUnanchored = sweepUnanchoredEnrollments,
         _gates = gates,
-        _retrofit = retrofit {
-    _logger = AtSignLogger('PqClientBootstrap ($_atSign'
-        '${_atClient.enrollmentId == null ? '' : ', ${_atClient.enrollmentId}'})');
+        _retrofit = retrofit,
+        _reportedAtSign = _atClient.getCurrentAtSign()!,
+        _reportedEnrollmentId = _atClient.enrollmentId {
+    _logger = AtSignLogger('PqClientBootstrap ($_reportedAtSign'
+        '${_reportedEnrollmentId == null ? '' : ', $_reportedEnrollmentId'})');
     filing = keysIo == null
         ? null
         : NskeyPrivateFiling.checkedAgainst(() => ring,
@@ -268,6 +270,16 @@ class PqClientBootstrap {
   final Future<int> Function() _sweepUnanchored;
   final PqStartupGates _gates;
   final RetrofitOutcome? _retrofit;
+  final String _reportedAtSign;
+  final String? _reportedEnrollmentId;
+
+  /// How long [startupReport] waits on the keyfile for the signing keys
+  /// before it reports them as not read.
+  static const Duration keyfileReadBound = Duration(seconds: 5);
+
+  /// [keyfileReadBound], overridable so a test need not wait it out.
+  @visibleForTesting
+  Duration keyfileReadBoundForReport = keyfileReadBound;
 
   @visibleForTesting
   PqStartupGates get gates => _gates;
@@ -386,24 +398,31 @@ class PqClientBootstrap {
             await _announceRecordedGrants(enrollmentId!);
           }
         }
-      } catch (e) {
+      } catch (e, st) {
         if (_causedByStop(e)) {
-          _warnAbandoned([for (final step in _steps) step.name]);
           end = PqStartupEnd.stopped;
+          _warnAbandoned([for (final step in _steps) step.name]);
           return;
         }
-        _logger.warning('PQ startup for $_atSign failed before its first '
-            'step, so none of its steps ran; the next start runs them: $e');
         end = PqStartupEnd.failed;
         failure = e;
+        if (e is Error) {
+          _logger.severe('PQ startup for $_reportedAtSign failed before its '
+              'first step with an error, which names a defect; none of its '
+              'steps ran: $e\n$st');
+          rethrow;
+        }
+        _logger.warning('PQ startup for $_reportedAtSign failed before its '
+            'first step, so none of its steps ran; the next start runs them: '
+            '$e');
         return;
       }
 
       final steps = _steps;
       for (var i = 0; i < steps.length; i++) {
         if (_stopped) {
-          _warnAbandoned(steps.sublist(i).map((step) => step.name).toList());
           end = PqStartupEnd.stopped;
+          _warnAbandoned(steps.sublist(i).map((step) => step.name).toList());
           break;
         }
         try {
@@ -416,51 +435,83 @@ class PqClientBootstrap {
             failure = e;
             rethrow;
           }
-          _warnAbandoned(steps.sublist(i).map((step) => step.name).toList());
           end = PqStartupEnd.stopped;
+          _warnAbandoned(steps.sublist(i).map((step) => step.name).toList());
           break;
         }
       }
     } finally {
-      startUpSeeding.finish();
-      ring.startUpAsked();
-      final report = await _report(end, failure);
-      _startupComplete.complete();
-      _startupReport.complete(report);
+      PqStartupReport? report;
+      try {
+        startUpSeeding.finish();
+        ring.startUpAsked();
+        report = await _report(end, failure);
+      } finally {
+        report ??= _composeReport(end, failure, held: null, linked: null);
+        _startupComplete.complete();
+        _startupReport.complete(report);
+      }
     }
   }
 
-  /// The report of a start-up that ended as [end], having thrown [failure].
-  ///
-  /// Reads the keyfile and nothing on the wire, and never throws.
+  /// The report of a start-up that ended as [end], having thrown [failure],
+  /// reading the signing keys from the keyfile unless start-up was asked
+  /// nothing. Never throws.
   Future<PqStartupReport> _report(PqStartupEnd end, Object? failure) async {
-    final nothingAsked =
-        end == PqStartupEnd.finished && _gates == const PqStartupGates.inert();
-    var held = const <ApkamSigningKeys>[];
+    if (_gates == const PqStartupGates.inert()) {
+      return _composeReport(end, failure, held: null, linked: null);
+    }
+    List<ApkamSigningKeys>? held;
     bool? linked;
     try {
-      held = await sharing.heldSigningKeys;
+      final read =
+          await sharing.heldSigningKeys.timeout(keyfileReadBoundForReport);
+      held = read;
       final linkedKids = ownLinkedKidsOf(_atClient);
       if (linkedKids != null &&
-          held.isNotEmpty &&
-          !isAtSignCredential(_atClient.enrollmentId)) {
-        linked = held.every(
+          read.isNotEmpty &&
+          !isAtSignCredential(_reportedEnrollmentId)) {
+        linked = read.every(
             (key) => linkedKids.contains(publicKeyKidOfBase64(key.publicKey)));
       }
     } catch (e) {
-      _logger.warning('Could not read which signing keys $_atSign holds, or '
-          'which have a link, for its PQ startup report: $e');
+      held = null;
+      linked = null;
+      logSwallowed(
+          _logger,
+          e,
+          'Could not read which signing keys $_reportedAtSign holds, or which '
+          'have a link, for its PQ startup report: $e');
     }
-    return PqStartupReport(
-      atSign: _atSign,
-      enrollmentId: _atClient.enrollmentId,
-      end: nothingAsked ? PqStartupEnd.nothingAsked : end,
-      error: failure?.toString(),
-      retrofit: _retrofit,
-      ownKeysLinked: nothingAsked ? null : linked,
-      signingKeyAlgorithms: [for (final key in held) key.algorithm],
-    );
+    return _composeReport(end, failure, held: held, linked: linked);
   }
+
+  /// [error]'s text, or its type when its `toString` itself throws.
+  static String _textOf(Object error) {
+    try {
+      return '$error';
+    } catch (_) {
+      return Error.safeToString(error);
+    }
+  }
+
+  /// The report of a start-up that ended as [end], having thrown [failure],
+  /// with [held] and [linked] as read; does no I/O.
+  PqStartupReport _composeReport(PqStartupEnd end, Object? failure,
+          {required List<ApkamSigningKeys>? held, required bool? linked}) =>
+      PqStartupReport(
+        atSign: _reportedAtSign,
+        enrollmentId: _reportedEnrollmentId,
+        end: end == PqStartupEnd.finished &&
+                _gates == const PqStartupGates.inert()
+            ? PqStartupEnd.nothingAsked
+            : end,
+        error: failure == null ? null : _textOf(failure),
+        retrofit: _retrofit,
+        ownKeysLinked: linked,
+        signingKeyAlgorithms:
+            held == null ? null : [for (final key in held) key.algorithm],
+      );
 
   /// Whether [error] is what a stop did to a step: a [StoppedException], or
   /// any other exception once this startup is stopped. An [Error] still names
