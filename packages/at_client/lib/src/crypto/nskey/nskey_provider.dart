@@ -87,20 +87,21 @@ class NamespaceKeyUnavailableException extends AtEncryptionException {
                 'to'}.');
 }
 
-/// A share refused before any content key is cut: no grant of this enrollment
-/// lets it write the share's content-key record at the level of the
-/// recipient's key, nor at a namespace beneath that level which the value's
-/// name ends with.
+/// A write refused before any content key is cut: no grant of this enrollment
+/// lets it write the content-key record at the level of the key it is sealed
+/// to, nor at a namespace beneath that level which the value's name ends with.
+/// The same for a share and for a write to this client's own atSign.
 ///
 /// Callers receive it as it is thrown: from `put`, from a notification's
 /// `NotificationResult.atClientException`, and as an `AtCollection` write's
 /// failure. No legacy fallback takes it, whatever
 /// `AtClientPreference.allowLegacyCryptoFallback` says.
 class ContentKeyFilingRefusedException extends AtClientException {
-  /// The Atsign the value is shared with.
+  /// The Atsign the value is written to: a share's recipient, or this
+  /// client's own.
   final String recipient;
 
-  /// The level of the recipient's key, where the record would be filed.
+  /// The level of the key sealed to, where the record would be filed.
   final String namespace;
 
   ContentKeyFilingRefusedException(

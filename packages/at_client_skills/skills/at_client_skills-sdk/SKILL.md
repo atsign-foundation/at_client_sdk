@@ -185,9 +185,8 @@ asks whether the recipient advertises a key there; it never throws, and
 answers false, with a warning, when it cannot tell. A write to the
 client's own Atsign can require one namespace too: it is sealed to the
 Atsign's key at exactly that namespace, falls back to legacy as a share
-does when none is advertised there, and throws
-`NskeyPrivateNotHeldException` when this client does not hold that key's
-private.
+does when none is advertised there, and is sealed there whether or not this
+client holds that key's private.
 
 An enrollment granted only a namespace beneath the recipient's key, such
 as a device holding `pump.dev.x.atsc:rw` sharing with a service keyed at
@@ -487,10 +486,10 @@ preference is built. **A new app names `PqPosture.pqActive`** and sets
   atServer (see **offline** below).
 - Under `pqActive`, a write made right after the client opens, before its
   start-up has published the namespace key, waits up to 30 seconds for it,
-  then throws `NamespaceKeyUnavailableException` naming that key. One made
-  while start-up is yet to ask, or is asking, the atSign's other enrollments
-  for the key's private waits up to 30 seconds in all for the answer, then
-  throws `NskeyPrivateNotHeldException`.
+  then throws `NamespaceKeyUnavailableException` naming that key. A write
+  never waits for a namespace key's private: one that does not hold it is
+  sealed to the published key, and cannot read back what it wrote after a
+  restart.
 - A program whose peers are a mixed fleet, some advertising a namespace key
   and some not, builds `PqPosture.pqActive.copyWith(disallowLegacyEncryption:
   false)` and sets `allowLegacyCryptoFallback`: each send requires the peer's

@@ -3,7 +3,11 @@
 - feat: `sealToNamespace` works on a put or notify to the client's own
   Atsign: the value is sealed to the Atsign's key at exactly that namespace,
   never a broader one, or falls back to legacy or is refused as a share
-  is. It needs this client to hold that key's private.
+  is.
+- feat: programs enrolled for different namespaces on one Atsign can write
+  to each other: a put or notify to the client's own Atsign no longer needs
+  the namespace key's private. Without it a client cannot read back what it
+  wrote after a restart.
 - feat: `pqBootstrap.startupReport` says what post-quantum start-up did:
   how it ended, the retrofit's outcome, whether each signing key this
   enrollment holds has a link recorded, and which signing keys it holds.

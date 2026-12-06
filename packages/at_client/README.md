@@ -825,11 +825,12 @@ What each posture switches on:
   [ML-KEM-1024 beside or instead of X-Wing](#ml-kem-1024-beside-or-instead-of-x-wing)),
   and every build opens both.
 - **Writing in an atSign's own namespace.** Each value is encrypted under a
-  key of its own, derived from the content key and a fresh salt. A client
-  writes in its own namespace once it holds that namespace key's private half.
-  A write that finds it missing first fetches what was conveyed to this
-  client, and only then throws `NskeyPrivateNotHeldException`;
-  `ensureReachable` reports `holdsPrivate`. `sealToNamespace` on a write to
+  key of its own, derived from the content key and a fresh salt. A write to
+  the client's own Atsign is sealed to the published namespace key, verified
+  as a share's is, whether or not this client holds its private, so programs
+  enrolled for different namespaces on one Atsign can write to each other. A
+  client without that private cannot read back what it wrote after a
+  restart; `ensureReachable` reports `holdsPrivate`. `sealToNamespace` on a write to
   the client's own Atsign requires that one namespace, as for a share below:
   it is sealed to the Atsign's key there, never a broader one, and with no
   key there it throws `NamespaceKeyUnavailableException`, or uses legacy
@@ -880,9 +881,7 @@ What each posture switches on:
   `NamespaceKeyUnavailableException` naming the key, with start-up's reason
   when it could not publish it. A write made with no atServer reachable does
   not wait, and nor does a share. A write that finds the key published but
-  holds no private for it, while start-up is yet to ask, or is asking, the
-  atSign's other enrollments for that private, waits up to 30 seconds in all
-  for the answer, then throws `NskeyPrivateNotHeldException`.
+  holds no private for it does not wait for one.
 - **What start-up did.** `AtClientImpl.retrofitOutcomeOf(client)` says, as
   soon as the client opens, whether its enrollment was replaced by one with
   a stronger authentication key, and if not, why.

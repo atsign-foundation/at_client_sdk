@@ -386,4 +386,81 @@ void main() {
         reason: 'the control: the same advertisement, verifying, is sealed '
             'to, so the refusal above is the verification and nothing else');
   });
+
+  group('Beyond the scenarios', () {
+    /// Records each namespace [c]'s rotation hook is asked about, and, while
+    /// [rotates], publishes a fresh generation there that [c] holds.
+    List<String> rotationsAskedOf(_Client c, {bool rotates = false}) {
+      final asked = <String>[];
+      c.data.ckManager!.rotateOwnNamespaceKeyIfAsked = (namespace) async {
+        asked.add(namespace);
+        if (!rotates) return false;
+        final pair = await XWingKeyPair.generate();
+        (c.ring as InMemoryNskeyKeyRing).seedKeypair(_alice, namespace,
+            publicKey: pair.publicKeyBytes, privateKey: pair.privateKeyBytes);
+        return true;
+      };
+      return asked;
+    }
+
+    test(
+        'a writer that does not hold the private of the key it seals to never '
+        'asks for its rotation, pinned or not', () async {
+      final e2 = startE2();
+      final asked = rotationsAskedOf(e2, rotates: true);
+
+      await put(e2, 'x.todos$_alice');
+      await put(e2, 'y.todos$_alice', sealTo: 'todos');
+
+      expect(asked, isEmpty,
+          reason: 'a client that never held a key must not replace it, as a '
+              'NoPorts client sealing to a device\'s key would');
+      final e1 = startE1();
+      final controlAsked = rotationsAskedOf(e1);
+      await put(e1, 'x.todos$_alice');
+      expect(controlAsked, ['todos'],
+          reason: 'the control: a writer holding that private is asked');
+    });
+
+    test(
+        'a rotation asked by a writer filing beneath the level it seals at '
+        'replaces the key it seals to', () async {
+      // NOTE: a grant on a key's last label wins at the atServer, so a writer
+      // that may read the level it seals at and write only beneath it needs a
+      // seal level of two labels.
+      final e3 =
+          clientOf('e3-eid', {'list.todos.app': 'rw', 'todos.app': 'r'}, (_) {
+        final ring = InMemoryNskeyKeyRing();
+        ring.seedKeypair(_alice, 'todos.app',
+            publicKey: todos.publicKeyBytes, privateKey: todos.privateKeyBytes);
+        return ring;
+      });
+      final asked = rotationsAskedOf(e3, rotates: true);
+
+      final written =
+          await put(e3, 'x.list.todos.app$_alice', sealTo: 'todos.app');
+
+      expect(stamped(written)['ckNs'], 'list.todos.app',
+          reason: 'the premise: todos.app is read-only to it, so it files at '
+              'list.todos.app');
+      expect(asked, ['todos.app'],
+          reason: 'the key asked about is the one sealed to, not the filing '
+              'level');
+      final rotated =
+          (await e3.ring.currentPublic(_alice, 'todos.app'))!.keys.single.kid;
+      expect(rotated, isNot(todosKid()), reason: 'the premise: it rotated');
+      final record = conveyanceOf(written, 'list.todos.app');
+      expect(about(record)['ns'], 'todos.app');
+      expect(about(record)['nskeyKid'], rotated,
+          reason: 'sealed to the generation the rotation published');
+      expect(e3.data.ckManager!.cache.currentNskeyKid(_alice, 'list.todos.app'),
+          rotated,
+          reason: 'and recorded against it, so the next write reuses it');
+
+      e3.data.ckManager!.rotateOwnNamespaceKeyIfAsked = null;
+      final next =
+          await put(e3, 'y.list.todos.app$_alice', sealTo: 'todos.app');
+      expect(stamped(next)['ckKid'], stamped(written)['ckKid']);
+    });
+  });
 }

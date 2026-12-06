@@ -2260,22 +2260,24 @@ to whatever it returns.
 
 While the atServers are faithful, no enrollment can publish a key in another
 enrollment's name, in its own atSign or another. The atServer lets only the owning
-enrollment write its `_apsk`; a client checks the APKAM signature on a peer's `nskey`
-advertisement (`ApkamSignedAdvertisedKeys`), and an approver on an enrollee's key
+enrollment write its `_apsk`; a client checks the APKAM signature on an `nskey`
+advertisement, its own atSign's as a peer's, (`ApkamSignedAdvertisedKeys`), and an approver on an enrollee's key
 package (`VerbEnrollmentDirectory`), against the `_apsk` served for the enrollment that
 signed it. The signing does not check the atServers themselves; that is what key
 transparency is for ([section 7.4](#74-key-transparency-is-on-the-roadmap)).
 
 ### 7.3 Self-data
 
-A client seals to its own atSign's `nskey` only for a generation whose private it holds,
-and only to the public half that private derives, never to the one it was served;
-without the private it refuses the write with `NskeyPrivateNotHeldException`. So the
-confidentiality of self-data, and of the sender's own copy of a shared content key,
-rests on keys the client holds rather than on what its atServer serves; their sender
-still rests on the atServer ([section 7.1](#71-what-the-atservers-are-trusted-for)).
-The cost is that an enrollment authorised for a namespace cannot write there until its
-private arrives, which `holdsPrivate` reports.
+Own post-quantum data now seals as a share does: a client writing to its own atSign seals
+the content key to the published `nskey`, verified as a peer's advertisement is
+([section 7.2](#72-what-the-signing-adds)), whether or not it holds that key's private,
+and files it where its grants allow ([ruling 172](detail/decisions.md#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06)). So
+the confidentiality of self-data rests on what its atServer serves, as a share's does
+([section 7.1](#71-what-the-atservers-are-trusted-for)), until key transparency checks it
+([section 7.4](#74-key-transparency-is-on-the-roadmap)). A client that does not hold the
+private keeps nothing it can reopen: it cannot read back what it wrote after a restart,
+which `holdsPrivate` reports. The sender's own copy of a shared content key is still sealed
+only to a generation whose private it holds, so that it can reopen it.
 
 ### 7.4 Key transparency is on the roadmap
 

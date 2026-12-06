@@ -98,7 +98,8 @@ class CkManager {
   final Duration supersededCkGrace;
 
   /// Asked, before a content key is conveyed to a namespace key this atSign
-  /// owns, whether that namespace key should be replaced first.
+  /// owns, whether that namespace key should be replaced first: the key the
+  /// content key is sealed to, and only by a client holding its private.
   ///
   /// Null asks nothing, and the answer says whether a replacement happened, so
   /// the caller knows to re-resolve.
@@ -171,8 +172,9 @@ class CkManager {
   /// [sealToNamespace], finding no key there, it waits for seeding only when
   /// start-up seeds exactly that namespace, and otherwise only until start-up
   /// says what it seeds.
-  /// A client that does not hold the private of its own atSign's key does not
-  /// resume the content key it last wrote under after a restart.
+  /// A client that does not hold the private of its own atSign's key it seals
+  /// to does not resume the content key it last wrote under after a restart,
+  /// and never asks for that key's rotation.
   ///
   /// With [useRemoteAtServer] true, when this client's sync queue still holds
   /// the record conveying the content key the write is to be sealed under, it
@@ -288,12 +290,11 @@ class CkManager {
       }
     }
 
+    final holdsOwnKey = !sharing &&
+        await keyRing.heldPublic(owner, sealNs, advertised.nskeyKid) != null;
     // NOTE: opening an own record sealed to a key this client does not hold
     // fetches and asks the other enrollments for a private it is never sent.
-    if (current == null &&
-        (sharing ||
-            await keyRing.heldPublic(owner, sealNs, advertised.nskeyKid) !=
-                null)) {
+    if (current == null && (sharing || holdsOwnKey)) {
       final resumed = await _resumeCurrent(
           context, valueKey, owner, ckNs, advertised.nskeyKid, ownGeneration);
       if (resumed) return chosen;
@@ -301,13 +302,15 @@ class CkManager {
 
     var target = advertised;
     final rotate = rotateOwnNamespaceKeyIfAsked;
-    if (rotate != null && holder != null && !sharing) {
-      if (await rotate(ckNs)) {
+    // NOTE: a writer that does not hold the key it seals to never replaces
+    // it, so it cannot rotate a key another enrollment depends on.
+    if (rotate != null && holder != null && holdsOwnKey) {
+      if (await rotate(sealNs)) {
         // NOTE: the rotation published a new generation; sealing to the one
         // read before it would convey to a key this atSign has moved off.
         final refreshed = sealToNamespace != null
-            ? await resolver.resolveAt(owner, ckNs)
-            : await resolver.resolve(owner, ckNs);
+            ? await resolver.resolveAt(owner, sealNs)
+            : await resolver.resolve(owner, sealNs);
         if (refreshed != null) target = refreshed;
       }
     }
@@ -852,8 +855,8 @@ class CkManager {
         sealNs,
         'enrollment ${context.atClient.enrollmentId} '
         'of $holder holds no grant that lets it write the content key for '
-        '$name, shared with $owner, at $sealNs or at a namespace beneath it '
-        'that the name ends with, so the share is refused before a content '
+        '$name, written to $owner, at $sealNs or at a namespace beneath it '
+        'that the name ends with, so the write is refused before a content '
         'key is cut');
   }
 
@@ -861,8 +864,8 @@ class CkManager {
   /// them, the read the client's own write check shares, each named as the
   /// atServer holds it; null for the primary enrollment (`*:rw`) and for a
   /// record that names none. When the read fails, or has not answered by
-  /// [until], this logs a warning and answers null, so the share of [name]
-  /// with [owner] files its content key at [sealNs]. A stop is not caught.
+  /// [until], this logs a warning and answers null, so the write of [name]
+  /// to [owner] files its content key at [sealNs]. A stop is not caught.
   Future<Map<String, String>?> _ownGrants(CryptoContext context, String name,
       String owner, String sealNs, DateTime until) async {
     final local = context.atClient.getLocalSecondary();
@@ -877,7 +880,7 @@ class CkManager {
       rethrow;
     } on Exception catch (e) {
       _logger.warning('${context.atClient.getCurrentAtSign()} files the '
-          'content key for $name, shared with $owner, at $sealNs, because '
+          'content key for $name, written to $owner, at $sealNs, because '
           'the grants of enrollment ${context.atClient.enrollmentId} could '
           'not be read: $e');
       return null;

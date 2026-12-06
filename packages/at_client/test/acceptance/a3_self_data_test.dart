@@ -498,11 +498,11 @@ void main() {
         'else asks, else fails', () {
       // GIVEN an own nskey generation published, whose private this
       //       enrollment's client has not filed.
-      // WHEN  it writes or reads in that namespace.
+      // WHEN  it reads in that namespace; a put needs no private.
       // THEN  for a generation an own advertisement it holds names, it fetches
       //       the conveyance records addressed to it, files a private one
       //       carries, and goes on; with none, it asks the other enrollments
-      //       and the put fails saying the private key has not yet been
+      //       and the read fails saying the private key has not yet been
       //       conveyed. For a generation none it holds names, it first reads
       //       the published advertisement, once per askCooldown per namespace
       //       and only in a namespace it holds an advertisement or a private
@@ -535,11 +535,12 @@ void main() {
         clauses: ['asks the other enrollments'],
       );
       provenIn(
-        'packages/at_client/test/nskey_data_path_test.dart',
-        'a served public half alone is refused, by name, for a sibling copy',
-        proves: 'for a sibling copy, the refusal names the generation and '
-            'says the private key has not yet been conveyed to this '
-            'enrollment',
+        'packages/at_client/test/nskey_private_fetch_test.dart',
+        'when a read opens a record sealed to its own key, then it fails once '
+            'fetchOnMissTimeout passes',
+        proves: 'a read of a record sealed to a generation whose private '
+            'never arrives fails with NskeyPrivateUnavailableException, saying '
+            'the private key has not yet been conveyed to this enrollment',
         clauses: ['has not yet been conveyed to this enrollment'],
       );
       provenIn(

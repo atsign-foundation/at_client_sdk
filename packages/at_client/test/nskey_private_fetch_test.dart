@@ -850,8 +850,12 @@ void main() {
       final sealed = await provider.encrypt(context, conveyance, ck.toBase64());
       logs.records.clear();
 
-      await expectLater(provider.decrypt(context, conveyance, sealed),
-          throwsA(isA<NskeyPrivateUnavailableException>()));
+      await expectLater(
+          provider.decrypt(context, conveyance, sealed),
+          throwsA(isA<NskeyPrivateUnavailableException>().having(
+              (e) => e.message,
+              'message',
+              contains('has not yet been conveyed to this enrollment'))));
       expect(filed.isCompleted, isFalse,
           reason: 'the fetch was still held when the read gave up, so the '
               'bound ended the wait and not the fetch');
