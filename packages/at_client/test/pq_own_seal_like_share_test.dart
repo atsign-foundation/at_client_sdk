@@ -453,7 +453,9 @@ void main() {
       expect(about(record)['ns'], 'todos.app');
       expect(about(record)['nskeyKid'], rotated,
           reason: 'sealed to the generation the rotation published');
-      expect(e3.data.ckManager!.cache.currentNskeyKid(_alice, 'list.todos.app'),
+      expect(
+          e3.data.ckManager!.cache
+              .currentNskeyKid(_alice, 'list.todos.app', sealedAt: 'todos.app'),
           rotated,
           reason: 'and recorded against it, so the next write reuses it');
 
@@ -462,5 +464,60 @@ void main() {
           await put(e3, 'y.list.todos.app$_alice', sealTo: 'todos.app');
       expect(stamped(next)['ckKid'], stamped(written)['ckKid']);
     });
+
+    for (final remote in [false, true]) {
+      test(
+          'writes in flight at one filing level, one pinned to a broader key, '
+          'are each sealed at their own level (remote: $remote)', () async {
+        final own = await XWingKeyPair.generate();
+        NskeyKeyRing Function(MockAtClient) holding(
+                Map<String, XWingKeyPair> keys) =>
+            (_) {
+              final ring = InMemoryNskeyKeyRing();
+              for (final MapEntry(key: namespace, value: pair)
+                  in keys.entries) {
+                ring.seedKeypair(_alice, namespace,
+                    publicKey: pair.publicKeyBytes,
+                    privateKey: pair.privateKeyBytes);
+              }
+              return ring;
+            };
+        final w = clientOf('w-eid', {'list.todos.app': 'rw', 'todos.app': 'r'},
+            holding({'todos.app': todos, 'list.todos.app': own}));
+        final a = AtKey.fromString('a.list.todos.app$_alice');
+        final b = AtKey.fromString('b.list.todos.app$_alice');
+
+        await w.data.prepareForWrite(w.context, a,
+            sealToNamespace: 'todos.app', useRemoteAtServer: remote);
+        await w.data.prepareForWrite(w.context, b, useRemoteAtServer: remote);
+        final pinned =
+            (key: a, ciphertext: await w.data.encrypt(w.context, a, 'A'));
+        final unpinned =
+            (key: b, ciphertext: await w.data.encrypt(w.context, b, 'B'));
+
+        expect(about(conveyanceOf(pinned, 'list.todos.app'))['ns'], 'todos.app',
+            reason: 'the pinned write is sealed under a key sealed to '
+                'todos.app, whatever the unpinned one made current');
+        expect(about(conveyanceOf(unpinned, 'list.todos.app'))['ns'],
+            'list.todos.app');
+        final e1 = clientOf(
+            'e1-eid', {'todos.app': 'rw'}, holding({'todos.app': todos}));
+        expect(await read(e1, pinned), 'A',
+            reason: 'E1, holding only the todos.app private, opens the '
+                'pinned write');
+        await expectLater(read(e1, unpinned),
+            throwsA(isA<NskeyPrivateUnavailableException>()),
+            reason: 'and not the unpinned one, sealed at list.todos.app');
+
+        final again = AtKey.fromString('c.list.todos.app$_alice');
+        await w.data.prepareForWrite(w.context, again,
+            sealToNamespace: 'todos.app', useRemoteAtServer: remote);
+        await w.data.encrypt(w.context, again, 'C');
+        expect(again.metadata.appMetadata!.additional!['ckKid'],
+            stamped(pinned)['ckKid'],
+            reason: 'a later pinned write reuses the key current for '
+                'todos.app rather than cutting a fresh one');
+      });
+    }
   });
 }

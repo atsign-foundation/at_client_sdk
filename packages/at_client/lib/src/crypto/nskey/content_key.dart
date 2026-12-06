@@ -54,6 +54,14 @@ class ContentKeyCache {
 
   static String _scope(String owner, String namespace) => '$owner|$namespace';
 
+  /// Where the current CK of `(owner, namespace)` sealed at [sealedAt] is
+  /// recorded, or the one last made current there when [sealedAt] is null.
+  static String _currentScope(
+          String owner, String namespace, String? sealedAt) =>
+      sealedAt == null
+          ? _scope(owner, namespace)
+          : '${_scope(owner, namespace)}|$sealedAt';
+
   static String _key(String owner, String namespace, String ckKid) =>
       '${_scope(owner, namespace)}|$ckKid';
 
@@ -76,8 +84,10 @@ class ContentKeyCache {
     _byKid[slot] = ck;
   }
 
-  /// Cache [ck] and make it the key new writes in `(owner, namespace)` encrypt
-  /// under, recording the nskey generation it was conveyed to.
+  /// Cache [ck] and make it the key new writes in `(owner, namespace)` sealed
+  /// at [sealedAt] encrypt under, recording the nskey generation it was
+  /// conveyed to. [sealedAt] is the level of the key it is sealed to, and
+  /// defaults to [namespace], where the CK is filed.
   ///
   /// [nskeyKid] is what lets a sender notice a rotation: once the recipient's
   /// advertised generation no longer matches, the current CK is stale.
@@ -90,42 +100,48 @@ class ContentKeyCache {
   /// `createdAt`, the only date two devices can agree on.
   void putAsCurrent(
       String owner, String namespace, ContentKey ck, String nskeyKid,
-      {String? ownNskeyKid, DateTime? cutAt}) {
+      {String? ownNskeyKid, DateTime? cutAt, String? sealedAt}) {
     put(owner, namespace, ck);
-    final scope = _scope(owner, namespace);
-    _currentKidByNamespace[scope] = ck.ckKid;
-    _currentNskeyKidByNamespace[scope] = nskeyKid;
-    if (ownNskeyKid == null) {
-      _currentOwnNskeyKidByNamespace.remove(scope);
-    } else {
-      _currentOwnNskeyKidByNamespace[scope] = ownNskeyKid;
+    for (final scope in {
+      _scope(owner, namespace),
+      _currentScope(owner, namespace, sealedAt ?? namespace),
+    }) {
+      _currentKidByNamespace[scope] = ck.ckKid;
+      _currentNskeyKidByNamespace[scope] = nskeyKid;
+      if (ownNskeyKid == null) {
+        _currentOwnNskeyKidByNamespace.remove(scope);
+      } else {
+        _currentOwnNskeyKidByNamespace[scope] = ownNskeyKid;
+      }
+      _currentCutAtByNamespace[scope] = cutAt ?? DateTime.now().toUtc();
     }
-    _currentCutAtByNamespace[scope] = cutAt ?? DateTime.now().toUtc();
   }
 
-  /// The ids of every CK that is current in some `(owner, namespace)`.
+  /// The ids of every CK that is current in some `(owner, namespace)` at some
+  /// seal level.
   Iterable<String> get currentKids => _currentKidByNamespace.values;
 
-  /// When the current CK for `(owner, namespace)` was cut, or null if there is
-  /// no current CK.
-  DateTime? currentCutAt(String owner, String namespace) =>
-      _currentCutAtByNamespace[_scope(owner, namespace)];
+  /// When the current CK for `(owner, namespace)` sealed at [sealedAt] was
+  /// cut, or null if there is no current CK.
+  DateTime? currentCutAt(String owner, String namespace, {String? sealedAt}) =>
+      _currentCutAtByNamespace[_currentScope(owner, namespace, sealedAt)];
 
   /// The nskey generation the current CK was conveyed to, or null if there is
-  /// no current CK for `(owner, namespace)`.
-  String? currentNskeyKid(String owner, String namespace) =>
-      _currentNskeyKidByNamespace[_scope(owner, namespace)];
+  /// no current CK for `(owner, namespace)` sealed at [sealedAt].
+  String? currentNskeyKid(String owner, String namespace, {String? sealedAt}) =>
+      _currentNskeyKidByNamespace[_currentScope(owner, namespace, sealedAt)];
 
   /// The sender's own nskey generation the current CK's sibling copy was
   /// sealed to, or null if it has none or there is no current CK.
-  String? currentOwnNskeyKid(String owner, String namespace) =>
-      _currentOwnNskeyKidByNamespace[_scope(owner, namespace)];
+  String? currentOwnNskeyKid(String owner, String namespace,
+          {String? sealedAt}) =>
+      _currentOwnNskeyKidByNamespace[_currentScope(owner, namespace, sealedAt)];
 
   /// The own generations the current CKs in [namespace] rest on, toward every
-  /// destination.
+  /// destination and at every seal level.
   Iterable<String> currentOwnNskeyKidsIn(String namespace) =>
       _currentOwnNskeyKidByNamespace.entries
-          .where((e) => e.key.endsWith('|$namespace'))
+          .where((e) => e.key.split('|')[1] == namespace)
           .map((e) => e.value);
 
   static bool _sameKey(Uint8List a, Uint8List b) {
@@ -143,10 +159,12 @@ class ContentKeyCache {
   ContentKey? get(String owner, String namespace, String ckKid) =>
       _byKid[_key(owner, namespace, ckKid)];
 
-  /// The CK new writes in `(owner, namespace)` encrypt under, or null if no CK
-  /// has been conveyed for that namespace yet.
-  ContentKey? current(String owner, String namespace) {
-    final kid = _currentKidByNamespace[_scope(owner, namespace)];
+  /// The CK new writes in `(owner, namespace)` sealed at [sealedAt] encrypt
+  /// under, or null if none has been made current there; without
+  /// [sealedAt], the one last made current in `(owner, namespace)`.
+  ContentKey? current(String owner, String namespace, {String? sealedAt}) {
+    final kid =
+        _currentKidByNamespace[_currentScope(owner, namespace, sealedAt)];
     return kid == null ? null : get(owner, namespace, kid);
   }
 
@@ -154,8 +172,14 @@ class ContentKeyCache {
   /// read here.
   void evict(String owner, String namespace, String ckKid) {
     _byKid.remove(_key(owner, namespace, ckKid));
-    final scope = _scope(owner, namespace);
-    if (_currentKidByNamespace[scope] == ckKid) {
+    final filed = _scope(owner, namespace);
+    final scopes = [
+      for (final MapEntry(key: scope, value: kid)
+          in _currentKidByNamespace.entries)
+        if ((scope == filed || scope.startsWith('$filed|')) && kid == ckKid)
+          scope
+    ];
+    for (final scope in scopes) {
       _currentKidByNamespace.remove(scope);
       _currentNskeyKidByNamespace.remove(scope);
       _currentOwnNskeyKidByNamespace.remove(scope);

@@ -193,8 +193,8 @@ class CkManager {
         : (namespace: chosen.namespace, ckNs: chosen.ckNs);
   }
 
-  /// [ensureCurrent], also returning the kid of the content key the write is
-  /// to be sealed under.
+  /// [ensureCurrent], also returning the level of the key the write is sealed
+  /// to and the kid of the content key it is to be sealed under.
   ///
   /// With [useRemoteAtServer] true, when this client's sync queue still holds
   /// an update of that key's record, it first writes the record to the
@@ -203,9 +203,9 @@ class CkManager {
   /// fails, and an [AtEncryptionException] when a rotation has retired the
   /// key.
   @internal
-  Future<({String namespace, String ckNs, String ckKid})?> ensureCurrentKey(
-      CryptoContext context, AtKey valueKey,
-      {bool? useRemoteAtServer, String? sealToNamespace}) async {
+  Future<({String namespace, String ckNs, String sealNs, String ckKid})?>
+      ensureCurrentKey(CryptoContext context, AtKey valueKey,
+          {bool? useRemoteAtServer, String? sealToNamespace}) async {
     final chosen = await _ensureCurrent(context, valueKey,
         useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
     if (chosen != null && useRemoteAtServer == true) {
@@ -290,9 +290,9 @@ class CkManager {
         'that goes there straight and cites it');
   }
 
-  Future<({String namespace, String ckNs, String ckKid})?> _ensureCurrent(
-      CryptoContext context, AtKey valueKey,
-      {bool? useRemoteAtServer, String? sealToNamespace}) async {
+  Future<({String namespace, String ckNs, String sealNs, String ckKid})?>
+      _ensureCurrent(CryptoContext context, AtKey valueKey,
+          {bool? useRemoteAtServer, String? sealToNamespace}) async {
     final owner = valueKey.sharedWith ?? valueKey.sharedBy;
     if (owner == null || owner.isEmpty || valueKey.namespace == null) {
       if (sealToNamespace != null) {
@@ -331,16 +331,18 @@ class CkManager {
           sharing ? await resolver.startLevelOf(holder, valueKey) : namespace,
       ckNs: ckNs,
     );
-    ({String namespace, String ckNs, String ckKid}) sealingUnder(
+    ({String namespace, String ckNs, String sealNs, String ckKid}) sealingUnder(
             String ckKid) =>
-        (namespace: chosen.namespace, ckNs: ckNs, ckKid: ckKid);
+        (namespace: chosen.namespace, ckNs: ckNs, sealNs: sealNs, ckKid: ckKid);
     final ownGeneration =
         await _ownGenerationHeld(context, owner, ckNs, sealNs, valueKey);
-    final current = cache.current(owner, ckNs);
+    final current = cache.current(owner, ckNs, sealedAt: sealNs);
     if (current != null &&
-        cache.currentNskeyKid(owner, ckNs) == advertised.nskeyKid) {
+        cache.currentNskeyKid(owner, ckNs, sealedAt: sealNs) ==
+            advertised.nskeyKid) {
       if (ownGeneration != null &&
-          ownGeneration != cache.currentOwnNskeyKid(owner, ckNs)) {
+          ownGeneration !=
+              cache.currentOwnNskeyKid(owner, ckNs, sealedAt: sealNs)) {
         _logger.info('This enrollment now holds its own namespace key '
             '$ownGeneration covering $ckNs, which the content key '
             '${current.ckKid} shared with $owner is not sealed to, so a fresh '
@@ -348,7 +350,7 @@ class CkManager {
       } else {
         // NOTE: with no recorded cut time the policy is not asked at all,
         // rather than told the key is fresh.
-        final cutAt = cache.currentCutAt(owner, ckNs);
+        final cutAt = cache.currentCutAt(owner, ckNs, sealedAt: sealNs);
         if (cutAt == null) return sealingUnder(current.ckKid);
         final replace = await ckRotationPolicy(CkRotationContext(
           destination: owner,
@@ -360,7 +362,7 @@ class CkManager {
         if (!replace) {
           // NOTE: re-read, as a rotation may have replaced or deleted the key
           // while the policy was deciding.
-          final now = cache.current(owner, ckNs);
+          final now = cache.current(owner, ckNs, sealedAt: sealNs);
           if (now != null) return sealingUnder(now.ckKid);
         } else {
           _logger.info('The rotation policy asked for a fresh content key for '
@@ -374,8 +376,8 @@ class CkManager {
     // NOTE: opening an own record sealed to a key this client does not hold
     // fetches and asks the other enrollments for a private it is never sent.
     if (current == null && (sharing || holdsOwnKey)) {
-      final resumed = await _resumeCurrent(
-          context, valueKey, owner, ckNs, advertised.nskeyKid, ownGeneration);
+      final resumed = await _resumeCurrent(context, valueKey, owner, ckNs,
+          sealNs, advertised.nskeyKid, ownGeneration);
       if (resumed != null) return sealingUnder(resumed);
     }
 
@@ -450,7 +452,7 @@ class CkManager {
 
     // NOTE: the pointer is consulted as well as the cache because the process
     // that cut the superseded CK may have been a different one.
-    final superseded = cache.current(owner, ckNs)?.ckKid ??
+    final superseded = cache.current(owner, ckNs, sealedAt: sealNs)?.ckKid ??
         (await pointer?.read(context.atClient, owner, ckNs))?.ckKid;
 
     if (deleteSuperseded && superseded != null) {
@@ -493,13 +495,14 @@ class CkManager {
     bool force = false,
   }) async {
     return _inTurn(() async {
-      final current = cache.current(owner, ckNs);
+      final current = cache.current(owner, ckNs, sealedAt: sealNs);
       if (!force &&
           current != null &&
           current.ckKid != replacing &&
-          cache.currentNskeyKid(owner, ckNs) == nskeyKid &&
+          cache.currentNskeyKid(owner, ckNs, sealedAt: sealNs) == nskeyKid &&
           (ownGeneration == null ||
-              cache.currentOwnNskeyKid(owner, ckNs) == ownGeneration)) {
+              cache.currentOwnNskeyKid(owner, ckNs, sealedAt: sealNs) ==
+                  ownGeneration)) {
         return current;
       }
       return _cutAndConveyInTurn(context, valueKey, owner, ckNs, nskeyKid,
@@ -553,8 +556,9 @@ class CkManager {
 
     // NOTE: promoted only once the record is durable — a failed conveyance left
     // as the current key would make every later value cite a CK never sent.
-    final replaced = cache.current(owner, ckNs) != null;
-    cache.putAsCurrent(owner, ckNs, ck, nskeyKid, ownNskeyKid: ownNskeyKid);
+    final replaced = cache.current(owner, ckNs, sealedAt: sealNs) != null;
+    cache.putAsCurrent(owner, ckNs, ck, nskeyKid,
+        ownNskeyKid: ownNskeyKid, sealedAt: sealNs);
     await pointer?.write(context.atClient, owner, ckNs, ck.ckKid, nskeyKid,
         ownNskeyKid: ownNskeyKid);
     // NOTE: queued behind this cut and not awaited, so the write it serves is
@@ -1348,6 +1352,7 @@ class CkManager {
   }
 
   /// Re-adopts the CK this sender was last writing under for `(owner, ckNs)`,
+  /// as current for keys sealed at [sealNs],
   /// if the pointer names one, it is still sealed to [nskeyKid], and its
   /// sibling copy rests on [ownGeneration] whenever that is known.
   ///
@@ -1355,8 +1360,14 @@ class CkManager {
   /// resumed none. A pointer to a stale generation is ignored rather than
   /// repaired, so a fresh CK gets cut, and so is a pointer with no
   /// `ownNskeyKid` field.
-  Future<String?> _resumeCurrent(CryptoContext context, AtKey valueKey,
-      String owner, String ckNs, String nskeyKid, String? ownGeneration) async {
+  Future<String?> _resumeCurrent(
+      CryptoContext context,
+      AtKey valueKey,
+      String owner,
+      String ckNs,
+      String sealNs,
+      String nskeyKid,
+      String? ownGeneration) async {
     final remembered = await pointer?.read(context.atClient, owner, ckNs);
     if (remembered == null ||
         remembered.nskeyKid != nskeyKid ||
@@ -1394,7 +1405,9 @@ class CkManager {
       return null;
     }
     cache.putAsCurrent(owner, ckNs, resumed, nskeyKid,
-        ownNskeyKid: remembered.ownNskeyKid, cutAt: conveyedAt);
+        ownNskeyKid: remembered.ownNskeyKid,
+        cutAt: conveyedAt,
+        sealedAt: sealNs);
     return resumed.ckKid;
   }
 

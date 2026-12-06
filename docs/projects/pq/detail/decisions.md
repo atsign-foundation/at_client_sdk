@@ -16456,10 +16456,11 @@ happens.
 **What it leaves.** Own post-quantum data now rests on what the atServer serves, as a share does
 ([design 7.3](../design.md#73-self-data)). A writer without the private cannot read its own
 earlier values after a restart, and cuts one more content key per start. A sibling copy is still
-sealed only to a generation its writer holds. The content-key cache is scoped by Atsign and
-filing level: a writer that files writes sealed at two levels under one filing level cuts a fresh
-key at each switch, and two such writes prepared together can both be encrypted under the key
-last made current.
+sealed only to a generation its writer holds. A writer keeps a current content key per Atsign,
+filing level and seal level, so writes sealed at two levels under one filing level each keep their
+own key, local-first or straight to the atServer. The pointer is still one per filing level and
+names the key last cut there, so after a restart only that key's seal level resumes, and
+`rotateContentKey` with `deleteSuperseded` may take the superseded key from it.
 
 **Built** in at_client. Proven in-process by `pq_own_seal_like_share_test.dart`. The scenarios are
 in `features/at_client/pq_own_seal_like_share.feature`.
