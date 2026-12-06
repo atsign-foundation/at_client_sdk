@@ -109,6 +109,8 @@ session** (no extra atSign context, no hints) and paste the prompt in §2.
 >    and reconciles when back online.
 > 9. **Tests.** Write unit tests for the data layer that run in CI without any
 >    live backend/server.
+> 10. **Deleting cards.** A user can delete one of their own Cards by its id,
+>     even when its stored value can no longer be read.
 >
 > Build it end-to-end, then **actually run it on macOS desktop** and walk
 > through: create account → create a Board/List/Card → share it → un-share it →
@@ -125,19 +127,20 @@ After everything is built, paste this follow-up prompt:
 
 ## 3. What a clean build proves (coverage)
 
-| Prompt requirement                          | SDK surface exercised                                                      |
-| ------------------------------------------- | -------------------------------------------------------------------------- |
-| Sign-in / import file / re-login / sign-out | all auth flows — **macOS file picker hits the entitlement step**           |
-| Boards → Lists → Cards → checklist          | sub-collections, `watchWithTree` deep hierarchies                          |
-| Share a board; collaborator edits           | sharing items + `NotificationService`                                      |
-| Un-share a board (remove a collaborator)    | `updateSharedWith` recipient removal (the unshare path)                    |
-| Real-time updates                           | event streams / `watch()`                                                  |
-| "Seen by" indicator                         | read receipts                                                              |
-| Filter by priority / tag / date / done      | `Query<T>`, `wherePath` typed predicates                                   |
-| Card fields (priority, due, tags)           | richer domain objects (`AtCollection<T>` / `CItem<T>`, `toJson`/`typeTag`) |
-| Offline + reconcile                         | local store + sync behavior                                                |
-| Tests without live server                   | unit-testing-without-atServer guidance (`collections_test_hooks.dart`)     |
-| "run on macOS desktop"                      | guarantees the desktop entitlement path is exercised                       |
+| Prompt requirement                           | SDK surface exercised                                                                  |
+| -------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Sign-in / import file / re-login / sign-out  | all auth flows — **macOS file picker hits the entitlement step**                       |
+| Boards → Lists → Cards → checklist           | sub-collections, `watchWithTree` deep hierarchies                                      |
+| Share a board; collaborator edits            | sharing items + `NotificationService`                                                  |
+| Un-share a board (remove a collaborator)     | `updateSharedWith` recipient removal (the unshare path)                                |
+| Real-time updates                            | event streams / `watch()`                                                              |
+| "Seen by" indicator                          | read receipts                                                                          |
+| Filter by priority / tag / date / done       | `Query<T>`, `wherePath` typed predicates                                               |
+| Card fields (priority, due, tags)            | richer domain objects (`AtCollection<T>` / `CItem<T>`, `toJson`/`typeTag`)             |
+| Delete a card by id (even an unreadable one) | `AtCollection.deleteById(id)` (at_client 4.3.0; removes an own item without a `CItem`) |
+| Offline + reconcile                          | local store + sync behavior                                                            |
+| Tests without live server                    | unit-testing-without-atServer guidance (`collections_test_hooks.dart`)                 |
+| "run on macOS desktop"                       | guarantees the desktop entitlement path is exercised                                   |
 
 ---
 
