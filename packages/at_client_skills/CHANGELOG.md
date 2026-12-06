@@ -5,6 +5,15 @@
 - A put or notify to the client's own Atsign can require one namespace
   with `sealToNamespace`, as a share can, and is sealed to that key whether
   or not the client holds its private (`SKILL.md`).
+- Collections (at_client 4.4.0): reopening a cached collection with another
+  `defaultExpiration` throws `ArgumentError`; `create` with an `id` asks the
+  store on every call and, when the atServer fails that check, throws the
+  lookup's error and writes nothing; `deleteById` removes an own item without
+  a `CItem`, so an unreadable one can go; a read that fails in transit
+  surfaces as the transport error, not `CItemReadException`, and
+  `isTransportFailure` tells them apart; an item whose stored `type` is over
+  128 characters, holds a line break or is not a string is unreadable
+  (`SKILL.md`; `references/02`, `07`).
 - A `notify` stops asking for a final status after 5 minutes and reports it
   not known, without throwing, and `onError` is called once then; a result
   whose `atClientException` is an `AtTimeoutException` is that stop, as
