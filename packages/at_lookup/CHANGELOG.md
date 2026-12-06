@@ -1,5 +1,11 @@
 ## 4.3.0
 
+- fix: a command sent while a reply nobody has read is still queued closes
+  the connection and is not written, so the caller reconnects instead of
+  reading a reply that belongs to another command. `executeCommand` throws
+  `ConnectionInvalidException`; `executeVerb` throws an `AtLookUpException`
+  whose `cause` is that `ConnectionInvalidException`.
+
 - fix: a browser `wss` connect first sends an HTTPS pre-flight request to the
   atServer's origin, waiting at most 2 seconds (or half of a caller timeout)
   for it, because Chromium cancels a cold WebSocket handshake to a TLS listener
