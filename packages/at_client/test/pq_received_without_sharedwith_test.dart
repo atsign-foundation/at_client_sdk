@@ -187,7 +187,8 @@ void main() {
               'served as $served');
       expect(passed.metadata.isCached, served.startsWith('cached:'),
           reason: 'A shared value read without naming the reader opens: the '
-              'served metadata reached the read, served as $served');
+              'get response transformer marks the caller\'s key cached when '
+              'the atServer served a cached copy, served as $served');
     }
   });
 

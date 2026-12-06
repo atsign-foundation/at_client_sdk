@@ -293,8 +293,8 @@ class CryptoRuntime {
 
   /// [atKey], or, when another atSign owns it and it names no recipient, a
   /// copy naming this client: the record the atServer serves for that read.
-  /// A provider's `decrypt` receives that copy, so its errors name the copy's
-  /// key; the caller's key is not changed.
+  /// A provider's `decrypt` receives that copy, so an error that names the key
+  /// names the copy's; the caller's key is not changed.
   AtKey _asRead(AtKey atKey) {
     final sharedBy = atKey.sharedBy;
     if (atKey.sharedWith.isNotNullOrEmpty || sharedBy.isNullOrEmpty) {
