@@ -626,6 +626,16 @@ abstract class AtClient {
   /// The check holds on this client only: another client, session or device
   /// of the atSign does not see it. Implementers should refuse the same way.
   ///
+  /// A collection's [defaultExpiration] is the lifetime every item written
+  /// through it gets, and it is final once the collection is built. A reopen
+  /// of the cached [namespace] and [eventSource] collection with another
+  /// [defaultExpiration] throws [ArgumentError] naming `defaultExpiration` and
+  /// caches nothing new, instead of handing out a collection whose items
+  /// expire at a time the caller did not ask for. The same
+  /// [defaultExpiration] returns the cached collection, and another
+  /// [eventSource] is a separate collection with its own. Implementers should
+  /// refuse the same way.
+  ///
   /// When [cleanupOrphansOnCreation] is true, the returned collection runs
   /// a one-shot `cleanupOrphans()` sweep before the `Future` completes.
   /// Idempotent: the sweep runs at most once per collection instance

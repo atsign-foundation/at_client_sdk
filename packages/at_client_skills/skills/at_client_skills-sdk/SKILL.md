@@ -171,7 +171,14 @@ await todos.updateSharedWith(item, {'@alice'.toAtsign(), '@carol'.toAtsign()});
 // delete
 await todos.delete(item);                    // throws StateError if has sub-items
 await todos.delete(item, cascade: true);     // removes self-owned descendants first
+await todos.deleteById('item-id');           // by id: removes an own item this device cannot read
 ```
+
+A reopen of a collection with another `defaultExpiration` throws
+`ArgumentError`; `create` with an `id` asks the store each time, and a failed
+check throws instead of overwriting; a read that fails in transit throws the
+transport error, not `CItemReadException`
+(`references/02-atcollection-api.md`).
 
 At `pqActive`, a share is sealed to each recipient's namespace key. A
 recipient that has published none makes `create`, `upsert`, `update` or

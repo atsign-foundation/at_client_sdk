@@ -20,6 +20,14 @@ with the same namespace AND the same `eventSource` return the same
 `AtCollection<T>` instance. Different `eventSource` values for the same
 namespace produce separate instances.
 
+A collection's `defaultExpiration` is final once it is built. Reopening a
+cached `(namespace, eventSource)` pair with **another** `defaultExpiration`
+throws `ArgumentError` naming `defaultExpiration`, and the cached collection
+is left as it was; reopening with the same one returns the cached instance.
+Open a collection with one expiration everywhere in the app, or use another
+namespace. A reopen that would stamp a different type tag is refused with
+`ArgumentError` too.
+
 ---
 
 ## Constructor Validation Rules
@@ -92,7 +100,14 @@ awaits local emission so `watch()` listeners see the update before
 - A supplied `id` is folded to lower case and must then be 1 to 64
   characters of `a-z`, `0-9`, `-` and `_`, starting with a letter or digit;
   otherwise `ArgumentError` before any read or write
-- Throws `StateError` if `id` is supplied and already exists on the atServer
+- With a supplied `id`, every call asks the store whether an item with that
+  id is held, instead of trusting the ids this process has written, so an
+  item deleted or expired elsewhere can be created again. Throws `StateError`
+  if one is held. A check the atServer fails refuses the create, writes
+  nothing, and throws the lookup's own error (a `StateError` from the lookup
+  arrives as an `AtClientException`), so a failed check never overwrites an
+  item; a local lookup that fails counts as holding the item. A `remoteOnly`
+  client asks the atServer alone
 - If `id` omitted: retries on collision (astronomically unlikely); throws
   `StateError` after 10 attempts
 - Throws `CollectionOpException` on any key-level write failure. When the
@@ -152,6 +167,31 @@ Deletes the item and all recipient copies.
 - Throws `StateError` if `cascade: false` and self-owned descendants exist
 - With `cascade: true`: deletes self-owned descendants at any depth first
 
+### `Future<void> deleteById(String id, {bool cascade = false})`
+
+Deletes this atsign's own item by `id` and all its recipient copies, with no
+`CItem` needed. Use it to remove an item this device cannot read, which
+`getItems` reports as a `CItemReadException` and `delete` cannot be handed.
+
+- Same bookkeeping as `delete`: the `cascade` refusal (`StateError`) while
+  self-owned descendants exist, the `CItemDeleted` event, and the ancestors'
+  `CSubItemDeleted` events
+- `id` is folded to lower case; `ArgumentError`, before any read, if it is
+  empty or contains `.`, `:`, `@`, whitespace or a control character
+- When nothing is stored under `id`, nothing is deleted and nothing fails;
+  self-owned sub-items left under an id whose own key is gone still count as
+  descendants, so without `cascade` it throws `StateError` and deletes nothing
+- Throws `CollectionOpException` on any key-level failure
+
+```dart
+try {
+  await collection.getItems();
+} on CItemReadException catch (e) {
+  // e.key names the record; remove it by id when it is yours to discard
+}
+await collection.deleteById('known-id');
+```
+
 **Ownership & collaboration.** `AtCollection` is owner-writes-only —
 `update` / `updateSharedWith` / `delete` reject items whose `owner` isn't this
 atsign. Collaboration is additive: each atsign owns what it creates, and
@@ -181,7 +221,9 @@ failures.
 
 Returns all matching items as a list. One item this device cannot read, such
 as one sealed to a namespace key it does not hold yet, fails the list with a
-`CItemReadException` naming it.
+`CItemReadException` naming it. A read that fails in transit, such as a
+timeout or an atServer that cannot be reached, fails the list with that error
+itself (see Read failures below).
 
 ### `Stream<CItem<T>> getItemsAsStream({String? id, Atsign? owner})`
 
@@ -189,6 +231,29 @@ Yields each item as it is fetched. **An item this device cannot read is
 yielded as a `CItemReadException` stream error** (not swallowed), and the
 stream goes on. Listen with `onError`, or chain `.handleError(...)`, to list
 the rest.
+
+### Read failures
+
+Two different failures come out of a read, and they are told apart by type:
+
+| What failed | What you get | What it says |
+|---|---|---|
+| The record this device holds cannot be read: it does not decode, is sealed to a key this device lacks, carries an unusable `type`, or the read is refused | `CItemReadException` (`key`, `cause`) | The record is unreadable; `deleteById` can remove an own one |
+| The read itself failed in transit: an `AtTimeoutException`, a `TimeoutException`, or an atServer that cannot be reached | The transport error itself, **not** wrapped | Nothing is known about the record; retry |
+
+This holds for `getItemsAsStream` and for `get`, `getOrNull` and `getItems`
+over it. A listener that treats every stream error as `CItemReadException`
+therefore skips a record that was only slow to arrive: handle
+`CItemReadException` as above and let other errors through. `isTransportFailure(Object error)`
+(exported by `package:at_client/at_client.dart`) answers whether an error is
+a transport failure: true for `AtTimeoutException`, `TimeoutException` and an
+error that `classifyConnectionFailure` reads as an unreachable atServer or
+no atServer; false for a refusal, which the atServer answered.
+
+A stored item's `type` must be a string of at most 128 characters with no CR,
+LF, U+2028 or U+2029 in it. Any other item, such as one a peer wrote with a
+longer, line-breaking or non-string `type`, is unreadable:
+`CItemReadException`, like any record that does not decode.
 
 ### `Future<bool> exists(String id, Atsign owner)`
 
