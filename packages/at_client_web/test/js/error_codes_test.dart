@@ -382,7 +382,7 @@ void main() {
         ]): '2 key-level write(s) failed',
         JsCollectionsError(CollectionFailure.notOwner,
                 id: 'A1', owner: '@bob', collectionOwner: '@alice'):
-            'item "a1" is owned by @bob, not @alice',
+            'item "A1" is owned by @bob, not @alice',
         JsCollectionsError(CollectionFailure.wrongType,
             id: 'a1',
             foundType: 'Note',

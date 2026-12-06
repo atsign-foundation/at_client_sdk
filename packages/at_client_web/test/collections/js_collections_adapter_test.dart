@@ -264,17 +264,17 @@ void main() {
     });
 
     test(
-        'A create with the id "A1" when "a1" exists rejects with COLLECTION_ITEM_ALREADY_EXISTS and the id "a1"',
+        'A create with the id "A1" when "a1" exists rejects with COLLECTION_ITEM_ALREADY_EXISTS and the id "A1"',
         () async {
       final todos = await open();
       await todos.create({'t': 1}, id: 'a1');
 
       await expectLater(todos.create({'t': 2}, id: 'A1'),
-          _rejectsWith(CollectionFailure.alreadyExists, id: 'a1'));
+          _rejectsWith(CollectionFailure.alreadyExists, id: 'A1'));
     });
 
     test(
-        'An update, share or remove of the missing id "B1" rejects with COLLECTION_ITEM_NOT_FOUND and the id "b1"',
+        'An update, share or remove of the missing id "B1" rejects with COLLECTION_ITEM_NOT_FOUND and the id "B1"',
         () async {
       final todos = await open();
 
@@ -284,18 +284,18 @@ void main() {
         'remove': () => todos.remove(mine('B1')),
       }.entries) {
         await expectLater(
-            call.value(), _rejectsWith(CollectionFailure.notFound, id: 'b1'),
+            call.value(), _rejectsWith(CollectionFailure.notFound, id: 'B1'),
             reason: call.key);
       }
     });
 
     test(
-        'An update of the id "B1" owned by @bob rejects with COLLECTION_ITEM_NOT_OWNER and the id "b1"',
+        'An update of the id "B1" owned by @bob rejects with COLLECTION_ITEM_NOT_OWNER and the id "B1"',
         () async {
       final todos = await open();
 
       await expectLater(todos.update(bobs('B1'), {'t': 2}),
-          _rejectsWith(CollectionFailure.notOwner, id: 'b1'));
+          _rejectsWith(CollectionFailure.notOwner, id: 'B1'));
     });
 
     test('A get addresses an item already stored under a 65-character id',
@@ -1170,7 +1170,7 @@ void main() {
       await expectLater(
           todos.get(mine('A:B')),
           _rejectsWith(CollectionFailure.invalidArgument,
-              id: 'a:b', owner: '@alice'));
+              id: 'A:B', owner: '@alice'));
 
       final mockCollection = MockAtCollection();
       when(() => mockCollection.atSign).thenReturn('@alice'.toAtsign());
@@ -1180,7 +1180,7 @@ void main() {
       await expectLater(
           wrapped.get(mine('I1')),
           _rejectsWith(CollectionFailure.failed,
-              id: 'i1', owner: '@alice', causeType: 'StateError'));
+              id: 'I1', owner: '@alice', causeType: 'StateError'));
 
       when(() => mockCollection.getOrNull(any(), any()))
           .thenThrow(StoppedException('stopped'));
