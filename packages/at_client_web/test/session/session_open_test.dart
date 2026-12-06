@@ -25,9 +25,76 @@ class _KeysIo extends SessionKeysIo {
   }
 }
 
+/// A clock the timers of one open run on, so a budget is measured without
+/// waiting for it: [run] lets the open do all it can, then moves [now] to the
+/// next timer and fires it, until the open completes.
+class _VirtualClock {
+  var now = Duration.zero;
+  final _timers = <_VirtualTimer>[];
+
+  Future<T> run<T>(Future<T> Function() body) async {
+    final zone = Zone.current.fork(
+        specification: ZoneSpecification(
+      createTimer: (self, parent, zone, duration, callback) =>
+          _schedule(duration, zone.bindCallbackGuarded(callback)),
+    ));
+    final result = zone.run(body);
+    var done = false;
+    unawaited(result.then<void>((_) => done = true,
+        onError: (Object _) => done = true));
+    while (!done) {
+      // Let every step that needs no timer run before time moves.
+      for (var turn = 0; turn < 200 && !done; turn++) {
+        await Future<void>(() {});
+      }
+      if (done) break;
+      final next = _timers.where((t) => t.live).toList()
+        ..sort((a, b) => a.due.compareTo(b.due));
+      if (next.isEmpty) {
+        fail('the open waits on nothing: no timer is pending at $now');
+      }
+      now = next.first.due;
+      next.first.fire();
+    }
+    return result;
+  }
+
+  Timer _schedule(Duration duration, void Function() callback) {
+    final timer = _VirtualTimer(now + duration, callback);
+    _timers.add(timer);
+    return timer;
+  }
+}
+
+class _VirtualTimer implements Timer {
+  _VirtualTimer(this.due, this._callback);
+
+  final Duration due;
+  final void Function() _callback;
+  bool live = true;
+
+  void fire() {
+    live = false;
+    _callback();
+  }
+
+  @override
+  void cancel() => live = false;
+
+  @override
+  bool get isActive => live;
+
+  @override
+  int get tick => 0;
+}
+
 void main() {
   final finder = FixedSecondaryAddressFinder('atserver.test', 1);
   late Wire wire;
+
+  /// The process-wide network default as the suite found it, put back after
+  /// each test so a test that shortens it changes no other.
+  late Duration networkDefault;
 
   SessionTransport transport() =>
       (lookUps: wire.lookUps, finder: finder, root: AtRootDomain.atsignDomain);
@@ -52,9 +119,11 @@ void main() {
 
   setUp(() {
     wire = Wire();
+    networkDefault = AtNetworkTimeouts.defaultTimeout;
   });
 
   tearDown(() async {
+    AtNetworkTimeouts.defaultTimeout = networkDefault;
     for (final c
         in List<AtClient>.from(AtClientImpl.atClientInstanceMap.values)) {
       await c.stop();
@@ -150,6 +219,118 @@ void main() {
 
       await expectLater(open(enrollmentId: 'primary'),
           throwsA(isA<AlreadyOpenSessionError>()));
+    });
+  });
+
+  group('the network default is the open budget', () {
+    test('an open whose authentication finishes after five seconds succeeds',
+        () async {
+      final clock = _VirtualClock();
+      final held = Completer<bool>();
+      wire.pkamScript.add(held);
+
+      final client = await clock.run(() {
+        Timer(const Duration(milliseconds: 5200), () => held.complete(true));
+        return open();
+      });
+
+      expect(client.connection.current.isOnline, isTrue,
+          reason: 'the open waited past the five second connection budget '
+              'for its PKAM');
+      expect(clock.now, const Duration(milliseconds: 5200),
+          reason: 'the open came online when its PKAM answered');
+    });
+
+    test(
+        'an open passes the network default as its budget on both session '
+        'forms', () async {
+      AtNetworkTimeouts.defaultTimeout = const Duration(seconds: 7);
+      final forms = <(String, Future<AtClient> Function())>[
+        ('passkey (openSession)', open),
+        (
+          'keys (portalSession)',
+          () => portalSession(
+              atSign: _atSign,
+              app: _app,
+              keys: classicalAtKeys(enrollmentId: 'eid1'),
+              transport: transport())
+        ),
+      ];
+
+      for (final (name, start) in forms) {
+        final clock = _VirtualClock();
+        wire.pkamScript.add(Completer<bool>());
+
+        await expectLater(
+            clock.run(start), throwsA(isA<PortalSessionOfflineException>()),
+            reason: 'the $name open waits the network default for its PKAM');
+
+        expect(clock.now, const Duration(seconds: 7),
+            reason: 'the $name open ended when the seven second network '
+                'default did, not at the five second connection budget');
+      }
+    });
+
+    test('an open passes the network timeout of its preference as its budget',
+        () async {
+      final cases = <(String, Duration?, Duration)>[
+        ('45 s', const Duration(seconds: 45), const Duration(seconds: 45)),
+        ('8 s', const Duration(seconds: 8), const Duration(seconds: 8)),
+        ('90 s', const Duration(seconds: 90), AtNetworkTimeouts.maxAllowed),
+        ('none', null, const Duration(seconds: 30)),
+      ];
+
+      for (final (name, timeout, budget) in cases) {
+        // Each open starts from the built-in default, so a timeout an earlier
+        // open applied to the process cannot stand in for this one's.
+        AtNetworkTimeouts.defaultTimeout = const Duration(seconds: 30);
+        AtClientImpl.atClientInstanceMap.clear();
+        final root = transport().root;
+        final prefs = AtClientPreference()
+          ..namespace = _app
+          ..rootDomain = root.rootDomain
+          ..rootPort = root.rootPort
+          ..remoteLocalPref = RemoteLocalPref.remoteOnly
+          ..monitorAutoStart = false
+          ..networkTimeout = timeout;
+        final clock = _VirtualClock();
+        wire.pkamScript.add(Completer<bool>());
+
+        await expectLater(
+            clock.run(() => portalSession(
+                atSign: _atSign,
+                app: _app,
+                keys: classicalAtKeys(enrollmentId: 'eid1'),
+                transport: transport(),
+                prefs: prefs)),
+            throwsA(isA<PortalSessionOfflineException>()),
+            reason: 'the $name open waits its budget for its PKAM');
+
+        expect(clock.now, budget,
+            reason: 'the $name open ended when its budget did, not at the '
+                'thirty second network default it read before the client '
+                'applied the preference');
+      }
+    });
+
+    test(
+        'an open that never authenticates rejects offline when the network '
+        'default is spent', () async {
+      final clock = _VirtualClock();
+      AtNetworkTimeouts.defaultTimeout = const Duration(seconds: 6);
+      wire.pkamScript.add(Completer<bool>());
+
+      await expectLater(
+          clock.run(open),
+          throwsA(isA<PortalSessionOfflineException>()
+              .having((e) => e.state.outcome, 'outcome',
+                  AtConnectionOutcome.offline)
+              .having((e) => e.state.cause, 'cause',
+                  AtConnectionCause.unreachable)));
+
+      expect(clock.now, const Duration(seconds: 6),
+          reason: 'the open ended when the six second network default did, '
+              'not at the five second connection budget');
     });
   });
 
