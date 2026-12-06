@@ -624,7 +624,13 @@ void main() {
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.type): 'type must be a non-empty string',
         JsCollectionsError(CollectionFailure.invalidArgument,
+                refusal: CollectionRefusal.reservedType):
+            'type "binary" is reserved for byte items',
+        JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.expiration): 'expirationMs must be > 0',
+        JsCollectionsError(CollectionFailure.invalidArgument,
+                refusal: CollectionRefusal.reopenExpiration):
+            'collection is already open with a different expiration',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.eventSource,
             subject: 'x'): 'unknown eventSource "x"',
@@ -637,6 +643,9 @@ void main() {
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.whereValue,
             subject: '<'): 'where "<" needs a number or string value',
+        JsCollectionsError(CollectionFailure.invalidArgument,
+                refusal: CollectionRefusal.whereStructuredValue, subject: '!='):
+            'where "!=" does not compare an object or array value',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.atSign): 'invalid atSign',
         JsCollectionsError(CollectionFailure.invalidArgument,

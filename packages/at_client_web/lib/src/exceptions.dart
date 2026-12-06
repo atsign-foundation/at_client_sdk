@@ -321,8 +321,15 @@ enum CollectionRefusal {
   /// The collection type is blank.
   type,
 
+  /// The collection type is `binary`, at_client's tag for byte items.
+  reservedType,
+
   /// `expirationMs` is not positive.
   expiration,
+
+  /// The collection is already open on this client with another default
+  /// expiration.
+  reopenExpiration,
 
   /// The eventSource is not `data`, `notifs` or `both`; the subject is it.
   eventSource,
@@ -333,9 +340,13 @@ enum CollectionRefusal {
   /// A `where` operator is unknown; the subject is it.
   whereOperator,
 
-  /// A `where` ordering operator met a value that is neither a number nor a
-  /// string; the subject is the operator.
+  /// A `where` ordering operator (`<`, `<=`, `>`, `>=`) met a value that is
+  /// neither a number nor a string; the subject is the operator.
   whereValue,
+
+  /// A `where` `==` or `!=` met a value that is an object or an array; the
+  /// subject is the operator.
+  whereStructuredValue,
 
   /// An atSign AtCollection refused.
   atSign,

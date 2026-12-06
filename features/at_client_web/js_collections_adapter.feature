@@ -28,7 +28,12 @@ Feature: The JS collections adapter translates onto AtCollection
   #   returns readable items and reports unreadable ones"), while a read that
   #   fails in transit fails the listing instead of being reported as an
   #   unreadable record: "a listing whose read fails in transit rejects
-  #   COLLECTION_FAILED".
+  #   COLLECTION_FAILED". A create with an id probes metadata once, and a
+  #   probe that fails rejects rather than being retried: "create with an id
+  #   whose existence check fails rejects COLLECTION_FAILED, not
+  #   ALREADY_EXISTS". The refusals added at open and for an equality value
+  #   are decided before any key is read or written, so they add no work an
+  #   atServer or a peer can be made to do: DoS: n/a.
   # Forgery: an item's owner is the sharedBy of its key and never a field of its
   #   data or envelope: "An item's owner comes from the key's sharedBy, never from its data".
   #   A peer cannot make a transient failure look like corrupt data, because a
@@ -36,7 +41,16 @@ Feature: The JS collections adapter translates onto AtCollection
   #   COLLECTION_FAILED". A remove deletes by id only for an item whose own
   #   read reports it undecodable, and never for a transient failure, so a
   #   corrupt value is the only thing that triggers a delete: "an unreadable
-  #   own item can be removed".
+  #   own item can be removed". A failed existence check against the atServer
+  #   is not dressed up as another writer's record, so it rejects
+  #   COLLECTION_FAILED rather than COLLECTION_ITEM_ALREADY_EXISTS: "create
+  #   with an id whose existence check fails with a StateError cause rejects
+  #   COLLECTION_FAILED". A failed lookup in local storage is still reported
+  #   as an existing item and writes nothing: "create with an id whose local
+  #   metadata lookup fails still rejects COLLECTION_ITEM_ALREADY_EXISTS". A
+  #   `where` value that is an object or an array is refused instead of being
+  #   compared, so no clause can suggest structural equality it never had:
+  #   "equality on an object or array value is refused".
   # Impersonation: a write to an item another atSign owns is refused before any
   #   key is written: "An update, share or remove of another owner's item rejects
   #   with COLLECTION_ITEM_NOT_OWNER". An unreadable item is no exception: "an
@@ -60,6 +74,17 @@ Feature: The JS collections adapter translates onto AtCollection
   Scenario: A non-positive expirationMs rejects with COLLECTION_INVALID_ARGUMENT
     When the adapter opens a collection with expirationMs 0 or -1
     Then the open rejects with COLLECTION_INVALID_ARGUMENT
+    And AtClient.collection is never called
+
+  Scenario: an AtClient refusal of a reopen with another expiration maps to COLLECTION_INVALID_ARGUMENT naming reopenExpiration
+    Given AtClient.collection refuses a reopen of the open collection with another default expiration by throwing an ArgumentError
+    When the adapter opens that namespace again with another expirationMs
+    Then the open rejects with COLLECTION_INVALID_ARGUMENT, the refusal "reopenExpiration" and the kind "ArgumentError"
+    And the message is 'collection is already open with a different expiration'
+
+  Scenario: a collection of type binary is refused at open
+    When the adapter opens a collection with type "binary"
+    Then the open rejects with COLLECTION_INVALID_ARGUMENT, the refusal "reservedType" and the message 'type "binary" is reserved for byte items'
     And AtClient.collection is never called
 
   Scenario: A failed open rejects with COLLECTION_FAILED naming the error kind
@@ -92,6 +117,21 @@ Feature: The JS collections adapter translates onto AtCollection
     Given an item "i1"
     When the adapter creates another item "i1"
     Then the create rejects with COLLECTION_ITEM_ALREADY_EXISTS
+
+  Scenario: create with an id whose existence check fails rejects COLLECTION_FAILED, not ALREADY_EXISTS
+    Given a metadata lookup of "i1" sent to the atServer times out
+    When the adapter creates an item with the id "i1"
+    Then the create rejects with COLLECTION_FAILED and not COLLECTION_ITEM_ALREADY_EXISTS
+
+  Scenario: create with an id whose existence check fails with a StateError cause rejects COLLECTION_FAILED
+    Given a metadata lookup of "i1" sent to the atServer throws a StateError
+    When the adapter creates an item with the id "i1"
+    Then the create rejects with COLLECTION_FAILED and the kind "AtClientException"
+
+  Scenario: create with an id whose local metadata lookup fails still rejects COLLECTION_ITEM_ALREADY_EXISTS
+    Given a metadata lookup of "i1" in local storage fails for a reason other than absence
+    When the adapter creates an item with the id "i1"
+    Then the create rejects with COLLECTION_ITEM_ALREADY_EXISTS and writes nothing
 
   Scenario: Two creates with one id at once are serialised by the adapter
     Given an adapter
@@ -267,6 +307,12 @@ Feature: The JS collections adapter translates onto AtCollection
     When the adapter queries with an empty path segment or a map value for "<"
     Then each rejects with COLLECTION_INVALID_ARGUMENT naming the problem
 
+  Scenario: equality on an object or array value is refused
+    When the adapter queries with "==" and "!=" over an object value and over an array value
+    Then each rejects with COLLECTION_INVALID_ARGUMENT, the refusal "whereStructuredValue" and the operator as its subject
+    And the message is 'where "<operator>" does not compare an object or array value'
+    And a scalar value still matches
+
   Scenario: A query returns matching readable items and reports unreadable ones
     Given a readable item and an unreadable shared item "b1" owned by @bob
     When the adapter queries the collection
@@ -361,4 +407,4 @@ Feature: The JS collections adapter translates onto AtCollection
     Given AtCollection throws an ArgumentError for an item id, a type tag or a where clause
     When the adapter operation that reached it rejects
     Then the bridge mapping gives COLLECTION_INVALID_ARGUMENT with kind "ArgumentError"
-    And the message is AtCollection's own bounded text for an item id, 'collection is already open with a different type' for a type tag and 'invalid argument' otherwise
+    And the message is AtCollection's own bounded text for an item id, 'collection is already open with a different type' for a type tag, 'collection is already open with a different expiration' for a default expiration and 'invalid argument' otherwise
