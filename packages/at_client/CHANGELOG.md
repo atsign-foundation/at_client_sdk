@@ -1,3 +1,5 @@
+## 4.4.0
+
 ## 4.3.1
 
 Replaces 4.3.0, which was retracted.
