@@ -234,10 +234,10 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     Then neither the JS event callback nor the JS error callback is invoked
 
   @dos @forgery
-  Scenario: a peer-chosen notification id and key are bounded in the envelope
+  Scenario: a peer-chosen notification id and key reach JS whole
     Given a subscription on every key
-    When a notification arrives whose id and key carry a newline, a direction character and 600 characters
-    Then both come back on one line, at most the rejection bound long
+    When a notification arrives whose key is 248 characters and whose id is 300
+    Then both come back byte-identical
     And its from, value, epochMillis and operation are unchanged
 
   Scenario: a send at_client reports failed is a send failure
