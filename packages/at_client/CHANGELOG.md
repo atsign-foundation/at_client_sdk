@@ -14,6 +14,14 @@
   step no longer leaves `startupComplete` waiting for ever.
 - feat: `SealingSchemeMismatchException` can be caught by name from
   `package:at_client/at_client.dart`.
+- fix: a value an enrollment writes to its own Atsign under a post-quantum
+  key opens on the Atsign's other enrollments whether it was put or
+  notified, including values at_client 4.0 to 4.2 wrote. An enrollment
+  still on 4.0 to 4.2 does not open such a value an upgraded enrollment
+  notified, so upgrade every enrollment of an Atsign together.
+- fix: `schemeOf` on an enrollment that holds nothing locally reports the
+  scheme of the Atsign's own records, and reports an own value that has
+  expired or is not yet live as not available.
 
 ## 4.2.0
 

@@ -12,7 +12,8 @@
 /// |--------------------|--------------------------------------------------------------|
 /// | advertisement      | `public:__nskey.<ns>@<owner>`                                |
 /// | nskey mint lock    | `_nskeylock.<ns>@<owner>`                                    |
-/// | CK conveyance      | `[@<recipient>:]<ckKid>.__ck.<ckNs>@<sender>`                |
+/// | CK conveyance      | `<ckKid>.__ck.<ckNs>@<owner>` for an own value, and          |
+/// |                    | `@<recipient>:<ckKid>.__ck.<ckNs>@<sender>` for a share      |
 /// | CK sibling copy    | `<ckKid>.__ck.<ckNs>@<sender>`, naming its recipient         |
 /// | current-CK pointer | `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>` |
 /// | signing root       | `public:pq_signing_root@<atSign>`                            |
@@ -207,11 +208,12 @@ const String ckConveyanceMarker = '.$ckConveyanceRecordName.';
 
 /// The at-key the CK for [value] was conveyed under.
 ///
-/// A conveyance mirrors the value's own addressing —
-/// `<ckKid>.__ck.<ckNs>@<owner>` for self data,
-/// `@<recipient>:<ckKid>.__ck.<ckNs>@<sender>` for a share. Deriving it from
-/// the value rather than from the nskey owner alone is what keeps the inbound
-/// case addressable, since there sender and recipient are different atSigns.
+/// A conveyance is named for the value's level, not for the form the value
+/// is addressed in: `<ckKid>.__ck.<ckNs>@<owner>` for an own value, which
+/// never names a recipient, even when the value names its owner as one, and
+/// `@<recipient>:<ckKid>.__ck.<ckNs>@<sender>` for a share. Naming a share's
+/// recipient is what keeps the inbound case addressable, since there sender
+/// and recipient are different atSigns.
 /// A share's conveyance carries `ttr -1` and `ccd: true`, so its recipient's
 /// atServer caches it from the notification and drops the copy when the
 /// original goes.
@@ -226,12 +228,22 @@ AtKey ckConveyanceKey(AtKey value, String ckKid, String ckNs) => AtKey()
   ..key = '$ckKid.$ckConveyanceRecordName'
   ..namespace = ckNs
   ..sharedBy = value.sharedBy
-  ..sharedWith = value.sharedWith
+  ..sharedWith = _isShare(value) ? value.sharedWith : null
   ..metadata = _isShare(value)
       ? (Metadata()
         ..ttr = -1
         ..ccd = true)
       : Metadata();
+
+/// The name at_client 4.0 to 4.2 filed the CK of an own [value] under when the
+/// value named its owner as recipient, `@<owner>:<ckKid>.__ck.<ckNs>@<owner>`,
+/// or null for a share.
+///
+/// It exists only to read and delete records those releases wrote.
+AtKey? ownerAddressedCkConveyanceKey(AtKey value, String ckKid, String ckNs) =>
+    !_isShare(value) && value.sharedBy != null
+        ? (ckConveyanceKey(value, ckKid, ckNs)..sharedWith = value.sharedBy)
+        : null;
 
 /// The at-key of a shared CK's **sibling copy**: `<ckKid>.__ck.<ckNs>@<sender>`,
 /// the sender's own record of a key it conveyed to a recipient.

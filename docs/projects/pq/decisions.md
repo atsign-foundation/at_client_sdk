@@ -224,6 +224,7 @@ first, `enroll:updateMetadata`, and they still resolve.
 | [164] | A narrow sender files its content key at its own level                                       | 2026-11-28 | AMENDED 2026-12-04 |
 | [165] | A write to the client's own Atsign can require the namespace key it is sealed to             | 2026-12-05 | LIVE               |
 | [166] | A program can read what post-quantum start-up did                                            | 2026-12-05 | LIVE               |
+| [168] | An own write's content key is filed under one name                                           | 2026-12-06 | LIVE               |
 
 [1]: detail/decisions.md#1-adr-0001--d1-as-two-tiers-superseded
 [2]: detail/decisions.md#2-adr-0002--d1-is-single-tier-nskey-atpqmls-is-d2-accepted
@@ -392,3 +393,4 @@ first, `enroll:updateMetadata`, and they still resolve.
 [164]: detail/decisions.md#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28
 [165]: detail/decisions.md#165-a-write-to-the-clients-own-atsign-can-require-the-namespace-key-it-is-sealed-to-2026-12-05
 [166]: detail/decisions.md#166-a-program-can-read-what-post-quantum-start-up-did-2026-12-05
+[168]: detail/decisions.md#168-an-own-writes-content-key-is-filed-under-one-name-2026-12-06

@@ -12,7 +12,8 @@ import 'package:at_utils/at_logger.dart';
 
 final _logger = AtSignLogger('ReceivedSchemes');
 
-/// How a value another atSign shared with this client was protected.
+/// How a value was protected: one another atSign shared with this client, or
+/// one of this client's own atSign.
 class ReceivedScheme {
   /// The provider the value names, and the one to answer it in:
   /// [legacyCryptoProviderId] when the sender stamped none.
@@ -47,17 +48,26 @@ class ReceivedScheme {
       '${keyAlgorithm == null ? '' : ', $keyAlgorithm, $suite'})';
 }
 
-/// Tells how values shared with this client were protected.
+/// Tells how values shared with this client, or its own atSign's, were
+/// protected.
 extension ReceivedSchemes on AtClient {
   /// How [key]'s value was protected, read from its metadata without
   /// decrypting it.
   ///
   /// [key]'s own metadata is used when it carries `appMetadata`, as a
   /// received notification's does; otherwise the stored record's, from local
-  /// storage first and then from the sharer's atServer, which serves the
+  /// storage first and then from its owner's atServer, which serves the
   /// metadata without the value. For a post-quantum value the algorithm and
   /// suite come from the record that conveyed its content key, read the same
   /// way, and are null when that record cannot be read.
+  ///
+  /// A record of this atSign's own that local storage holds answers from
+  /// there, so an expired one still reports its scheme; only one read cold
+  /// from the atServer throws when it is expired or not yet live.
+  ///
+  /// Throws [KeyNotFoundException] when [key] has no `appMetadata` and its
+  /// record does not exist, or is this atSign's own, not held locally, and
+  /// expired or not yet live.
   ///
   /// Every value @alice has shared with this client, grouped by how it was
   /// sealed:
@@ -100,20 +110,38 @@ extension ReceivedSchemes on AtClient {
   Future<Metadata?> _metadataOf(AtKey key) async =>
       await _localMetadataOf(key) ?? await _remoteMetadataOf(key);
 
-  /// The metadata of [key], which another atSign owns, as the atServer serves
-  /// it without the value.
+  /// The metadata of [key] as the atServer serves it without the value: under
+  /// [key]'s own name for a record of this client's atSign, else as its owner
+  /// serves it.
+  ///
+  /// Throws [KeyNotFoundException] for a record of this client's atSign that
+  /// is absent, expired or not yet live, which the atServer does not serve.
   Future<Metadata?> _remoteMetadataOf(AtKey key) async {
-    final lookup = LookupVerbBuilder()
-      ..atKey = (AtKey()
-        ..key = key.key
-        ..namespace = key.namespace
-        ..sharedBy = key.sharedBy)
-      ..auth = true
-      ..operation = 'meta';
+    final me = getCurrentAtSign();
+    final own = me != null && key.sharedBy == me;
+    final asked = AtKey()
+      ..key = key.key
+      ..namespace = key.namespace
+      ..sharedBy = key.sharedBy;
+    final VerbBuilder lookup = own
+        ? (LLookupVerbBuilder()
+          ..atKey = (asked
+            ..sharedWith = key.sharedWith
+            ..metadata = (Metadata()..isPublic = key.metadata.isPublic))
+          ..operation = 'meta')
+        : (LookupVerbBuilder()
+          ..atKey = asked
+          ..auth = true
+          ..operation = 'meta');
     final response = await getRemoteSecondary()!.executeVerb(lookup);
-    return AtClientUtil.prepareMetadata(
+    final metadata = AtClientUtil.prepareMetadata(
         JsonUtils.decodeJson(DefaultResponseParser().parse(response).response),
         false);
+    if (own && metadata == null) {
+      throw KeyNotFoundException(
+          'the atServer reports no live record named $asked');
+    }
+    return metadata;
   }
 
   Future<Metadata?> _localMetadataOf(AtKey key) async {
@@ -150,19 +178,33 @@ extension ReceivedSchemes on AtClient {
       ..sharedBy = conveyance.sharedBy
       ..sharedWith = conveyance.sharedWith
       ..metadata = (Metadata()..isCached = true);
+    final ownerAddressed = ownerAddressedCkConveyanceKey(value, ckKid, ckNs);
+    final names = [conveyance, if (ownerAddressed != null) ownerAddressed];
     try {
-      for (final candidate in [cachedCopy, conveyance]) {
+      for (final candidate in [cachedCopy, ...names]) {
         final local = await _localMetadataOf(candidate);
         if (local?.appMetadata != null) {
           return _keyAlgorithmOf(local!.appMetadata!.providerId);
         }
       }
-      return _keyAlgorithmOf(
-          (await _remoteMetadataOf(conveyance))?.appMetadata?.providerId);
+      for (final candidate in names) {
+        final Metadata? served;
+        try {
+          served = await _remoteMetadataOf(candidate);
+        } on KeyNotFoundException {
+          continue;
+        }
+        if (served?.appMetadata != null) {
+          return _keyAlgorithmOf(served!.appMetadata!.providerId);
+        }
+      }
+      _logger.info('Could not read the conveyance ${names.join(' or ')}, so '
+          'the algorithm its content key was sealed under is unknown');
+      return null;
     } catch (e) {
       if (e is StoppedException) rethrow;
-      _logger.info('Could not read the conveyance $conveyance, so the'
-          ' algorithm its content key was sealed under is unknown: $e');
+      _logger.info('Could not read the conveyance ${names.join(' or ')}, so '
+          'the algorithm its content key was sealed under is unknown: $e');
       return null;
     }
   }
