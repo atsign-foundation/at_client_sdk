@@ -454,7 +454,9 @@ class SymmetricAesGcmProvider
       ckConveyanceKey(value, ckKid, ckNs);
 
   /// The record [me] opens the CK for [value] from: the sibling copy when [me]
-  /// shared the value, else the record the CK was conveyed under.
+  /// shared the value, else the record the CK was conveyed under. A [value]
+  /// another atSign owns that names no recipient is read as shared with [me],
+  /// as the atServer serves it.
   ///
   /// Throws [AtDecryptionException] when [ckKid] or [ckNs], as [value] names
   /// them, cannot form an atKey.
@@ -463,6 +465,21 @@ class SymmetricAesGcmProvider
     requireRecordKid(ckKid, 'ckKid');
     requireRecordNamespace(ckNs, 'ckNs');
     final sharedWith = value.sharedWith;
+    final sharedBy = value.sharedBy;
+    if (me != null &&
+        (sharedWith == null || sharedWith.isEmpty) &&
+        sharedBy != null &&
+        sharedBy.isNotEmpty &&
+        sharedBy.toAtsign() != me.toAtsign()) {
+      return conveyanceKeyFor(
+          AtKey()
+            ..key = value.key
+            ..namespace = value.namespace
+            ..sharedBy = sharedBy
+            ..sharedWith = me,
+          ckKid,
+          ckNs);
+    }
     final sharedOut = me != null &&
         value.sharedBy == me &&
         sharedWith != null &&
