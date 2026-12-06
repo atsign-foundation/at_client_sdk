@@ -307,7 +307,7 @@ class PublishedNskeyKeyRing
     bool askOnReadMiss = true,
   })  : lockTtl = checkedServerMutexTtl(lockTtl, 'lockTtl'),
         verifier = verifier ?? ApkamSignedAdvertisedKeys(_atClient),
-        mintLock = mintLock ?? MintLock(_atClient),
+        mintLock = mintLock ?? MintLock(_atClient, releasesOnReturn: true),
         _requestConveyance = requestConveyance,
         _fetchConveyance = fetchConveyance,
         _ownChanges = ownChanges,
@@ -413,11 +413,12 @@ class PublishedNskeyKeyRing
   /// that conveys before it publishes, so the lock outlasts the conveyance.
   final Duration lockBudgetPerMember;
 
-  /// How long this ring holds a namespace's mint lock once it has taken it.
+  /// How long this ring holds a namespace's mint lock once it has taken it,
+  /// unless it releases the lock when its turn ends without an error.
   ///
-  /// Expiry is the only thing that releases the lock, so this is also the
-  /// cooldown before another election may be held for the same namespace, and
-  /// a rotation attempted inside it is refused rather than queued.
+  /// It is also how long a turn that failed blocks another election for the
+  /// same namespace, and a rotation attempted while the lock is held is
+  /// refused rather than queued.
   final Duration lockTtl;
 
   /// Where a minted private is made durable **before** its public half is
@@ -650,8 +651,9 @@ class PublishedNskeyKeyRing
   /// earlier generation still open.
   ///
   /// Throws where [mintAndPublish] adopts — on losing the mint lock, and on
-  /// finding nothing published to supersede. [conveyFirst], [afterPublish] and
-  /// [lockTtl] are as for [mintAndPublish].
+  /// finding nothing published to supersede — and when, once it holds the
+  /// lock, what is published is no longer the generation it read first.
+  /// [conveyFirst], [afterPublish] and [lockTtl] are as for [mintAndPublish].
   Future<({NskeyAdvertisement rotated, NskeyAdvertisement superseded})> rotate(
       String namespace,
       {Future<void> Function(List<String> nskeyKids)? conveyFirst,
@@ -666,10 +668,24 @@ class PublishedNskeyKeyRing
     }
 
     final prepared = await _prepareMint(owner, namespace);
+    String? replacedBy;
     final rotated = await mintLock.withLock(
         nskeyMintLockKey(owner, namespace, ttl: lockTtl ?? this.lockTtl),
-        (lease) => _mint(owner, namespace, lease, prepared,
-            conveyFirst: conveyFirst, afterPublish: afterPublish));
+        (lease) async {
+      final current = await publishedAdvertisement(owner, namespace);
+      if (current?.nskeyKid != superseded.nskeyKid) {
+        replacedBy = current?.nskeyKid ?? 'nothing that verifies';
+        return null;
+      }
+      return _mint(owner, namespace, lease, prepared,
+          conveyFirst: conveyFirst, afterPublish: afterPublish);
+    });
+    if (replacedBy != null) {
+      throw StateError('the rotation of $owner:$namespace did not happen '
+          'because the key it meant to replace, ${superseded.nskeyKid}, was '
+          'already replaced, by $replacedBy, between deciding to rotate and '
+          'taking the mint lock');
+    }
     if (rotated == null) {
       throw StateError('another client of this atSign holds the mint lock for '
           '$owner:$namespace, so this rotation did not happen; retry once its '

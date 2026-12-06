@@ -169,14 +169,17 @@ void main() {
       // WHEN  it completes.
       // THEN  it does not delete the lock; the ttl is the only release, and a
       //       lock key with no ttl is refused outright.
-      provenIn('packages/at_client/test/nskey_minting_test.dart',
-          'the winner does not release the lock — the ttl does',
-          proves:
-              'no delete means no stolen release, so a holder that overruns '
-              "cannot free a successor's lock",
-          clauses: [
-            'The ttl is the only release, which is what makes the record an',
-          ]);
+      // NOTE: no clause is pinned, since "the ttl is the only release" does
+      // not hold for a holder whose turn ends without an error.
+      provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
+          'A failed turn keeps the lock to its ttl',
+          proves: 'a holder whose turn fails deletes nothing, so the ttl is '
+              'its only release');
+      provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
+          'Too little of the lease left by the wall clock',
+          proves: 'a holder that finishes with less than a minute of its '
+              'lease left deletes nothing, so a delete landing late cannot '
+              "free a successor's lock");
       provenIn(
         'packages/at_client/test/nskey_minting_test.dart',
         'a lock key with no ttl is refused outright',

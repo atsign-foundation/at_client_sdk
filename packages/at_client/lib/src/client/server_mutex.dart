@@ -22,19 +22,24 @@ class ServerMutexLease {
   /// [isSpent] turns can land after the lock expired.
   final DateTime expiresAt;
 
+  /// The value this client wrote to the lock record, or null for a lease made
+  /// without taking one.
+  final String? holder;
+
   final Stopwatch _held;
   final Duration _length;
 
   /// A lease on [key] that ends at [expiresAt], counted from now in elapsed
   /// time.
-  ServerMutexLease(this.key, this.expiresAt)
+  ServerMutexLease(this.key, this.expiresAt, {this.holder})
       : _held = Stopwatch()..start(),
         _length = expiresAt.difference(DateTime.now());
 
   /// A lease on [key] stamped [expiresAt], spent once the stopwatch it is
   /// given has run for the length it is given.
   @visibleForTesting
-  ServerMutexLease.timed(this.key, this.expiresAt, this._held, this._length);
+  ServerMutexLease.timed(this.key, this.expiresAt, this._held, this._length,
+      {this.holder});
 
   /// Whether the lease has run out, by the time elapsed since it was made, so
   /// a change to the wall clock neither extends nor shortens it.
@@ -53,8 +58,8 @@ class ServerMutexLease {
 ///
 /// A lock is an immutable self record with a ttl. The atServer refuses to
 /// create it a second time until the ttl runs out, so of all the clients that
-/// ask for it, exactly one gets a lease. Nothing releases a lock early: its ttl
-/// is the only release.
+/// ask for it, exactly one gets a lease. Nothing here releases a lock early:
+/// its ttl is the release, unless its holder deletes the record.
 ///
 /// Locks are written straight to the atServer, never to the local store, and
 /// with `:nc`, so they reach no client's sync.
@@ -116,18 +121,20 @@ Future<ServerMutexLease?> _take(RemoteSecondary remote, AtKey record,
   record.metadata = Metadata()
     ..immutable = true
     ..ttl = ttl.inMilliseconds;
+  final holder = _holder(enrollmentId);
   final held = Stopwatch()..start();
   final leaseFrom = DateTime.now();
   try {
     await remote.executeVerb(UpdateVerbBuilder()
       ..atKey = record
-      ..value = _holder(enrollmentId)
+      ..value = holder
       ..noCommit = true);
   } on AtException catch (e) {
     if (_isHeldElsewhere(e)) return null;
     rethrow;
   }
-  return ServerMutexLease.timed(record, leaseFrom.add(ttl), held, ttl);
+  return ServerMutexLease.timed(record, leaseFrom.add(ttl), held, ttl,
+      holder: holder);
 }
 
 /// [ttl], checked as a server mutex's ttl: at least a millisecond and no

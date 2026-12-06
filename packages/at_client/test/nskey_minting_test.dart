@@ -777,23 +777,6 @@ void main() {
             'good');
   });
 
-  test('the winner does not release the lock — the ttl does', () async {
-    final c = client();
-    final ring = PublishedNskeyKeyRing(c.client, privateFiling: await filing());
-
-    await ring.mintAndPublish(namespace);
-
-    expect(c.builders.whereType<DeleteVerbBuilder>(), isEmpty,
-        reason: 'the lock is an election token with a cooldown, not a mutex. '
-            'Deleting it on the way out is how a holder finishing late removed '
-            'its SUCCESSOR\'s lock — the delete forced past the immutable '
-            'record without checking it still owned the one it removed');
-    expect(c.verbs.where((k) => k.key == '_nskeylock'), hasLength(1));
-    expect(c.verbs.first.metadata.ttl, isNotNull,
-        reason: 'and with nothing deleting it, the ttl is the only thing that '
-            'ever frees it — a lock without one would block minting for good');
-  });
-
   test('a lock key with no ttl is refused outright', () async {
     final c = client();
 

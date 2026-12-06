@@ -61,10 +61,10 @@ const String nskeyMintLockRecordName = '_nskeylock';
 /// The at-key of the mint/rotate interlock for `(owner, namespace)`.
 ///
 /// The metadata is contract, not tuning: the atServer's refusal of a second
-/// **immutable** create is the interlock itself, and the [ttl] is what
-/// releases it — nothing deletes this record — so it doubles as the cooldown
-/// before another election may be held. Long enough that an ordinary mint
-/// never races its own expiry. The design lives on `MintLock`.
+/// **immutable** create is the interlock itself, and the [ttl] releases it
+/// whenever its holder does not delete it, as after a turn that failed. Long
+/// enough that an ordinary mint never races its own expiry. The design lives
+/// on `MintLock`.
 AtKey nskeyMintLockKey(String owner, String namespace,
         {Duration ttl = mintLockTtl}) =>
     AtKey()
@@ -77,23 +77,22 @@ AtKey nskeyMintLockKey(String owner, String namespace,
 
 /// How long a mint lock is held.
 ///
-/// **The only thing that releases a lock**, since the winner deliberately does
-/// not delete it — so it is both a cooldown on holding another election and
-/// what stops a holder that dies mid-mint blocking its own atSign forever.
+/// The holder deletes the lock when its turn ends without an error, while
+/// enough of this is left; otherwise this releases it, which is what stops a
+/// holder that fails or dies mid-mint blocking its own atSign forever.
 ///
 /// It is also the winner's own budget: a holder carries the matching
 /// `ServerMutexLease` and refuses to publish once this has elapsed, so an
 /// overrunning mint abandons rather than writing over the enrollment that won
 /// the next election.
 ///
-/// ⚠️ It is also how long this enrollment is refused a mint whenever its own
-/// lock is still held and no valid advertisement is published, since its own
-/// lock refuses it as another client's would: a client that died between
-/// taking the lock and publishing, on its next start, and a process that
-/// finds its advertisement missing or failing verification within the ttl of
-/// its own mint or rotation. A mint that conveys before publishing holds the
-/// lock for longer, this plus a budget for each enrollment listed, never past
-/// the atServer's 15-minute limit, and the refusal lasts as long.
+/// ⚠️ It is also how long this enrollment is refused a mint whenever a lock
+/// that was not released is still held and no valid advertisement is
+/// published, since its own lock refuses it as another client's would: a
+/// client that died between taking the lock and publishing, on its next
+/// start. A mint that conveys before publishing holds the lock for longer,
+/// this plus a budget for each enrollment listed, never past the atServer's
+/// 15-minute limit, and the refusal lasts as long.
 /// [signingRootMintLockTtl] is sized against that cost instead.
 const Duration mintLockTtl = Duration(minutes: 2);
 
