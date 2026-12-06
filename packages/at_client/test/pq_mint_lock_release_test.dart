@@ -4,6 +4,8 @@ library;
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart' show AtClientEnvelopeSigner;
+import 'package:at_client/src/client/server_mutex.dart'
+    show retimedServerMutexLease;
 import 'package:at_client/src/crypto/nskey/mint_lock.dart' show MintLock;
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show nskeyMintLockKey, pqSigningRootRecordName;
@@ -52,8 +54,14 @@ class _AtServer {
   /// leaves it.
   String? revoked;
 
-  /// What a delete of a lock throws, when set.
-  Exception? lockDeleteThrows;
+  /// What a lookup of a lock answers in place of its value.
+  String? lockReadsAs;
+
+  bool lockReadFails = false;
+  bool lockDeleteFails = false;
+
+  /// What a lookup of a lock throws, when set.
+  Exception? lockReadThrows;
 
   /// Runs as a lock's create arrives, before the atServer stores it.
   Future<void> Function()? onTake;
@@ -85,8 +93,19 @@ class _AtServer {
       }
       return 'data:1';
     }
+    if (builder is LLookupVerbBuilder && _isLock(builder.atKey)) {
+      if (lockReadFails) {
+        throw AtLookUpException('AT0011', 'connection closed');
+      }
+      if (lockReadThrows != null) throw lockReadThrows!;
+      final value = lockReadsAs ?? locks['${builder.atKey}'];
+      if (value == null) throw KeyNotFoundException('${builder.atKey}');
+      return 'data:$value';
+    }
     if (builder is DeleteVerbBuilder && _isLock(builder.atKey)) {
-      if (lockDeleteThrows != null) throw lockDeleteThrows!;
+      if (lockDeleteFails) {
+        throw AtLookUpException('AT0011', 'connection closed');
+      }
       locks.remove('${builder.atKey}');
       return 'data:1';
     }
@@ -251,8 +270,8 @@ void main() {
     final atClient = client(server);
     final lock = _RetimedLeaseLock(
         atClient,
-        (taken) => ServerMutexLease.timed(
-            taken.key,
+        (taken) => retimedServerMutexLease(
+            taken,
             DateTime.now().add(const Duration(minutes: 2)),
             Stopwatch()..start(),
             const Duration(seconds: 59)));
@@ -261,9 +280,14 @@ void main() {
 
     expect(server.advertised[namespace], isNotNull,
         reason: 'the control: the key was published under the lease');
+    expect(server.verbs.map((v) => v.builder).whereType<LLookupVerbBuilder>(),
+        hasLength(1),
+        reason: 'the control: the re-timed lease still names this client, so '
+            'it read the lock and only the margin kept it');
     expect(logs.at('INFO'),
         contains(contains('Not releasing $lockName: less than')),
-        reason: 'the control: the release ran, and the margin kept the lock');
+        reason: 'the control: the margin is what kept it, not the holder '
+            'check');
     expect(server.deletes, isEmpty,
         reason: 'Too little of the lease left by elapsed time, and the lock '
             'is kept: 59 s left by its stopwatch, two minutes by the wall '
@@ -277,8 +301,8 @@ void main() {
     final atClient = client(server);
     final lock = _RetimedLeaseLock(
         atClient,
-        (taken) => ServerMutexLease.timed(
-            taken.key,
+        (taken) => retimedServerMutexLease(
+            taken,
             DateTime.now().add(const Duration(seconds: 59)),
             Stopwatch()..start(),
             const Duration(minutes: 2)));
@@ -287,9 +311,14 @@ void main() {
 
     expect(server.advertised[namespace], isNotNull,
         reason: 'the control: the key was published under the lease');
+    expect(server.verbs.map((v) => v.builder).whereType<LLookupVerbBuilder>(),
+        hasLength(1),
+        reason: 'the control: the re-timed lease still names this client, so '
+            'it read the lock and only the margin kept it');
     expect(logs.at('INFO'),
         contains(contains('Not releasing $lockName: less than')),
-        reason: 'the control: the release ran, and the margin kept the lock');
+        reason: 'the control: the margin is what kept it, not the holder '
+            'check');
     expect(server.deletes, isEmpty,
         reason: 'Too little of the lease left by the wall clock, and the lock '
             'is kept: two minutes left by its stopwatch, 59 s before the lock '
@@ -297,26 +326,83 @@ void main() {
     expect(server.locks.keys, [lockName]);
   });
 
+  test('A lock that no longer names this client is not deleted', () async {
+    final server = _AtServer()..lockReadsAs = 'enroll-b:0123456789abcdef';
+
+    await (await ring(client(server))).mintAndPublish(namespace);
+
+    expect(server.advertised[namespace], isNotNull,
+        reason: 'the control: the key was published');
+    expect(
+        server.verbs
+            .map((v) => v.builder)
+            .whereType<LLookupVerbBuilder>()
+            .map((b) => '${b.atKey}'),
+        [lockName],
+        reason: 'the control: it read the lock before deciding');
+    expect(server.deletes, isEmpty,
+        reason: 'A lock that no longer names this client is not deleted: it '
+            'deletes nothing');
+    expect(logs.at('WARNING'),
+        contains(contains('Not releasing $lockName: it no longer names')),
+        reason: 'and says so at warning: the lock was lost while this client '
+            'held it');
+  });
+
+  test('A lock taken again by a second ring of this process is not deleted',
+      () async {
+    final server = _AtServer();
+    final atClient = client(server);
+    final first = await ring(atClient);
+    final second = await ring(atClient);
+    const ttl = Duration(minutes: 2);
+
+    await first.mintAndPublish(namespace, conveyFirst: (_) async {
+      server.locks.clear();
+      expect(
+          await second.mintLock
+              .acquire(nskeyMintLockKey(atSign, namespace, ttl: ttl), ttl),
+          isNotNull,
+          reason: 'the control: the second ring took the lock the first lost');
+    });
+
+    expect(server.advertised[namespace], isNotNull,
+        reason: 'the control: the first ring published');
+    expect(server.deletes, isEmpty,
+        reason: 'A lock that no longer names this client is not deleted: the '
+            'second ring\'s lock, taken by the same enrollment in the same '
+            'process, names a different lease');
+    expect(server.locks.keys, [lockName]);
+  });
+
   test('A lock already gone when released is not a failure', () async {
-    final server = _AtServer()
-      ..lockDeleteThrows = KeyNotFoundException(lockName);
+    for (final arm in ['absent', 'expired']) {
+      final server = _AtServer();
+      if (arm == 'absent') {
+        server.lockReadThrows = KeyNotFoundException(lockName);
+      } else {
+        server.lockReadsAs = 'null';
+      }
+      logs.records.clear();
 
-    final minted = await (await ring(client(server))).mintAndPublish(namespace);
+      final minted =
+          await (await ring(client(server))).mintAndPublish(namespace);
 
-    expect(minted.nskeyKid, isNotEmpty);
-    expect(server.deletes, hasLength(1),
-        reason: 'the control: the release sent its delete');
-    expect(logs.at('INFO'),
-        contains(contains('Not releasing $lockName: it is no longer held')),
-        reason: 'A lock that cannot be read or deleted leaves the mint '
-            'successful: a lock already gone is logged as no longer held');
-    expect(logs.at('WARNING').where((m) => m.contains(lockName)), isEmpty,
-        reason: 'and not as a failure');
+      expect(minted.nskeyKid, isNotEmpty);
+      expect(server.deletes, isEmpty, reason: 'nothing to delete ($arm)');
+      expect(logs.at('INFO'),
+          contains(contains('Not releasing $lockName: it is no longer held')),
+          reason: 'A lock that cannot be read or deleted leaves the mint '
+              'successful: a lock already gone is logged as no longer held '
+              '($arm)');
+      expect(logs.at('WARNING').where((m) => m.contains(lockName)), isEmpty,
+          reason: 'and not as a failure ($arm)');
+    }
   });
 
   test('A client stopped while releasing the lock stops', () async {
     final server = _AtServer()
-      ..lockDeleteThrows = StoppedException('the client was stopped');
+      ..lockReadThrows = StoppedException('the client was stopped');
 
     await expectLater((await ring(client(server))).mintAndPublish(namespace),
         throwsA(isA<StoppedException>()),
@@ -324,6 +410,7 @@ void main() {
             'a release that failed, so it is rethrown');
     expect(server.advertised[namespace], isNotNull,
         reason: 'the control: the stop came after the key was published');
+    expect(server.deletes, isEmpty);
   });
 
   test('A failed turn keeps the lock to its ttl', () async {
@@ -346,23 +433,28 @@ void main() {
 
   test('A lock that cannot be read or deleted leaves the mint successful',
       () async {
-    final server = _AtServer()
-      ..lockDeleteThrows = AtLookUpException('AT0011', 'connection closed');
+    for (final arm in ['read', 'delete']) {
+      final server = _AtServer()
+        ..lockReadFails = arm == 'read'
+        ..lockDeleteFails = arm == 'delete';
+      logs.records.clear();
 
-    final minted = await (await ring(client(server))).mintAndPublish(namespace);
+      final minted =
+          await (await ring(client(server))).mintAndPublish(namespace);
 
-    expect(server.advertised[namespace], isNotNull);
-    expect(minted.nskeyKid, isNotEmpty,
-        reason: 'A lock that cannot be read or deleted leaves the mint '
-            'successful: with its delete failing, the mint returns the '
-            'published key');
-    expect(server.locks.keys, [lockName],
-        reason: 'the lock is left to its ttl');
-    expect(
-        logs.at('WARNING'),
-        contains(allOf(contains('Could not release $lockName'),
-            contains('connection closed'))),
-        reason: 'with a warning');
+      expect(server.advertised[namespace], isNotNull);
+      expect(minted.nskeyKid, isNotEmpty,
+          reason: 'A lock that cannot be read or deleted leaves the mint '
+              'successful: with its $arm failing, the mint returns the '
+              'published key');
+      expect(server.locks.keys, [lockName],
+          reason: 'the lock is left to its ttl ($arm failing)');
+      expect(
+          logs.at('WARNING'),
+          contains(allOf(contains('Could not release $lockName'),
+              contains('connection closed'))),
+          reason: 'with a warning ($arm failing)');
+    }
   });
 
   test('A revoked signer no longer blocks the atSign\'s other clients',

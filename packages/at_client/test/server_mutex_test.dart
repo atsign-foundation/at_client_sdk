@@ -69,7 +69,7 @@ void main() {
   group('the create', () {
     test(
         'is one update carrying :nc, the ttl and immutable, valued with the '
-        'enrollment id and this isolate\'s nonce', () async {
+        'enrollment id and a nonce', () async {
       final sent = <String>[];
       await clientOf(sent).tryAcquireServerMutex(lockKey, ttl: ttl);
       expect(sent, [
@@ -93,13 +93,13 @@ void main() {
       final elsewhere = await Isolate.run(_lockValueInThisIsolate);
 
       final here = sent.map(_valueOf).toList();
-      expect(here[0], here[1],
-          reason: 'the control: one isolate writes one value, so the '
-              'difference below is the isolate and nothing else');
+      expect(here[0], isNot(here[1]),
+          reason: 'each take draws its own nonce, so two leases of one '
+              'isolate differ too');
       expect(elsewhere.split(':').first, 'e-1',
           reason: 'the control: the other isolate wrote under the same '
               'enrollment');
-      expect(elsewhere, isNot(here[0]));
+      expect(elsewhere, allOf(isNot(here[0]), isNot(here[1])));
       expect(here[0], isNot('e-1'),
           reason: 'a release candidate reads a lock holding exactly its own '
               'enrollment id as its own, and mints under it');
@@ -327,7 +327,12 @@ void main() {
           enrollmentId: 'e-1',
           key: lockKey,
           ttl: ttl);
-      expect(viaRemote, viaClient);
+      // NOTE: each take draws its own nonce, so the two are compared without it.
+      String unsalted(String command) =>
+          command.replaceFirst(RegExp(r':[0-9a-f]{32}\n$'), ':<nonce>\n');
+      expect(viaRemote.map(unsalted), viaClient.map(unsalted));
+      expect(viaClient.single, isNot(unsalted(viaClient.single)),
+          reason: 'the control: the nonce was there to take out');
       expect(lease!.isSpent, isFalse);
     });
 

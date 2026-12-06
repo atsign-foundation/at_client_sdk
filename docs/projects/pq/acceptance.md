@@ -2145,14 +2145,14 @@ only one of them eventually does.*
   lock and adopted it.
 - **When:** the turn ends without an error.
 - **Then:** it **deletes the lock**, only with at least 60 seconds of its lease
-  left, by its own elapsed time and by the wall clock. The atServer deletes an
+  left, by its own elapsed time and by the wall clock, and only after reading
+  the lock and finding it still names this client. The atServer deletes an
   immutable record unconditionally, so a delete that landed after the lock
-  expired would remove the lock a later client took; within the margin it
-  refuses anyone else's create, so the margin keeps a late delete from landing
-  on a successor. A turn that **fails** deletes nothing, so the ttl releases
-  the lock and a client that keeps failing does not keep retrying. A delete of
-  the lock that fails leaves the mint successful and the lock to its ttl, with
-  a warning. The signing root's
+  expired would remove the lock a later client took; the margin and the check
+  keep a late delete from landing on a successor. A turn that **fails** deletes
+  nothing, so the ttl releases the lock and a client that keeps failing does
+  not keep retrying. A read or delete of the lock that fails leaves the mint
+  successful and the lock to its ttl, with a warning. The signing root's
   `_rootlock@alice` and every other server lock are not released early: their
   ttl is. A lock key presented with **no ttl is refused outright**, since a
   holder that fails or dies leaves only the ttl to free the record, and a
