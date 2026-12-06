@@ -15,6 +15,7 @@ void main() {
     registerFallbackValue(AtKey());
     registerFallbackValue(PutRequestOptions());
     registerFallbackValue(GetRequestOptions());
+    registerFallbackValue(DeleteRequestOptions());
   });
 
   /// A client of [alice] authenticated as [enrollmentId], recording every put
@@ -177,6 +178,79 @@ void main() {
         ownNskeyKid: null,
         ownRecorded: false,
       ));
+    });
+
+    test(
+        'once retired, reads as none while local storage still holds the old '
+        'pointer', () async {
+      final c = client();
+      const old = '{"ckKid":"ck-1","nskeyKid":"nskey-1","ownNskeyKid":null}';
+      final record =
+          const CurrentCkPointer().keyFor(c.client, '@bob', namespace)!;
+      final onAtServer = {record.toString(): old};
+      when(() => c.client.put(any(), any(),
+              putRequestOptions: any(named: 'putRequestOptions')))
+          .thenAnswer((inv) async {
+        onAtServer[inv.positionalArguments[0].toString()] =
+            inv.positionalArguments[1] as String;
+        return true;
+      });
+      when(() => c.client.delete(any(),
+              deleteRequestOptions: any(named: 'deleteRequestOptions')))
+          .thenAnswer((inv) async {
+        onAtServer.remove(inv.positionalArguments[0].toString());
+        return true;
+      });
+      final routes = <bool?>[];
+      when(() => c.client
+              .get(any(), getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((inv) async {
+        final remote =
+            (inv.namedArguments[#getRequestOptions] as GetRequestOptions?)
+                ?.useRemoteAtServer;
+        routes.add(remote);
+        if (remote != true) return AtValue()..value = old;
+        final held = onAtServer[inv.positionalArguments[0].toString()];
+        if (held == null) throw KeyNotFoundException('not on the atServer');
+        return AtValue()..value = held;
+      });
+
+      await const CurrentCkPointer().retire(c.client, '@bob', namespace);
+
+      expect(await const CurrentCkPointer().read(c.client, '@bob', namespace),
+          isNull,
+          reason: 'sync has not yet brought the retirement down, and the '
+              'old pointer in local storage is not read');
+      expect(routes, [true]);
+    });
+
+    test('is retired as a pointer naming no key — raw literal', () async {
+      final c = client();
+
+      await const CurrentCkPointer().retire(c.client, '@bob', namespace);
+
+      final (key, value, options) = c.puts.single;
+      final command = (await PutRequestTransformer().transform(
+              Tuple<AtKey, dynamic>()
+                ..one = key
+                ..two = value,
+              requestOptions: options))
+          .buildCommand();
+      expect(command,
+          'update:isEncrypted:false:__ckcur.bob.app_1.my_apps.enr-1.a.__e@alice {}\n');
+    });
+
+    test('a retire the atServer refuses throws', () async {
+      final c = client();
+      when(() => c.client.put(any(), any(),
+              putRequestOptions: any(named: 'putRequestOptions')))
+          .thenThrow(AtClientException.message('the atServer is unreachable'));
+
+      await expectLater(
+          const CurrentCkPointer().retire(c.client, '@bob', namespace),
+          throwsA(isA<AtClientException>()),
+          reason: 'a rotation must not delete records while the pointer still '
+              'names their key');
     });
 
     test('is not kept by a client with no enrollment id', () async {
