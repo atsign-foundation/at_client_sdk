@@ -601,6 +601,10 @@ differently.
     seed a namespace covering it waits for that seeding, at most 30 seconds
     (`StartUpSeeding.wait`)
     ([ruling 160](detail/decisions.md#160-a-write-made-before-start-up-has-seeded-waits-for-it-2026-11-01)).
+  - **Requiring a namespace.** With `sealToNamespace` it is sealed to this Atsign's key at
+    exactly that namespace, with no walk and no mint, and only with that key's private held.
+    It waits for start-up only when start-up seeds exactly that namespace
+    ([ruling 165](detail/decisions.md#165-a-write-to-the-clients-own-atsign-can-require-the-namespace-key-it-is-sealed-to-2026-12-05)).
 - **A share** walks its recipient's levels (`NskeyResolver.shareLevelsOf`): every namespace
   the key's full name ends with after a dot, most specific first, folded, leaving out `*` and
   any level with a label starting `__`

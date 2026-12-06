@@ -970,18 +970,6 @@ void main() {
     expect(c.ring.lookedUp, isEmpty);
   });
 
-  test("A required namespace on a write to the writer's own atSign is refused",
-      () async {
-    final c = _Client(_Ring());
-    await hold(c.ring, _alice, 'todos.demos');
-    wire(c);
-
-    await expectLater(
-        write(c, AtKey.fromString('x.todos.demos$_alice'),
-            sealTo: 'todos.demos'),
-        throwsArgumentError);
-  });
-
   group('Given a required namespace that has nothing to seal', () {
     test(
         'when the provider seals to no namespace key, then the write is '

@@ -47,8 +47,8 @@ class CryptoRuntime {
   /// legacy after the prepare step, because a key stamped with a provider that
   /// then declined would claim a scheme its value was never sealed under.
   ///
-  /// [sealToNamespace] is the namespace of the recipient's namespace key a
-  /// share is sealed to; see `PutRequestOptions.sealToNamespace`.
+  /// [sealToNamespace] is the namespace of the namespace key the write is
+  /// sealed to; see `PutRequestOptions.sealToNamespace`.
   Future<String> prepareWrite(AtKey atKey,
       {String? requestedProviderId,
       String? sealToNamespace,
@@ -103,7 +103,9 @@ class CryptoRuntime {
 
   /// Whether [atSign] advertises a namespace key at exactly [namespace] that
   /// this client can seal to: what a share with that `sealToNamespace` needs.
-  /// A key at a broader namespace does not count.
+  /// A key at a broader namespace does not count. For this client's own
+  /// atSign, true does not say this client holds that key's private, which a
+  /// write to it also needs.
   ///
   /// Asked of the atServer whatever a share found missing, and answered from
   /// a key found within the key ring's cache. Never throws: false also for a

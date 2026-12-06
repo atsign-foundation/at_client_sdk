@@ -829,7 +829,13 @@ What each posture switches on:
   writes in its own namespace once it holds that namespace key's private half.
   A write that finds it missing first fetches what was conveyed to this
   client, and only then throws `NskeyPrivateNotHeldException`;
-  `ensureReachable` reports `holdsPrivate`.
+  `ensureReachable` reports `holdsPrivate`. `sealToNamespace` on a write to
+  the client's own Atsign requires that one namespace, as for a share below:
+  it is sealed to the Atsign's key there, never a broader one, and with no
+  key there it throws `NamespaceKeyUnavailableException`, or uses legacy
+  encryption where `allowLegacyCryptoFallback` allows. A daemon on the
+  client's own Atsign that advertises no `<device>.sshnp` key then gets
+  legacy rather than a value sealed to the broader `sshnp` key.
 - **Sharing.** A share is sealed to the most specific namespace key the
   recipient advertises for the key's whole name: `x.notes.todos.demos` goes
   to the recipient's `notes.todos.demos` key if it has one, else its
