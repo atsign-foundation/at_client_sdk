@@ -4,6 +4,8 @@ library;
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart' show AtClientEnvelopeSigner;
+import 'package:at_client/src/client/server_mutex.dart'
+    show retimedServerMutexLease;
 import 'package:at_client/src/crypto/nskey/mint_lock.dart' show MintLock;
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show nskeyMintLockKey, pqSigningRootRecordName;
@@ -224,7 +226,8 @@ void main() {
             'after the key is published');
     expect(server.locks, isEmpty);
 
-    final next = await MintLock(client(server, enrollment: 'enroll-b'))
+    final next = await MintLock(client(server, enrollment: 'enroll-b'),
+            releasesOnReturn: true)
         .withLock(nskeyMintLockKey(atSign, namespace), (_) async => 'taken');
     expect(next, 'taken',
         reason: 'A client releases the lock once it has published a key: '
@@ -259,17 +262,20 @@ void main() {
     final atClient = client(server);
     final lock = _RetimedLeaseLock(
         atClient,
-        (taken) => ServerMutexLease.timed(
-            taken.key,
+        (taken) => retimedServerMutexLease(
+            taken,
             DateTime.now().add(const Duration(minutes: 2)),
             Stopwatch()..start(),
-            const Duration(seconds: 59),
-            holder: taken.holder));
+            const Duration(seconds: 59)));
 
     await (await ring(atClient, mintLock: lock)).mintAndPublish(namespace);
 
     expect(server.advertised[namespace], isNotNull,
         reason: 'the control: the key was published under the lease');
+    expect(server.verbs.map((v) => v.builder).whereType<LLookupVerbBuilder>(),
+        hasLength(1),
+        reason: 'the control: the re-timed lease still names this client, so '
+            'it read the lock and only the margin kept it');
     expect(server.deletes, isEmpty,
         reason: 'Too little of the lease left by elapsed time, and the lock '
             'is kept: 59 s left by its stopwatch, two minutes by the wall '
@@ -283,17 +289,20 @@ void main() {
     final atClient = client(server);
     final lock = _RetimedLeaseLock(
         atClient,
-        (taken) => ServerMutexLease.timed(
-            taken.key,
+        (taken) => retimedServerMutexLease(
+            taken,
             DateTime.now().add(const Duration(seconds: 59)),
             Stopwatch()..start(),
-            const Duration(minutes: 2),
-            holder: taken.holder));
+            const Duration(minutes: 2)));
 
     await (await ring(atClient, mintLock: lock)).mintAndPublish(namespace);
 
     expect(server.advertised[namespace], isNotNull,
         reason: 'the control: the key was published under the lease');
+    expect(server.verbs.map((v) => v.builder).whereType<LLookupVerbBuilder>(),
+        hasLength(1),
+        reason: 'the control: the re-timed lease still names this client, so '
+            'it read the lock and only the margin kept it');
     expect(server.deletes, isEmpty,
         reason: 'Too little of the lease left by the wall clock, and the lock '
             'is kept: two minutes left by its stopwatch, 59 s before the lock '

@@ -25,7 +25,7 @@ class MockAtClient extends Mock implements AtClient {}
 /// A lock that is taken successfully and hands out a lease that has already
 /// run out — the slow-winner case, without waiting for a real ttl.
 class _SpentLeaseLock extends MintLock {
-  _SpentLeaseLock(super.atClient);
+  _SpentLeaseLock(super.atClient) : super(releasesOnReturn: false);
 
   @override
   Future<T?> withLock<T>(
@@ -36,7 +36,7 @@ class _SpentLeaseLock extends MintLock {
 
 /// A lock that is taken successfully and hands out a lease of [length].
 class _ShortLeaseLock extends MintLock {
-  _ShortLeaseLock(super.atClient, this.length);
+  _ShortLeaseLock(super.atClient, this.length) : super(releasesOnReturn: false);
 
   final Duration length;
 
@@ -782,7 +782,7 @@ void main() {
     final c = client();
 
     await expectLater(
-        MintLock(c.client).withLock(
+        MintLock(c.client, releasesOnReturn: false).withLock(
             AtKey()
               ..key = '_nskeylock'
               ..sharedBy = atSign
@@ -823,7 +823,7 @@ void main() {
 
     final before = DateTime.now();
     late DateTime deadline;
-    final result = await MintLock(c.client)
+    final result = await MintLock(c.client, releasesOnReturn: false)
         .withLock(nskeyMintLockKey(atSign, namespace, ttl: ttl), (lease) async {
       deadline = lease.expiresAt;
       return 'minted';

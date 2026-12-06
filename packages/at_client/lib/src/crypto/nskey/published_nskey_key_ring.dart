@@ -414,7 +414,8 @@ class PublishedNskeyKeyRing
   final Duration lockBudgetPerMember;
 
   /// How long this ring holds a namespace's mint lock once it has taken it,
-  /// unless it releases the lock when its turn ends without an error.
+  /// unless it releases the lock when its turn ends without an error; a ttl of
+  /// `mintLockReleaseMargin` or less is never released early.
   ///
   /// It is also how long a turn that failed blocks another election for the
   /// same namespace, and a rotation attempted while the lock is held is

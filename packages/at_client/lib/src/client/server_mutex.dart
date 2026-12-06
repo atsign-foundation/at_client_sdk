@@ -22,24 +22,19 @@ class ServerMutexLease {
   /// [isSpent] turns can land after the lock expired.
   final DateTime expiresAt;
 
-  /// The value this client wrote to the lock record, or null for a lease made
-  /// without taking one.
-  final String? holder;
-
   final Stopwatch _held;
   final Duration _length;
 
   /// A lease on [key] that ends at [expiresAt], counted from now in elapsed
   /// time.
-  ServerMutexLease(this.key, this.expiresAt, {this.holder})
+  ServerMutexLease(this.key, this.expiresAt)
       : _held = Stopwatch()..start(),
         _length = expiresAt.difference(DateTime.now());
 
   /// A lease on [key] stamped [expiresAt], spent once the stopwatch it is
   /// given has run for the length it is given.
   @visibleForTesting
-  ServerMutexLease.timed(this.key, this.expiresAt, this._held, this._length,
-      {this.holder});
+  ServerMutexLease.timed(this.key, this.expiresAt, this._held, this._length);
 
   /// Whether the lease has run out, by the time elapsed since it was made, so
   /// a change to the wall clock neither extends nor shortens it.
@@ -58,8 +53,8 @@ class ServerMutexLease {
 ///
 /// A lock is an immutable self record with a ttl. The atServer refuses to
 /// create it a second time until the ttl runs out, so of all the clients that
-/// ask for it, exactly one gets a lease. Nothing here releases a lock early:
-/// its ttl is the release, unless its holder deletes the record.
+/// ask for it, exactly one gets a lease. This API never releases a lock early:
+/// its ttl is the only release.
 ///
 /// Locks are written straight to the atServer, never to the local store, and
 /// with `:nc`, so they reach no client's sync.
@@ -133,8 +128,48 @@ Future<ServerMutexLease?> _take(RemoteSecondary remote, AtKey record,
     if (_isHeldElsewhere(e)) return null;
     rethrow;
   }
-  return ServerMutexLease.timed(record, leaseFrom.add(ttl), held, ttl,
-      holder: holder);
+  final lease = ServerMutexLease.timed(record, leaseFrom.add(ttl), held, ttl);
+  _holders[lease] = holder;
+  return lease;
+}
+
+/// The lock record's value each lease taken in this isolate wrote.
+final Expando<String> _holders = Expando('server mutex holder');
+
+/// Deletes the lock [lease] holds over [remote], once a read of it there finds
+/// the value [lease]'s take wrote and at least [margin] of [lease] is left by
+/// its stopwatch and by the wall clock; null once deleted, or else why not.
+///
+/// The atServer deletes an immutable record unconditionally, so [margin] is
+/// how late the delete may land and still remove only this lock. Every
+/// failure is thrown.
+Future<String?> releaseServerMutex(
+    RemoteSecondary remote, ServerMutexLease lease,
+    {required Duration margin}) async {
+  final holder = _holders[lease];
+  if (holder == null) return 'this isolate did not take it';
+  final held =
+      await remote.executeVerb(LLookupVerbBuilder()..atKey = lease.key);
+  if (held != 'data:$holder') return 'it does not name this client';
+  if (lease.remaining < margin ||
+      lease.expiresAt.difference(DateTime.now()) < margin) {
+    return 'less than $margin of its lease is left';
+  }
+  await remote.executeVerb(DeleteVerbBuilder()
+    ..atKey = lease.key
+    ..force = true
+    ..noCommit = true);
+  return null;
+}
+
+/// [taken] with the stopwatch [held] and the length [length] in place of its
+/// own and stamped [expiresAt], still releasable as [taken] is.
+@visibleForTesting
+ServerMutexLease retimedServerMutexLease(ServerMutexLease taken,
+    DateTime expiresAt, Stopwatch held, Duration length) {
+  final lease = ServerMutexLease.timed(taken.key, expiresAt, held, length);
+  _holders[lease] = _holders[taken];
+  return lease;
 }
 
 /// [ttl], checked as a server mutex's ttl: at least a millisecond and no

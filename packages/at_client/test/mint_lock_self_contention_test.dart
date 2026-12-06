@@ -71,7 +71,7 @@ void main() {
         }
         throw StateError('unexpected verb: ${builder.runtimeType}');
       });
-      return MintLock(atClient);
+      return MintLock(atClient, releasesOnReturn: false);
     }
 
     return (restart: restart, lookups: lookups);

@@ -2,8 +2,6 @@ import 'dart:async' show Completer, unawaited;
 
 import 'package:at_client/src/client/at_client_spec.dart' show AtClient;
 import 'package:at_client/src/client/server_mutex.dart';
-import 'package:at_commons/at_builders.dart'
-    show DeleteVerbBuilder, LLookupVerbBuilder;
 import 'package:at_commons/at_commons.dart' show AtKey, StoppedException;
 import 'package:at_utils/at_logger.dart' show AtSignLogger;
 import 'package:meta/meta.dart' show visibleForTesting;
@@ -15,7 +13,8 @@ final _logger = AtSignLogger('MintLock');
 ///
 /// The atServer deletes an immutable record unconditionally, so a delete that
 /// landed after the lock expired would remove the lock a later client took.
-/// This is how late a release may land and still remove only its own lock.
+/// This is how late a release may land and still remove only its own lock,
+/// so a lock whose ttl is this or less is never released early.
 const Duration mintLockReleaseMargin = Duration(seconds: 60);
 
 /// Serialises minting a key record between an atSign's own clients, two
@@ -49,7 +48,7 @@ class MintLock {
   /// like any other client.
   final Map<String, Future<void>> _inFlight = {};
 
-  MintLock(this.atClient, {this.releasesOnReturn = false});
+  MintLock(this.atClient, {required this.releasesOnReturn});
 
   /// Runs [mint] holding [lockKey], and returns its result.
   ///
@@ -132,29 +131,17 @@ class MintLock {
   Future<ServerMutexLease?> acquire(AtKey lockKey, Duration ttl) =>
       atClient.tryAcquireServerMutex(lockKey, ttl: ttl);
 
-  /// Deletes the lock [lease] holds, if it still names this client and
-  /// [mintLockReleaseMargin] of the lease is left.
+  /// Releases the lock [lease] holds, as [releaseServerMutex] does with
+  /// [mintLockReleaseMargin], logging why when it does not.
   Future<void> _release(ServerMutexLease lease) async {
-    final remote = atClient.getRemoteSecondary()!;
     try {
-      final held =
-          await remote.executeVerb(LLookupVerbBuilder()..atKey = lease.key);
-      if (lease.holder == null || held != 'data:${lease.holder}') {
-        _logger.info('Not releasing ${lease.key}: it does not name this '
-            'client, so it is left to its ttl');
-        return;
+      final kept = await releaseServerMutex(
+          atClient.getRemoteSecondary()!, lease,
+          margin: mintLockReleaseMargin);
+      if (kept != null) {
+        _logger.info('Not releasing ${lease.key}: $kept, so it is left to its '
+            'ttl');
       }
-      if (lease.remaining < mintLockReleaseMargin ||
-          lease.expiresAt.difference(DateTime.now()) < mintLockReleaseMargin) {
-        _logger.info('Not releasing ${lease.key}: less than '
-            '$mintLockReleaseMargin of its lease is left, so it is left to '
-            'its ttl');
-        return;
-      }
-      await remote.executeVerb(DeleteVerbBuilder()
-        ..atKey = lease.key
-        ..force = true
-        ..noCommit = true);
     } on StoppedException {
       rethrow;
     } on Exception catch (e) {
