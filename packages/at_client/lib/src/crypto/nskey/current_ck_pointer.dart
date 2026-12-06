@@ -112,4 +112,17 @@ class CurrentCkPointer {
           'restart will cut a fresh one: $e');
     }
   }
+
+  /// Overwrites the pointer for `(owner, ckNs)` on the atServer with one that
+  /// names no CK, so [read] finds none there.
+  ///
+  /// Unlike [write], a failure throws.
+  Future<void> retire(AtClient atClient, String owner, String ckNs) async {
+    final key = keyFor(atClient, owner, ckNs);
+    if (key == null) return;
+    await atClient.put(key, '{}',
+        putRequestOptions: PutRequestOptions()
+          ..shouldEncrypt = false
+          ..useRemoteAtServer = true);
+  }
 }

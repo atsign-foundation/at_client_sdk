@@ -84,14 +84,23 @@ class SymmetricAesGcmProvider
       throw ArgumentError.value(sealToNamespace, 'sealToNamespace',
           'needs a content-key manager to seal with, and this provider has none');
     }
-    final chosen = await ckManager?.ensureCurrent(context, atKey,
+    final chosen = await ckManager?.ensureCurrentKey(context, atKey,
         useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
-    if (chosen != null) _chosen[atKey] = chosen;
+    if (chosen != null) {
+      _chosen[atKey] = (
+        namespace: chosen.namespace,
+        ckNs: chosen.ckNs,
+        ckKid: useRemoteAtServer == true ? chosen.ckKid : null,
+      );
+    }
   }
 
   /// What each write's [prepareForWrite] chose, held on the key object the
   /// write pipeline carries from there to [encrypt].
-  final Expando<({String namespace, String ckNs})> _chosen = Expando();
+  /// A write that goes straight to the atServer also holds the content key
+  /// whose record the pre-pass put there.
+  final Expando<({String namespace, String ckNs, String? ckKid})> _chosen =
+      Expando();
 
   /// Answers the question a write would otherwise answer by failing: has
   /// [atSign] published an nskey for [namespace]?
@@ -126,6 +135,12 @@ class SymmetricAesGcmProvider
     final ckNs = chosen?.ckNs ?? await _ckNamespaceOf(owner, namespace);
 
     final ck = cache.current(owner, ckNs);
+    final pinned = chosen?.ckKid;
+    if (pinned != null && ck?.ckKid != pinned) {
+      throw AtEncryptionException('The content key $pinned, whose record '
+          'this write put on the atServer, was replaced before the write was '
+          'sealed, so it was not sent; sending it again uses the new key');
+    }
     if (ck == null) {
       throw AtEncryptionException(
           'no content key established for $owner:$ckNs — convey a CK via '

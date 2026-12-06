@@ -225,7 +225,7 @@ first, `enroll:updateMetadata`, and they still resolve.
 | [165] | A write to the client's own Atsign can require the namespace key it is sealed to             | 2026-12-05 | AMENDED 2026-12-06 |
 | [166] | A program can read what post-quantum start-up did                                            | 2026-12-05 | LIVE               |
 | [168] | An own write's content key is filed under one name                                           | 2026-12-06 | LIVE               |
-| [171] | A write that goes straight to the atServer never cites a content key it lacks                | 2026-12-06 | LIVE               |
+| [171] | A write that goes straight to the atServer does not cite a content key while its record is still waiting in this client's sync queue | 2026-12-06 | LIVE               |
 | [172] | A write to the client's own Atsign seals as a share does                                     | 2026-12-06 | LIVE               |
 
 [1]: detail/decisions.md#1-adr-0001--d1-as-two-tiers-superseded
@@ -396,5 +396,5 @@ first, `enroll:updateMetadata`, and they still resolve.
 [165]: detail/decisions.md#165-a-write-to-the-clients-own-atsign-can-require-the-namespace-key-it-is-sealed-to-2026-12-05
 [166]: detail/decisions.md#166-a-program-can-read-what-post-quantum-start-up-did-2026-12-05
 [168]: detail/decisions.md#168-an-own-writes-content-key-is-filed-under-one-name-2026-12-06
-[171]: detail/decisions.md#171-a-write-that-goes-straight-to-the-atserver-never-cites-a-content-key-it-lacks-2026-12-06
+[171]: detail/decisions.md#171-a-write-that-goes-straight-to-the-atserver-does-not-cite-a-content-key-while-its-record-is-still-waiting-in-this-clients-sync-queue-2026-12-06
 [172]: detail/decisions.md#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06

@@ -715,7 +715,14 @@ provider never touches asymmetric crypto:
    explicit `rotateContentKey` always cuts.
 2. **Convey the CK once** (`at/nskey/*`), sealed to the destination's nskey and written as
    `<ckKid>.__ck.<ckNs>@<owner>` stamping `nskeyKid`. The conveyance travels the same route as
-   the write that cites it; a notification's is written remote-first.
+   the write that cut the CK; a notification's is written remote-first. A write that goes
+   straight to the atServer and reuses a CK whose conveyance a local-first write left in the
+   sync queue first writes that conveyance to the atServer, as local storage holds it, takes
+   it off the queue. It is sealed only under a CK that is still current: one replaced while
+   its conveyance was being written is chosen again, at most three times, and a write whose
+   CK is replaced after its pre-pass returns fails unsent. A rotation that deletes a CK waits for a write of its
+   conveyance already under way before queueing the delete
+   ([ruling 171](detail/decisions.md#171-a-write-that-goes-straight-to-the-atserver-does-not-cite-a-content-key-while-its-record-is-still-waiting-in-this-clients-sync-queue-2026-12-06)).
    - **Where a share's is filed.** `ckNs` is the filing level, and the record's `ns` the level
      it is sealed at. They are the same level, the one the recipient's key was found at,
      unless the writer may not write a content-key record there, as when a device enrollment
@@ -3229,7 +3236,7 @@ an older atServer goes at the next lookup of the record, or at the nightly refre
 | `@<recipient>:<ckKid>.__ck.<ckNs>@<sender>`, a share's conveyance | `CkManager._cutAndConveyInTurn`, through `ckConveyanceKey` | none | `-1`, with `ccd: true` | The recipient's atServer caches it from the notification, so a restarted recipient opens shares while the sender's atServer is away; `ccd` removes the copy with the original ([142.1](detail/decisions.md#1421-a-shared-conveyance-is-cached-at-its-recipient)) |
 | `<ckKid>.__ck.<ckNs>@<atSign>`, a self conveyance | `CkManager._cutAndConveyInTurn`, through `ckConveyanceKey` | none | none | No other atServer holds a copy; `CkManager.collectUnused` deletes it once nothing cites it and `supersededCkGrace` (8 days) has passed ([142.3](detail/decisions.md#1423-a-superseded-key-goes-once-no-record-cites-it-and-its-grace-is-over)) |
 | `<ckKid>.__ck.<ckNs>@<sender>`, a share's sibling copy, naming its recipient | `CkManager._conveySiblingCopy`, through `ckSiblingCopyKey` | none | none | A self record, so the sender's other enrollments, and the sender after a restart, open the key from it; deleted with the share's conveyance ([142.2](detail/decisions.md#1422-each-enrollment-keeps-its-own-key-and-its-siblings-can-open-it)) |
-| `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>` | `CurrentCkPointer.write`, through `currentCkPointerKey` | none | none | Ids only, written unencrypted and remote-first in the enrollment's own namespace, which the atServer moves aside on revocation ([142.2](detail/decisions.md#1422-each-enrollment-keeps-its-own-key-and-its-siblings-can-open-it)) |
+| `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>` | `CurrentCkPointer.write`, and `CurrentCkPointer.retire`, which writes `{}` before a rotation deletes the key it replaces, through `currentCkPointerKey` | none | none | Ids only (`{}` once retired, read as no pointer), written unencrypted and remote-first in the enrollment's own namespace, which the atServer moves aside on revocation ([142.2](detail/decisions.md#1422-each-enrollment-keeps-its-own-key-and-its-siblings-can-open-it)) |
 | `public:_apsk.<enrollmentId>.a.__e@<atSign>` | at_client `ApkamSigning.publishPublicSigningKeyLocked`; at_server `EnrollVerbHandler._publishApskSigningKey` (`enroll:request`, `enroll:approve`) and `EnrollVerbHandler._writeApsk` (`enroll:update`) | none | none | A `ttl` would expire the key every verifier resolves, and with no `ttr` no reader's atServer keeps a copy ([145](detail/decisions.md#145-a-readers-atserver-caches-no-public-record-without-a-ttr-2026-09-30)); an expired enrollment's record moves to `.d.__e` at its first lookup ([144.4](detail/decisions.md#1444-the-atserver-moves-an-expired-enrollments-data-on-first-sight)) |
 | `public:__nskey.<ns>@<owner>` | `PublishedNskeyKeyRing._mint`, for a mint, a rotation and an add | none | none | The sender's 15-minute cache is the only cache, so a rotation is seen within it ([143.1](detail/decisions.md#1431-the-advertisement-carries-no-ttr)) |
 | `public:pq_signing_root@<atSign>` | `PqSigningRoot._publish` | none | none | A `ttl` would expire the root every chain anchors to; only the owner reads it, from its own atServer ([145](detail/decisions.md#145-a-readers-atserver-caches-no-public-record-without-a-ttr-2026-09-30)) |
