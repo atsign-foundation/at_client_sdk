@@ -31,7 +31,14 @@ Feature: create opens a session and close ends it
   #   "credential-less keys reject with bad_key"); options are read with
   #   `Object.prototype.hasOwnProperty`, so an engine without `Object.hasOwn`
   #   still rejects a bad option as invalid_argument instead of reporting the
-  #   open as internal ("options are read without Object.hasOwn").
+  #   open as internal ("options are read without Object.hasOwn"). An open's
+  #   connect and authentication are bounded by the network default, so a dead
+  #   atServer ends the open in thirty seconds at most and never at the shorter
+  #   connection budget, while one that answers late still succeeds ("an open
+  #   that never authenticates rejects offline when the network default is
+  #   spent", "an open passes the network default as its budget on both session
+  #   forms", "an open whose authentication finishes after five seconds
+  #   succeeds").
   # Forgery: options are read only as own plain properties and keys are parsed
   #   into AtKeys rather than trusted as strings ("keys may be an object as
   #   well as the document text").
@@ -192,6 +199,26 @@ Feature: create opens a session and close ends it
     When create is called
     Then it rejects with invalid_argument naming that option, not internal
     And no session is opened
+
+  Scenario: an open whose authentication finishes after five seconds succeeds
+    Given a session whose PKAM answers after five seconds
+    When the session is opened
+    Then the open waits for that answer and the session comes online
+    And it does not fail at the five second connection budget
+
+  Scenario: an open passes the network default as its budget on both session forms
+    Given the network default timeout is set to seven seconds
+    And a session whose PKAM never answers
+    When the keys form is opened and the passkey form is opened
+    Then each rejects offline when the seven second network default is spent
+    And neither rejects at the five second connection budget
+
+  Scenario: an open that never authenticates rejects offline when the network default is spent
+    Given the network default timeout is set to six seconds
+    And a session whose PKAM never answers
+    When the session is opened
+    Then it rejects offline once the network default is spent
+    And it did not reject at the five second connection budget
 
   @dos
   Scenario: a caller mistake at create opens no connection

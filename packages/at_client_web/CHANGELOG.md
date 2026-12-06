@@ -15,6 +15,7 @@
 - `create` with an id writes nothing and rejects `COLLECTION_FAILED` when its existence check fails.
 - A collection read that times out or finds no atServer rejects `COLLECTION_FAILED` instead of `COLLECTION_ITEM_UNREADABLE`.
 - Docs: a test checks that the `docs/projects/wasm/js-api.md` error tables list the codes in `bridge-manifest.json`, and the `COLLECTION_TYPE_MISMATCH` row states when the bridge raises it.
+- A session open bounds its first connect by the preference's `networkTimeout` (capped) when set, else by the network default (30 s), so authentication that finishes after five seconds still opens the session and an atServer that never answers ends the open at that budget; other callers keep `AtConnection.defaultBudget` (five seconds).
 - `tool/build.sh` builds `dart2js` (default) or `dart2wasm` for one target and accepts an optional bridge entry (proposed decision D-38, pending review).
 - The release workflow builds one target per dispatch, resolves the workspace's dependencies at dispatch time (no lock is committed), records the Dart SDK version and the resolved `pubspec.lock`'s sha256 in the release notes, and publishes its files under a target-specific tag with build provenance and an SLSA provenance file.
 - `bridge-manifest.json` publishes the exported bridge surface and error codes, generated from the Dart constants.
