@@ -2267,6 +2267,15 @@ class AtClientImpl implements AtClient {
             RetrofitNotReplacedReason.keyfileUnreadable,
             error: '$e');
         return;
+      } on Error catch (e, stackTrace) {
+        _logger.severe('Reading key material for enrollment $id failed with '
+            'an error rather than an exception, which names a defect, so '
+            'whether a retrofit is due cannot be decided. Coming up on $id: '
+            '$e\n$stackTrace');
+        _retrofitOutcome = RetrofitOutcome.notReplaced(
+            RetrofitNotReplacedReason.keyfileUnreadable,
+            error: '$e');
+        return;
       }
     }
 

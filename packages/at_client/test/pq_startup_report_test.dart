@@ -355,6 +355,26 @@ void main() {
     });
 
     test(
+        'a retrofit whose keyfile read throws an error opens on the '
+        'enrollment it had, keyfile unreadable', () async {
+      final io = await legacyKeyfile(into: _FirstReadErrs());
+
+      final client = await open(pqActive(inert: true), io, quietAtServer());
+
+      expect((io as _FirstReadErrs).failed, isTrue,
+          reason: 'the premise: the retrofit\'s read threw');
+      expect(client.enrollmentId, enrollmentId);
+      final outcome = AtClientImpl.retrofitOutcomeOf(client);
+      expect(outcome?.result, RetrofitResult.notReplaced);
+      expect(outcome?.reason, RetrofitNotReplacedReason.keyfileUnreadable);
+      expect(outcome?.error, 'Bad state: the keyfile read broke');
+      expect(
+          logs.at('SEVERE'),
+          contains(contains('Reading key material for enrollment '
+              '$enrollmentId failed with an error')));
+    });
+
+    test(
         'a retrofit whose record names no app or device is not replaced, for '
         'that', () async {
       final client = await open(pqActive(inert: true),
@@ -913,4 +933,20 @@ class _ReadFailsWhenArmed extends InMemoryAtKeysIo {
 class _NeverAnswers extends InMemoryAtKeysIo {
   @override
   FutureOr<AtKeys> read(String atsign) => Completer<AtKeys>().future;
+}
+
+/// A keyfile whose first read from the retrofit's check throws an [Error];
+/// every other read answers, so the client's earlier reads are untouched.
+class _FirstReadErrs extends InMemoryAtKeysIo {
+  var failed = false;
+
+  @override
+  FutureOr<AtKeys> read(String atsign) {
+    if (!failed &&
+        StackTrace.current.toString().contains('_settleEnrollmentIdentity')) {
+      failed = true;
+      throw StateError('the keyfile read broke');
+    }
+    return super.read(atsign);
+  }
 }
