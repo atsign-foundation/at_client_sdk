@@ -1690,6 +1690,7 @@ interface class AtCollection<T> {
             continue;
           }
           final decoded = _decodeEnvelope(v.value!, k);
+          _checkPeerType(decoded['type']);
           // Parent-owner ancestry filter. Legacy items whose envelope
           // lacks `parents` are accepted lenient-ly as matching this
           // sub-collection's expected chain.
@@ -3393,6 +3394,22 @@ interface class AtCollection<T> {
       }
     }
     return (held: _Held.no, cause: null);
+  }
+
+  /// The longest item `type` tag a record may carry; a peer chooses it.
+  static const _maxTypeLength = 128;
+
+  /// Throws a [FormatException], so the item is reported unreadable, unless
+  /// [type] is a string of at most [_maxTypeLength] characters with no CR, LF,
+  /// U+2028 or U+2029 in it.
+  static void _checkPeerType(Object? type) {
+    if (type is! String ||
+        type.length > _maxTypeLength ||
+        type.contains(RegExp(r'[\r\n\u2028\u2029]'))) {
+      throw const FormatException(
+          'item type is not a string of at most $_maxTypeLength characters with no '
+          'line break');
+    }
   }
 
   Future<bool> _selfKeyExists(String id) async {

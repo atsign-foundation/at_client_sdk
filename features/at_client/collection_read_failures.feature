@@ -52,3 +52,9 @@ Feature: A collection read that fails in transit fails the listing, not the item
     Given a collection holding one item whose read is refused as unauthorised
     When the collection is listed
     Then the listing fails with a CItemReadException naming the item
+
+  Scenario: a record whose type tag is over-long, holds a line break or is not a string is reported unreadable
+    Given a collection holding one item whose envelope type is longer than 128 characters, holds a CR, LF, U+2028 or U+2029, or is not a string
+    When the collection is listed
+    Then the listing fails with a CItemReadException naming the item
+    And a type of 128 characters or fewer with no such line break is read
