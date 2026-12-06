@@ -53,7 +53,9 @@ class PutRequestOptions extends RequestOptions {
   /// An encrypted put sent to the atServer that reuses a content key whose
   /// record a local-first put left for sync writes that record there first,
   /// and when it cannot, throws an `AtClientException` without sending the
-  /// value.
+  /// value. It throws an `AtEncryptionException`, also without sending, when
+  /// a rotation deleting that content key retired it, or this client no longer
+  /// holds it.
   bool get useRemoteAtServer => _useRemoteAtServer ?? false;
 
   set useRemoteAtServer(bool value) => _useRemoteAtServer = value;

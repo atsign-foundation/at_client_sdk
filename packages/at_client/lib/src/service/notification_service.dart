@@ -113,6 +113,12 @@ abstract class NotificationService {
   /// [sealToNamespace] is the namespace of [to]'s namespace key the body is
   /// sealed to, as `PutRequestOptions.sealToNamespace` has it, [to] being
   /// this client's own atSign included; it needs a body to encrypt.
+  ///
+  /// Throws as [notify] reports in its result, including an
+  /// [AtClientException] when the record of the content key the body is
+  /// sealed under cannot be written to the atServer first, and an
+  /// [AtEncryptionException] when a rotation retired that key or this client
+  /// no longer holds it; the notification is not sent.
   Future<String> send({
     required Atsign to,
     required String idAndNamespace,
@@ -205,6 +211,8 @@ abstract class NotificationService {
   ///* [AtClientException] when the record of the content key the notification
   ///is sealed under, which a local-first put left for sync, cannot be written
   ///to the atServer first; the notification is not sent.
+  ///* [AtEncryptionException] when a rotation deleting that content key retired
+  ///it, or this client no longer holds it; the notification is not sent.
   ///* [AtNotifyErrorReplyException] when the atServer answers the notify with
   ///an `error:` reply that names a code; for AT0015 it is also an
   ///[AtKeyNotFoundException].

@@ -54,7 +54,8 @@
   record cannot be written to the atServer first, and with an
   `AtEncryptionException` when a rotation deleting that key retired it, or
   this client otherwise stopped holding it, before the write was sealed; a
-  put throws these, and a notify returns them in its `NotificationResult`. A
+  put and `NotificationService.send` throw these, and a notify returns them
+  in its `NotificationResult`. A
   local-first write no longer fails with "no content key established" when a
   rotation deleting its key lands while the rotation policy decides; it is
   sealed under a key the rotation keeps.
