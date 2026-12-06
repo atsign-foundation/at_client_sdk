@@ -329,12 +329,18 @@ String _refusalMessage(JsCollectionsError error) {
     CollectionRefusal.collectionName =>
       'collection name must be a valid key name',
     CollectionRefusal.type => 'type must be a non-empty string',
+    CollectionRefusal.reservedType =>
+      'type "binary" is reserved for byte items',
     CollectionRefusal.expiration => 'expirationMs must be > 0',
+    CollectionRefusal.reopenExpiration =>
+      'collection is already open with a different expiration',
     CollectionRefusal.eventSource => 'unknown eventSource $subject',
     CollectionRefusal.wherePath => 'empty segment in where path $subject',
     CollectionRefusal.whereOperator => 'unknown where operator $subject',
     CollectionRefusal.whereValue =>
       'where $subject needs a number or string value',
+    CollectionRefusal.whereStructuredValue =>
+      'where $subject does not compare an object or array value',
     CollectionRefusal.atSign => 'invalid atSign',
     CollectionRefusal.itemId => error.subject ?? 'invalid argument',
     CollectionRefusal.typeTag =>

@@ -142,8 +142,9 @@ final class JsCollectionsAdapter implements ItemCollection {
 
   /// Opens [namespace] through [AtClient.collection], unchanged, writing
   /// [type] as the wire type tag. [eventSource] is `'data'`, `'notifs'` or
-  /// `'both'`; when omitted, AtClient's default applies. A blank [type] or a
-  /// non-positive [expirationMs] rejects with
+  /// `'both'`; when omitted, AtClient's default applies. A blank [type], the
+  /// reserved [type] `'binary'` (at_client's `Uint8List` tag, which no JS
+  /// value produces) or a non-positive [expirationMs] rejects with
   /// [CollectionFailure.invalidArgument] before anything opens.
   static Future<JsCollectionsAdapter> open(
     AtClient client, {
@@ -161,6 +162,11 @@ final class JsCollectionsAdapter implements ItemCollection {
         if (type.trim().isEmpty) {
           throw JsCollectionsError(CollectionFailure.invalidArgument,
               refusal: CollectionRefusal.type);
+        }
+        // at_client reserves `binary` for byte items, which no JS value is.
+        if (type == 'binary') {
+          throw JsCollectionsError(CollectionFailure.invalidArgument,
+              refusal: CollectionRefusal.reservedType);
         }
         final expiration = Duration(milliseconds: expirationMs);
         final AtCollection<Map<String, dynamic>> collection;
@@ -224,7 +230,10 @@ final class JsCollectionsAdapter implements ItemCollection {
 
   /// The readable items matching every clause, in the order AtCollection
   /// returns them, and the records that could not be read. Operators: `==`,
-  /// `!=`, `<`, `<=`, `>`, `>=`, `isNull`, `isNotNull`.
+  /// `!=`, `<`, `<=`, `>`, `>=`, `isNull`, `isNotNull`. An `==` or `!=` value
+  /// that is an object or an array rejects with
+  /// [CollectionFailure.invalidArgument]: neither has structural equality, so
+  /// an `==` would match nothing and a `!=` every item.
   @override
   Future<ItemListing> query(List<WhereClause> clauses) => _mapFailures(
       () => _read([for (final clause in clauses) _predicate(clause)]));
@@ -486,8 +495,10 @@ final class JsCollectionsAdapter implements ItemCollection {
     final field = PathField<Object?>(path: path, extract: extract);
     switch (clause.op) {
       case PredicateOp.eq:
+        _refuseStructuralValue(clause);
         return field.eq(clause.value);
       case PredicateOp.neq:
+        _refuseStructuralValue(clause);
         return field.neq(clause.value);
       case PredicateOp.isNull:
         return field.isNull;
@@ -531,6 +542,20 @@ final class JsCollectionsAdapter implements ItemCollection {
         PredicateOp.gte => '>=',
         _ => op.name,
       };
+
+  /// Refuses an `==` or `!=` value that is a map or a list.
+  ///
+  /// AtCollection compares with `==`, so an object or an array value is never
+  /// equal to the stored one: an `==` clause would match nothing and a `!=`
+  /// clause every item, without saying so. Scalars are compared as before.
+  static void _refuseStructuralValue(WhereClause clause) {
+    final value = clause.value;
+    if (value is Map || value is List) {
+      throw JsCollectionsError(CollectionFailure.invalidArgument,
+          refusal: CollectionRefusal.whereStructuredValue,
+          subject: _wireOf(clause.op));
+    }
+  }
 
   /// [item] once its data is known to cross to the bridge.
   static CItem<Map<String, dynamic>> _item(CItem<Map<String, dynamic>> item) {
@@ -618,6 +643,12 @@ final class JsCollectionsAdapter implements ItemCollection {
             ),
           ArgumentError(name: 'writeTypeTag' || 'typeTag') => (
               CollectionRefusal.typeTag,
+              null
+            ),
+          // A reopen of the cached collection with another expiration: the
+          // field is final and live writers use the first one.
+          ArgumentError(name: 'defaultExpiration') => (
+              CollectionRefusal.reopenExpiration,
               null
             ),
           _ => (null, null),

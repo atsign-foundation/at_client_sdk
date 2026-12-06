@@ -473,6 +473,52 @@ void main() {
           ));
     });
 
+    test(
+        'an AtClient refusal of a reopen with another expiration maps to COLLECTION_INVALID_ARGUMENT naming reopenExpiration',
+        () async {
+      await open();
+
+      // AtClient.collection refuses a reopen of the cached collection with
+      // another default expiration, which this test injects, and never
+      // reopens; the adapter maps that refusal.
+      alice.failNextCollection(ArgumentError.value(
+          const Duration(days: 2),
+          'defaultExpiration',
+          'the collection $_ns is already open on this client with a default '
+              'expiration of $_day'));
+
+      await expectLater(
+        JsCollectionsAdapter.open(alice.mock,
+            namespace: _ns,
+            type: 'Todo',
+            expirationMs: const Duration(days: 2).inMilliseconds),
+        throwsA(isA<JsCollectionsError>()
+            .having(errorCodeOf, 'code', 'COLLECTION_INVALID_ARGUMENT')
+            .having(
+                (e) => e.refusal, 'refusal', CollectionRefusal.reopenExpiration)
+            .having((e) => e.causeType, 'kind', 'ArgumentError')),
+      );
+    });
+
+    test('a collection of type binary is refused at open', () async {
+      await expectLater(
+        open(type: 'binary'),
+        throwsA(isA<JsCollectionsError>()
+            .having(errorCodeOf, 'code', 'COLLECTION_INVALID_ARGUMENT')
+            .having(
+                (e) => e.refusal, 'refusal', CollectionRefusal.reservedType)),
+      );
+      verifyNever(() => alice.mock.collection<Map<String, dynamic>>(
+            any(),
+            any(),
+            eventSource: any(named: 'eventSource'),
+            fromJson: any(named: 'fromJson'),
+            typeTag: any(named: 'typeTag'),
+            writeTypeTag: any(named: 'writeTypeTag'),
+            cleanupOrphansOnCreation: any(named: 'cleanupOrphansOnCreation'),
+          ));
+    });
+
     test('A failed open rejects with COLLECTION_FAILED naming the error kind',
         () async {
       alice.failNextCollection(StateError('upstream down'));
@@ -578,6 +624,75 @@ void main() {
         todos.create({'title': 'b'}, id: 'i1'),
         _rejectsWith(CollectionFailure.alreadyExists),
       );
+    });
+
+    test(
+        'create with an id whose existence check fails rejects COLLECTION_FAILED, not ALREADY_EXISTS',
+        () async {
+      final todos = await open();
+      when(() => alice.mock.getMeta(any(),
+              getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((inv) async {
+        final options =
+            inv.namedArguments[#getRequestOptions] as GetRequestOptions?;
+        if (options?.useRemoteAtServer == true) {
+          throw AtTimeoutException('no answer');
+        }
+        throw KeyNotFoundException('no record');
+      });
+
+      await expectLater(
+        todos.create({'title': 'a'}, id: 'i1'),
+        _rejectsWith(CollectionFailure.failed,
+            id: 'i1', owner: '@alice', causeType: 'AtException'),
+      );
+      expect(server.hasKey('i1.$_ns@alice'), isFalse);
+    });
+
+    test(
+        'create with an id whose existence check fails with a StateError cause rejects COLLECTION_FAILED',
+        () async {
+      final todos = await open();
+      when(() => alice.mock.getMeta(any(),
+              getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((inv) async {
+        final options =
+            inv.namedArguments[#getRequestOptions] as GetRequestOptions?;
+        if (options?.useRemoteAtServer == true) {
+          throw StateError('lookup broke');
+        }
+        throw KeyNotFoundException('no record');
+      });
+
+      await expectLater(
+        todos.create({'title': 'a'}, id: 'i1'),
+        _rejectsWith(CollectionFailure.failed,
+            id: 'i1', owner: '@alice', causeType: 'AtClientException'),
+      );
+      expect(server.hasKey('i1.$_ns@alice'), isFalse);
+    });
+
+    test(
+        'create with an id whose local metadata lookup fails still rejects COLLECTION_ITEM_ALREADY_EXISTS',
+        () async {
+      final todos = await open();
+      when(() => alice.mock.getMeta(any(),
+              getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((inv) async {
+        final options =
+            inv.namedArguments[#getRequestOptions] as GetRequestOptions?;
+        if (options?.useRemoteAtServer == true) {
+          throw KeyNotFoundException('no record');
+        }
+        throw Exception('local store unreadable');
+      });
+
+      await expectLater(
+        todos.create({'title': 'a'}, id: 'i1'),
+        _rejectsWith(CollectionFailure.alreadyExists,
+            id: 'i1', owner: '@alice'),
+      );
+      expect(server.hasKey('i1.$_ns@alice'), isFalse);
     });
 
     test('Two creates with one id at once are serialised by the adapter',
@@ -1196,6 +1311,19 @@ void main() {
       expect(await raw.getItems(), isEmpty);
     });
 
+    test('a remove whose own read fails in transit rejects COLLECTION_FAILED',
+        () async {
+      final todos = await open();
+      await todos.create({'title': 'x'}, id: 'u1');
+      when(() => alice.mock.get(any()))
+          .thenThrow(AtTimeoutException('no answer'));
+
+      await expectLater(todos.remove(mine('u1')),
+          _rejectsWith(CollectionFailure.failed, id: 'u1', owner: '@alice'));
+
+      expect(server.hasKey('u1.$_ns@alice'), isTrue);
+    });
+
     test('an unreadable item owned by another atSign cannot be removed',
         () async {
       await bobSharesUnreadable('b1');
@@ -1437,9 +1565,39 @@ void main() {
           todos.query(
               [(path: 'prio', op: PredicateOp.lt, value: <String, dynamic>{})]),
           naming('<'));
+      // The structured-value refusal is for == and != only.
+      await expectLater(
+          todos.query(
+              [(path: 'prio', op: PredicateOp.lt, value: <String, dynamic>{})]),
+          throwsA(isA<JsCollectionsError>().having(
+              atErrorMessage, 'message', isNot(contains('object or array')))));
       await expectLater(
           todos.query([(path: 'prio', op: PredicateOp.gte, value: null)]),
           naming('>='));
+    });
+
+    test('equality on an object or array value is refused', () async {
+      final todos = await seeded();
+      Matcher refusedAs(String wire) => throwsA(isA<JsCollectionsError>()
+          .having(errorCodeOf, 'code', 'COLLECTION_INVALID_ARGUMENT')
+          .having((e) => e.refusal, 'refusal',
+              CollectionRefusal.whereStructuredValue)
+          .having((e) => e.subject, 'subject', wire));
+
+      for (final (op, wire, value) in [
+        (PredicateOp.eq, '==', <String, dynamic>{'a': 1}),
+        (PredicateOp.neq, '!=', <String, dynamic>{'a': 1}),
+        (PredicateOp.eq, '==', <Object?>[1]),
+        (PredicateOp.neq, '!=', <Object?>[1]),
+      ]) {
+        await expectLater(todos.query([(path: 'meta', op: op, value: value)]),
+            refusedAs(wire),
+            reason: '${op.name} $value');
+      }
+
+      // A scalar value still matches.
+      expect(await where(todos, 'meta.prio', PredicateOp.eq, 2), {'a'});
+      expect(await where(todos, 'meta.prio', PredicateOp.neq, 2), {'b', 'c'});
     });
 
     test('A query returns matching readable items and reports unreadable ones',
