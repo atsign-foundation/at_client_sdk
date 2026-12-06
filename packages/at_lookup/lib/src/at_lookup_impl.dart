@@ -1112,8 +1112,7 @@ class AtLookupImpl implements AtLookUp, AtCommandExecutor, AtLookupMuxable {
         _throwIfStopped();
         return false;
       }
-      logger.finer('SENDING: ${commandForLog(command.trim())}');
-      await _connection!.write(command);
+      await _writeInStep(_connection!, messageListener, command);
       return true;
     } finally {
       requestResponseMutex.release();
@@ -1155,8 +1154,35 @@ class AtLookupImpl implements AtLookUp, AtCommandExecutor, AtLookupMuxable {
 
   Future<void> _sendCommand(String command) async {
     await createConnection();
-    logger.finer('SENDING: ${commandForLog(command)}');
-    await _connection!.write(command);
+    await _writeInStep(_connection!, messageListener, command);
+  }
+
+  /// Writes [command] unless [listener] holds a reply nobody has read.
+  ///
+  /// The reply to the previous command was read before this one is written,
+  /// so a queued reply means replies and commands are out of step: reading
+  /// now would hand this command the reply to another. The connection is
+  /// closed and the caller gets a [ConnectionInvalidException], so it
+  /// reconnects and sends the command afresh. [connection] must be the
+  /// current [_connection].
+  Future<void> _writeInStep(OutboundConnection connection,
+      OutboundMessageListener listener, String command) async {
+    if (listener.hasUnreadReply) {
+      if (!identical(_connection, connection)) {
+        // Closing would close another connection than the one holding the
+        // reply, so this is a bug in the caller, in release builds too.
+        throw StateError('_writeInStep was given a connection that is not '
+            'the current one of $_currentAtSign');
+      }
+      logger.warning('Closing the connection to $_currentAtSign: a reply '
+          'arrived that no command was waiting for');
+      await _closeConnection();
+      throw ConnectionInvalidException('The connection to $_currentAtSign '
+          'was closed because its replies were out of step with its '
+          'commands');
+    }
+    logger.finer('SENDING: ${commandForLog(command.trim())}');
+    await connection.write(command);
   }
 }
 
@@ -1188,8 +1214,8 @@ class _ConnectionPreamble implements AtCommandExecutor {
   @override
   Future<String> sendSync(String command,
       {int? maxWaitMilliSeconds, int? transientWaitTimeMillis}) async {
-    _lookUp.logger.finer('SENDING (on connect): ${commandForLog(command)}');
-    await _lookUp._connection!.write(command);
+    await _lookUp._writeInStep(
+        _lookUp._connection!, _lookUp.messageListener, command);
     return _lookUp.messageListener.read(
         maxWaitMilliSeconds: maxWaitMilliSeconds,
         transientWaitTimeMillis: transientWaitTimeMillis);
@@ -1223,8 +1249,7 @@ class _SentCommands implements AtCommandExecutor {
               'authentication began on closed before it finished, so the rest '
               'of it is sent on no other connection');
         }
-        _lookUp.logger.finer('SENDING: ${commandForLog(command)}');
-        await _connection.write(command);
+        await _lookUp._writeInStep(_connection, _listener, command);
         final response = await _listener.read(
             maxWaitMilliSeconds: maxWaitMilliSeconds,
             transientWaitTimeMillis: transientWaitTimeMillis);
