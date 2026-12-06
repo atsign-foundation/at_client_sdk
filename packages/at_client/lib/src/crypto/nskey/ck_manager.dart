@@ -198,10 +198,8 @@ class CkManager {
   ///
   /// With [useRemoteAtServer] true, when this client's sync queue still holds
   /// an update of that key's record, it first writes the record to the
-  /// atServer as stored. Throws the put's exception, or an
-  /// [AtClientException] when the atServer gives no answer, when that write
-  /// fails, and an [AtEncryptionException] when a rotation has retired the
-  /// key.
+  /// atServer as stored, and throws what the put throws, an
+  /// [AtClientException] from a real client, when that write fails.
   @internal
   Future<({String namespace, String ckNs, String sealNs, String ckKid})?>
       ensureCurrentKey(CryptoContext context, AtKey valueKey,
@@ -214,11 +212,12 @@ class CkManager {
     return chosen;
   }
 
-  /// Whether a rotation in this manager deleted the record conveying [ckKid]
-  /// at [ckNs] for [valueKey]'s owner.
+  /// Whether a rotation in this manager has retired the record conveying
+  /// [ckKid] at [ckNs] for [valueKey]'s owner, to delete it.
   @internal
-  bool isRetired(AtKey valueKey, String ckNs, String ckKid) =>
-      _retired.contains(
+  bool isRetired(
+          AtKey valueKey, String ckNs, String ckKid) =>
+      _retired.containsKey(
           SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs)
               .toString());
 
@@ -230,12 +229,13 @@ class CkManager {
           'a rotation before this write was sealed, so the write was not '
           'sent; sending it again chooses a new key');
 
-  /// The conveyance records rotations in this manager have deleted, by name.
+  /// How many rotations in this manager have retired each conveyance record,
+  /// by name; a rotation that fails before deleting anything takes back only
+  /// its own count.
   ///
-  /// One is added for each content key a rotation asked to delete what it
-  /// replaces removes, and removed again only when that rotation fails before
-  /// deleting anything: only the application's own rotations add to it.
-  final Set<String> _retired = {};
+  /// Kept for the manager's life, one entry per key the application's own
+  /// deleting rotations removed.
+  final Map<String, int> _retired = {};
 
   /// The write to the atServer of each conveyance record under way, by name.
   final Map<String, Future<void>> _pushing = {};
@@ -244,18 +244,11 @@ class CkManager {
   /// storage holds it, when this client's sync queue still holds an update of
   /// it, and takes that update off the queue; a write of the same record
   /// already under way is awaited rather than repeated.
-  ///
-  /// Throws [AtEncryptionException] when a rotation has retired the key.
   Future<void> _pushQueuedConveyance(
       CryptoContext context, AtKey valueKey, String ckNs, String ckKid) {
     final record =
         SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
     final name = record.toString();
-    // NOTE: checked in the same step as the registration below, which a
-    // deleting rotation looks for only after it has retired the name.
-    if (_retired.contains(name)) {
-      return Future.error(retiredContentKey(ckKid, ckNs));
-    }
     return _pushing[name] ??=
         _pushQueued(context, record, name).whenComplete(() {
       _pushing.remove(name);
@@ -274,17 +267,12 @@ class CkManager {
         .get(name)
         .onError<KeyNotFoundException>((_, __) => null);
     if (stored == null) return;
-    final accepted = await context.atClient.put(
+    await context.atClient.put(
         record..metadata = stored.metaData!.toCommonsMetadata(), stored.data,
         putRequestOptions: PutRequestOptions()
           ..shouldEncrypt = false
           ..alreadyEncrypted = true
           ..useRemoteAtServer = true);
-    if (!accepted) {
-      throw AtClientException.message('The atServer gave no answer to the '
-          'update of $name, the content key record this write cites, so the '
-          'write was not sent');
-    }
     await local.removeFromSyncQueueIfUnchanged(name, queued.seq);
     _logger.info('Wrote $name to the atServer ahead of sync, for a write '
         'that goes there straight and cites it');
@@ -1334,19 +1322,20 @@ class CkManager {
       String owner, String ckNs, String ckKid) async {
     final record =
         SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
+    final name = record.toString();
     // NOTE: evicted, retired and unpointed first, so a delete that fails part
     // way never leaves a key whose record is gone for the next write to use.
     cache.evict(owner, ckNs, ckKid);
-    _retired.add(record.toString());
+    _retired.update(name, (n) => n + 1, ifAbsent: () => 1);
     try {
       await pointer?.retire(context.atClient, owner, ckNs);
     } catch (_) {
-      _retired.remove(record.toString());
+      if (_retired.update(name, (n) => n - 1) == 0) _retired.remove(name);
       rethrow;
     }
     // NOTE: a write of this record to the atServer still under way must land
     // before its delete is queued, or sync can send the delete first.
-    await _pushing[record.toString()]?.then((_) {}, onError: (Object _) {});
+    await _pushing[name]?.then((_) {}, onError: (Object _) {});
     await context.atClient.delete(record);
     final ownerAddressed = ownerAddressedCkConveyanceKey(valueKey, ckKid, ckNs);
     if (ownerAddressed != null) await context.atClient.delete(ownerAddressed);
@@ -1365,7 +1354,8 @@ class CkManager {
   /// Returns the kid of the CK the cache now holds as current, or null when it
   /// resumed none. A pointer to a stale generation is ignored rather than
   /// repaired, so a fresh CK gets cut, and so is a pointer with no
-  /// `ownNskeyKid` field.
+  /// `ownNskeyKid` field, or one naming a key a rotation in this process has
+  /// retired.
   Future<String?> _resumeCurrent(
       CryptoContext context,
       AtKey valueKey,

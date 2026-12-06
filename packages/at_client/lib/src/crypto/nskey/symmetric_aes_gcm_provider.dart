@@ -139,14 +139,16 @@ class SymmetricAesGcmProvider
     final ck = pinned == null
         ? cache.current(owner, ckNs, sealedAt: chosen?.sealNs)
         : cache.get(owner, ckNs, pinned);
-    if (pinned != null &&
-        (ck == null || ckManager!.isRetired(atKey, ckNs, pinned))) {
+    if (pinned != null && ckManager!.isRetired(atKey, ckNs, pinned)) {
       throw CkManager.retiredContentKey(pinned, ckNs);
     }
     if (ck == null) {
-      throw AtEncryptionException(
-          'no content key established for $owner:$ckNs — convey a CK via '
-          'an $nskeyCryptoProviderId record before writing data');
+      throw AtEncryptionException(pinned == null
+          ? 'no content key established for $owner:$ckNs — convey a CK via '
+              'an $nskeyCryptoProviderId record before writing data'
+          : 'The content key $pinned at $ckNs that this write chose is no '
+              'longer held by this client, so the write was not sent; sending '
+              'it again chooses a key afresh');
     }
 
     final salt = _freshSalt();
