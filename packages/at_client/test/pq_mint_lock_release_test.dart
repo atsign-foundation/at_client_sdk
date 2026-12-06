@@ -60,6 +60,9 @@ class _AtServer {
   bool lockReadFails = false;
   bool lockDeleteFails = false;
 
+  /// What a lookup of a lock throws, when set.
+  Exception? lockReadThrows;
+
   /// Runs as a lock's create arrives, before the atServer stores it.
   Future<void> Function()? onTake;
 
@@ -94,6 +97,7 @@ class _AtServer {
       if (lockReadFails) {
         throw AtLookUpException('AT0011', 'connection closed');
       }
+      if (lockReadThrows != null) throw lockReadThrows!;
       final value = lockReadsAs ?? locks['${builder.atKey}'];
       if (value == null) throw KeyNotFoundException('${builder.atKey}');
       return 'data:$value';
@@ -186,14 +190,18 @@ void main() {
 
   /// An advertisement of a fresh key signed by [enrollment], as another
   /// client of alice publishes it.
-  Future<({String payload, String kid})> publishedBy(String enrollment) async {
-    final published = await XWingKeyPair.generate();
+  ///
+  /// [published] and [createdAt] fix the key and the generation's stamp.
+  Future<({String payload, String kid})> publishedBy(String enrollment,
+      {XWingKeyPair? published, DateTime? createdAt}) async {
+    published ??= await XWingKeyPair.generate();
     final other = client(_AtServer(), enrollment: enrollment);
     final payload =
         await AtClientEnvelopeSigner(other).wrapAndSignAndJsonEncode(
             NskeyAdvertisement.single(
               publicKey: published.publicKeyBytes,
               alg: SecretSharingAlgos.xWing,
+              createdAt: createdAt,
               suites: SecretSharingAlgos.openableSuitesFor(
                   SecretSharingAlgos.xWing),
             ).toPayload(),
@@ -276,6 +284,10 @@ void main() {
         hasLength(1),
         reason: 'the control: the re-timed lease still names this client, so '
             'it read the lock and only the margin kept it');
+    expect(logs.at('INFO'),
+        contains(contains('Not releasing $lockName: less than')),
+        reason: 'the control: the margin is what kept it, not the holder '
+            'check');
     expect(server.deletes, isEmpty,
         reason: 'Too little of the lease left by elapsed time, and the lock '
             'is kept: 59 s left by its stopwatch, two minutes by the wall '
@@ -303,6 +315,10 @@ void main() {
         hasLength(1),
         reason: 'the control: the re-timed lease still names this client, so '
             'it read the lock and only the margin kept it');
+    expect(logs.at('INFO'),
+        contains(contains('Not releasing $lockName: less than')),
+        reason: 'the control: the margin is what kept it, not the holder '
+            'check');
     expect(server.deletes, isEmpty,
         reason: 'Too little of the lease left by the wall clock, and the lock '
             'is kept: two minutes left by its stopwatch, 59 s before the lock '
@@ -327,6 +343,74 @@ void main() {
     expect(server.deletes, isEmpty,
         reason: 'A lock that no longer names this client is not deleted: it '
             'deletes nothing');
+    expect(logs.at('WARNING'),
+        contains(contains('Not releasing $lockName: it no longer names')),
+        reason: 'and says so at warning: the lock was lost while this client '
+            'held it');
+  });
+
+  test('A lock taken again by a second ring of this process is not deleted',
+      () async {
+    final server = _AtServer();
+    final atClient = client(server);
+    final first = await ring(atClient);
+    final second = await ring(atClient);
+    const ttl = Duration(minutes: 2);
+
+    await first.mintAndPublish(namespace, conveyFirst: (_) async {
+      server.locks.clear();
+      expect(
+          await second.mintLock
+              .acquire(nskeyMintLockKey(atSign, namespace, ttl: ttl), ttl),
+          isNotNull,
+          reason: 'the control: the second ring took the lock the first lost');
+    });
+
+    expect(server.advertised[namespace], isNotNull,
+        reason: 'the control: the first ring published');
+    expect(server.deletes, isEmpty,
+        reason: 'A lock that no longer names this client is not deleted: the '
+            'second ring\'s lock, taken by the same enrollment in the same '
+            'process, names a different lease');
+    expect(server.locks.keys, [lockName]);
+  });
+
+  test('A lock already gone when released is not a failure', () async {
+    for (final arm in ['absent', 'expired']) {
+      final server = _AtServer();
+      if (arm == 'absent') {
+        server.lockReadThrows = KeyNotFoundException(lockName);
+      } else {
+        server.lockReadsAs = 'null';
+      }
+      logs.records.clear();
+
+      final minted =
+          await (await ring(client(server))).mintAndPublish(namespace);
+
+      expect(minted.nskeyKid, isNotEmpty);
+      expect(server.deletes, isEmpty, reason: 'nothing to delete ($arm)');
+      expect(logs.at('INFO'),
+          contains(contains('Not releasing $lockName: it is no longer held')),
+          reason: 'A lock that cannot be read or deleted leaves the mint '
+              'successful: a lock already gone is logged as no longer held '
+              '($arm)');
+      expect(logs.at('WARNING').where((m) => m.contains(lockName)), isEmpty,
+          reason: 'and not as a failure ($arm)');
+    }
+  });
+
+  test('A client stopped while releasing the lock stops', () async {
+    final server = _AtServer()
+      ..lockReadThrows = StoppedException('the client was stopped');
+
+    await expectLater((await ring(client(server))).mintAndPublish(namespace),
+        throwsA(isA<StoppedException>()),
+        reason: 'a stop during the release is the client being stopped, not '
+            'a release that failed, so it is rethrown');
+    expect(server.advertised[namespace], isNotNull,
+        reason: 'the control: the stop came after the key was published');
+    expect(server.deletes, isEmpty);
   });
 
   test('A failed turn keeps the lock to its ttl', () async {
@@ -421,6 +505,84 @@ void main() {
     expect(server.deletes.length, deletesBefore + 1,
         reason: 'and releases the lock');
     expect(server.locks, isEmpty);
+  });
+
+  test(
+      'A rotation decided on a key another client has since rotated stands '
+      'down', () async {
+    final server = _AtServer();
+    final ringA = await ring(client(server));
+    final ringB = await ring(client(server, enrollment: 'enroll-b'));
+    final n = await ringA.mintAndPublish(namespace);
+    final decided = await ringB.publishedAdvertisement(atSign, namespace);
+    expect(decided!.nskeyKid, n.nskeyKid,
+        reason: 'the control: B decided on generation N');
+    final rotated = (await ringA.rotate(namespace)).rotated;
+    expect(server.locks, isEmpty,
+        reason: 'the control: A rotated N to N+1 and released the lock');
+
+    await expectLater(
+        ringB.rotate(namespace, decidedOn: decided),
+        throwsA(isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+                contains('the key it meant to replace, ${n.nskeyKid}, was '
+                    'already replaced, by ${rotated.nskeyKid}'),
+                contains('rotation of $atSign:$namespace did not happen')))),
+        reason: 'A rotation whose key was replaced while it waited stands '
+            'down: B decided on N, A rotated N to N+1 before B began, and B '
+            'stands down rather than rotating N+1');
+    expect(server.advertisementWrites('enroll-b'), isEmpty,
+        reason: 'B mints nothing');
+    expect(server.locks, isEmpty, reason: 'and releases the lock');
+  });
+
+  test('A rotation stands down for a new generation that kept the same key',
+      () async {
+    final server = _AtServer();
+    final keyRing = await ring(client(server));
+    final key = await XWingKeyPair.generate();
+    final decided = await publishedBy('enroll-sibling',
+        published: key, createdAt: DateTime.utc(2026, 1, 1));
+    final republished = await publishedBy('enroll-sibling',
+        published: key, createdAt: DateTime.utc(2026, 2, 1));
+    expect(republished.kid, decided.kid,
+        reason: 'the control: the two generations name the same key');
+    server.advertised[namespace] = decided.payload;
+    server.onTake =
+        () async => server.advertised[namespace] = republished.payload;
+
+    await expectLater(keyRing.rotate(namespace), throwsA(isA<StateError>()),
+        reason: 'A rotation whose key was replaced while it waited stands '
+            'down: the generation, not only the key a sender prefers, is '
+            'what must be unchanged');
+    expect(server.advertisementWrites('enroll-a'), isEmpty);
+  });
+
+  test('A rotation whose key is gone when it takes the lock stands down',
+      () async {
+    final server = _AtServer();
+    final keyRing = await ring(client(server));
+    final published = await publishedBy('enroll-sibling');
+    server.advertised[namespace] = published.payload;
+    server.onTake = () async => server.advertised.remove(namespace);
+
+    await expectLater(
+        keyRing.rotate(namespace),
+        throwsA(isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+                contains('the key it meant to replace, ${published.kid}, is '
+                    'no longer published there in a form that verifies'),
+                isNot(contains('replaced, by'))))),
+        reason: 'A rotation whose key was replaced while it waited stands '
+            'down: with nothing that verifies published under the lock, the '
+            'mint path, not a rotation, replaces it');
+    expect(server.advertisementWrites('enroll-a'), isEmpty,
+        reason: 'it mints nothing');
+    expect(server.locks, isEmpty, reason: 'and releases the lock');
   });
 
   test('A rotation whose key is unchanged goes ahead', () async {

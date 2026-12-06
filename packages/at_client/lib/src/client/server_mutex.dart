@@ -4,7 +4,10 @@ import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_commons/at_commons.dart';
+import 'package:at_utils/at_logger.dart' show AtSignLogger;
 import 'package:meta/meta.dart';
+
+final _logger = AtSignLogger('ServerMutex');
 
 /// The longest a server mutex may be held.
 const Duration maxServerMutexTtl = Duration(minutes: 15);
@@ -53,8 +56,11 @@ class ServerMutexLease {
 ///
 /// A lock is an immutable self record with a ttl. The atServer refuses to
 /// create it a second time until the ttl runs out, so of all the clients that
-/// ask for it, exactly one gets a lease. This API never releases a lock early:
-/// its ttl is the only release.
+/// ask for it, exactly one gets a lease. [tryAcquireServerMutex] never
+/// releases a lock early: its ttl is the release. Within at_client, a
+/// namespace key's mint lock is also deleted by its holder when that turn ends
+/// without an error, while at least a minute of its lease is left and the
+/// record still holds the value its take wrote.
 ///
 /// Locks are written straight to the atServer, never to the local store, and
 /// with `:nc`, so they reach no client's sync.
@@ -82,8 +88,8 @@ extension ServerMutex on AtClient {
   /// held until its ttl runs out.
   ///
   /// The record's value is this client's enrollment id, or `primary` for a
-  /// client with none, then a colon and a nonce drawn once per isolate, so no
-  /// two processes write the same value.
+  /// client with none, then a colon and a nonce drawn for each take, so no two
+  /// leases write the same value.
   Future<ServerMutexLease?> tryAcquireServerMutex(AtKey key,
       {required Duration ttl}) async {
     checkedServerMutexTtl(ttl, 'ttl');
@@ -138,28 +144,40 @@ final Expando<String> _holders = Expando('server mutex holder');
 
 /// Deletes the lock [lease] holds over [remote], once a read of it there finds
 /// the value [lease]'s take wrote and at least [margin] of [lease] is left by
-/// its stopwatch and by the wall clock; null once deleted, or else why not.
+/// its stopwatch and by the wall clock, and logs why when it does not.
 ///
 /// The atServer deletes an immutable record unconditionally, so [margin] is
 /// how late the delete may land and still remove only this lock. Every
-/// failure is thrown.
-Future<String?> releaseServerMutex(
-    RemoteSecondary remote, ServerMutexLease lease,
+/// failure other than the lock being gone is thrown.
+Future<void> releaseServerMutex(RemoteSecondary remote, ServerMutexLease lease,
     {required Duration margin}) async {
-  final holder = _holders[lease];
-  if (holder == null) return 'this isolate did not take it';
-  final held =
-      await remote.executeVerb(LLookupVerbBuilder()..atKey = lease.key);
-  if (held != 'data:$holder') return 'it does not name this client';
+  String held;
+  try {
+    held = await remote.executeVerb(LLookupVerbBuilder()..atKey = lease.key);
+  } on KeyNotFoundException {
+    held = 'data:null';
+  }
+  if (held == 'data:null') {
+    _logger.info('Not releasing ${lease.key}: it is no longer held');
+    return;
+  }
+  // NOTE: a lease this isolate did not take has no holder, and must still
+  // compare unequal here, so the `data:null` answer is handled first.
+  if (held != 'data:${_holders[lease]}') {
+    _logger.warning('Not releasing ${lease.key}: it no longer names this '
+        'client, so it was deleted or taken again while this client held it');
+    return;
+  }
   if (lease.remaining < margin ||
       lease.expiresAt.difference(DateTime.now()) < margin) {
-    return 'less than $margin of its lease is left';
+    _logger.info('Not releasing ${lease.key}: less than $margin of its lease '
+        'is left, so it is left to its ttl');
+    return;
   }
   await remote.executeVerb(DeleteVerbBuilder()
     ..atKey = lease.key
     ..force = true
     ..noCommit = true);
-  return null;
 }
 
 /// [taken] with the stopwatch [held] and the length [length] in place of its
@@ -187,19 +205,18 @@ Duration checkedServerMutexTtl(Duration ttl, String name) {
 }
 
 /// A lock record's value for a client of [enrollmentId]: the enrollment, or
-/// the primary sentinel for a client with none, then [_isolateNonce].
+/// the primary sentinel for a client with none, then a fresh [_nonce].
 String _holder(String? enrollmentId) =>
-    '${enrollmentId ?? EnrollmentConstants.primaryEnrollmentId}'
-    ':$_isolateNonce';
+    '${enrollmentId ?? EnrollmentConstants.primaryEnrollmentId}:${_nonce()}';
 
-/// Sixteen random bytes as hex, drawn once per isolate.
-final String _isolateNonce = () {
+/// Sixteen random bytes as hex.
+String _nonce() {
   final random = Random.secure();
   return [
     for (var i = 0; i < 16; i++)
       random.nextInt(256).toRadixString(16).padLeft(2, '0')
   ].join();
-}();
+}
 
 /// The self record [key] names, owned by [atSign].
 AtKey _lockRecord(Atsign atSign, AtKey key) {

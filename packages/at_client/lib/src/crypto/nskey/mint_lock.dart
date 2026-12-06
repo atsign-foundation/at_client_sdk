@@ -132,16 +132,11 @@ class MintLock {
       atClient.tryAcquireServerMutex(lockKey, ttl: ttl);
 
   /// Releases the lock [lease] holds, as [releaseServerMutex] does with
-  /// [mintLockReleaseMargin], logging why when it does not.
+  /// [mintLockReleaseMargin], logging a failure rather than throwing it.
   Future<void> _release(ServerMutexLease lease) async {
     try {
-      final kept = await releaseServerMutex(
-          atClient.getRemoteSecondary()!, lease,
+      await releaseServerMutex(atClient.getRemoteSecondary()!, lease,
           margin: mintLockReleaseMargin);
-      if (kept != null) {
-        _logger.info('Not releasing ${lease.key}: $kept, so it is left to its '
-            'ttl');
-      }
     } on StoppedException {
       rethrow;
     } on Exception catch (e) {

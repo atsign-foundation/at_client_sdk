@@ -653,15 +653,19 @@ class PublishedNskeyKeyRing
   ///
   /// Throws where [mintAndPublish] adopts — on losing the mint lock, and on
   /// finding nothing published to supersede — and when, once it holds the
-  /// lock, what is published is no longer the generation it read first.
-  /// [conveyFirst], [afterPublish] and [lockTtl] are as for [mintAndPublish].
+  /// lock, what is published is no longer the generation it supersedes:
+  /// [decidedOn], the generation a caller decided to rotate, or else the one
+  /// read when this is called. [conveyFirst], [afterPublish] and [lockTtl] are
+  /// as for [mintAndPublish].
   Future<({NskeyAdvertisement rotated, NskeyAdvertisement superseded})> rotate(
       String namespace,
       {Future<void> Function(List<String> nskeyKids)? conveyFirst,
       NskeyAfterPublish? afterPublish,
-      Duration? lockTtl}) async {
+      Duration? lockTtl,
+      NskeyAdvertisement? decidedOn}) async {
     final owner = _atClient.getCurrentAtSign()!;
-    final superseded = await publishedAdvertisement(owner, namespace);
+    final superseded =
+        decidedOn ?? await publishedAdvertisement(owner, namespace);
     if (superseded == null) {
       throw StateError(
           'nothing to rotate for $owner:$namespace — no nskey is published '
@@ -674,8 +678,10 @@ class PublishedNskeyKeyRing
         nskeyMintLockKey(owner, namespace, ttl: lockTtl ?? this.lockTtl),
         (lease) async {
       final current = await publishedAdvertisement(owner, namespace);
-      if (current?.nskeyKid != superseded.nskeyKid) {
-        replacedBy = current?.nskeyKid ?? 'nothing that verifies';
+      if (current == null || !_sameGeneration(current, superseded)) {
+        replacedBy = current == null
+            ? 'is no longer published there in a form that verifies'
+            : 'was already replaced, by ${current.nskeyKid}';
         return null;
       }
       return _mint(owner, namespace, lease, prepared,
@@ -683,9 +689,8 @@ class PublishedNskeyKeyRing
     });
     if (replacedBy != null) {
       throw StateError('the rotation of $owner:$namespace did not happen '
-          'because the key it meant to replace, ${superseded.nskeyKid}, was '
-          'already replaced, by $replacedBy, between deciding to rotate and '
-          'taking the mint lock');
+          'because the key it meant to replace, ${superseded.nskeyKid}, '
+          '$replacedBy, between deciding to rotate and taking the mint lock');
     }
     if (rotated == null) {
       throw StateError('another client of this atSign holds the mint lock for '

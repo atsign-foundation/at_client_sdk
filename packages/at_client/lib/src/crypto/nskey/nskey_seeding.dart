@@ -381,7 +381,7 @@ class NskeySeeding {
         ring: ring,
         privateFiling: filing,
         sharing: substrate,
-      ).rotateNamespaceKey(namespace);
+      ).rotateNamespaceKey(namespace, decidedOn: generation);
       return true;
     } catch (e) {
       if (e is StoppedException) rethrow;
@@ -458,7 +458,7 @@ class NskeySeeding {
         ring: ring,
         privateFiling: filing,
         sharing: substrate,
-      ).rotateNamespaceKey(namespace);
+      ).rotateNamespaceKey(namespace, decidedOn: record.advertisement);
       return true;
     } catch (e) {
       if (e is StoppedException) rethrow;

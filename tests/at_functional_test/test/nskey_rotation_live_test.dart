@@ -260,9 +260,9 @@ void main() {
     // refusing a second create of an immutable record, and a mocked
     // executeVerb accepts the second take happily.
     //
-    // NOTE: the ring's lease is `liveMintLockTtl`, 15 seconds, plus half a
-    // second per listed enrollment: under the 60 seconds a holder needs left
-    // to delete its lock, so the mint below leaves the lock to its ttl and the
+    // NOTE: the mint below passes no lockTtl, so its lease is the ring's
+    // `liveMintLockTtl`, 15 seconds: under the 60 seconds a holder needs left
+    // to delete its lock, so the mint leaves the lock to its ttl and the
     // refusal holds. A lease of a minute or more would be released and the
     // rotation accepted.
     final ns = 'cooldown$runId.$namespace';

@@ -106,9 +106,13 @@ class NskeyRotation {
   /// re-fetching rather than by being told, go on sealing to the superseded
   /// generation for `PublishedNskeyKeyRing.advertisementTtl` plus one
   /// content-key lifetime.
+  ///
+  /// [decidedOn] is the generation the caller decided to rotate; the rotation
+  /// stands down if another has been published since.
   Future<NskeyRotationOutcome> rotateNamespaceKey(
     String namespace, {
     Set<String> excludeEnrollmentIds = const {},
+    NskeyAdvertisement? decidedOn,
   }) async {
     final owner = atClient.getCurrentAtSign();
     if (owner == null) {
@@ -125,6 +129,7 @@ class NskeyRotation {
     // but the excluded ones before the successor is published, under a lock
     // sized to that roster.
     final outcome = await ring.rotate(namespace,
+        decidedOn: decidedOn,
         conveyFirst: conveyance.convey,
         afterPublish: conveyance.afterPublish,
         lockTtl: conveyance.lockTtlFor(
