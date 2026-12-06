@@ -16427,6 +16427,33 @@ value as legacy.
 **Built** in at_client. Proven in-process by `pq_own_content_key_one_name_test.dart`. The scenarios
 are in `features/at_client/pq_own_content_key_one_name.feature`.
 
+## 169. A post-quantum write carries a public key hash older clients skip (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: the marker ("Let's do that, sounds good to me"), then where and
+what, with the scenarios ("Agree as written (Recommended)"), after an independent second opinion.
+
+at_client 3.4 to 3.11 try a value from another Atsign as legacy when the sender also holds a legacy
+shared key with them, and a post-quantum value then fails in a way their notification loop does not
+catch. Those releases compare a write's `pubKeyHash` with their own encryption public key's hash
+before decrypting, and skip a value whose hash does not match.
+
+1. **Every write sealed by a provider other than legacy carries `pubKeyHash`
+   `post-quantum-not-legacy` with `hashingAlgo` `sha512`**, set where the provider id is set, so a
+   notify, a put and a content key's conveyance all carry it. Rejected: notifications only, since
+   the atServer notifies the recipient of a shared put too.
+2. **The value is a constant that is not hex**, so no digest can equal it, and it names itself in an
+   older client's log. sha512 is the algorithm every older at_chops accepts. Legacy writes and
+   fallbacks to legacy keep their real hash; an unencrypted write carries none.
+
+**What it leaves.** at_client releases before 3.4 do not compare the hash, a notification from the
+client's own Atsign is not checked, and a value from a sender that sets no marker, such as at_client
+4.0 to 4.2, is not covered. The atServer keeps a record's previous hash when an update
+carries none, so a record later rewritten unencrypted keeps the marker.
+
+**Built** in at_client. Proven in-process by `pq_legacy_marker_test.dart`, except the old daemon
+keeping its connection, which a live run of an at_client 3.4 to 3.11 NoPorts daemon shows. The
+scenarios are in `features/at_client/pq_legacy_marker.feature`.
+
 ## 171. A write that goes straight to the atServer does not cite a content key while its record is still waiting in this client's sync queue (2026-12-06)
 
 **Decided by gkc on 2026-12-06**: into the 4.3.0 bundle ("Join the 4.3.0 bundle"), then the

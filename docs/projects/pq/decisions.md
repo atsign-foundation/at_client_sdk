@@ -226,6 +226,7 @@ first, `enroll:updateMetadata`, and they still resolve.
 | [166] | A program can read what post-quantum start-up did                                            | 2026-12-05 | LIVE               |
 | [167] | A namespace key's mint lock is released once its turn is done                                | 2026-12-06 | LIVE               |
 | [168] | An own write's content key is filed under one name                                           | 2026-12-06 | LIVE               |
+| [169] | A post-quantum write carries a public key hash older clients skip                            | 2026-12-06 | LIVE               |
 | [171] | A write that goes straight to the atServer does not cite a content key while its record is still waiting in this client's sync queue | 2026-12-06 | LIVE               |
 
 [1]: detail/decisions.md#1-adr-0001--d1-as-two-tiers-superseded
@@ -397,4 +398,5 @@ first, `enroll:updateMetadata`, and they still resolve.
 [166]: detail/decisions.md#166-a-program-can-read-what-post-quantum-start-up-did-2026-12-05
 [167]: detail/decisions.md#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06
 [168]: detail/decisions.md#168-an-own-writes-content-key-is-filed-under-one-name-2026-12-06
+[169]: detail/decisions.md#169-a-post-quantum-write-carries-a-public-key-hash-older-clients-skip-2026-12-06
 [171]: detail/decisions.md#171-a-write-that-goes-straight-to-the-atserver-does-not-cite-a-content-key-while-its-record-is-still-waiting-in-this-clients-sync-queue-2026-12-06

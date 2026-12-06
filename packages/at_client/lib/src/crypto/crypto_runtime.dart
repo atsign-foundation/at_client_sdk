@@ -1,3 +1,4 @@
+import 'package:at_chops/at_chops.dart' show HashingAlgoType;
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/crypto/crypto.dart';
 import 'package:at_client/src/crypto/legacy/legacy_crypto_provider.dart';
@@ -337,6 +338,14 @@ class CryptoRuntime {
   CryptoContext _context() =>
       CryptoContext(atClient: _atClient, atKeysIo: _atClient.atKeysIo);
 
+  /// The public key hash every value sealed by a provider other than the
+  /// legacy one carries, under the algorithm sha512.
+  ///
+  /// at_client 3.4 to 3.11 check a value's public key hash before
+  /// decrypting, find it does not match their own key, and skip the value. It is not hex, so no digest can equal it; it names no key, and
+  /// nothing that routes by provider id reads it.
+  static const String _postQuantumPubKeyHash = 'post-quantum-not-legacy';
+
   // The SDK owns routing metadata: a provider contributes only
   // appMetadata.additional; the runtime stamps the provider id and marks the
   // value encrypted, so neither can be silently forgotten and break the read
@@ -351,6 +360,10 @@ class CryptoRuntime {
       additional: atKey.metadata.appMetadata?.additional,
     );
     atKey.metadata.isEncrypted = true;
+    if (provider.id != legacyProviderId) {
+      atKey.metadata.pubKeyHash =
+          PublicKeyHash(_postQuantumPubKeyHash, HashingAlgoType.sha512.name);
+    }
     return ciphertext;
   }
 

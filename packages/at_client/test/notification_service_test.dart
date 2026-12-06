@@ -793,6 +793,7 @@ void main() {
       expect(
           command.replaceFirst(id, '<id>'),
           'notify:id:<id>:notifier:SYSTEM:ttln:900000:isEncrypted:true'
+          ':pubKeyHash:post-quantum-not-legacy:hashingAlgo:sha512'
           ':appMetadata:eyJwcm92aWRlcklkIjoicmVjb3JkaW5nLXByb3ZpZGVyIn0='
           ':@bob:a.b.c@alice:enc:hello\n');
     });

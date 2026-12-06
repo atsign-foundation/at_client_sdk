@@ -52,6 +52,9 @@
   `StateError` instead of rotating when another client published a changed
   generation first, or when, once it holds the lock, nothing published there
   verifies.
+- fix: a write sealed post-quantum carries the public key hash
+  `post-quantum-not-legacy` (`sha512`), so at_client 3.4 to 3.11 skip it
+  instead of dropping their connection.
 
 ## 4.2.0
 

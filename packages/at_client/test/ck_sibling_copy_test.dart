@@ -281,7 +281,8 @@ void main() {
               requestOptions: sibling.options))
           .buildCommand();
       final ckKid = s.cache.current(bob, namespace)!.ckKid;
-      final shape = RegExp('^update:isEncrypted:true:appMetadata:'
+      final shape = RegExp('^update:isEncrypted:true'
+          ':pubKeyHash:post-quantum-not-legacy:hashingAlgo:sha512:appMetadata:'
           '([A-Za-z0-9+/=]+):'
           '${RegExp.escape('$ckKid.__ck.app_1.my_apps@alice')} '
           '[A-Za-z0-9+/=]+\\n\$');
