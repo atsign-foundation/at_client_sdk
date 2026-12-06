@@ -38,10 +38,9 @@ Feature: The JS collections adapter translates onto AtCollection
   #   data or envelope: "An item's owner comes from the key's sharedBy, never from its data".
   #   A peer cannot make a transient failure look like corrupt data, because a
   #   transport failure fails the listing: "a listing whose read fails in transit rejects
-  #   COLLECTION_FAILED". A remove deletes by id only for an item whose own
-  #   read reports it undecodable, and never for a transient failure, so a
-  #   corrupt value is the only thing that triggers a delete: "an unreadable
-  #   own item can be removed". A failed existence check against the atServer
+  #   COLLECTION_FAILED". A remove deletes by id only for an own item whose
+  #   read reports it unreadable, and never for a failure in transit: "an
+  #   unreadable own item can be removed". A failed existence check against the atServer
   #   is not dressed up as another writer's record, so it rejects
   #   COLLECTION_FAILED rather than COLLECTION_ITEM_ALREADY_EXISTS: "create
   #   with an id whose existence check fails with a StateError cause rejects
