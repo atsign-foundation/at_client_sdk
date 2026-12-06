@@ -152,8 +152,11 @@ class CkManager {
   /// warning. A recipient on at_client 4.1.0-rc.1 or earlier cannot open a
   /// value whose content key is filed beneath the level of its own key, and
   /// drops it.
-  /// [sealToNamespace] is refused for a write to this client's own atSign, and
-  /// for a namespace [valueKey]'s name does not end with after a dot.
+  /// A write to this client's own atSign with [sealToNamespace] is sealed to
+  /// this atSign's key at that namespace alone, never a broader one, and needs
+  /// this client to hold its private, as every own write does.
+  /// [sealToNamespace] is refused for a namespace [valueKey]'s name does not
+  /// end with after a dot.
   ///
   /// Throws [ContentKeyFilingRefusedException] for a share no grant lets this
   /// enrollment file at that level or any such namespace, before a content key
@@ -163,9 +166,12 @@ class CkManager {
   /// [startUpSeeding] is still to seed a namespace covering [valueKey], it
   /// waits for that seeding, at most [StartUpSeeding.wait], and resolves
   /// again. It waits the same way when the key it found is broader than a
-  /// namespace start-up has said it will seed covering [valueKey]. When it
-  /// holds no private for its key and start-up is asking for one, it waits
-  /// for that ask and its answer before cutting a content key, within
+  /// namespace start-up has said it will seed covering [valueKey]. With
+  /// [sealToNamespace], finding no key there, it waits for seeding only when
+  /// start-up seeds exactly that namespace, and otherwise only until start-up
+  /// says what it seeds.
+  /// When it holds no private for its key and start-up is asking for one, it
+  /// waits for that ask and its answer before cutting a content key, within
   /// [StartUpSeeding.wait] of the write's start, so other writes' cuts never
   /// queue behind the wait.
   ///
@@ -191,11 +197,13 @@ class CkManager {
     final holder = context.atClient.getCurrentAtSign();
     final sharing = _isShare(owner, holder);
     if (sealToNamespace != null) {
-      _refuseUnlessSealable(valueKey, sealToNamespace, sharing: sharing);
+      _refuseUnlessSealable(valueKey, sealToNamespace);
     }
     final found = sharing
         ? await _shareKey(owner, valueKey, sealToNamespace)
-        : await _ownKey(holder, owner, valueKey);
+        : sealToNamespace != null
+            ? await _ownRequiredKey(holder, owner, sealToNamespace)
+            : await _ownKey(holder, owner, valueKey);
     final namespace = found.namespace;
     final advertised = found.advertised;
     if (advertised == null) {
@@ -250,11 +258,18 @@ class CkManager {
 
     var target = advertised;
     final rotate = rotateOwnNamespaceKeyIfAsked;
-    if (rotate != null && owner == context.atClient.getCurrentAtSign()) {
+    if (rotate != null && holder != null && !sharing) {
+      // NOTE: a required namespace whose private this client does not hold
+      // is refused before the rotation policy can replace that key.
+      if (sealToNamespace != null) {
+        await _awaitOwnPrivate(owner, ckNs, advertised.alg, until: until);
+      }
       if (await rotate(ckNs)) {
         // NOTE: the rotation published a new generation; sealing to the one
         // read before it would convey to a key this atSign has moved off.
-        final refreshed = await resolver.resolve(owner, ckNs);
+        final refreshed = sealToNamespace != null
+            ? await resolver.resolveAt(owner, ckNs)
+            : await resolver.resolve(owner, ckNs);
         if (refreshed != null) target = refreshed;
       }
     }
@@ -726,17 +741,9 @@ class CkManager {
   static bool _isShare(String owner, String? holder) =>
       holder != null && owner.toAtsign() != holder.toAtsign();
 
-  /// Throws unless [sealToNamespace] can apply to a write of [valueKey]: a
-  /// share, whose key's name ends with it after a dot.
-  static void _refuseUnlessSealable(AtKey valueKey, String sealToNamespace,
-      {required bool sharing}) {
-    if (!sharing) {
-      throw ArgumentError.value(
-          sealToNamespace,
-          'sealToNamespace',
-          'applies only to a share, and ${valueKey.key} is written to this '
-              "client's own atSign");
-    }
+  /// Throws unless [sealToNamespace] can apply to a write of [valueKey], whose
+  /// key's name must end with it after a dot.
+  static void _refuseUnlessSealable(AtKey valueKey, String sealToNamespace) {
     if (!NskeyResolver.shareLevelsOf(valueKey)
         .contains(sealToNamespace.toLowerCase())) {
       throw ArgumentError.value(
@@ -868,6 +875,59 @@ class CkManager {
       for (final MapEntry(key: grant, value: access) in grants.entries)
         grant: '$access'
     };
+  }
+
+  /// This client's own atSign [owner]'s key at exactly [sealToNamespace], for
+  /// a write that requires it, and that namespace as the level it starts at.
+  ///
+  /// Asked of the key ring each time, never from a remembered miss. Waits for
+  /// [startUpSeeding] only when start-up seeds exactly that namespace, never
+  /// for a broader one, whose seeding publishes nothing there.
+  Future<({String namespace, ResolvedNskey? advertised})> _ownRequiredKey(
+      String? holder, String owner, String sealToNamespace) async {
+    final namespace = sealToNamespace.toLowerCase();
+    // NOTE: read before the lookup, so a seeding that ends during it is
+    // looked for again rather than missed.
+    final seeding = startUpSeeding?.isFinished == false;
+    var advertised = await resolver.resolveAt(owner, namespace);
+    if (advertised != null || !seeding || holder == null) {
+      _refuseIfStartUpFailed(owner, namespace, advertised);
+      return (namespace: namespace, advertised: advertised);
+    }
+    TimeoutException? waitedOut;
+    try {
+      if (!await startUpSeeding!.seedsExactly(namespace)) {
+        _refuseIfStartUpFailed(owner, namespace, null);
+        return (namespace: namespace, advertised: null);
+      }
+    } on TimeoutException catch (e) {
+      waitedOut = e;
+    }
+    advertised = await resolver.resolveAt(owner, namespace);
+    _refuseIfStartUpFailed(owner, namespace, advertised);
+    if (advertised == null && waitedOut != null) {
+      final seconds = waitedOut.duration?.inSeconds;
+      throw NamespaceKeyUnavailableException(owner, namespace,
+          because: waitedOut.message == null
+              ? 'this client\'s start-up had not said which namespaces it '
+                  'publishes $seconds seconds after the write began waiting'
+              : 'this client\'s start-up has not yet published it, $seconds '
+                  'seconds after the write began waiting; a later write '
+                  'succeeds once it is published');
+    }
+    return (namespace: namespace, advertised: advertised);
+  }
+
+  /// Throws, carrying start-up's reason, when nothing is [advertised] at
+  /// [namespace] and start-up could not publish it.
+  void _refuseIfStartUpFailed(
+      String owner, String namespace, ResolvedNskey? advertised) {
+    if (advertised != null) return;
+    final failure = startUpSeeding?.failureFor(namespace);
+    if (failure != null) {
+      throw NamespaceKeyUnavailableException(owner, namespace,
+          because: 'this client\'s start-up could not publish it: $failure');
+    }
   }
 
   /// The key a write of [valueKey] to this client's own atSign [owner] is

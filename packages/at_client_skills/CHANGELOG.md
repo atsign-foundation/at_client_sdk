@@ -2,6 +2,9 @@
 
 ## 1.4.0
 
+- A put or notify to the client's own Atsign can require one namespace
+  with `sealToNamespace`, as a share can, and needs that key's private
+  (`SKILL.md`).
 - A `notify` stops asking for a final status after 5 minutes and reports it
   not known, without throwing, and `onError` is called once then; a result
   whose `atClientException` is an `AtTimeoutException` is that stop, as

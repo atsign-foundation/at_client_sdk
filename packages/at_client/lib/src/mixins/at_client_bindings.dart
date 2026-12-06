@@ -40,9 +40,9 @@ mixin AtClientBindings {
     /// provider when [sealToNamespace] is set.
     String? cryptoProviderId,
 
-    /// The namespace of the recipient's namespace key [value] is sealed to, as
-    /// `NotificationParams.forUpdate` takes it; null for the most specific one
-    /// the recipient advertises.
+    /// The namespace of the recipient's namespace key [value] is sealed to,
+    /// this client's own atSign included, as `NotificationParams.forUpdate`
+    /// takes it; null for the most specific one the recipient advertises.
     String? sealToNamespace,
   }) async {
     var params = NotificationParams.forUpdate(

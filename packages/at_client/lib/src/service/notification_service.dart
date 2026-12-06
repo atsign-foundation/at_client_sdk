@@ -111,8 +111,8 @@ abstract class NotificationService {
   /// combined with [cacheAtRecipient], which persists a copy at the recipient.
   ///
   /// [sealToNamespace] is the namespace of [to]'s namespace key the body is
-  /// sealed to, as `PutRequestOptions.sealToNamespace` has it; it needs a body
-  /// to encrypt.
+  /// sealed to, as `PutRequestOptions.sealToNamespace` has it, [to] being
+  /// this client's own atSign included; it needs a body to encrypt.
   Future<String> send({
     required Atsign to,
     required String idAndNamespace,
@@ -343,8 +343,9 @@ class NotificationParams {
 
   String? get cryptoProviderId => _cryptoProviderId;
 
-  /// For a notification to another atSign, the namespace of the recipient's
-  /// namespace key its value is sealed to, as `PutRequestOptions` has it.
+  /// The namespace of the namespace key its value is sealed to, the
+  /// recipient's or, for a notification to this client's own atSign, its own,
+  /// as `PutRequestOptions` has it.
   String? get sealToNamespace => _sealToNamespace;
 
   /// Whether no atServer that supports it persists the notification.

@@ -15878,6 +15878,9 @@ advertised, or fail pq sealing (and perhaps fall back to legacy) if Bob has adve
    **Amended 2026-11-03** (gkc: "(a) Auto-select (Rec.)"): a write with no `cryptoProviderId` used
    the client's default provider, which at `pqReady` is legacy, so it was refused as "the legacy
    provider seals to no namespace key" unless the program named the namespace-key provider.
+   **Amended 2026-12-05** by [165](#165-a-write-to-the-clients-own-atsign-can-require-the-namespace-key-it-is-sealed-to-2026-12-05): a write to the client's own Atsign may require a
+   namespace too, and is sealed to its own key at exactly that namespace. This item used to
+   refuse it.
 3. **`CryptoRuntime.canSealTo(atSign, namespace)`** answers true only when the recipient
    advertises a verified key at exactly that namespace. It never throws: it answers false, with a
    warning naming the cause, when the recipient's atServer cannot be reached or the advertisement
@@ -16210,6 +16213,69 @@ Amends [142.2](#1422-each-enrollment-keeps-its-own-key-and-its-siblings-can-open
 the recipient's level; [159](#159-a-write-starts-its-walk-at-the-namespace-its-key-names-in-full-2026-11-01)'s rejected list; and [160](#160-a-write-made-before-start-up-has-seeded-waits-for-it-2026-11-01) item 6 and 161
 item 1, since where a share's content key is filed can wait, within `StartUpSeeding.wait`, for
 the enrollment's grants.
+
+## 165. A write to the client's own Atsign can require the namespace key it is sealed to (2026-12-05)
+
+**Decided by gkc on 2026-12-05**: honour the required namespace ("(ii) Honour it
+(Recommended)"), and wait for start-up only when it seeds exactly that namespace ("(a) Exact pin
+only (Recommended)"), each after an independent second opinion that picked the same; and the
+scenarios agreed the same day ("Agree as written (Recommended)").
+
+Under [161](#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02)
+item 2, `sealToNamespace` on a write to the client's own Atsign threw `ArgumentError`, whatever
+key the client held. A NoPorts client with a wide grant (`sshnp:rw`) writing to a daemon on its
+own Atsign wants "a key at `<device>.sshnp`, or treat the daemon as not post-quantum": an older
+daemon publishes no key there, and an unpinned write climbs to the `sshnp` key, which that daemon
+cannot read, with no legacy fallback. Its own check before the send (`canSealTo`, then a legacy
+send) leaves two gaps: a key named `ping.<device>` in namespace `sshnp` still starts its walk at
+`sshnp`, and the advertisement can change between the check and the send.
+
+1. **The write is sealed to this Atsign's key at exactly that namespace, or not at all.** It never
+   walks to a broader key and never mints one. It needs this client to hold the key's private,
+   as every own write does ([section 7.3](../design.md#73-self-data)), checked where the key is
+   used (`_awaitOwnPrivate`, `NskeyProvider.encrypt`), not where the level is chosen, and for a
+   required namespace before the rotation policy is asked, so a client that does not hold the
+   key never replaces it. Rejected:
+   accepting the namespace and ignoring it, which makes the parameter mean "that namespace or
+   nothing" for a share and "that namespace or anything broader" for an own write; and keeping
+   the refusal, which leaves NoPorts the two gaps above.
+2. **What it throws.** Nothing advertised there gives `NamespaceKeyUnavailableException`, so the
+   existing put and notify fallbacks write legacy where the posture and
+   `allowLegacyCryptoFallback` allow. A key advertised there whose private this client does not
+   hold gives `NskeyPrivateNotHeldException`, which no fallback takes. A namespace the key's name
+   does not end with after a dot is still `ArgumentError`.
+3. **It is looked up every time** (`NskeyResolver.resolveAt`), never from a remembered miss.
+   Rejected: the share's lookup (`resolveRequired`), which remembers a miss for 30 seconds and
+   would hold off a key this client's own start-up had just published.
+4. **Finding no key there, it waits for start-up only when start-up seeds exactly that namespace**
+   (`StartUpSeeding.seedsExactly`): then at most 30 seconds (`StartUpSeeding.wait`) for the
+   seeding step to finish, after which it looks again at exactly that namespace; otherwise only
+   until start-up has said what it seeds. Start-up's failure, or the 30 seconds passing, gives
+   `NamespaceKeyUnavailableException` with the reason. After a rotation it looks again at
+   exactly that namespace too.
+   Rejected: no wait, which lets a client's first send race its own start-up, so legacy or
+   post-quantum is decided by timing; and waiting whenever start-up seeds a namespace covering
+   the key, which stalls up to 30 seconds for a key that seeding a broader namespace never
+   publishes at the required one.
+5. **The opposite direction stays refused.** A narrow client requiring its role's broader
+   namespace, as AtRpc's narrow asker would on one Atsign, holds no private there, so the write
+   throws `NskeyPrivateNotHeldException`. AtRpc does not require a namespace on its own Atsign.
+
+**What it leaves.** On one Atsign a key at the required namespace says that some enrollment of
+the Atsign published it and that this client holds its private, not which enrollment will read
+the value. A client on the primary enrollment, or with a `*` grant, whose preference namespace is
+`<device>.sshnp` publishes that key itself at start-up, and then seals post-quantum to a daemon
+that cannot read it. `rotateContentKey` takes no namespace, so for an own write it rotates the
+content key at the write's start level, which is the required one only when the two are equal.
+Readers are unchanged: the value carries the same stamps as an unpinned own write whose walk
+starts at that namespace.
+
+**Built** in at_client. Proven in-process by `pq_own_write_required_namespace_test.dart` and
+`start_up_seeding_test.dart`. The scenarios are in
+`features/at_client/pq_own_write_required_namespace.feature`.
+
+Amends [161](#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02)
+item 2.
 
 ## 166. A program can read what post-quantum start-up did (2026-12-05)
 
