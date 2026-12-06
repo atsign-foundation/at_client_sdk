@@ -1,7 +1,6 @@
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
-import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:test/test.dart';
 
 /// Which level of a nested namespace holds the nskey a sender seals to.

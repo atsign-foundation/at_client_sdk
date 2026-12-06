@@ -1,8 +1,11 @@
 import 'dart:async';
 
-import 'package:at_auth/at_auth.dart' show AtKeys, AtKeysIo, WrittenAtKeysIo;
+import 'package:at_auth/at_auth.dart'
+    show AtKeys, AtKeysIo, WrittenAtKeysIo, publicKeyKidOfBase64;
 import 'package:at_client/src/enroll/at_sign_credential.dart';
 import 'package:at_client/src/client/at_client_spec.dart' show AtClient;
+import 'package:at_client/src/client/at_reachability.dart'
+    show PqStartupEnd, PqStartupReport, RetrofitOutcome;
 import 'package:at_client/src/crypto/crypto.dart' show CryptoConfig;
 import 'package:at_client/src/crypto/nskey/conveyed_key_collection.dart'
     show collectConveyedKeyMaterial;
@@ -25,6 +28,10 @@ import 'package:at_client/src/secret_sharing/at_client_secret_sharing.dart'
     show AtClientSecretSharing;
 import 'package:at_client/src/secret_sharing/key_package_minting.dart'
     show KeyPackageMinting;
+import 'package:at_client/src/signing/own_linked_kids.dart'
+    show ownLinkedKidsOf;
+import 'package:at_client/src/signing/envelope_signature.dart'
+    show ApkamSigningKeys;
 import 'package:at_client/src/signing/signing_key_minting.dart'
     show SigningKeyMinting;
 import 'package:at_commons/at_commons.dart' show StoppedException;
@@ -187,11 +194,12 @@ class PqStartupGates {
 /// independently: a failure is logged rather than thrown, and whatever a step
 /// missed is retried at the next start.
 ///
-/// [startupComplete] completes when the last step has run; the client's init
-/// fires [startup] unawaited and must never await it.
+/// [startupComplete] and [startupReport] complete together when start-up
+/// ends; the client's init fires [startup] unawaited and must never await it.
 class PqClientBootstrap {
   /// Builds the instances the startup steps share; [gates] decides which of
-  /// those steps [startup] then runs.
+  /// those steps [startup] then runs, and [retrofit] is what the client's
+  /// retrofit did, carried into [startupReport].
   PqClientBootstrap(
     this._atClient, {
     required AtKeysIo? keysIo,
@@ -199,12 +207,16 @@ class PqClientBootstrap {
     required Future<int> Function() sweepUnanchoredEnrollments,
     PqStartupGates gates = const PqStartupGates(),
     this.createsSigningRoot = true,
+    RetrofitOutcome? retrofit,
   })  : _keysIo = keysIo,
         _privilege = privilege,
         _sweepUnanchored = sweepUnanchoredEnrollments,
-        _gates = gates {
-    _logger = AtSignLogger('PqClientBootstrap ($_atSign'
-        '${_atClient.enrollmentId == null ? '' : ', ${_atClient.enrollmentId}'})');
+        _gates = gates,
+        _retrofit = retrofit,
+        _reportedAtSign = _atClient.getCurrentAtSign()!,
+        _reportedEnrollmentId = _atClient.enrollmentId {
+    _logger = AtSignLogger('PqClientBootstrap ($_reportedAtSign'
+        '${_reportedEnrollmentId == null ? '' : ', $_reportedEnrollmentId'})');
     filing = keysIo == null
         ? null
         : NskeyPrivateFiling.checkedAgainst(() => ring,
@@ -257,6 +269,17 @@ class PqClientBootstrap {
   final EnrollmentPrivilegeResolver _privilege;
   final Future<int> Function() _sweepUnanchored;
   final PqStartupGates _gates;
+  final RetrofitOutcome? _retrofit;
+  final String _reportedAtSign;
+  final String? _reportedEnrollmentId;
+
+  /// How long [startupReport] waits on the keyfile for the signing keys
+  /// before it reports them as not read.
+  static const Duration keyfileReadBound = Duration(seconds: 5);
+
+  /// [keyfileReadBound], overridable so a test need not wait it out.
+  @visibleForTesting
+  Duration keyfileReadBoundForReport = keyfileReadBound;
 
   @visibleForTesting
   PqStartupGates get gates => _gates;
@@ -299,6 +322,8 @@ class PqClientBootstrap {
   String get _atSign => _atClient.getCurrentAtSign()!;
 
   final Completer<void> _startupComplete = Completer<void>();
+  final Completer<PqStartupReport> _startupReport =
+      Completer<PqStartupReport>();
   bool _started = false;
 
   /// Awaited immediately before the mint step, so a test can hold a start
@@ -310,6 +335,10 @@ class PqClientBootstrap {
   /// independently and are logged, so this never completes with an error —
   /// it answers "has the startup finished?", not "did every step work?".
   Future<void> get startupComplete => _startupComplete.future;
+
+  /// What start-up did, taken once as it ended; completes in the same turn as
+  /// [startupComplete], and never with an error.
+  Future<PqStartupReport> get startupReport => _startupReport.future;
 
   bool _stopped = false;
 
@@ -342,32 +371,57 @@ class PqClientBootstrap {
   Future<void> startup() async {
     if (_started) return startupComplete;
     _started = true;
-    if (_asksForMissingPrivates) ring.startUpWillAsk();
-
-    // NOTE: assigned here rather than in the constructor, because an
-    // application names its crypto configuration after the client is built.
-    final ckManager = CryptoConfig.forClient(_atClient).ckManager;
-    ckManager?.rotateOwnNamespaceKeyIfAsked = (namespace) =>
-        seeding.rotateIfPolicyAsks(_atClient.getCurrentAtSign()!, namespace);
-    if (_seedsNamespaceKeys) {
-      ckManager?.startUpSeeding = startUpSeeding;
-      // NOTE: a client on the primary enrollment (`*:rw`) seeds exactly its
-      // own namespace, known now; another enrollment's come from the grants
-      // its keyfile recorded, and the step's grant read refines them.
-      final enrollmentId = _atClient.enrollmentId;
-      if (isAtSignCredential(enrollmentId)) {
-        startUpSeeding.seeding(
-            authorisedNamespacesIn(null, ownNamespace: seeding.ownNamespace));
-      } else {
-        startUpSeeding.announcing();
-        await _announceRecordedGrants(enrollmentId!);
-      }
-    }
-
-    final steps = _steps;
+    var end = PqStartupEnd.finished;
+    Object? failure;
     try {
+      try {
+        if (_asksForMissingPrivates) ring.startUpWillAsk();
+
+        // NOTE: assigned here rather than in the constructor, because an
+        // application names its crypto configuration after the client is
+        // built.
+        final ckManager = CryptoConfig.forClient(_atClient).ckManager;
+        ckManager?.rotateOwnNamespaceKeyIfAsked = (namespace) => seeding
+            .rotateIfPolicyAsks(_atClient.getCurrentAtSign()!, namespace);
+        if (_seedsNamespaceKeys) {
+          ckManager?.startUpSeeding = startUpSeeding;
+          // NOTE: a client on the primary enrollment (`*:rw`) seeds exactly
+          // its own namespace, known now; another enrollment's come from the
+          // grants its keyfile recorded, and the step's grant read refines
+          // them.
+          final enrollmentId = _atClient.enrollmentId;
+          if (isAtSignCredential(enrollmentId)) {
+            startUpSeeding.seeding(authorisedNamespacesIn(null,
+                ownNamespace: seeding.ownNamespace));
+          } else {
+            startUpSeeding.announcing();
+            await _announceRecordedGrants(enrollmentId!);
+          }
+        }
+      } catch (e, st) {
+        if (_causedByStop(e)) {
+          end = PqStartupEnd.stopped;
+          _warnAbandoned([for (final step in _steps) step.name]);
+          return;
+        }
+        end = PqStartupEnd.failed;
+        failure = e;
+        if (e is Error) {
+          _logger.severe('PQ startup for $_reportedAtSign failed before its '
+              'first step with an error, which names a defect; none of its '
+              'steps ran: $e\n$st');
+          rethrow;
+        }
+        _logger.warning('PQ startup for $_reportedAtSign failed before its '
+            'first step, so none of its steps ran; the next start runs them: '
+            '$e');
+        return;
+      }
+
+      final steps = _steps;
       for (var i = 0; i < steps.length; i++) {
         if (_stopped) {
+          end = PqStartupEnd.stopped;
           _warnAbandoned(steps.sublist(i).map((step) => step.name).toList());
           break;
         }
@@ -376,17 +430,88 @@ class PqClientBootstrap {
         } catch (e) {
           // NOTE: a step lets through only what a stop caused, so this is the
           // one place a stopped startup is reported.
-          if (!_causedByStop(e)) rethrow;
+          if (!_causedByStop(e)) {
+            end = PqStartupEnd.failed;
+            failure = e;
+            rethrow;
+          }
+          end = PqStartupEnd.stopped;
           _warnAbandoned(steps.sublist(i).map((step) => step.name).toList());
           break;
         }
       }
     } finally {
-      startUpSeeding.finish();
-      ring.startUpAsked();
-      _startupComplete.complete();
+      PqStartupReport? report;
+      try {
+        startUpSeeding.finish();
+        ring.startUpAsked();
+        report = await _report(end, failure);
+      } finally {
+        report ??= _composeReport(end, failure, held: null, linked: null);
+        _startupComplete.complete();
+        _startupReport.complete(report);
+      }
     }
   }
+
+  /// The report of a start-up that ended as [end], having thrown [failure],
+  /// reading the signing keys from the keyfile unless start-up was asked
+  /// nothing. Never throws.
+  Future<PqStartupReport> _report(PqStartupEnd end, Object? failure) async {
+    if (_gates == const PqStartupGates.inert()) {
+      return _composeReport(end, failure, held: null, linked: null);
+    }
+    List<ApkamSigningKeys>? held;
+    bool? linked;
+    try {
+      final read =
+          await sharing.heldSigningKeys.timeout(keyfileReadBoundForReport);
+      held = read;
+      final linkedKids = ownLinkedKidsOf(_atClient);
+      if (linkedKids != null &&
+          read.isNotEmpty &&
+          !isAtSignCredential(_reportedEnrollmentId)) {
+        linked = read.every(
+            (key) => linkedKids.contains(publicKeyKidOfBase64(key.publicKey)));
+      }
+    } catch (e) {
+      held = null;
+      linked = null;
+      logSwallowed(
+          _logger,
+          e,
+          'Could not read which signing keys $_reportedAtSign holds, or which '
+          'have a link, for its PQ startup report: $e');
+    }
+    return _composeReport(end, failure, held: held, linked: linked);
+  }
+
+  /// [error]'s text, or its type when its `toString` itself throws.
+  static String _textOf(Object error) {
+    try {
+      return '$error';
+    } catch (_) {
+      return Error.safeToString(error);
+    }
+  }
+
+  /// The report of a start-up that ended as [end], having thrown [failure],
+  /// with [held] and [linked] as read; does no I/O.
+  PqStartupReport _composeReport(PqStartupEnd end, Object? failure,
+          {required List<ApkamSigningKeys>? held, required bool? linked}) =>
+      PqStartupReport(
+        atSign: _reportedAtSign,
+        enrollmentId: _reportedEnrollmentId,
+        end: end == PqStartupEnd.finished &&
+                _gates == const PqStartupGates.inert()
+            ? PqStartupEnd.nothingAsked
+            : end,
+        error: failure == null ? null : _textOf(failure),
+        retrofit: _retrofit,
+        ownKeysLinked: linked,
+        signingKeyAlgorithms:
+            held == null ? null : [for (final key in held) key.algorithm],
+      );
 
   /// Whether [error] is what a stop did to a step: a [StoppedException], or
   /// any other exception once this startup is stopped. An [Error] still names

@@ -4,6 +4,16 @@
   Atsign: the value is sealed to the Atsign's key at exactly that namespace,
   never a broader one, or falls back to legacy or is refused as a share
   is. It needs this client to hold that key's private.
+- feat: `pqBootstrap.startupReport` says what post-quantum start-up did:
+  how it ended, the retrofit's outcome, whether each signing key this
+  enrollment holds has a link recorded, and which signing keys it holds.
+  A program that needs linked keys requires `ownKeysLinked == true`.
+  `AtClientImpl.retrofitOutcomeOf` gives the retrofit's outcome as soon as
+  the client opens.
+- fix: post-quantum start-up always finishes; a failure before its first
+  step no longer leaves `startupComplete` waiting for ever.
+- feat: `SealingSchemeMismatchException` can be caught by name from
+  `package:at_client/at_client.dart`.
 
 ## 4.2.0
 

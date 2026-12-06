@@ -15,7 +15,6 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
         requireRecordNamespace;
 import 'package:at_client/src/crypto/nskey/start_up_seeding.dart'
     show StartUpSeeding;
-import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:at_client/src/secret_sharing/algo_ids.dart'
     show SecretSharingAlgos;
 import 'package:at_client/src/secret_sharing/pq_envelope.dart'
