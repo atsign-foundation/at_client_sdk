@@ -24,6 +24,16 @@ Feature: An own write's content key is filed under one name
   Shares are unchanged: a value alice shares with bob is still filed at
   @bob:<ckKid>.__ck.todos@alice, with alice's sibling copy beside it.
 
+  Asking which scheme a value was received under (schemeOf) on an
+  enrollment that holds nothing of it locally reads the record from the
+  atServer. For a record of alice's own atSign it now asks under the
+  record's own name, which at_client 4.2.0 did not: it asked for the
+  @alice: name, so it missed own values, own content keys filed without a
+  recipient, and sibling copies. The atServer serves an own record by its
+  own name only while it is live, so an own value that has expired or is
+  not yet live is reported as not available, as one that does not exist is,
+  and never as legacy. Another atSign's records are read as before.
+
   Races: each enrollment cuts and files its own keys, so two enrollments
   never write one record name; a value addressed @alice: still waits for
   its key's record as any own write does.
@@ -107,3 +117,41 @@ Feature: An own write's content key is filed under one name
     Given bob advertising a key at todos
     When E1 shares @bob:x.todos@alice
     Then the key is filed at @bob:<ckKid>.__ck.todos@alice, with alice's sibling copy at <ckKid>.__ck.todos@alice
+
+  Scenario: Another enrollment reports the scheme of alice's own live values from the atServer
+    Given E1 puts x.todos@alice and @alice:y.todos@alice under a content key filed at todos
+    And E2 holds none of these records locally
+    When E2 asks which scheme each value was received under
+    Then each answer names the provider the value was sealed with and the algorithm its content key was sealed with
+
+  Scenario: Another enrollment reports the scheme of a content key filed under either name from the atServer
+    Given content keys filed at <ckKid>.__ck.todos@alice and, as at_client 4.2.0 files them, at @alice:<ckKid>.__ck.todos@alice
+    And E2 holds none of them locally
+    When E2 asks which scheme a value citing each key was received under
+    Then each answer names the algorithm that key was sealed with
+
+  Scenario: The sharer's other enrollment reports the scheme of a share from its sibling copy
+    Given bob advertising a key at todos
+    And E1 shares @bob:x.todos@alice, filing alice's sibling copy at <ckKid>.__ck.todos@alice
+    And E2 holds none of these records locally
+    When E2 asks which scheme @bob:x.todos@alice was sent under
+    Then the answer names the algorithm the sibling copy was sealed with
+
+  Scenario: Another enrollment reports an own legacy value as legacy
+    Given E1 puts x.todos@alice encrypted the legacy way
+    And E2 holds nothing of it locally
+    When E2 asks which scheme x.todos@alice was received under
+    Then the answer is legacy
+
+  Scenario: An own value that is expired or not yet live is reported unavailable, never legacy
+    Given x.todos@alice sealed under a content key, and either expired or not yet live
+    And E2 holds nothing of it locally
+    When E2 asks which scheme x.todos@alice was received under
+    Then E2 is told the record is not available, as for a value that does not exist
+    And it is never told the value is legacy
+
+  Scenario: A content key found under neither name leaves the algorithm unknown, and says so
+    Given x.todos@alice citing a content key filed under neither name
+    When E2 asks which scheme x.todos@alice was received under
+    Then the answer names the value's provider and no algorithm
+    And an info line names the content key record that could not be read
