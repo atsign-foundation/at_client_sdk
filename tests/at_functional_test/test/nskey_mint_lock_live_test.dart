@@ -18,13 +18,16 @@ import 'test_utils.dart';
 /// whatever the holder is about to write.
 ///
 /// ⚠️ **Run-unique namespace, and every lock is deleted in a `finally`.** The
-/// lock is an immutable record with a two-minute ttl that nothing releases, so
-/// a leftover blocks minting for that namespace on this atSign for the rest of
-/// the run — and against a shared namespace it would block every other file.
+/// lock is an immutable record with a two-minute ttl. A holder deletes it once
+/// its turn ends without an error, but a lock written here, or left by a turn
+/// that failed, is released only by its ttl, so a leftover blocks minting for
+/// that namespace on this atSign for the rest of the run — and against a shared
+/// namespace it would block every other file.
 ///
 /// ⚠️ **The other holder is simulated by writing the lock directly, not by a
-/// second client.** `MintLock` never reads the lock's value: any lock this
-/// client did not take in the call refuses it, whatever the value says.
+/// second client.** A refusal does not read the lock's value: any lock this
+/// client did not take in the call refuses it, whatever the value says. The
+/// value is read only to decide whether to delete a lock this client took.
 void main() {
   TestUtils.isolateStorage('nskey_mint_lock_live_test');
   late AtClient atClient;

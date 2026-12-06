@@ -41,6 +41,17 @@
   scheme of the Atsign's own records, and reports an own value that has
   expired or is not yet live as not available, throwing
   `KeyNotFoundException` as for one that does not exist.
+- fix: revoking the enrollment that signed an Atsign's namespace key soon
+  after it was minted no longer leaves the Atsign's other clients refused a
+  new key for minutes.
+- fix: a client refused a namespace key mint says when the key published
+  there does not verify, and why, instead of saying none is published.
+- feat: `PublishedNskeyKeyRing.rotate` and
+  `NskeyRotation.rotateNamespaceKey` take an optional `decidedOn`, the
+  generation the caller decided to replace. `rotate` now throws a
+  `StateError` instead of rotating when another client published a changed
+  generation first, or when, once it holds the lock, nothing published there
+  verifies.
 
 ## 4.2.0
 

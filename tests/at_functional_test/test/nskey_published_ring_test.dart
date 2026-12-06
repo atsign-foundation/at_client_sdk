@@ -74,8 +74,9 @@ void main() {
   test('a rotation publishes a new generation and keeps the old private',
       timeout: const Timeout(Duration(seconds: 90)), () async {
     final ns = uniqueNs();
-    // NOTE: the cold-start mint below holds the lock, and the rotation that
-    // follows is refused until the lock is gone.
+    // NOTE: the cold-start mint below leaves the lock to its ttl, because the
+    // lease is under the 60 seconds a holder needs left to delete it, and the
+    // rotation that follows is refused until the lock is gone.
     final ring = PublishedNskeyKeyRing(atClient, lockTtl: liveMintLockTtl, lockBudgetPerMember: Duration.zero);
     // NOTE: the second generation comes from the rotation lever, not a second
     // mint — a mint that loses the lock adopts the winner and reports success,
@@ -132,6 +133,42 @@ void main() {
             ?.nskeyKid,
         minted.nskeyKid,
         reason: 'the generation minted is the one the atServer publishes');
+  });
+
+  test(
+      'a mint on a two-minute lease releases its lock, and a rotation follows '
+      'at once', timeout: const Timeout(Duration(seconds: 90)), () async {
+    final ns = uniqueNs();
+    // NOTE: a lease longer than the 60 seconds a holder needs left to delete
+    // its lock, so this ring releases where `liveMintLockTtl` would not.
+    final ring = PublishedNskeyKeyRing(atClient,
+        lockTtl: const Duration(minutes: 2), lockBudgetPerMember: Duration.zero);
+    Future<String?> lock() async {
+      try {
+        final held = await atClient.getRemoteSecondary()!.executeVerb(
+            LLookupVerbBuilder()..atKey = nskeyMintLockKey(atSign, ns));
+        return held == 'data:null' ? null : held;
+      } on KeyNotFoundException {
+        return null;
+      }
+    }
+
+    String? lockDuringMint;
+    ring.privateFiling!.holdBeforeStore = () async => lockDuringMint ??= await lock();
+
+    final first = await ring.mintAndPublish(ns);
+
+    expect(lockDuringMint, startsWith('data:'),
+        reason: 'the control: the lookup below sees a held lock, since it saw '
+            'this mint\'s while the mint held it');
+    expect(await lock(), isNull,
+        reason: 'the holder deleted its lock once its mint was published');
+
+    final second = (await ring.rotate(ns)).rotated;
+
+    expect(second.nskeyKid, isNot(first.nskeyKid),
+        reason: 'a rotation straight after the mint is not refused');
+    expect(await lock(), isNull, reason: 'and it released the lock too');
   });
 
   test('a namespace nobody minted for resolves to nothing', () async {

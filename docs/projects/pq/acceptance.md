@@ -121,8 +121,8 @@ cd packages/at_client && dart test test/acceptance --concurrency=1
 | UC-B5.2  | Reading legacy history after retrofit                                               | PROVEN    | `b5_edge_cases_test.dart`    |
 | UC-B5.3  | Two enrollments race to create `pq_signing_root`                                    | PROVEN    | `b5_edge_cases_test.dart`    |
 | UC-B5.4  | Two enrollments race to mint a namespace's nskey                                    | PROVEN    | `b5_edge_cases_test.dart`    |
-| UC-B5.5  | The mint lock has no release but its ttl                                            | PROVEN    | `b5_edge_cases_test.dart`    |
-| UC-B5.6  | A rotation inside the cooldown is refused, and succeeds after it                    | PROVEN    | `b5_edge_cases_test.dart`    |
+| UC-B5.5  | A namespace key's mint lock is released once its turn is done                       | PROVEN    | `b5_edge_cases_test.dart`    |
+| UC-B5.6  | A rotation while the mint lock is held is refused, and succeeds once it is gone     | PROVEN    | `b5_edge_cases_test.dart`    |
 | UC-B5.7  | A winner that overruns its lease publishes nothing                                  | PROVEN    | `b5_edge_cases_test.dart`    |
 | UC-B5.8  | A client that configures nothing still takes part                                    | PROVEN    | `b5_edge_cases_test.dart`    |
 | UC-B5.9  | A conveyed private is filed only if it is addressed here                            | PROVEN    | `b5_edge_cases_test.dart`    |
@@ -257,7 +257,7 @@ indistinguishable in every summary the catalogue produces. The status table
 says `PROVEN` for a row proven against a live atServer and for one proven
 against a mock, and a mock accepts whatever it is handed — so a refusal, a
 lock or an interlock the mock does not model is green whether the mechanism is
-present or absent. [Section 12.6](#126-uc-b56--a-rotation-inside-the-cooldown-is-refused-and-succeeds-after-it)
+present or absent. [Section 12.6](#126-uc-b56--a-rotation-while-the-mint-lock-is-held-is-refused-and-succeeds-once-it-is-gone)
 is the worked example: its interlock *is* the atServer refusing a second create
 of an immutable record, and no unit test can find it.
 
@@ -832,8 +832,9 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
      `public:__nskey.app_1.my_apps@alice` once it is published, and `putIfNewer`s.
   4. Only then publish the public half as the APKAM-signed
      `public:__nskey.app_1.my_apps@alice` carrying `{v, createdAt, keys:[…], suites}`.
-     It does **not** release the lock: the ttl does, which is what makes it an
-     election token with a cooldown rather than a mutex.
+     The holder then deletes the lock if its turn ended without an error, as
+     [UC-B5.5](#125-uc-b55--a-namespace-keys-mint-lock-is-released-once-its-turn-is-done)
+     says; a turn that failed leaves it to its ttl.
   5. Convey the CK once via the nskey data path (as A3.1): seal the CK to the nskey
      (`recipientKind: nskey`) in an `at/nskey` record; write the data under
      `at/symmetric/AES/GCM`.
@@ -1320,10 +1321,13 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
   revoked enrollment**, **overwrites** `public:__nskey.app_1.my_apps@alice` with the new
   APKAM-signed advertisement, pushes the successor private to the surviving
   enrollments — seal to each surviving key package via `__ssenv`, dropping the revoked
-  one. The lock is left to expire rather than deleted, and a rotation that finds the
-  lock held **fails** instead of adopting what is there: adopting would have rotated
-  nothing while reporting success, leaving the revoked enrollment on the live
-  generation.
+  one. The lock is deleted once the turn is done
+  ([UC-B5.5](#125-uc-b55--a-namespace-keys-mint-lock-is-released-once-its-turn-is-done)),
+  and a rotation that finds the lock held **fails** instead of adopting what is
+  there: adopting would have rotated nothing while reporting success, leaving the
+  revoked enrollment on the live generation. A rotation that takes the lock and finds
+  the generation it meant to replace changed (replaced, or added to by another
+  client) or no longer verifying stands down.
 - **Then (b):** new CKs are sealed to the successor nskey and their conveyances carry
   the new `nskeyKid`; each surviving enrollment **retains** the prior private, so
   retained history still opens. A peer notices at its first `ensureCurrent` once its
@@ -2135,37 +2139,55 @@ only one of them eventually does.*
 
 - **Cross-ref:** `design.md`'s nskey mint lock; `seal-spec.md` (kid addressing).
 
-### 12.5 UC-B5.5 — The mint lock has no release but its ttl
+### 12.5 UC-B5.5 — A namespace key's mint lock is released once its turn is done
 
-- **Given:** an enrollment holds `_nskeylock.n@alice` or `_rootlock@alice` and
-  finishes minting.
-- **When:** it completes, successfully or not.
-- **Then:** it **does not delete the lock**. The ttl is the only release, which
-  is what makes the record an *election token with a cooldown* rather than a
-  mutex: holding it for the whole ttl says "an election happened recently, do
-  not hold another one". A lock nobody deletes has no stolen-release window,
-  so a holder that overruns cannot free a successor's lock. A lock key
-  presented with **no ttl is refused outright** — with nothing deleting the
-  record, a missing ttl would block minting permanently rather than late.
+- **Given:** an enrollment holds `_nskeylock.n@alice` and its turn ends: it has
+  published a key, or it has found a verifying key already published under the
+  lock and adopted it.
+- **When:** the turn ends without an error.
+- **Then:** it **deletes the lock**, only with at least 60 seconds of its lease
+  left, by its own elapsed time and by the wall clock, and only after reading
+  the lock and finding it still names this client. The atServer deletes an
+  immutable record unconditionally, so a delete that landed after the lock
+  expired would remove the lock a later client took; the margin and the check
+  keep a late delete from landing on a successor. A turn that **fails** deletes
+  nothing, so the ttl releases the lock and a client that keeps failing does
+  not keep retrying. A read or delete of the lock that fails leaves the mint
+  successful and the lock to its ttl, with a warning. The signing root's
+  `_rootlock@alice` and every other server lock are not released early: their
+  ttl is. A lock key presented with **no ttl is refused outright**, since a
+  holder that fails or dies leaves only the ttl to free the record, and a
+  missing one would block minting permanently rather than late.
 
-- **Cross-ref:** `design.md` (the two mint locks and what each guards).
+- **Proof:** in process, by
+  `packages/at_client/test/pq_mint_lock_release_test.dart`, one test per
+  scenario of `features/at_client/pq_mint_lock_release.feature`.
+- **Cross-ref:** [ruling 167](detail/decisions.md#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06),
+  which amends [ruling 105](detail/decisions.md#105-the-nskey-mint-elects-a-winner-2026-08-16)
+  step 6; `design.md` (the two mint locks and what each guards).
 
-### 12.6 UC-B5.6 — A rotation inside the cooldown is refused, and succeeds after it
+### 12.6 UC-B5.6 — A rotation while the mint lock is held is refused, and succeeds once it is gone
 
-The consequence of [12.5](#125-uc-b55--the-mint-lock-has-no-release-but-its-ttl)
+The consequence of [12.5](#125-uc-b55--a-namespace-keys-mint-lock-is-released-once-its-turn-is-done)
 that a caller can see. It is here because it changes an API's observable
 behaviour, and because **no unit test can find it**: the interlock *is* the
 atServer refusing a second create of an immutable record, and a mocked
 `executeVerb` accepts the second take, so the mechanism's presence and its
 absence are indistinguishable under mocks.
 
-- **Given:** namespace `n` was minted or rotated within `mintLockTtl`, so the
-  lock is still held by its own ttl.
+- **Given:** the mint lock for namespace `n` is still held, because its
+  holder's turn failed, or ended with less than 60 seconds of its lease left
+  and so deleted nothing, or is still running. The live test takes a
+  15-second lease for the second reason.
 - **When:** the same enrollment asks to rotate `n`.
-- **Then:** the rotation is **refused**, with an error naming the cooldown and
+- **Then:** the rotation is **refused**, with an error naming the mint lock and
   saying the retry must wait the ttl out — the one thing the caller can act on.
-  Once the ttl lapses the same call from the same client for the same namespace
-  is **accepted**, which is the control that makes the refusal mean something.
+  Once the lock is gone, whether its ttl lapsed or its holder deleted it, the
+  same call from the same client for the same namespace is **accepted**, which
+  is the control that makes the refusal mean something. A rotation that takes
+  the lock and finds the generation it meant to replace changed (replaced, or
+  added to by another client) or no longer verifying **stands down** and says
+  so, rather than rotating twice.
   ⚠️ `revokeEnrollmentAndRotate` revokes first, so a refusal here leaves the
   enrollment cut off from the atServer while still holding the live generation.
   It catches per namespace, logs `severe`, and carries on to the others rather
@@ -3701,13 +3723,13 @@ is where its missing lever lives.
     needed or that it still must. That is what makes several clients converge
     rather than storm.
 
-    ⚠️ **Nothing on this path waits out a cooldown**: there is no sleep and no
-    backoff on it. ⚠️ **`withLock` does read the lock key's ttl** — it refuses a
-    lock that has none and sizes the winner's lease from it, before the take, so
-    on the loser path too; what it never does is wait for one to expire. The
-    re-ask is driven by a restart or by write traffic, so it can land inside the
-    cooldown and be refused again — still convergence, but by re-deciding rather
-    than by waiting.
+    ⚠️ **Nothing on this path waits for the lock to clear**: there is no sleep
+    and no backoff on it. ⚠️ **`withLock` does read the lock key's ttl** — it
+    refuses a lock that has none and sizes the winner's lease from it, before
+    the take, so on the loser path too; what it never does is wait for one to
+    expire. The re-ask is driven by a restart or by write traffic, so it can
+    land while the holder still holds the lock and be refused again — still
+    convergence, but by re-deciding rather than by waiting.
     ⚠️ **"Does not queue" is a claim about THIS loser only** — the one the
     atServer refused. `MintLock.withLock` has a second loser, an in-flight mint
     for the same key on the same instance, and that one does await before

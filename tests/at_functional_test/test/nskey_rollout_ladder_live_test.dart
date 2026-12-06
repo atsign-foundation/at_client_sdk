@@ -31,8 +31,8 @@ import 'test_utils.dart';
 /// ⚠️ **Both enrollments run `legacyPlusPqProviders` and the seeding is driven
 /// by hand**, because of the mint lock: a seeding posture makes each client's
 /// unawaited startup tail take `_nskeylock` at the production two-minute ttl,
-/// and at_client never deletes a mint lock, so the second install's add is
-/// refused for two minutes. The cost is that the wired tail is not what runs
+/// so the second install's add can meet a lock the first install's tail still
+/// holds, and is refused. The cost is that the wired tail is not what runs
 /// here; what is proven is the behaviour of the mint, the add and the data
 /// path, not their scheduling.
 void main() {
@@ -187,8 +187,9 @@ void main() {
       AtClientSecretSharing.forClient(rolled.client).stopListening();
     });
 
-    // NOTE: the mint above holds the mint lock, so the add below is
-    // refused while the lock is there.
+    // NOTE: the mint above leaves the lock to its ttl, because the lease is
+    // under the 60 seconds a holder needs left to delete it, so the add below
+    // is refused while the lock is there.
     await releaseMintLock(old.client, namespace);
 
     await NskeySeeding(

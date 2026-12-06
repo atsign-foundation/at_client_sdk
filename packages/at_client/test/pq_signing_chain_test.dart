@@ -2228,7 +2228,7 @@ class _Republishing implements EnrollmentUpdater {
 
 /// A mint lock taken at once, whose lease has a minute to run.
 class _GrantedLock extends MintLock {
-  _GrantedLock(super.atClient);
+  _GrantedLock(super.atClient) : super(releasesOnReturn: false);
 
   @override
   Future<T?> withLock<T>(

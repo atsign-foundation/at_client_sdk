@@ -18,8 +18,9 @@ import 'test_utils.dart';
 /// across a restart, while an ordinary one sent beside it survives.
 void main() {
   TestUtils.isolateStorage('notification_lifetime_live_test');
-  // NOTE: unique per run. A namespace key minted here takes a `_nskeylock`
-  // whose ttl is a cooldown, so a fixed namespace fails on a second run.
+  // NOTE: unique per run. A namespace key already published makes a second
+  // run's mint a no-op, and a `_nskeylock` left by a mint that failed refuses
+  // it until its ttl.
   final runId = DateTime.now().microsecondsSinceEpoch;
   final namespace = 'lifetime$runId';
   late String alice;

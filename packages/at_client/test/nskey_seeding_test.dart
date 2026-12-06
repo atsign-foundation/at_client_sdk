@@ -419,6 +419,7 @@ void main() {
       NskeyAdvertisement? current,
       bool unreadable = false,
       String? enrollmentId = 'enroll-a',
+      bool policy = false,
     }) {
       final base = seeding(
           enrollmentId: enrollmentId,
@@ -458,7 +459,7 @@ void main() {
               _SeededFiling(keysIo: InMemoryAtKeysIo(), atSign: atSign),
           rotationPolicy: (context) {
             asked.add(context);
-            return false;
+            return policy;
           },
         ),
         ring: ring,
@@ -481,6 +482,34 @@ void main() {
               'asked governs discretionary rotation and its shipped default '
               'declines. Asking would leave the mechanism inert for everyone '
               'who has not opted in');
+    });
+
+    test('a rotation for a revocation is handed the generation it decided on',
+        () async {
+      final w = revocable(
+          stamp: DateTime.utc(2026, 2, 1), revokedAt: DateTime.utc(2026, 3, 1));
+
+      expect(await w.seeding.rotateIfRevoked(atSign, ns), isTrue);
+
+      expect(w.ring.decidedOn.single, same(generation),
+          reason: 'A rotation whose key was replaced while it waited stands '
+              'down: the generation the revocation was judged against is the '
+              'one the rotation stands down unless it still finds');
+    });
+
+    test(
+        'a rotation the policy asks for is handed the generation it decided on',
+        () async {
+      final w = revocable(policy: true);
+
+      expect(await w.seeding.rotateIfPolicyAsks(atSign, ns), isTrue);
+
+      expect(w.asked.single.nskeyKid, generation.nskeyKid,
+          reason: 'the control: the policy was asked about this generation');
+      expect(w.ring.decidedOn.single, same(generation),
+          reason: 'A rotation whose key was replaced while it waited stands '
+              'down: the generation the policy said yes to is the one the '
+              'rotation stands down unless it still finds');
     });
 
     test('a revocation the published generation already answers does not',
@@ -1039,6 +1068,9 @@ class _RingRotating extends PublishedNskeyKeyRing {
 
   final List<String> rotations = [];
 
+  /// The generation each rotation was handed as the one decided on.
+  final List<NskeyAdvertisement?> decidedOn = [];
+
   int reads = 0;
 
   @override
@@ -1053,8 +1085,10 @@ class _RingRotating extends PublishedNskeyKeyRing {
       String namespace,
       {Future<void> Function(List<String> nskeyKids)? conveyFirst,
       NskeyAfterPublish? afterPublish,
-      Duration? lockTtl}) async {
+      Duration? lockTtl,
+      NskeyAdvertisement? decidedOn}) async {
     rotations.add(namespace);
+    this.decidedOn.add(decidedOn);
     await conveyFirst?.call([for (final key in _successor.keys) key.kid]);
     return (rotated: _successor, superseded: _record!.advertisement);
   }
