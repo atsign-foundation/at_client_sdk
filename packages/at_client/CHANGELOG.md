@@ -83,6 +83,7 @@
   key opens when it is read with a key naming only the sharer, as a legacy
   value does, and `schemeOf` on such a key reports the algorithm its
   content key was sealed with.
+- build: requires at_lookup 4.3.0.
 
 ## 4.2.0
 
