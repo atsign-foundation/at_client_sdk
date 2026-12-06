@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:at_client/at_client.dart';
 import 'package:mocktail/mocktail.dart';
@@ -110,5 +111,50 @@ void main() {
     expect(errors.single, isA<CItemReadException>());
     expect((errors.single as CItemReadException).cause,
         isA<UnAuthorizedException>());
+  });
+
+  group('a peer-supplied type tag', () {
+    AtValue envelope(Object? type) => storedValue(jsonEncode({
+          'type': type,
+          'obj': 'x',
+        }));
+
+    test('of up to 128 characters with no line break is read', () async {
+      final collection = buildCollection();
+      when(() => atClient.get(any()))
+          .thenAnswer((_) async => envelope('t' * 128));
+
+      final items = await collection.getItemsAsStream().toList();
+
+      expect(items.single.type, 't' * 128);
+    });
+
+    test(
+        'that is too long, holds a line break or is not a string is unreadable',
+        () async {
+      final collection = buildCollection();
+
+      for (final type in <Object?>[
+        't' * 129,
+        'a\nb',
+        'a\rb',
+        'a\u2028b',
+        'a\u2029b',
+        7,
+        null,
+      ]) {
+        when(() => atClient.get(any())).thenAnswer((_) async => envelope(type));
+
+        final errors = await readErrors(collection);
+
+        expect(errors, hasLength(1), reason: 'type $type');
+        expect(errors.single, isA<CItemReadException>(), reason: 'type $type');
+        expect(
+            (errors.single as CItemReadException).cause,
+            isA<FormatException>().having((e) => e.message, 'message',
+                'item type is not a string of at most 128 characters with no line break'),
+            reason: 'type $type');
+      }
+    });
   });
 }
