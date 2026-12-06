@@ -55,6 +55,9 @@
 - fix: a write sealed post-quantum carries the public key hash
   `post-quantum-not-legacy` (`sha512`), so at_client 3.4 to 3.11 skip it
   instead of dropping their connection.
+- fix: a value another Atsign shares with the client under a post-quantum
+  key opens when it is read with a key naming only the sharer, as a legacy
+  value does.
 
 ## 4.2.0
 

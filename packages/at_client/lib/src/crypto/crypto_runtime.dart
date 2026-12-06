@@ -289,7 +289,26 @@ class CryptoRuntime {
     // provider as '' so it surfaces the provider's own "encrypted value is
     // null" error rather than a raw cast TypeError.
     return _provider(atKey, operation)
-        .decrypt(_context(), atKey, (value as String?) ?? '');
+        .decrypt(_context(), _asRead(atKey), (value as String?) ?? '');
+  }
+
+  /// [atKey], or, when another atSign owns it and it names no recipient, a
+  /// copy naming this client: the record the atServer serves for that read.
+  /// A provider's `decrypt` receives that copy, so an error that names the key
+  /// names the copy's; the caller's key is not changed.
+  AtKey _asRead(AtKey atKey) {
+    final sharedBy = atKey.sharedBy;
+    if (atKey.sharedWith.isNotNullOrEmpty || sharedBy.isNullOrEmpty) {
+      return atKey;
+    }
+    final me = _atClient.getCurrentAtSign()!;
+    if (sharedBy!.toAtsign() == me.toAtsign()) return atKey;
+    return AtKey()
+      ..key = atKey.key
+      ..namespace = atKey.namespace
+      ..sharedBy = sharedBy
+      ..sharedWith = me
+      ..metadata = atKey.metadata;
   }
 
   // The built-in fallback, always available for [legacyProviderId] without the
