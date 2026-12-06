@@ -6,15 +6,16 @@ Feature: An own write's content key is filed under one name
   atSign carries. The key travels to the atSign's other enrollments in a
   record sealed to the namespace key, and that record now has one name for
   an own write, <ckKid>.__ck.todos@alice, whichever form of value cut the
-  key. at_client 4.2.0 named it after the value that cut the key, so a key
+  key. at_client 4.0 to 4.2 named it after the value that cut the key, so a key
   cut by an @alice: value was filed at @alice:<ckKid>.__ck.todos@alice, and
   another enrollment whose first read was of the other form could not find
   it.
 
-  A reader looks for the record under that one name only, so a key at_client
-  4.2.0 filed under the @alice: name is not read.
+  A reader looks for the record under the one name first, then under the
+  @alice: name, so a key those releases filed there still opens. A rotation that
+  deletes the key it replaces deletes the record under both names.
 
-  An enrollment still on at_client 4.2.0 looks only under the name its
+  An enrollment still on at_client 4.0 to 4.2 looks only under the name its
   value's form gives, so it does not open an @alice: value, such as a
   notification to its own atSign, whose key an upgraded writer cut: a
   notification it cannot open is dropped. Every enrollment of an atSign that
@@ -26,7 +27,7 @@ Feature: An own write's content key is filed under one name
   Asking which scheme a value was received under (schemeOf) on an
   enrollment that holds nothing of it locally reads the record from the
   atServer. For a record of alice's own atSign it now asks under the
-  record's own name, which at_client 4.2.0 did not: it asked for the
+  record's own name, which at_client 4.0 to 4.2 did not: it asked for the
   @alice: name, so it missed own values, own content keys filed without a
   recipient, and sibling copies. The atServer serves an own record by its
   own name only while it is live, so an own value that has expired or is
@@ -37,12 +38,16 @@ Feature: An own write's content key is filed under one name
   never write one record name; a value addressed @alice: still waits for
   its key's record as any own write does.
   Replay: nothing new crosses the wire. An atServer could go on serving a
-  record a rotation deleted, as it could before.
-  DoS: no new lookups; a reader asks under one name, as before.
-  Forgery and impersonation: only an enrollment of alice that may write the
-  namespace, or her atServer, can write the record, and a key's id is a
-  hash of its bytes, so a record carrying other bytes never serves as the
-  key a value cites.
+  record a rotation deleted; it could do that under one name before, and a
+  rotation now deletes both.
+  DoS: a value whose key is filed under neither name costs four lookups
+  instead of two before it is reported unavailable. Only an enrollment of
+  alice or her atServer can write an own value of alice's.
+  Forgery and impersonation: a record under the @alice: name can be written
+  only by an enrollment of alice that may write the namespace, or by her
+  atServer, each of which can already write the record under the one name.
+  A key's id is a hash of its bytes, so a record carrying other bytes
+  never serves as the key a value cites.
 
   In these scenarios x.todos@alice and y.todos@alice are read from their
   string form: their namespace field is todos, and the rest of the name is
@@ -74,16 +79,39 @@ Feature: An own write's content key is filed under one name
     Then the key is filed at <ckKid>.__ck.todos@alice
     And nothing is filed at @alice:<ckKid>.__ck.todos@alice
 
-  Scenario: A content key that is not filed is still reported unavailable
-    Given x.todos@alice citing a content key filed nowhere
+  Scenario: A content key at_client 4.0 to 4.2 filed under the @alice: name still opens
+    Given a content key filed only at @alice:<ckKid>.__ck.todos@alice, as at_client 4.0 to 4.2 file it
+    And x.todos@alice written under that key
+    When E2 reads x.todos@alice
+    Then E2 reads it
+
+  Scenario: The scheme of a value whose key is filed under the @alice: name is reported
+    Given a content key filed only at @alice:<ckKid>.__ck.todos@alice, as at_client 4.0 to 4.2 file it
+    And x.todos@alice written under that key
+    When E2 asks which scheme x.todos@alice was received under
+    Then the answer names the algorithm that key was sealed with
+
+  Scenario: A content key filed under neither name is still reported unavailable
+    Given x.todos@alice citing a content key filed under neither name
     When E2 reads x.todos@alice
     Then E2 is told the content key is not yet available, as before
 
-  Scenario: Rotating out a content key deletes its record
-    Given the current content key at todos filed at <ckKid>.__ck.todos@alice
+  Scenario: Rotating out a content key deletes it under both names
+    Given the current content key at todos filed under both names
     When E1 rotates it, deleting the one it replaces
-    Then nothing is left at <ckKid>.__ck.todos@alice
-    And the rotation succeeds and its successor is current
+    Then nothing is left at <ckKid>.__ck.todos@alice or at @alice:<ckKid>.__ck.todos@alice
+
+  Scenario: Rotating out a content key filed under one name only succeeds
+    Given the current content key at todos filed only at <ckKid>.__ck.todos@alice
+    When E1 rotates it, deleting the one it replaces
+    Then the rotation succeeds and its successor is current
+
+  Scenario: A writer whose current key is filed under the @alice: name files a fresh one after a restart
+    Given E1's current content key at todos filed only at @alice:<ckKid>.__ck.todos@alice, as at_client 4.0 to 4.2 file it
+    And E1 restarted
+    When E1 puts x.todos@alice
+    Then E1 cuts a fresh content key, filed at <ckKid>.__ck.todos@alice
+    And E2 reads x.todos@alice
 
   Scenario: A share's content key is filed as before
     Given bob advertising a key at todos
@@ -96,11 +124,11 @@ Feature: An own write's content key is filed under one name
     When E2 asks which scheme each value was received under
     Then each answer names the provider the value was sealed with and the algorithm its content key was sealed with
 
-  Scenario: Another enrollment reports the scheme of an own content key from the atServer
-    Given a content key filed at <ckKid>.__ck.todos@alice
-    And E2 holds none of it locally
-    When E2 asks which scheme a value citing that key was received under
-    Then the answer names the algorithm that key was sealed with
+  Scenario: Another enrollment reports the scheme of a content key filed under either name from the atServer
+    Given content keys filed at <ckKid>.__ck.todos@alice and, as at_client 4.0 to 4.2 file them, at @alice:<ckKid>.__ck.todos@alice
+    And E2 holds none of them locally
+    When E2 asks which scheme a value citing each key was received under
+    Then each answer names the algorithm that key was sealed with
 
   Scenario: The sharer's other enrollment reports the scheme of a share from its sibling copy
     Given bob advertising a key at todos
@@ -122,8 +150,8 @@ Feature: An own write's content key is filed under one name
     Then E2 is told the record is not available, as for a value that does not exist
     And it is never told the value is legacy
 
-  Scenario: A content key that cannot be read leaves the algorithm unknown, and says so
-    Given x.todos@alice citing a content key filed nowhere
+  Scenario: A content key found under neither name leaves the algorithm unknown, and says so
+    Given x.todos@alice citing a content key filed under neither name
     When E2 asks which scheme x.todos@alice was received under
     Then the answer names the value's provider and no algorithm
     And an info line names the content key record that could not be read
