@@ -16365,3 +16365,30 @@ value as legacy.
 **Built** in at_client. Proven in-process by `pq_own_content_key_one_name_test.dart`. The scenarios
 are in `features/at_client/pq_own_content_key_one_name.feature`.
 
+## 171. A write that goes straight to the atServer never cites a content key it lacks (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: into the 4.3.0 bundle ("Join the 4.3.0 bundle"), then the
+mechanism, with the scenarios ("(b) Push the record first"), after an independent second opinion
+that preferred cutting a fresh key.
+
+A write at a namespace level reuses that level's current content key. A local-first put files the
+key's record in local storage, and sync pushes it later. A notification, which always goes straight
+to the atServer, or a put sent straight there, that reused the key could reach another enrollment or
+the recipient before the record did; the reader found no key and the notification was dropped.
+
+1. **Before a write that goes straight to the atServer reuses a content key, the client asks its
+   own sync queue whether the key's record is still waiting to be pushed**, and if so sends the
+   same record to the atServer first, already sealed, and takes it off the queue. If that push
+   fails, the write fails. Rejected: cutting a fresh key for such a write, which costs a key per
+   local-first cut and leaves the device unable to open its own later local-first values under that
+   key after an offline restart until it is online; filing every record straight to the atServer,
+   which makes a local-first write that cuts a key fail offline.
+2. **The sync queue decides**, so nothing new is stored, and a key resumed after a restart is
+   checked the same way.
+
+**What it leaves.** A share's sibling copy is not checked: only this Atsign's other enrollments
+read it, and they read it once sync runs.
+
+**Built** in at_client. Proven in-process by `pq_content_key_record_before_reuse_test.dart`. The
+scenarios are in `features/at_client/pq_content_key_record_before_reuse.feature`.
+
