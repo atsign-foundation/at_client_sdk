@@ -27,6 +27,21 @@ Post-quantum only.
 - fix: post-quantum start-up always finishes.
 - feat: `SealingSchemeMismatchException` is exported from `at_client.dart`.
 
+- feat: `AtClient.collection` refuses a reopen of the cached collection with
+  another `defaultExpiration`, throwing `ArgumentError` naming
+  `defaultExpiration`, instead of handing the cached collection out and
+  expiring the caller's items at the first TTL. A reopen naming the
+  expiration the collection already holds still returns that instance, and an
+  open of another eventSource is a separate collection with its own
+  expiration.
+- fix: `AtCollection.create` with an explicit id checks the store on every
+  call instead of trusting the seen-id cache, so an item deleted or expired
+  elsewhere can be created again. A lookup at the atServer that itself fails
+  rejects with that lookup's own error and writes nothing, rather than
+  overwriting the item (a `StateError` from it is wrapped in
+  `AtClientException`); a local lookup that fails for any reason but the
+  item's absence counts the item as already existing, so the create is refused
+  as an existing item. `upsert` is unchanged.
 - feat: `AtCollection.deleteById` deletes an own item by its id, so a record
   this device cannot decode can still be removed. It keeps `delete`'s
   bookkeeping: the refusal while self-owned descendants exist, the seen-id
