@@ -575,15 +575,18 @@ class BridgeSession {
       (await _session.notify(_jsKey(key), _string(value, 'value'))).toJS);
 
   /// Calls [callback] with each notification matching [regex] as
-  /// `{id, from, key, value, epochMillis, operation}`, and [onError], when
-  /// given, with the `{code, message}` of each error on the stream (without
-  /// it the error is logged); returns the function that unsubscribes, or,
-  /// when it cannot subscribe, the `{code, message}` object the promises
-  /// reject with. It does not throw: a Dart `throw` reaches JS wrapped, with
-  /// no `code` for the caller to read. `id` and `key` are peer-chosen, so
-  /// both take the rejection bound: one line, at most
-  /// [maxErrorMessageLength] long. `from` is the verified key owner, and
-  /// `value` is the notification's payload, delivered as received.
+  /// `{id, from, key, keyParts, value, epochMillis, operation}`, and
+  /// [onError], when given, with the `{code, message}` of each error on the
+  /// stream (without it the error is logged); returns the function that
+  /// unsubscribes, or, when it cannot subscribe, the `{code, message}` object
+  /// the promises reject with. It does not throw: a Dart `throw` reaches JS
+  /// wrapped, with no `code` for the caller to read. `id` and `key` are
+  /// peer-chosen, so both take the rejection bound: one line, at most
+  /// [maxErrorMessageLength] long. `from` is the verified key owner,
+  /// `keyParts` carries the key's parsed `name`, `namespace`, `sharedWith`
+  /// and `sharedBy` (a null `namespace` or `sharedWith` stays null) and its
+  /// `isPublic` and `isCached` flags, and `value` is the notification's
+  /// payload, delivered as received.
   @JSExport()
   JSAny subscribe([JSAny? regex, JSAny? callback, JSAny? onError]) {
     try {
@@ -599,6 +602,14 @@ class BridgeSession {
                 'id': boundedRejectionText(n.id),
                 'from': n.from,
                 'key': boundedRejectionText(n.key),
+                'keyParts': {
+                  'name': n.keyParts.name,
+                  'namespace': n.keyParts.namespace,
+                  'sharedWith': n.keyParts.sharedWith,
+                  'sharedBy': n.keyParts.sharedBy,
+                  'isPublic': n.keyParts.isPublic,
+                  'isCached': n.keyParts.isCached,
+                },
                 'value': n.value,
                 'epochMillis': n.epochMillis,
                 'operation': n.operation,
@@ -613,6 +624,13 @@ class BridgeSession {
       return _toRejection(error);
     }
   }
+
+  /// The session's atSign, in `@name` form, lower case and without dots: the
+  /// canonical form to compose keys with. It is a read of what the session
+  /// already holds, so it still answers once the session is closed and never
+  /// calls the atServer.
+  @JSExport()
+  JSString atSign() => _session.atSign.toJS;
 
   /// The connection status: `connecting`, `connected`, `waiting:network`,
   /// `waiting:server` or `waiting:auth`.

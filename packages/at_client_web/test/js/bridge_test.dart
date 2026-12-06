@@ -214,8 +214,12 @@ class _FakeSession implements Session {
   var statusNow = 'connecting';
   final statusListeners = <void Function(String)>[];
 
+  /// The atSign of the options the session was opened with, canonical, as the
+  /// client reports it.
+  var atSignNow = '@alice';
+
   @override
-  String get atSign => '@alice';
+  String get atSign => atSignNow;
 
   @override
   bool get isClosed => closed;
@@ -390,6 +394,7 @@ void main() {
         open: (o) async {
           opened.add(o);
           if (openFailure case final error?) throw error;
+          session.atSignNow = o.atSign;
           return session;
         },
         isSecureContext: () => secure));
@@ -423,6 +428,7 @@ void main() {
       expect(
           _ownNames(result),
           unorderedEquals([
+            'atSign',
             'notify',
             'subscribe',
             'status',
@@ -457,6 +463,7 @@ void main() {
       expect(
           _ownNames((outcome as Resolved).value! as JSObject),
           unorderedEquals([
+            'atSign',
             'notify',
             'subscribe',
             'status',
@@ -1101,13 +1108,29 @@ void main() {
         key: 'rpc.req.1.tally',
         value: 'ping',
         epochMillis: 42,
-        operation: 'delete'
+        operation: 'delete',
+        keyParts: (
+          name: 'rpc.req.1',
+          namespace: 'tally',
+          sharedWith: '@alice',
+          sharedBy: '@alice',
+          isPublic: false,
+          isCached: false,
+        ),
       ));
       expect(seen, [
         {
           'id': 'n1',
           'from': '@alice',
           'key': 'rpc.req.1.tally',
+          'keyParts': {
+            'name': 'rpc.req.1',
+            'namespace': 'tally',
+            'sharedWith': '@alice',
+            'sharedBy': '@alice',
+            'isPublic': false,
+            'isCached': false,
+          },
           'value': 'ping',
           'epochMillis': 42,
           'operation': 'delete'
@@ -1137,6 +1160,14 @@ void main() {
         value: 'ping',
         epochMillis: 42,
         operation: 'update',
+        keyParts: (
+          name: 'k',
+          namespace: null,
+          sharedWith: null,
+          sharedBy: '@alice',
+          isPublic: true,
+          isCached: false,
+        ),
       ));
 
       final event = seen.single! as Map;
@@ -1149,10 +1180,62 @@ void main() {
         expect(text.length, lessThanOrEqualTo(maxErrorMessageLength),
             reason: '$field takes the rejection bound');
       }
+      expect(
+          event['keyParts'],
+          {
+            'name': 'k',
+            'namespace': null,
+            'sharedWith': null,
+            'sharedBy': '@alice',
+            'isPublic': true,
+            'isCached': false,
+          },
+          reason: 'an absent namespace and recipient stay null');
       expect(event['value'], 'ping');
       expect(event['from'], '@alice');
       expect(event['epochMillis'], 42);
       expect(event['operation'], 'update');
+    });
+
+    test('the envelope carries the bounded key and its parsed parts', () async {
+      final seen = <Object?>[];
+      invoke(s, 'subscribe', [
+        '.*'.toJS,
+        ((JSAny? event) => seen.add(event.dartify())).toJS,
+      ]);
+      // A legal 248-unit key is bounded in `key`, while `keyParts` carries
+      // each parsed part of it.
+      final name = 'k' * 232;
+      final key = '@alice:$name.wavi@bob';
+      expect(key.length, 248);
+
+      session.listeners.single((
+        id: 'n1',
+        from: '@bob',
+        key: key,
+        value: 'v',
+        epochMillis: 7,
+        operation: 'update',
+        keyParts: (
+          name: name,
+          namespace: 'wavi',
+          sharedWith: '@alice',
+          sharedBy: '@bob',
+          isPublic: false,
+          isCached: false,
+        ),
+      ));
+
+      final event = seen.single! as Map;
+      expect(event['key'], boundedRejectionText(key));
+      expect(event['keyParts'], {
+        'name': name,
+        'namespace': 'wavi',
+        'sharedWith': '@alice',
+        'sharedBy': '@bob',
+        'isPublic': false,
+        'isCached': false,
+      });
     });
 
     test(
@@ -1174,6 +1257,14 @@ void main() {
         value: 'late',
         epochMillis: 99,
         operation: 'update',
+        keyParts: (
+          name: 'k',
+          namespace: 'tally',
+          sharedWith: null,
+          sharedBy: '@bob',
+          isPublic: false,
+          isCached: false,
+        ),
       ));
       session.errorSink!(StateError('late'));
 
@@ -1286,6 +1377,20 @@ void main() {
             as JSObject;
 
         expect(r['message'].dartify() as String, contains('onError'));
+      });
+    });
+
+    group('atSign', () {
+      test('atSign returns the canonical session atSign', () async {
+        final result = await create(opts({'atSign': 'Bob.Smith'}));
+
+        expect(invoke(result, 'atSign').dartify(), '@bobsmith',
+            reason: 'lower case, in @ form, with its dots stripped');
+
+        await resolved(invoke(result, 'close'));
+
+        expect(invoke(result, 'atSign').dartify(), '@bobsmith',
+            reason: 'a read still answers once the session is closed');
       });
     });
 
