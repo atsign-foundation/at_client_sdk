@@ -12,11 +12,11 @@ Feature: A namespace key's mint lock is released once its turn is done
   The client holding the lock now deletes it when its turn ends without an
   error, whether it published a key or found nothing to do. It deletes
   only while at least 60 seconds of its lease are left, by its own elapsed
-  time and by the wall clock, and only after reading the lock and finding
-  that it still names this client (its enrollment and process). The
-  atServer deletes an immutable record unconditionally, so a delete that
-  arrived after the lock expired could otherwise remove the lock a later
-  client took; the margin and the check keep that from happening. A turn
+  time and by the wall clock. The atServer deletes an immutable record
+  unconditionally, so a delete that arrived after the lock expired could
+  otherwise remove the lock a later client took; within the margin the
+  atServer refuses anyone else's create, so the lock is still this
+  client's. A turn
   that fails leaves the lock to its ttl, as before, so a client that keeps
   failing does not keep trying.
 
@@ -36,14 +36,14 @@ Feature: A namespace key's mint lock is released once its turn is done
   under the lock now stops instead. A delete held up past the margin can
   still land late; the margin is sized so that an ordinary delete lands
   long before the lock would expire.
-  Replay: nothing new crosses the wire beyond one read and one delete of
-  the client's own lock.
-  DoS: one read and one delete per mint. An enrollment of alice that may
+  Replay: nothing new crosses the wire beyond one delete of the client's
+  own lock.
+  DoS: one delete per mint. An enrollment of alice that may
   write the namespace can already create, delete or hold this lock, and
   overwrite the advertisement; nothing here gives it more.
-  Forgery and impersonation: the lock's value names a holder but proves
-  nothing; only alice's enrollments and her atServer can write it, and each
-  can already refuse or replace the key outright.
+  Forgery and impersonation: only alice's enrollments and her atServer can
+  write or delete the lock, and each can already refuse or replace the key
+  outright.
 
   Background:
     Given alice's client at pqActive, granted sshnp rw, and a mint lock ttl of 2 minutes
@@ -67,11 +67,6 @@ Feature: A namespace key's mint lock is released once its turn is done
     Given alice's client publishes a key with more than 60 seconds of its lease left by its own elapsed time
     But less than 60 seconds before the lock expires by the wall clock
     Then it does not delete the mint lock
-
-  Scenario: A lock that no longer names this client is not deleted
-    Given alice's client publishes a key with more than 60 seconds of its lease left
-    But the mint lock it reads names another client
-    Then it deletes nothing
 
   Scenario: A failed turn keeps the lock to its ttl
     Given alice's client takes the lock and its mint fails before the key is published
