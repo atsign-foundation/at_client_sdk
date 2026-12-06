@@ -24,7 +24,10 @@ class _Collections {
 }
 
 void main() {
-  setUpAll(() => registerFallbackValue(FakeAtKey()));
+  setUpAll(() {
+    registerFallbackValue(FakeAtKey());
+    registerFallbackValue(GetRequestOptions());
+  });
 
   const selfAtSignStr = '@alice';
   final selfAtSign = selfAtSignStr.toAtsign();
@@ -35,6 +38,11 @@ void main() {
     final atClient = MockAtClient();
     final notifStream = StreamController<AtNotification>.broadcast();
     when(() => atClient.atSign).thenReturn(selfAtSign);
+    // create's explicit-id probe is a metadata lookup. These fixtures
+    // create fresh ids, so no record is held unless a test overrides this.
+    when(() => atClient.getMeta(any(),
+            getRequestOptions: any(named: 'getRequestOptions')))
+        .thenThrow(KeyNotFoundException('no such key'));
     final parent = collectionWithInjectedNotifications<String>(
       atClient,
       parentNs,
