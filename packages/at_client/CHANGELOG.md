@@ -23,13 +23,16 @@
 - fix: a content-key rotation asked to delete the key it replaces no longer
   leaves that key in use when one of its deletes fails. It now needs the
   atServer, and throws before deleting anything when it cannot reach it.
-- fix: a notification, or a put sent straight to the atServer, made just
-  after a local-first put at the same namespace no longer reaches its reader
-  before the content key it needs, so it is no longer dropped. Such a write
-  now fails, and is not sent, with an `AtClientException` giving the cause
-  when that key's record cannot be written to the atServer first, and with an
+- fix: a notification, or a put sent straight to the atServer, that reuses
+  a content key a local-first write cut no longer reaches its reader before
+  that key's record does, so a notification is no longer dropped and a value
+  read at once opens. For a share, the sender's other enrollments still find
+  the key only once sync has run. Such a write now fails, and is not sent,
+  with an `AtClientException` saying so and giving the cause when that key's
+  record cannot be written to the atServer first, and with an
   `AtEncryptionException` when a rotation deleting that key retired it, or
-  this client otherwise stopped holding it, before the write was sealed. A
+  this client otherwise stopped holding it, before the write was sealed; a
+  put throws these, and a notify returns them in its `NotificationResult`. A
   local-first write no longer fails with "no content key established" when a
   rotation deleting its key lands while the rotation policy decides; it is
   sealed under a key the rotation keeps.

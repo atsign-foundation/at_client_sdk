@@ -198,8 +198,9 @@ class CkManager {
   ///
   /// With [useRemoteAtServer] true, when this client's sync queue still holds
   /// an update of that key's record, it first writes the record to the
-  /// atServer as stored, and throws what the put throws, an
-  /// [AtClientException] from a real client, when that write fails.
+  /// atServer as stored. When that write fails it throws an
+  /// [AtClientException] saying this write was not sent, with the failure's
+  /// message.
   @internal
   Future<({String namespace, String ckNs, String ckKid})?> ensureCurrentKey(
       CryptoContext context, AtKey valueKey,
@@ -261,18 +262,28 @@ class CkManager {
     if (local == null) return;
     final queued = await local.readSyncQueueEntry(name);
     if (queued == null) return;
-    // NOTE: a record already deleted here is not put back on the atServer;
-    // its key was retired first, so the write is refused when it is sealed.
+    // NOTE: a record already deleted here must not be put back on the
+    // atServer.
     final stored = await local.keyStore!
         .get(name)
         .onError<KeyNotFoundException>((_, __) => null);
     if (stored == null) return;
-    await context.atClient.put(
-        record..metadata = stored.metaData!.toCommonsMetadata(), stored.data,
-        putRequestOptions: PutRequestOptions()
-          ..shouldEncrypt = false
-          ..alreadyEncrypted = true
-          ..useRemoteAtServer = true);
+    try {
+      await context.atClient.put(
+          record..metadata = stored.metaData!.toCommonsMetadata(), stored.data,
+          putRequestOptions: PutRequestOptions()
+            ..shouldEncrypt = false
+            ..alreadyEncrypted = true
+            ..useRemoteAtServer = true);
+    } on AtException catch (e) {
+      throw AtClientException.message(
+          'The record of the content key this write cites could not be '
+          'written to the atServer, so the write was not sent; sending it '
+          'again writes the record again. ${e.message}',
+          intent: e.intent,
+          exceptionScenario: e.exceptionScenario)
+        ..fromException(e);
+    }
     await local.removeFromSyncQueueIfUnchanged(name, queued.seq);
     _logger.info('Wrote $name to the atServer ahead of sync, for a write '
         'that goes there straight and cites it');
@@ -422,7 +433,8 @@ class CkManager {
   /// first and a failed one throws, so a rotation that did not deliver its
   /// forward secrecy never reports success. With [deleteSuperseded], a client
   /// with an enrollment id needs its atServer: the rotation throws before
-  /// deleting anything when it cannot reach it.
+  /// deleting anything when it cannot reach it. It also waits for a write of
+  /// the old CK's record to the atServer already under way for another write.
   ///
   /// Throws [ContentKeyFilingRefusedException] for a share no grant lets this
   /// enrollment file, before anything is deleted or cut, as [ensureCurrent]
