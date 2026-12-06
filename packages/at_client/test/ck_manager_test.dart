@@ -558,21 +558,17 @@ void main() {
     });
 
     test(
-        'every path through the pre-pass hands back the level, the content '
-        'key\'s namespace and the content key the write is sealed under',
-        () async {
+        'every path through the pre-pass hands back the level and the content '
+        'key\'s namespace the write is sealed at', () async {
       final c = client();
       c.ring.seedKeypair(owner, namespace,
           publicKey: aliceNskey.publicKeyBytes,
           privateKey: aliceNskey.privateKeyBytes);
+      const chosen = (namespace: namespace, ckNs: namespace);
 
-      final cut = await c.manager.ensureCurrent(c.context, selfValue('treaty'));
-      final chosen = (
-        namespace: namespace,
-        ckNs: namespace,
-        ckKid: c.cache.current(owner, namespace)!.ckKid
-      );
-      expect(cut, chosen, reason: 'a key cut and conveyed');
+      expect(
+          await c.manager.ensureCurrent(c.context, selfValue('treaty')), chosen,
+          reason: 'a key cut and conveyed');
       expect(
           await c.manager.ensureCurrent(c.context, selfValue('treaty')), chosen,
           reason: 'a key already current');
@@ -582,6 +578,20 @@ void main() {
               .ensureCurrent(c.context, selfValue('treaty')),
           chosen,
           reason: 'a key resumed after a restart');
+    });
+
+    test('ensureCurrent hands back the record type its callers name', () async {
+      final c = client();
+      c.ring.seedKeypair(owner, namespace,
+          publicKey: aliceNskey.publicKeyBytes,
+          privateKey: aliceNskey.privateKeyBytes);
+
+      // NOTE: the declared type is the pin: a return type that gains or loses
+      // a field stops this file compiling.
+      final ({String namespace, String ckNs})? chosen =
+          await c.manager.ensureCurrent(c.context, selfValue('treaty'));
+
+      expect(chosen, (namespace: namespace, ckNs: namespace));
     });
 
     test('a restart after the widening resumes rather than cutting another',

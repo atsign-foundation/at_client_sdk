@@ -84,7 +84,7 @@ class SymmetricAesGcmProvider
       throw ArgumentError.value(sealToNamespace, 'sealToNamespace',
           'needs a content-key manager to seal with, and this provider has none');
     }
-    final chosen = await ckManager?.ensureCurrent(context, atKey,
+    final chosen = await ckManager?.ensureCurrentKey(context, atKey,
         useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
     if (chosen != null) _chosen[atKey] = chosen;
   }

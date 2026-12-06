@@ -25,7 +25,7 @@ import 'package:at_client/src/secret_sharing/key_package.dart' show PackageKey;
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/service/sync_service.dart';
 import 'package:at_utils/at_logger.dart' show AtSignLogger;
-import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:meta/meta.dart' show internal, visibleForTesting;
 
 final _logger = AtSignLogger('CkManager');
 
@@ -183,10 +183,23 @@ class CkManager {
   /// gives no answer, when that write fails.
   ///
   /// Returns the level this write starts at, which for a share is the value's
-  /// own namespace as [NskeyResolver.startLevelOf] widens it, the level the
-  /// content key it is to be sealed under is filed at, and that content key's
-  /// kid, or null for a key with no owner or namespace.
-  Future<({String namespace, String ckNs, String ckKid})?> ensureCurrent(
+  /// own namespace as [NskeyResolver.startLevelOf] widens it, and the level
+  /// the content key it is to be sealed under is filed at, or null for a key
+  /// with no owner or namespace.
+  Future<({String namespace, String ckNs})?> ensureCurrent(
+      CryptoContext context, AtKey valueKey,
+      {bool? useRemoteAtServer, String? sealToNamespace}) async {
+    final chosen = await ensureCurrentKey(context, valueKey,
+        useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
+    return chosen == null
+        ? null
+        : (namespace: chosen.namespace, ckNs: chosen.ckNs);
+  }
+
+  /// [ensureCurrent], also returning the kid of the content key the write is
+  /// to be sealed under.
+  @internal
+  Future<({String namespace, String ckNs, String ckKid})?> ensureCurrentKey(
       CryptoContext context, AtKey valueKey,
       {bool? useRemoteAtServer, String? sealToNamespace}) async {
     final chosen = await _ensureCurrent(context, valueKey,
