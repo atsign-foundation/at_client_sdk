@@ -558,17 +558,21 @@ void main() {
     });
 
     test(
-        'every path through the pre-pass hands back the level and the content '
-        'key\'s namespace the write is sealed at', () async {
+        'every path through the pre-pass hands back the level, the content '
+        'key\'s namespace and the content key the write is sealed under',
+        () async {
       final c = client();
       c.ring.seedKeypair(owner, namespace,
           publicKey: aliceNskey.publicKeyBytes,
           privateKey: aliceNskey.privateKeyBytes);
-      const chosen = (namespace: namespace, ckNs: namespace);
 
-      expect(
-          await c.manager.ensureCurrent(c.context, selfValue('treaty')), chosen,
-          reason: 'a key cut and conveyed');
+      final cut = await c.manager.ensureCurrent(c.context, selfValue('treaty'));
+      final chosen = (
+        namespace: namespace,
+        ckNs: namespace,
+        ckKid: c.cache.current(owner, namespace)!.ckKid
+      );
+      expect(cut, chosen, reason: 'a key cut and conveyed');
       expect(
           await c.manager.ensureCurrent(c.context, selfValue('treaty')), chosen,
           reason: 'a key already current');

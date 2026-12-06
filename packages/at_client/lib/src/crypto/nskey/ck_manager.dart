@@ -177,50 +177,61 @@ class CkManager {
   /// queue behind the wait.
   ///
   /// With [useRemoteAtServer] true, when this client's sync queue still holds
-  /// the record conveying the content key the write is to be sealed under, it
-  /// first writes that record to the atServer as stored, and throws when that
-  /// write fails.
+  /// an update of the record conveying the content key the write is to be
+  /// sealed under, it first writes that record to the atServer as stored, and
+  /// throws the put's exception, or an [AtClientException] when the atServer
+  /// gives no answer, when that write fails.
   ///
   /// Returns the level this write starts at, which for a share is the value's
-  /// own namespace as [NskeyResolver.startLevelOf] widens it, and the level
-  /// the content key it is to be sealed under is filed at, or null for a key
-  /// with no owner or namespace.
-  Future<({String namespace, String ckNs})?> ensureCurrent(
+  /// own namespace as [NskeyResolver.startLevelOf] widens it, the level the
+  /// content key it is to be sealed under is filed at, and that content key's
+  /// kid, or null for a key with no owner or namespace.
+  Future<({String namespace, String ckNs, String ckKid})?> ensureCurrent(
       CryptoContext context, AtKey valueKey,
       {bool? useRemoteAtServer, String? sealToNamespace}) async {
     final chosen = await _ensureCurrent(context, valueKey,
         useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
     if (chosen != null && useRemoteAtServer == true) {
-      await _pushQueuedConveyance(context, valueKey, chosen.ckNs);
+      await _pushQueuedConveyance(context, valueKey, chosen.ckNs, chosen.ckKid);
     }
     return chosen;
   }
 
-  /// Writes the conveyance of the content key current for [valueKey]'s owner
-  /// at [ckNs] to the atServer as local storage holds it, when this client's
-  /// sync queue still holds it, and takes it off the queue.
+  /// Writes the conveyance of [ckKid] at [ckNs] to the atServer as local
+  /// storage holds it, when this client's sync queue still holds an update of
+  /// it, and takes that update off the queue.
   Future<void> _pushQueuedConveyance(
-      CryptoContext context, AtKey valueKey, String ckNs) async {
-    final ckKid =
-        cache.current(valueKey.sharedWith ?? valueKey.sharedBy!, ckNs)?.ckKid;
+      CryptoContext context, AtKey valueKey, String ckNs, String ckKid) async {
     final local = context.atClient.getLocalSecondary();
-    if (ckKid == null || local == null) return;
+    if (local == null) return;
     final record =
         SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
     final name = record.toString();
     final queued = await local.readSyncQueueEntry(name);
     if (queued == null) return;
-    final stored = (await local.keyStore!.get(name))!;
-    await context.atClient.put(
+    // NOTE: a record already deleted here is not put back on the atServer;
+    // its key was evicted first, so the write fails when it is sealed.
+    final stored = await local.keyStore!
+        .get(name)
+        .onError<KeyNotFoundException>((_, __) => null);
+    if (stored == null) return;
+    _logger.info('Writing $name to the atServer ahead of sync, for a write '
+        'that goes there straight and cites it');
+    final accepted = await context.atClient.put(
         record..metadata = stored.metaData!.toCommonsMetadata(), stored.data,
         putRequestOptions: PutRequestOptions()
           ..shouldEncrypt = false
           ..alreadyEncrypted = true
           ..useRemoteAtServer = true);
+    if (!accepted) {
+      throw AtClientException.message('The atServer gave no answer to the '
+          'update of $name, the content key record this write cites, so the '
+          'write was not sent');
+    }
     await local.removeFromSyncQueueIfUnchanged(name, queued.seq);
   }
 
-  Future<({String namespace, String ckNs})?> _ensureCurrent(
+  Future<({String namespace, String ckNs, String ckKid})?> _ensureCurrent(
       CryptoContext context, AtKey valueKey,
       {bool? useRemoteAtServer, String? sealToNamespace}) async {
     final owner = valueKey.sharedWith ?? valueKey.sharedBy;
@@ -262,6 +273,9 @@ class CkManager {
           sharing ? await resolver.startLevelOf(holder, valueKey) : namespace,
       ckNs: ckNs,
     );
+    ({String namespace, String ckNs, String ckKid}) sealingUnder(
+            String ckKid) =>
+        (namespace: chosen.namespace, ckNs: ckNs, ckKid: ckKid);
     final ownGeneration =
         await _ownGenerationHeld(context, owner, ckNs, sealNs, valueKey);
     final current = cache.current(owner, ckNs);
@@ -277,7 +291,7 @@ class CkManager {
         // NOTE: with no recorded cut time the policy is not asked at all,
         // rather than told the key is fresh.
         final cutAt = cache.currentCutAt(owner, ckNs);
-        if (cutAt == null) return chosen;
+        if (cutAt == null) return sealingUnder(current.ckKid);
         final replace = await ckRotationPolicy(CkRotationContext(
           destination: owner,
           namespace: ckNs,
@@ -285,7 +299,7 @@ class CkManager {
           cutAt: cutAt,
           now: DateTime.now().toUtc(),
         ));
-        if (!replace) return chosen;
+        if (!replace) return sealingUnder(current.ckKid);
         _logger.info('The rotation policy asked for a fresh content key for '
             '$owner:$ckNs, replacing ${current.ckKid} cut at $cutAt');
       }
@@ -294,7 +308,7 @@ class CkManager {
     if (current == null) {
       final resumed = await _resumeCurrent(
           context, valueKey, owner, ckNs, advertised.nskeyKid, ownGeneration);
-      if (resumed) return chosen;
+      if (resumed != null) return sealingUnder(resumed);
     }
 
     var target = advertised;
@@ -315,14 +329,15 @@ class CkManager {
       }
     }
 
-    await _cutAndConvey(context, valueKey, owner, ckNs, target.nskeyKid,
+    final cut = await _cutAndConvey(
+        context, valueKey, owner, ckNs, target.nskeyKid,
         sealNs: sealNs,
         keyAlgo: target.alg,
         until: until,
         useRemoteAtServer: useRemoteAtServer,
         replacing: current?.ckKid,
         ownGeneration: ownGeneration);
-    return chosen;
+    return sealingUnder(cut.ckKid);
   }
 
   /// Waits until [until], before the cut takes its turn, for start-up's ask
@@ -1287,17 +1302,18 @@ class CkManager {
   /// if the pointer names one, it is still sealed to [nskeyKid], and its
   /// sibling copy rests on [ownGeneration] whenever that is known.
   ///
-  /// Returns whether the cache now holds a current CK. A pointer to a stale
-  /// generation is ignored rather than repaired, so a fresh CK gets cut, and
-  /// so is a pointer with no `ownNskeyKid` field.
-  Future<bool> _resumeCurrent(CryptoContext context, AtKey valueKey,
+  /// Returns the kid of the CK the cache now holds as current, or null when it
+  /// resumed none. A pointer to a stale generation is ignored rather than
+  /// repaired, so a fresh CK gets cut, and so is a pointer with no
+  /// `ownNskeyKid` field.
+  Future<String?> _resumeCurrent(CryptoContext context, AtKey valueKey,
       String owner, String ckNs, String nskeyKid, String? ownGeneration) async {
     final remembered = await pointer?.read(context.atClient, owner, ckNs);
     if (remembered == null ||
         remembered.nskeyKid != nskeyKid ||
         !remembered.ownRecorded ||
         (ownGeneration != null && remembered.ownNskeyKid != ownGeneration)) {
-      return false;
+      return null;
     }
 
     // NOTE: reading the conveyance record routes back through the at/nskey
@@ -1322,13 +1338,13 @@ class CkManager {
             '${remembered.ckKid} for $owner:$ckNs (remote: $remote): $e');
       }
     }
-    if (!opened) return false;
+    if (!opened) return null;
 
     final resumed = cache.get(owner, ckNs, remembered.ckKid);
-    if (resumed == null) return false;
+    if (resumed == null) return null;
     cache.putAsCurrent(owner, ckNs, resumed, nskeyKid,
         ownNskeyKid: remembered.ownNskeyKid, cutAt: conveyedAt);
-    return true;
+    return resumed.ckKid;
   }
 
   static Uint8List _freshKeyBytes() =>

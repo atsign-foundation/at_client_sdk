@@ -1,16 +1,25 @@
+import 'dart:async';
+
 import 'package:at_chops/at_chops.dart';
-import 'package:at_client/at_client.dart';
+import 'package:at_client/at_client_io.dart';
+import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/local_secondary.dart';
+import 'package:at_client/src/client/pq_client_bootstrap.dart'
+    show PqStartupGates;
 import 'package:at_client/src/crypto/encrypted_send_metadata.dart';
 import 'package:at_client/src/service/sync_service_impl.dart';
 import 'package:at_client/src/storage/memory/memory_at_key_value_store.dart';
 import 'package:at_client/src/sync/at_sync_queue.dart';
+import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:at_client/src/transformer/request_transformer/put_request_transformer.dart';
+import 'package:at_commons/at_builders.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import 'test_utils/memory_sync_queue.dart';
 import 'test_utils/mocks.dart';
+import 'test_utils/no_keys.dart';
+import 'test_utils/transport.dart';
 
 /// @alice's atServer, which every enrollment of alice writes to and bob reads
 /// from: each record as the update command left it.
@@ -25,6 +34,56 @@ class _AtServer {
 
   /// Whether it refuses every update to a conveyance record.
   bool refusesConveyances = false;
+
+  /// Whether it answers an update to a conveyance record with nothing.
+  bool answersConveyancesEmpty = false;
+
+  /// While set, an update to a conveyance record completes [conveyanceHeld]
+  /// and waits for it.
+  Completer<void>? holdConveyance;
+  final Completer<void> conveyanceHeld = Completer<void>();
+
+  /// Stores [builder]'s update as the atServer would, and answers it.
+  Future<bool> update(UpdateVerbBuilder builder) async {
+    if (offline) throw AtConnectException('offline');
+    final name = builder.buildKey();
+    if (name.contains('.__ck.')) {
+      if (refusesConveyances) {
+        throw AtClientException('AT0003', 'refused $name');
+      }
+      if (answersConveyancesEmpty) return false;
+      final hold = holdConveyance;
+      if (hold != null) {
+        conveyanceHeld.complete();
+        await hold.future;
+      }
+    }
+    updates.add(builder.buildCommand().trim());
+    records[name] =
+        (metadata: builder.atKey.metadata, value: builder.value as String);
+    return true;
+  }
+}
+
+/// A local secondary whose next sync-queue read, once [hold] is set, waits
+/// for it after completing [reached].
+class _HoldingLocalSecondary extends LocalSecondary {
+  _HoldingLocalSecondary(super.atClient,
+      {required super.keyStore, required super.syncQueue});
+
+  Completer<void>? hold;
+  final Completer<void> reached = Completer<void>();
+
+  @override
+  Future<SyncQueueEntry?> readSyncQueueEntry(String atKey) async {
+    final waiting = hold;
+    if (waiting != null) {
+      hold = null;
+      reached.complete();
+      await waiting.future;
+    }
+    return super.readSyncQueueEntry(atKey);
+  }
 }
 
 /// A client of one atSign: its own local storage and sync queue, content key
@@ -32,14 +91,17 @@ class _AtServer {
 class _Client {
   final MockAtClient client;
   final CryptoContext context;
+  final InMemoryNskeyKeyRing ring;
   final NskeyProvider nskey;
   final SymmetricAesGcmProvider data;
   final MemoryAtKeyValueStore store;
   final AtSyncQueue queue;
-  final LocalSecondary local;
+  final _HoldingLocalSecondary local;
 
-  _Client(this.client, this.context, this.nskey, this.data, this.store,
-      this.queue, this.local);
+  _Client(this.client, this.context, this.ring, this.nskey, this.data,
+      this.store, this.queue, this.local);
+
+  CkManager get manager => data.ckManager!;
 }
 
 /// A write as its reader receives it.
@@ -94,13 +156,20 @@ void main() {
         ..seedPublicOnly(alice, todos, publicKey: aliceTodos.publicKeyBytes);
     }
     final nskey = NskeyProvider(keyRing: ring, cache: cache);
-    final manager = CkManager(cache: cache, keyRing: ring);
+    final data = SymmetricAesGcmProvider(
+        cache: cache, ckManager: CkManager(cache: cache, keyRing: ring));
     final client = MockAtClient(posture: PqPosture.pqActive);
     when(() => client.getCurrentAtSign()).thenReturn(atSign);
     when(() => client.enrollmentId).thenReturn(enrollmentId);
-    client.getPreferences().crypto = CryptoConfig(
-        defaultProviderId: symmetricAesGcmCryptoProviderId, providers: [nskey]);
+    client.getPreferences().crypto =
+        CryptoConfig(defaultProviderId: data.id, providers: [data, nskey]);
     final context = CryptoContext(atClient: client);
+    // NOTE: a replacing cut starts a collection that waits for sync to catch
+    // up, which it never does here.
+    final sync = MockSyncService();
+    when(() => client.syncService).thenReturn(sync);
+    when(sync.isInSync).thenAnswer((_) async => false);
+    when(sync.waitUntilCaughtUp).thenAnswer((_) => Completer<void>().future);
 
     // NOTE: the local secondary's own client holds no enrollment id, so its
     // grant check passes every write; grants are not what is under test.
@@ -110,7 +179,8 @@ void main() {
     when(() => owner.syncService).thenReturn(MockSyncService());
     final store = restartOf?.store ?? MemoryAtKeyValueStore(atSign);
     final queue = restartOf?.queue ?? memorySyncQueue(atSign);
-    final local = LocalSecondary(owner, keyStore: store, syncQueue: queue);
+    final local =
+        _HoldingLocalSecondary(owner, keyStore: store, syncQueue: queue);
     when(() => client.getLocalSecondary()).thenReturn(local);
 
     when(() => client.put(any(), any(),
@@ -132,14 +202,20 @@ void main() {
         await local.executeVerb(builder);
         return true;
       }
-      if (server.offline) throw AtConnectException('offline');
-      final name = builder.buildKey();
-      if (server.refusesConveyances && name.contains('.__ck.')) {
-        throw AtClientException('AT0003', 'refused $name');
+      return server.update(builder);
+    });
+
+    when(() => client.delete(any(),
+            deleteRequestOptions: any(named: 'deleteRequestOptions')))
+        .thenAnswer((inv) async {
+      final key = inv.positionalArguments[0] as AtKey;
+      final options =
+          inv.namedArguments[#deleteRequestOptions] as DeleteRequestOptions?;
+      if (options?.useRemoteAtServer ?? false) {
+        server.records.remove(key.toString());
+      } else {
+        await local.executeVerb(DeleteVerbBuilder()..atKey = key);
       }
-      server.updates.add(builder.buildCommand().trim());
-      server.records[name] =
-          (metadata: builder.atKey.metadata, value: builder.value as String);
       return true;
     });
 
@@ -175,19 +251,12 @@ void main() {
     when(() => client.get(any(),
         getRequestOptions: any(named: 'getRequestOptions'))).thenAnswer(serve);
 
-    return _Client(
-        client,
-        context,
-        nskey,
-        SymmetricAesGcmProvider(cache: cache, ckManager: manager),
-        store,
-        queue,
-        local);
+    return _Client(client, context, ring, nskey, data, store, queue, local);
   }
 
-  AtKey own(String name) => AtKey()
+  AtKey own(String name, {String namespace = todos}) => AtKey()
     ..key = name
-    ..namespace = todos
+    ..namespace = namespace
     ..sharedBy = alice
     ..metadata = Metadata();
 
@@ -217,6 +286,45 @@ void main() {
       );
       await c.local.removeFromSyncQueue(name);
     }
+  }
+
+  /// The conveyance updates the atServer has received.
+  Iterable<String> conveyanceUpdates() =>
+      server.updates.where((u) => u.contains('.__ck.'));
+
+  /// A real client for alice over [c]'s providers, local storage in memory,
+  /// and the shared atServer.
+  Future<AtClientImpl> realClient(_Client c) async {
+    final remote = MockRemoteSecondary();
+    when(() => remote.executeVerb(any())).thenAnswer((inv) async {
+      final builder = inv.positionalArguments.first;
+      if (builder is UpdateVerbBuilder) {
+        await server.update(builder);
+        return 'data:1';
+      }
+      throw AtKeyNotFoundException('no answer for ${builder.runtimeType}');
+    });
+    final preference = AtClientPreference(
+        posture: PqPosture.pqActive,
+        pqStartupGates: const PqStartupGates.inert())
+      ..namespace = todos
+      ..crypto = CryptoConfig(
+          defaultProviderId: c.data.id,
+          providers: [c.data, c.nskey],
+          keyRing: c.ring);
+    final built = await AtClientImpl.create(alice, todos, preference,
+            lookUps: loopbackLookUps(),
+            secondaryAddressFinder: defaultAtDirectory,
+            atKeysIo: noKeysFor(alice),
+            remoteSecondary: remote,
+            storage:
+                InMemoryAtClientStorage(atSign: alice, closedByClient: true))
+        as AtClientImpl;
+    addTearDown(built.stop);
+    built.syncService = MockSyncService();
+    await built.pqBootstrap?.startupComplete;
+    c.manager.rotateOwnNamespaceKeyIfAsked = null;
+    return built;
   }
 
   /// The update command [c]'s sync would send for the record [name], built
@@ -355,16 +463,170 @@ void main() {
     expect(server.updates, isEmpty);
   });
 
-  test(
-      'a put to the atServer fails when the record of the key it would cite '
-      'cannot reach the atServer', () async {
-    final e1 = connect(alice);
-    await write(e1, own('x'), 'x', remote: false);
-    server.refusesConveyances = true;
+  group('a put to the atServer fails, its record left queued, when the record',
+      () {
+    for (final (why, cut, thrown) in [
+      (
+        'is refused',
+        () => server.refusesConveyances = true,
+        isA<AtClientException>()
+      ),
+      (
+        'cannot be sent',
+        () => server.offline = true,
+        isA<AtConnectException>()
+      ),
+      (
+        'gets no answer',
+        () => server.answersConveyancesEmpty = true,
+        isA<AtClientException>()
+            .having((e) => e.message, 'message', contains('gave no answer'))
+      ),
+    ]) {
+      test(why, () async {
+        final e1 = connect(alice);
+        final put = await write(e1, own('x'), 'x', remote: false);
+        final record = '${ckKidOf(put)}.__ck.todos@alice';
+        cut();
 
-    await expectLater(write(e1, own('y'), 'y', remote: true),
-        throwsA(isA<AtClientException>()),
-        reason: 'a write that goes straight to the atServer must not go out '
-            'citing a key whose record the atServer refused');
+        await expectLater(
+            write(e1, own('y'), 'y', remote: true), throwsA(thrown),
+            reason: 'a write that goes straight to the atServer must not go '
+                'out citing a key whose record did not get there');
+        expect(await e1.local.readSyncQueueEntry(record), isNotNull,
+            reason: 'the record is still queued for sync to push');
+        expect(conveyanceUpdates(), isEmpty);
+      });
+    }
+  });
+
+  test(
+      'a content key cut between a remote write\'s push and its sealing is not '
+      'the key it cites', () async {
+    final e1 = connect(alice);
+    final e2 = connect(alice, enrollmentId: 'e2');
+    final put = await write(e1, own('x'), 'x', remote: false);
+    final key = own('y')..sharedWith = alice;
+    await e1.data.prepareForWrite(e1.context, key, useRemoteAtServer: true);
+
+    final successor = await e1.manager.rotateContentKey(e1.context, own('z'));
+    expect(await e1.local.peekSyncQueue(),
+        contains('${successor.ckKid}.__ck.todos@alice'),
+        reason: 'control: a local-first cut made a current key whose record '
+            'is only queued');
+    final notified =
+        (key: key, cipher: await e1.data.encrypt(e1.context, key, 'y'));
+
+    expect(ckKidOf(notified), ckKidOf(put),
+        reason: 'the write is sealed under the key whose record it pushed');
+    expect(await open(e2, notified), 'y');
+  });
+
+  test(
+      'a rotation that deletes the key while its record is being pushed '
+      'keeps its delete queued, and the write fails', () async {
+    final e1 = connect(alice);
+    final put = await write(e1, own('x'), 'x', remote: false);
+    final record = '${ckKidOf(put)}.__ck.todos@alice';
+    final release = server.holdConveyance = Completer<void>();
+
+    final writing = write(e1, own('y'), 'y', remote: true);
+    await server.conveyanceHeld.future;
+    await e1.manager
+        .rotateContentKey(e1.context, own('z'), deleteSuperseded: true);
+    release.complete();
+
+    await expectLater(
+        writing,
+        throwsA(isA<AtEncryptionException>()
+            .having((e) => e.message, 'message', contains('was deleted'))),
+        reason: 'the key it chose was deleted for forward secrecy');
+    expect((await e1.local.readSyncQueueEntry(record))?.op, SyncQueueOp.delete,
+        reason: 'the rotation\'s delete of the record is still queued for '
+            'sync to push');
+  });
+
+  test(
+      'a record deleted before a remote write reads the queue is not pushed, '
+      'and the write fails', () async {
+    final e1 = connect(alice);
+    final put = await write(e1, own('x'), 'x', remote: false);
+    final record = '${ckKidOf(put)}.__ck.todos@alice';
+    final release = e1.local.hold = Completer<void>();
+
+    final writing = write(e1, own('y'), 'y', remote: true);
+    await e1.local.reached.future;
+    await e1.manager
+        .rotateContentKey(e1.context, own('z'), deleteSuperseded: true);
+    release.complete();
+
+    await expectLater(writing, throwsA(isA<AtEncryptionException>()));
+    expect(conveyanceUpdates().where((u) => u.contains(record)), isEmpty,
+        reason: 'a record deleted locally is not put back on the atServer');
+    expect((await e1.local.readSyncQueueEntry(record))?.op, SyncQueueOp.delete);
+  });
+
+  test(
+      'a notify beneath the level of its content key opens on another '
+      'enrollment', () async {
+    final e1 = connect(alice);
+    final e2 = connect(alice, enrollmentId: 'e2');
+    final put =
+        await write(e1, own('x', namespace: 'item1.todos'), 'x', remote: false);
+
+    final notified = await write(
+        e1, own('y', namespace: 'item1.todos')..sharedWith = alice, 'y',
+        remote: true);
+
+    expect(ckKidOf(notified), ckKidOf(put));
+    expect(notified.key.metadata.appMetadata!.additional!['ckNs'], todos,
+        reason: 'control: the content key is filed above the value\'s own '
+            'namespace');
+    expect(await open(e2, notified), 'y');
+  });
+
+  test(
+      'a notify built by the notification transformer opens on another '
+      'enrollment', () async {
+    final e1 = connect(alice);
+    final e2 = connect(alice, enrollmentId: 'e2');
+    await write(e1, own('x'), 'x', remote: false);
+    final key = own('y')
+      ..sharedWith = alice
+      ..metadata.isEncrypted = true
+      ..metadata.namespaceAware = false;
+
+    final builder = await NotificationRequestTransformer(e1.client)
+        .transform(NotificationParams.forUpdate(key, value: 'y'));
+
+    expect(conveyanceUpdates(), hasLength(1),
+        reason: 'the record went to the atServer ahead of the notification');
+
+    expect(await open(e2, (key: builder.atKey, cipher: builder.value!)), 'y');
+  });
+
+  test(
+      'a put a client sends straight to the atServer opens on another '
+      'enrollment', () async {
+    final e1 = connect(alice);
+    final e2 = connect(alice, enrollmentId: 'e2');
+    final client = await realClient(e1);
+    await client.put(own('x'), 'x');
+    expect(conveyanceUpdates(), isEmpty,
+        reason: 'control: the local-first put left its record queued');
+
+    await client.put(own('y'), 'y',
+        putRequestOptions: PutRequestOptions()..useRemoteAtServer = true);
+
+    expect(conveyanceUpdates(), hasLength(1),
+        reason: 'the record went to the atServer ahead of the value');
+    final held = server.records['y.todos@alice']!;
+    expect(
+        await e2.data.decrypt(
+            e2.context,
+            AtKey.fromString('y.todos@alice')
+              ..metadata.appMetadata = held.metadata.appMetadata,
+            held.value),
+        'y');
   });
 }

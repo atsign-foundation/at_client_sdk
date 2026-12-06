@@ -715,7 +715,11 @@ provider never touches asymmetric crypto:
    explicit `rotateContentKey` always cuts.
 2. **Convey the CK once** (`at/nskey/*`), sealed to the destination's nskey and written as
    `<ckKid>.__ck.<ckNs>@<owner>` stamping `nskeyKid`. The conveyance travels the same route as
-   the write that cites it; a notification's is written remote-first.
+   the write that cut the CK; a notification's is written remote-first. A write that goes
+   straight to the atServer and reuses a CK whose conveyance a local-first write left in the
+   sync queue first writes that conveyance to the atServer, as local storage holds it, takes
+   it off the queue, and is sealed under that CK even if another is cut meanwhile
+   ([ruling 171](detail/decisions.md#171-a-write-that-goes-straight-to-the-atserver-never-cites-a-content-key-it-lacks-2026-12-06)).
    - **Where a share's is filed.** `ckNs` is the filing level, and the record's `ns` the level
      it is sealed at. They are the same level, the one the recipient's key was found at,
      unless the writer may not write a content-key record there, as when a device enrollment

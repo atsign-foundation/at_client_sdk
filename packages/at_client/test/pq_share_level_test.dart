@@ -1511,7 +1511,7 @@ void main() {
     }
 
     /// The pre-pass of a share of [key] by [alice].
-    Future<({String namespace, String ckNs})?> shareBy(
+    Future<({String namespace, String ckNs, String ckKid})?> shareBy(
             ({
               _PeerClient client,
               PublishedNskeyKeyRing ring,
@@ -1521,7 +1521,7 @@ void main() {
         alice.manager.ensureCurrent(CryptoContext(atClient: alice.client), key);
 
     /// A pre-pass of a share of [key] by a fresh client of alice's.
-    Future<({String namespace, String ckNs})?> share(AtKey key) =>
+    Future<({String namespace, String ckNs, String ckKid})?> share(AtKey key) =>
         shareBy(aliceOver(), key);
 
     test('A found advertisement is served from the cache for 15 minutes',

@@ -91,7 +91,8 @@ class SymmetricAesGcmProvider
 
   /// What each write's [prepareForWrite] chose, held on the key object the
   /// write pipeline carries from there to [encrypt].
-  final Expando<({String namespace, String ckNs})> _chosen = Expando();
+  final Expando<({String namespace, String ckNs, String ckKid})> _chosen =
+      Expando();
 
   /// Answers the question a write would otherwise answer by failing: has
   /// [atSign] published an nskey for [namespace]?
@@ -125,11 +126,15 @@ class SymmetricAesGcmProvider
         _namespaceOf(atKey);
     final ckNs = chosen?.ckNs ?? await _ckNamespaceOf(owner, namespace);
 
-    final ck = cache.current(owner, ckNs);
+    final ck = chosen == null
+        ? cache.current(owner, ckNs)
+        : cache.get(owner, ckNs, chosen.ckKid);
     if (ck == null) {
-      throw AtEncryptionException(
-          'no content key established for $owner:$ckNs — convey a CK via '
-          'an $nskeyCryptoProviderId record before writing data');
+      throw AtEncryptionException(chosen == null
+          ? 'no content key established for $owner:$ckNs — convey a CK via '
+              'an $nskeyCryptoProviderId record before writing data'
+          : 'the content key ${chosen.ckKid} chosen for this write to '
+              '$owner:$ckNs was deleted before the write was sealed');
     }
 
     final salt = _freshSalt();
