@@ -671,6 +671,17 @@ const _whereOps = <String, PredicateOp>{
   'isNotNull': PredicateOp.isNotNull,
 };
 
+/// The where-clause ops that compare against their `value`; `isNull` and
+/// `isNotNull` read none.
+const _comparisonOps = {
+  PredicateOp.eq,
+  PredicateOp.neq,
+  PredicateOp.lt,
+  PredicateOp.lte,
+  PredicateOp.gt,
+  PredicateOp.gte,
+};
+
 /// The JS surface of one collection: the adapter's eight operations on JS
 /// values. Items are addressed `{id, owner}`, `owner` being this session's
 /// atSign when left out. Only the members carrying a member-level `@JSExport`
@@ -782,6 +793,11 @@ class BridgeCollection {
               if (op == null) {
                 throw JsCollectionsError(CollectionFailure.invalidArgument,
                     refusal: CollectionRefusal.whereOperator, subject: rawOp);
+              }
+              if (_comparisonOps.contains(op) &&
+                  _undefinedMembers(clause).contains('value')) {
+                throw _invalidArgument(
+                    'value', 'a value; use isNull to match a missing field');
               }
               return (
                 path: _string(_own(clause, 'path'), 'path'),

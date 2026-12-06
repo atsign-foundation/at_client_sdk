@@ -1411,7 +1411,9 @@ void main() {
         expect(data.keys, containsAll(['__proto__', 'a']));
       });
 
-      test('an undefined data member is dropped', () async {
+      test(
+          'an undefined data member is dropped and an undefined query value is refused',
+          () async {
         final data = withUndefinedMembers({
           'a': 1,
           'kept': null,
@@ -1438,6 +1440,29 @@ void main() {
             adapter.last! as (String, String, Map<String, dynamic>);
         expect((id, owner), ('i1', '@alice'));
         expect(updated, expected);
+
+        adapter.calls.clear();
+        for (final op in ['==', '!=', '<', '<=', '>', '>=']) {
+          final r = await rejected(invoke(c, 'query', [
+            [
+              withUndefinedMembers({'path': 'a', 'op': op}, ['value'])
+            ].toJS
+          ]));
+
+          expect(r.code, 'invalid_argument', reason: op);
+          expect(r.message, contains('value'), reason: op);
+        }
+        expect(adapter.calls, isEmpty,
+            reason: 'a refused clause never reaches the collection');
+
+        await resolved(invoke(c, 'query', [
+          [
+            jsObject({'path': 'a', 'op': 'isNull'}),
+            jsObject({'path': 'a', 'op': '==', 'value': null})
+          ].toJS
+        ]));
+        expect(adapter.last,
+            [('a', PredicateOp.isNull, null), ('a', PredicateOp.eq, null)]);
       });
 
       test('each member is read once, in key order', () async {
@@ -1463,7 +1488,8 @@ void main() {
         expect(reads, 1);
       });
 
-      test('an undefined array element stays null', () async {
+      test('an undefined array element or top-level value stays null',
+          () async {
         await resolved(invoke(c, 'create', [
           jsObject({
             'list': arrayWithUndefined(2, {0: 1})
@@ -1474,6 +1500,13 @@ void main() {
         expect(data, {
           'list': [1, null]
         });
+
+        await resolved(invoke(c, 'query', [
+          [
+            withUndefinedMembers({'path': 'a', 'op': 'isNull'}, ['value'])
+          ].toJS
+        ]));
+        expect(adapter.last, [('a', PredicateOp.isNull, null)]);
       });
 
       test('collection get defaults the owner to the session and resolves null',
