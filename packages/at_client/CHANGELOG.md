@@ -27,7 +27,9 @@
   after a local-first put at the same namespace no longer reaches its reader
   before the content key it needs, so it is no longer dropped. Such a write
   now fails, and is not sent, when that key's record cannot be written to the
-  atServer first.
+  atServer first (the put's own exception, such as `AtConnectException`, or
+  `AtClientException`), or when a rotation deleting that key retired it
+  meanwhile (`AtEncryptionException`).
 - fix: `schemeOf` on an enrollment that holds nothing locally reports the
   scheme of the Atsign's own records, and reports an own value that has
   expired or is not yet live as not available.

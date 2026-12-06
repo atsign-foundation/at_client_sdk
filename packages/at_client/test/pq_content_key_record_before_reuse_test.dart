@@ -14,6 +14,8 @@ import 'package:at_client/src/sync/at_sync_queue.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:at_client/src/transformer/request_transformer/put_request_transformer.dart';
 import 'package:at_commons/at_builders.dart';
+import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart'
+    show AtData;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -44,9 +46,6 @@ class _AtServer {
   Completer<void>? holdConveyance;
   final Completer<void> conveyanceHeld = Completer<void>();
 
-  /// Run as each update to a conveyance record arrives, before it is stored.
-  Future<void> Function()? onConveyance;
-
   /// Stores [builder]'s update as the atServer would, and answers it.
   Future<bool> update(UpdateVerbBuilder builder) async {
     if (offline) throw AtConnectException('offline');
@@ -62,7 +61,6 @@ class _AtServer {
         conveyanceHeld.complete();
         await hold.future;
       }
-      await onConveyance?.call();
     }
     updates.add(builder.buildCommand().trim());
     records[name] =
@@ -99,6 +97,27 @@ class _HoldingLocalSecondary extends LocalSecondary {
   }
 }
 
+/// Local storage whose next read of a conveyance record, once [hold] is set,
+/// reads the record, completes [reached] and waits for [hold] before answering.
+class _HoldingStore extends MemoryAtKeyValueStore {
+  _HoldingStore(super.atSign);
+
+  Completer<void>? hold;
+  final Completer<void> reached = Completer<void>();
+
+  @override
+  Future<AtData?> get(String key) async {
+    final held = await super.get(key);
+    final waiting = hold;
+    if (waiting != null && key.contains('.__ck.')) {
+      hold = null;
+      reached.complete();
+      await waiting.future;
+    }
+    return held;
+  }
+}
+
 /// A content key rotation policy that keeps every key, and that, once [hold]
 /// is set, waits for it the next time it is asked after completing [reached].
 class _HoldingPolicy {
@@ -124,7 +143,7 @@ class _Client {
   final InMemoryNskeyKeyRing ring;
   final NskeyProvider nskey;
   final SymmetricAesGcmProvider data;
-  final MemoryAtKeyValueStore store;
+  final _HoldingStore store;
   final AtSyncQueue queue;
   final _HoldingLocalSecondary local;
   final _HoldingPolicy policy;
@@ -219,7 +238,7 @@ void main() {
     when(() => owner.getCurrentAtSign()).thenReturn(atSign);
     when(() => owner.enrollmentId).thenReturn(null);
     when(() => owner.syncService).thenReturn(MockSyncService());
-    final store = restartOf?.store ?? MemoryAtKeyValueStore(atSign);
+    final store = restartOf?.store ?? _HoldingStore(atSign);
     final queue = restartOf?.queue ?? memorySyncQueue(atSign);
     final local = _HoldingLocalSecondary(owner,
         keyStore: store, syncQueue: queue, grants: grants);
@@ -314,6 +333,9 @@ void main() {
       AtKey.fromString(w.key.toString())
         ..metadata.appMetadata = w.key.metadata.appMetadata,
       w.cipher);
+
+  final retired = isA<AtEncryptionException>().having(
+      (e) => e.message, 'message', contains('was retired by a rotation'));
 
   String ckKidOf(_Written w) =>
       w.key.metadata.appMetadata!.additional!['ckKid'] as String;
@@ -549,8 +571,9 @@ void main() {
 
   test(
       'a remote write whose content key is replaced after its record was '
-      'pushed is not sealed', () async {
+      'pushed is sealed under the key whose record it pushed', () async {
     final e1 = connect(alice);
+    final e2 = connect(alice, enrollmentId: 'e2');
     final put = await write(e1, own('x'), 'x', remote: false);
     final key = own('y')..sharedWith = alice;
     await e1.data.prepareForWrite(e1.context, key, useRemoteAtServer: true);
@@ -563,18 +586,17 @@ void main() {
         reason: 'control: a local-first cut made a current key whose record '
             'is only queued');
 
-    await expectLater(
-        e1.data.encrypt(e1.context, key, 'y'),
-        throwsA(isA<AtEncryptionException>()
-            .having((e) => e.message, 'message', contains('was replaced'))),
-        reason: 'neither the key whose record it pushed, which is no longer '
-            'current, nor the current one, whose record is not on the '
-            'atServer');
+    final notified =
+        (key: key, cipher: await e1.data.encrypt(e1.context, key, 'y'));
+
+    expect(ckKidOf(notified), ckKidOf(put),
+        reason: 'not the current key, whose record is only queued');
+    expect(await open(e2, notified), 'y');
   });
 
   test(
       'a remote write whose content key is replaced under a new generation '
-      'while its record is pushed is sealed under the new key', () async {
+      'while its record is pushed is sealed under the key it pushed', () async {
     final e1 = connect(alice);
     final e2 = connect(alice, enrollmentId: 'e2');
     final put = await write(e1, own('x'), 'x', remote: false);
@@ -594,17 +616,15 @@ void main() {
     release.complete();
     final notified = await writing;
 
-    expect(ckKidOf(notified), ckKidOf(other),
-        reason: 'it is sealed under the key current once its record is on '
-            'the atServer');
+    expect(ckKidOf(notified), ckKidOf(put),
+        reason: 'the outgoing key, whose record it pushed');
     expect(await open(e2, notified), 'y');
   });
 
   test(
       'a rotation that deletes the key while its record is being pushed '
-      'leaves it deleted on the atServer', () async {
+      'leaves it deleted on the atServer, and the write is refused', () async {
     final e1 = connect(alice);
-    final e2 = connect(alice, enrollmentId: 'e2');
     final put = await write(e1, own('x'), 'x', remote: false);
     final record = '${ckKidOf(put)}.__ck.todos@alice';
     final release = server.holdConveyance = Completer<void>();
@@ -616,15 +636,77 @@ void main() {
     await pumpEventQueue();
     await pushSync(e1);
     release.complete();
-    final notified = await writing;
+
+    await expectLater(writing, throwsA(retired));
     await rotating;
     await pushSync(e1);
-
     expect(server.records.keys, isNot(contains(record)),
         reason: 'the rotation\'s delete reaches the atServer after the '
             'write\'s push of the same record, whichever connection sync uses');
-    expect(ckKidOf(notified), isNot(ckKidOf(put)));
+  });
+
+  test(
+      'a read of a value under the key between the rotation\'s eviction and '
+      'the end of the push does not let the write seal under it', () async {
+    final e1 = connect(alice);
+    final put = await write(e1, own('x'), 'x', remote: false);
+    final record = '${ckKidOf(put)}.__ck.todos@alice';
+    final release = server.holdConveyance = Completer<void>();
+
+    final writing = write(e1, own('y')..sharedWith = alice, 'y', remote: true);
+    await server.conveyanceHeld.future;
+    final rotating = e1.manager
+        .rotateContentKey(e1.context, own('z'), deleteSuperseded: true);
+    await pumpEventQueue();
+    expect(await open(e1, put), 'x');
+    expect(e1.data.cache.get(alice, todos, ckKidOf(put)), isNotNull,
+        reason: 'control: the read put the evicted key back in the cache');
+    release.complete();
+
+    await expectLater(writing, throwsA(retired));
+    await rotating;
+    await pushSync(e1);
+    expect(server.records.keys, isNot(contains(record)));
+  });
+
+  test(
+      'a restarted writer does not resume a key a rotation deletes while it '
+      'reads the key\'s record', () async {
+    final before = connect(alice);
+    final e2 = connect(alice, enrollmentId: 'e2');
+    final put = await write(before, own('x'), 'x', remote: false);
+    final record = '${ckKidOf(put)}.__ck.todos@alice';
+    final e1 = connect(alice, restartOf: before);
+    final release = e1.store.hold = Completer<void>();
+
+    final writing = write(e1, own('y')..sharedWith = alice, 'y', remote: true);
+    await e1.store.reached.future;
+    final successor = await e1.manager
+        .rotateContentKey(e1.context, own('z'), deleteSuperseded: true);
+    release.complete();
+    final notified = await writing;
+
+    expect(ckKidOf(notified), successor.ckKid);
+    expect(e1.data.cache.current(alice, todos)?.ckKid, successor.ckKid);
     expect(await open(e2, notified), 'y');
+    expect(conveyanceUpdates().where((u) => u.contains(record)), isEmpty);
+  });
+
+  test('a remote write after one whose push failed pushes the record again',
+      () async {
+    final e1 = connect(alice);
+    final e2 = connect(alice, enrollmentId: 'e2');
+    await write(e1, own('x'), 'x', remote: false);
+    server.offline = true;
+    await expectLater(write(e1, own('y'), 'y', remote: true),
+        throwsA(isA<AtConnectException>()));
+    server.offline = false;
+
+    final notified =
+        await write(e1, own('v')..sharedWith = alice, 'v', remote: true);
+
+    expect(await open(e2, notified), 'v');
+    expect(conveyanceUpdates(), hasLength(1));
   });
 
   test(
@@ -683,24 +765,6 @@ void main() {
     expect(await open(e2, await first), 'y');
     expect(await open(e2, await second), 'v');
     expect(conveyanceUpdates(), hasLength(1));
-  });
-
-  test(
-      'a remote write whose content key is replaced each time its record is '
-      'written fails after the third', () async {
-    final e1 = connect(alice);
-    await write(e1, own('x'), 'x', remote: false);
-    var replaced = 0;
-    server.onConveyance = () async {
-      replaced++;
-      await e1.manager.rotateContentKey(e1.context, own('z'));
-    };
-
-    await expectLater(
-        write(e1, own('y'), 'y', remote: true),
-        throwsA(isA<AtEncryptionException>().having(
-            (e) => e.message, 'message', contains('replaced 3 times'))));
-    expect(replaced, 3);
   });
 
   test('ensureCurrent writes no record to the atServer', () async {

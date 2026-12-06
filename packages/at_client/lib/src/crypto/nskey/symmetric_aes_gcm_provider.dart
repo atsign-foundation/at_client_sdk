@@ -134,12 +134,13 @@ class SymmetricAesGcmProvider
         _namespaceOf(atKey);
     final ckNs = chosen?.ckNs ?? await _ckNamespaceOf(owner, namespace);
 
-    final ck = cache.current(owner, ckNs);
     final pinned = chosen?.ckKid;
-    if (pinned != null && ck?.ckKid != pinned) {
-      throw AtEncryptionException('The content key $pinned, whose record '
-          'this write put on the atServer, was replaced before the write was '
-          'sealed, so it was not sent; sending it again uses the new key');
+    final ck = pinned == null
+        ? cache.current(owner, ckNs)
+        : cache.get(owner, ckNs, pinned);
+    if (pinned != null &&
+        (ck == null || ckManager!.isRetired(atKey, ckNs, pinned))) {
+      throw CkManager.retiredContentKey(pinned, ckNs);
     }
     if (ck == null) {
       throw AtEncryptionException(
