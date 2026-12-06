@@ -137,7 +137,7 @@ class PqSigningRoot {
       Duration lockTtl = signingRootMintLockTtl,
       this.fullyPrivilegedRoster})
       : lockTtl = checkedServerMutexTtl(lockTtl, 'lockTtl'),
-        mintLock = mintLock ?? MintLock(atClient);
+        mintLock = mintLock ?? MintLock(atClient, releasesOnReturn: false);
 
   /// How long this client holds the root's mint lock once it has taken it.
   ///

@@ -825,13 +825,25 @@ What each posture switches on:
   [ML-KEM-1024 beside or instead of X-Wing](#ml-kem-1024-beside-or-instead-of-x-wing)),
   and every build opens both.
 - **Writing in an atSign's own namespace.** Each value is encrypted under a
-  key of its own, derived from the content key and a fresh salt. A client
-  writes in its own namespace once it holds that namespace key's private half.
-  A write that finds it missing first fetches what was conveyed to this
-  client, and only then throws `NskeyPrivateNotHeldException`;
-  `ensureReachable` reports `holdsPrivate`. `sealToNamespace` on a write to
-  the client's own Atsign requires that one namespace, as for a share below:
-  it is sealed to the Atsign's key there, never a broader one, and with no
+  key of its own, derived from the content key and a fresh salt. A write to
+  the client's own Atsign is sealed to the published namespace key, verified
+  as a share's is, whether or not this client holds its private, so programs
+  enrolled for different namespaces on one Atsign can write to each other. A
+  client without that private cannot read back what it wrote after a
+  restart (within the same process it still can, from memory, so a read-back
+  test there proves nothing), and a program that needs a value back later
+  keeps its own copy.
+  `ensureReachable` reports `holdsPrivate`, but publishes a key itself when
+  none is there and the client seeds, so call it only for a namespace this
+  program is meant to own; for another program's namespace, `canSealTo`
+  says whether a write can be sealed, and reading back is not assumed. A
+  reader on 4.1.0-rc.1 or earlier cannot open a value whose content key is
+  filed beneath its namespace key's level, as a narrow writer files it;
+  4.1.0-rc.2 and later can. A write that names no namespace key
+  is sealed to the most specific key advertised from its start level upward,
+  whether or not this client holds that key's private. `sealToNamespace` on
+  a write to the client's own Atsign requires that one namespace, as for a
+  share below: it is sealed to the Atsign's key there, never a broader one, and with no
   key there it throws `NamespaceKeyUnavailableException`, or uses legacy
   encryption where `allowLegacyCryptoFallback` allows. A daemon on the
   client's own Atsign that advertises no `<device>.sshnp` key then gets
@@ -880,9 +892,7 @@ What each posture switches on:
   `NamespaceKeyUnavailableException` naming the key, with start-up's reason
   when it could not publish it. A write made with no atServer reachable does
   not wait, and nor does a share. A write that finds the key published but
-  holds no private for it, while start-up is yet to ask, or is asking, the
-  atSign's other enrollments for that private, waits up to 30 seconds in all
-  for the answer, then throws `NskeyPrivateNotHeldException`.
+  holds no private for it does not wait for one.
 - **What start-up did.** `AtClientImpl.retrofitOutcomeOf(client)` says, as
   soon as the client opens, whether its enrollment was replaced by one with
   a stronger authentication key, and if not, why.
@@ -929,10 +939,14 @@ What each posture switches on:
   enrollments hold.
 
 **atServer version.** Minting a namespace key or a signing root needs
-atServer 3.16.2 or later. Each mint takes a lock that its ttl releases: two
-minutes for a namespace key, 15 seconds for the root. An older atServer
-keeps the lock until its expiry sweep, up to about ten and a half minutes,
-and refuses another mint or rotation of the same key until then. The client
+atServer 3.16.2 or later. Each mint takes a lock. The client holding a
+namespace key's lock deletes it when its turn ends without an error and at
+least 60 seconds of the lock's lease are left; otherwise its ttl releases it:
+two minutes for a namespace key, plus a budget for each enrollment a mint
+conveys to, up to 15 minutes. The root's
+lock, 15 seconds, is released only by its ttl. An older atServer keeps an
+expired lock until its expiry sweep, up to about ten and a half minutes, and
+refuses another mint or rotation of the same key until then. The client
 doesn't check the version.
 
 `pqActive` is for a deployment that controls every client of its

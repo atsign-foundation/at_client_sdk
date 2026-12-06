@@ -80,7 +80,7 @@ abstract class AtClient {
   /// cannot hold a key for, and an enrollment carrying no key package. Read
   /// [AtReachabilityResult.isReachable] rather than comparing the outcome, and
   /// [AtReachabilityResult.holdsPrivate] for whether this client can also open
-  /// what peers seal there.
+  /// what peers seal there, and what it writes there to its own atSign.
   ///
   /// Nothing is left in flight when this returns [AtReachability.published]:
   /// the private half is conveyed to this atSign's other enrollments before the

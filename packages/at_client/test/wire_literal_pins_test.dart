@@ -99,9 +99,21 @@ void main() {
       // The emitted segment is 'bob', not '@bob' — easy to mis-pin.
       expect(
           const CurrentCkPointer()
-              .keyFor(atClient, '@bob', 'app_1.my_apps')
+              .keyFor(atClient, '@bob', 'app_1.my_apps',
+                  sealNs: 'app_1.my_apps')
               .toString(),
           '__ckcur.bob.app_1.my_apps.enroll-1.a.__e@alice');
+    });
+
+    test(
+        'the current-CK pointer for a key sealed above its filing level ends '
+        'in seal-<the seal level\'s label count>', () {
+      when(() => atClient.enrollmentId).thenReturn('enroll-1');
+      expect(
+          const CurrentCkPointer()
+              .keyFor(atClient, '@bob', 'app_1.my_apps', sealNs: 'my_apps')
+              .toString(),
+          '__ckcur.bob.app_1.my_apps.seal-1.enroll-1.a.__e@alice');
     });
 
     test('a self conveyance is <ckKid>.__ck.<ckNs>@<owner>', () {

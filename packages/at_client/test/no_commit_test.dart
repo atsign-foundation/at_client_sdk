@@ -176,7 +176,7 @@ void main() {
 
       final lockKey = nskeyMintLockKey('@alice', 'testing',
           ttl: const Duration(seconds: 5));
-      final held = await MintLock(atClient)
+      final held = await MintLock(atClient, releasesOnReturn: false)
           .withLock<String>(lockKey, (lease) async => 'minted');
 
       expect(held, 'minted', reason: 'the lock was taken, so mint ran');

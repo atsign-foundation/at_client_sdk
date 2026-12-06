@@ -19,8 +19,9 @@ import 'test_utils.dart';
 /// sender has rotated.
 void main() {
   TestUtils.isolateStorage('content_key_grace_live_test');
-  // NOTE: unique per run. A namespace key minted here takes a `_nskeylock`
-  // whose ttl is a cooldown, so a fixed namespace fails on a second run.
+  // NOTE: unique per run. A namespace key already published makes a second
+  // run's mint a no-op, and a `_nskeylock` left by a mint that failed refuses
+  // it until its ttl.
   final runId = DateTime.now().microsecondsSinceEpoch;
   final nsKeep = 'ckkeep$runId';
   final nsRotate = 'ckrot$runId';

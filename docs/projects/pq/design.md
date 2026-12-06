@@ -318,9 +318,9 @@ Owner `@alice`, namespace `app_1.my_apps`.
 | **nskey advertisement** | `public:__nskey.app_1.my_apps@alice`: mutable, a signed envelope ([section 1.3.1](#131-the-advertisements-signed-envelope)) over `{v, createdAt, keys:[{kid, use, alg, pub, status?}], suites}` | from mint. Hidden from scans, revealed only by an authenticated `showhidden` scan; served on an exact `plookup` to any Atsign | each of Alice's enrollments authorised for the namespace | Alice seals Alice's own CKs to it, and other Atsigns seal shared CKs to it |
 | **nskey mint lock** | `_nskeylock.app_1.my_apps@alice`: self key, immutable create, ttl `mintLockTtl` (2 minutes) plus a per-member budget | no | n/a | serialises mint, add and rotate between Alice's enrollments |
 | **signing-root mint lock** | `_rootlock@alice`: self key, no namespace, immutable create, ttl `signingRootMintLockTtl` (15 seconds) | no | n/a | serialises minting the signing root between Alice's fully privileged enrollments |
-| **CK conveyance** | `<ckKid>.__ck.app_1.my_apps@alice` (self data) | no | n/a | the `at/nskey/*` value: the CK sealed to the nskey key `nskeyKid` names |
+| **CK conveyance** | `<ckKid>.__ck.app_1.my_apps@alice` (self data, whatever form the value is addressed in); readers also try `@alice:<ckKid>.__ck.app_1.my_apps@alice`, which at_client 4.0 to 4.2 wrote for a CK an `@alice:` value cut | no | n/a | the `at/nskey/*` value: the CK sealed to the nskey key `nskeyKid` names |
 | **CK sibling copy** | `<ckKid>.__ck.<ckNs>@alice`, naming its recipient in `appMetadata` | no | n/a | Alice's own sealed copy of a CK Alice shared ([section 1.6](#16-the-uniform-data-flow--cold-start--resolutionordering)) |
-| **current-CK pointer** | `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@alice` | no | n/a | ids only: which CK this enrollment writes under for a destination ([section 1.5](#15-the-ck-model-cache-ckkid--appmetadata-encoding)) |
+| **current-CK pointer** | `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@alice` for a CK sealed at its filing level `<ckNs>`; `__ckcur.<destination>.<ckNs>.seal-<n>.<enrollmentId>.a.__e@alice` for one sealed at the last `<n>` labels of `<ckNs>` | no | n/a | ids only: which CK this enrollment writes under for a destination, filing level and seal level ([section 1.5](#15-the-ck-model-cache-ckkid--appmetadata-encoding); [ruling 172](detail/decisions.md#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06) item 7) |
 | **verified-advertisement record** | `local:__nskeyverified.<ns>.<enrollmentId>.a.__e@alice` | no, and never synced | n/a | the client's signed record that it verified its own advertisement ([section 1.5.1](#151-the-local-record-of-a-verified-advertisement)) |
 | **data value** | `<key>.app_1.my_apps@alice` | no | n/a | `at/symmetric/AES/GCM`: AES-GCM under a key derived per value from a CK; cites `ckKid` |
 | **substrate envelope** | `<msgId>.<inReplyTo>.<kpid>.__ssenv.app_1.my_apps@alice` (self key) | no | n/a | Layer 1: a secret, such as an nskey private, sealed to key package `kpid` ([section 2.1](#21-kpid-addressing-__ssenv-envelope-signverify)) |
@@ -473,16 +473,28 @@ Every re-read goes to the atServer, never to local storage or a cache. A sibling
 publication is not in local storage until sync catches up, and reading that absence as a cold
 start is what would publish a second key over the first.
 
-**The ttl is the only release, so it is also a cooldown.** Nothing deletes the lock. A rotation
-of a namespace minted or rotated within the ttl is refused rather than queued
-([ruling 105.6](detail/decisions.md#1056-built-the-cooldown-binds-rotation-too)). Because
-`NskeyRotation.revokeEnrollmentAndRotate` revokes first and rotates after, a rotation the
-cooldown refuses leaves the revoked enrollment cut off from the atServer while still holding
-the live generation, until the caller retries after the ttl. Release at
-expiry needs at_server c3.16.2 or later, and the client does not check the version
+**The holder releases the lock once its turn is done, and the ttl is the fallback.** The client
+holding a namespace key's lock deletes it when its turn ends without an error, after publishing
+or after adopting a key a sibling published under the lock. It deletes only with at least 60
+seconds of its lease left, by its own elapsed time and by the wall clock, and only after reading
+the lock and finding it still names this client: the atServer deletes an immutable record
+unconditionally, so a late delete would remove the lock a later client took
+([ruling 167](detail/decisions.md#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06)).
+A turn that fails keeps the lock to its ttl, so a client that keeps failing does not keep
+retrying, and a lock taken with a lease under 60 seconds is likewise left to expire.
+
+A rotation of a namespace whose lock is still held is refused rather than queued
+([ruling 105.6](detail/decisions.md#1056-built-the-cooldown-binds-rotation-too)). A rotation
+that takes the lock re-reads the published key and stands down if the generation changed
+(replaced, or added to by another client) or no longer verifies.
+Because `NskeyRotation.revokeEnrollmentAndRotate` revokes first and rotates after, a rotation the
+held lock refuses leaves the revoked enrollment cut off from the atServer while still holding
+the live generation, until the caller retries. Release at expiry needs at_server c3.16.2 or
+later, and the client does not check the version
 ([ruling 143.7](detail/decisions.md#1437-minting-needs-at_server-c3162-or-later)).
 
-The signing root follows the same pattern behind `_rootlock@<atSign>`
+The signing root follows the same pattern behind `_rootlock@<atSign>`, except that its lock is
+not released early: its ttl is the release
 ([ruling 101](detail/decisions.md#101-the-signing-root-becomes-an-ordinary-signing-key-and-rotatable-2026-08-15)).
 
 **The private half** is conveyed to each enrollment as a substrate `Secret` named
@@ -636,8 +648,11 @@ never promoted, because sync is unordered and an older record would otherwise ro
 back onto a superseded key.
 
 **The current CK is per enrollment.** Each writing enrollment keeps its own current CK per
-destination. A pointer on the atServer, in the enrollment's own reserved namespace
-(`__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>`), names it. The pointer holds
+destination, filing level and seal level. A pointer on the atServer, in the enrollment's own
+reserved namespace (`__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>`, with a last
+label `seal-<n>` before `.<enrollmentId>` for a CK sealed at the last `<n>` labels of `<ckNs>`
+rather than at `<ckNs>` itself), names it
+([ruling 172](detail/decisions.md#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06) item 7). The pointer holds
 only ids (`ckKid`, `nskeyKid`, `ownNskeyKid`) and is written unencrypted (`CurrentCkPointer`).
 After a restart the enrollment resumes the CK by opening its sibling copy
 ([section 1.6](#16-the-uniform-data-flow--cold-start--resolutionordering)), so an ephemeral
@@ -703,10 +718,10 @@ whose nskey is the target differs.
 **Write.** The CK manager (`CkManager`) runs before the put pipeline starts, and the data
 provider never touches asymmetric crypto:
 
-1. **`ensureCurrent`.** `CkManager.ensureCurrent(context, valueKey)` resolves the destination's
-   nskey ([section 1.5](#15-the-ck-model-cache-ckkid--appmetadata-encoding)) and cuts a fresh CK
-   when there is no current one, when the destination's advertised kid has moved, when the
-   sender's own kid has moved for a share
+1. **`ensureCurrentKey`.** `CkManager.ensureCurrentKey(context, valueKey)` resolves the
+   destination's nskey ([section 1.5](#15-the-ck-model-cache-ckkid--appmetadata-encoding)) and
+   cuts a fresh CK when there is no current one, when the destination's advertised kid has
+   moved, when the sender's own kid has moved for a share
    ([section 1.7](#17-forward-secrecy--rotation-levers-ck-rotation-vs-nskey-keypair-rotation)),
    or when `ckRotationPolicy` says so. A CK is per recipient, so writing to Bob and writing
    Alice's own data use different keys
@@ -715,7 +730,14 @@ provider never touches asymmetric crypto:
    explicit `rotateContentKey` always cuts.
 2. **Convey the CK once** (`at/nskey/*`), sealed to the destination's nskey and written as
    `<ckKid>.__ck.<ckNs>@<owner>` stamping `nskeyKid`. The conveyance travels the same route as
-   the write that cites it; a notification's is written remote-first.
+   the write that cut the CK; a notification's is written remote-first. A write that goes
+   straight to the atServer and reuses a CK whose conveyance a local-first write left in the
+   sync queue first writes that conveyance to the atServer, as local storage holds it, and
+   takes it off the queue. It is sealed under that CK even if another has become current
+   since, and is refused, unsent, when a rotation in this process deleting that CK has retired
+   it, or when this client no longer holds it. A rotation that deletes a CK waits for a write
+   of its conveyance already under way before queueing the delete
+   ([ruling 171](detail/decisions.md#171-a-write-that-goes-straight-to-the-atserver-does-not-cite-a-content-key-while-its-record-is-still-waiting-in-this-clients-sync-queue-2026-12-06)).
    - **Where a share's is filed.** `ckNs` is the filing level, and the record's `ns` the level
      it is sealed at. They are the same level, the one the recipient's key was found at,
      unless the writer may not write a content-key record there, as when a device enrollment
@@ -831,12 +853,15 @@ CK is one record that every client opens with the shared nskey private.
 O(n) in the enrollments.** `NskeyRotation.rotateNamespaceKey` runs the mint of
 [section 1.4](#14-the-nskey-and-the-signing-root) as a rotation:
 
-1. Take `_nskeylock.<ns>@<atSign>`.
+1. Take `_nskeylock.<ns>@<atSign>`, then re-read the published key and stand down if it is no
+   longer the one being superseded.
 2. Mint a new generation.
 3. Convey its privates over the substrate to every enrollment `enroll:listns` lists, except any
    in `excludeEnrollmentIds`.
 4. Overwrite `public:__nskey.<ns>@<atSign>` with the new advertisement.
-5. Leave the lock to expire.
+5. Release the lock, as for a mint
+   ([ruling 167](detail/decisions.md#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06));
+   a rotation that fails leaves it to expire.
 
 It needs `rw` on the namespace, which the atServer already requires for the advertisement
 write.
@@ -2260,22 +2285,29 @@ to whatever it returns.
 
 While the atServers are faithful, no enrollment can publish a key in another
 enrollment's name, in its own atSign or another. The atServer lets only the owning
-enrollment write its `_apsk`; a client checks the APKAM signature on a peer's `nskey`
-advertisement (`ApkamSignedAdvertisedKeys`), and an approver on an enrollee's key
+enrollment write its `_apsk`; a client checks the APKAM signature on an `nskey`
+advertisement, its own atSign's as a peer's, (`ApkamSignedAdvertisedKeys`), and an approver on an enrollee's key
 package (`VerbEnrollmentDirectory`), against the `_apsk` served for the enrollment that
 signed it. The signing does not check the atServers themselves; that is what key
 transparency is for ([section 7.4](#74-key-transparency-is-on-the-roadmap)).
 
 ### 7.3 Self-data
 
-A client seals to its own atSign's `nskey` only for a generation whose private it holds,
-and only to the public half that private derives, never to the one it was served;
-without the private it refuses the write with `NskeyPrivateNotHeldException`. So the
-confidentiality of self-data, and of the sender's own copy of a shared content key,
-rests on keys the client holds rather than on what its atServer serves; their sender
-still rests on the atServer ([section 7.1](#71-what-the-atservers-are-trusted-for)).
-The cost is that an enrollment authorised for a namespace cannot write there until its
-private arrives, which `holdsPrivate` reports.
+Own post-quantum data now seals as a share does: a client writing to its own atSign seals
+the content key to the published `nskey`, verified as a peer's advertisement is
+([section 7.2](#72-what-the-signing-adds)), whether or not it holds that key's private,
+and files it where its grants allow ([ruling 172](detail/decisions.md#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06)).
+A write that names no key picks its level as it always has, the first key advertised from its
+start level upward, held or not. So
+the confidentiality of self-data rests on what its atServer serves, as a share's does
+([section 7.1](#71-what-the-atservers-are-trusted-for)), until key transparency checks it
+([section 7.4](#74-key-transparency-is-on-the-roadmap)). With its atServer out of reach, an
+own advertisement has the fallbacks a peer's has, the copy verified in this session and its
+stale grace, and one more: the client's local record that it verified those bytes before,
+which lets it write after a restart while offline. A client that does not hold the
+private keeps nothing it can reopen: it cannot read back what it wrote after a restart,
+which `holdsPrivate` reports. The sender's own copy of a shared content key is still sealed
+only to a generation whose private it holds, so that it can reopen it.
 
 ### 7.4 Key transparency is on the roadmap
 
@@ -3225,14 +3257,14 @@ an older atServer goes at the next lookup of the record, or at the nightly refre
 | Record | Writer (class.method) | `ttl` | `ttr` | Why |
 | --- | --- | --- | --- | --- |
 | `@<recipient>:<ckKid>.__ck.<ckNs>@<sender>`, a share's conveyance | `CkManager._cutAndConveyInTurn`, through `ckConveyanceKey` | none | `-1`, with `ccd: true` | The recipient's atServer caches it from the notification, so a restarted recipient opens shares while the sender's atServer is away; `ccd` removes the copy with the original ([142.1](detail/decisions.md#1421-a-shared-conveyance-is-cached-at-its-recipient)) |
-| `<ckKid>.__ck.<ckNs>@<atSign>`, a self conveyance | `CkManager._cutAndConveyInTurn`, through `ckConveyanceKey` | none | none | No other atServer holds a copy; `CkManager.collectUnused` deletes it once nothing cites it and `supersededCkGrace` (8 days) has passed ([142.3](detail/decisions.md#1423-a-superseded-key-goes-once-no-record-cites-it-and-its-grace-is-over)) |
+| `<ckKid>.__ck.<ckNs>@<atSign>`, a self conveyance | `CkManager._cutAndConveyInTurn`, through `ckConveyanceKey` | none | none | No other atServer holds a copy; `CkManager.collectUnused` deletes it once nothing cites it and `supersededCkGrace` (8 days) has passed ([142.3](detail/decisions.md#1423-a-superseded-key-goes-once-no-record-cites-it-and-its-grace-is-over)). Readers also try `@<atSign>:<ckKid>.__ck.<ckNs>@<atSign>`, the name at_client 4.0 to 4.2 gave a CK an `@<atSign>:` value cut, and a rotation asked to delete the key it replaces deletes both names ([168](detail/decisions.md#168-an-own-writes-content-key-is-filed-under-one-name-2026-12-06)) |
 | `<ckKid>.__ck.<ckNs>@<sender>`, a share's sibling copy, naming its recipient | `CkManager._conveySiblingCopy`, through `ckSiblingCopyKey` | none | none | A self record, so the sender's other enrollments, and the sender after a restart, open the key from it; deleted with the share's conveyance ([142.2](detail/decisions.md#1422-each-enrollment-keeps-its-own-key-and-its-siblings-can-open-it)) |
-| `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>` | `CurrentCkPointer.write`, through `currentCkPointerKey` | none | none | Ids only, written unencrypted and remote-first in the enrollment's own namespace, which the atServer moves aside on revocation ([142.2](detail/decisions.md#1422-each-enrollment-keeps-its-own-key-and-its-siblings-can-open-it)) |
+| `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>`, and `__ckcur.<destination>.<ckNs>.seal-<n>.<enrollmentId>.a.__e@<atSign>` for a CK sealed above its filing level | `CurrentCkPointer.write`, and `CurrentCkPointer.retire`, which writes `{}` before a rotation deletes the key it replaces, through `currentCkPointerKey` | none | none | Ids only (`{}` once retired, read as no pointer), written unencrypted and remote-first in the enrollment's own namespace, which the atServer moves aside on revocation ([142.2](detail/decisions.md#1422-each-enrollment-keeps-its-own-key-and-its-siblings-can-open-it)) |
 | `public:_apsk.<enrollmentId>.a.__e@<atSign>` | at_client `ApkamSigning.publishPublicSigningKeyLocked`; at_server `EnrollVerbHandler._publishApskSigningKey` (`enroll:request`, `enroll:approve`) and `EnrollVerbHandler._writeApsk` (`enroll:update`) | none | none | A `ttl` would expire the key every verifier resolves, and with no `ttr` no reader's atServer keeps a copy ([145](detail/decisions.md#145-a-readers-atserver-caches-no-public-record-without-a-ttr-2026-09-30)); an expired enrollment's record moves to `.d.__e` at its first lookup ([144.4](detail/decisions.md#1444-the-atserver-moves-an-expired-enrollments-data-on-first-sight)) |
 | `public:__nskey.<ns>@<owner>` | `PublishedNskeyKeyRing._mint`, for a mint, a rotation and an add | none | none | The sender's 15-minute cache is the only cache, so a rotation is seen within it ([143.1](detail/decisions.md#1431-the-advertisement-carries-no-ttr)) |
 | `public:pq_signing_root@<atSign>` | `PqSigningRoot._publish` | none | none | A `ttl` would expire the root every chain anchors to; only the owner reads it, from its own atServer ([145](detail/decisions.md#145-a-readers-atserver-caches-no-public-record-without-a-ttr-2026-09-30)) |
-| `_nskeylock.<ns>@<owner>`, immutable, not committed | `MintLock.withLock`, through `ServerMutex.tryAcquireServerMutex` | 2 minutes (`mintLockTtl`); for a mint, rotation or add that conveys first, `PrePublishConveyance.lockTtlFor`: 2 minutes plus 2 seconds per listed enrollment, key and conveyance, at most 15 minutes | none | The `ttl` is the only release, and the refusal of a second immutable create is the interlock ([143.7](detail/decisions.md#1437-minting-needs-at_server-c3162-or-later)) |
-| `_rootlock@<atSign>`, immutable, not committed | `MintLock.withLock` from `PqSigningRoot`, through `ServerMutex.tryAcquireServerMutex` | 15 seconds (`signingRootMintLockTtl`) | none | As for the namespace-key lock, sized to how long a root mint takes ([143.7](detail/decisions.md#1437-minting-needs-at_server-c3162-or-later)) |
+| `_nskeylock.<ns>@<owner>`, immutable, not committed | `MintLock.withLock`, through `ServerMutex.tryAcquireServerMutex` | 2 minutes (`mintLockTtl`); for a mint, rotation or add that conveys first, `PrePublishConveyance.lockTtlFor`: 2 minutes plus 2 seconds per listed enrollment, key and conveyance, at most 15 minutes | none | The holder deletes it once its turn ends without an error, with at least 60 seconds of its lease left and only if it still names the holder ([167](detail/decisions.md#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06)); otherwise the `ttl` releases it. The refusal of a second immutable create is the interlock ([143.7](detail/decisions.md#1437-minting-needs-at_server-c3162-or-later)) |
+| `_rootlock@<atSign>`, immutable, not committed | `MintLock.withLock` from `PqSigningRoot`, through `ServerMutex.tryAcquireServerMutex` | 15 seconds (`signingRootMintLockTtl`) | none | The `ttl` is the only release, and it is sized to how long a root mint takes ([143.7](detail/decisions.md#1437-minting-needs-at_server-c3162-or-later)); the holder does not delete it ([167](detail/decisions.md#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06)) |
 | `<uuid>.<replyTo>.<kpid>.__ssenv.<ns>@<atSign>` | `PairwiseSecretSharing.sendEnvelope`, through `EnvelopeAddressing.envelopeKey` | 7 days (`envelopeTtl`) | none | An envelope nobody consumes expires; no ruling in 142 to 145 sets it |
 | `local:__nskeyverified.<ns>.<enrollmentId>.a.__e@<atSign>` | `VerifiedAdvertisementRecord._remember` | none | none | Local storage only and never synced, so a start with no atServer can trust the bytes it last verified; it carries the re-read rule of [143.3](detail/decisions.md#1433-a-clients-own-advertisement-refreshes-like-a-peers-and-on-sync) across a restart ([section 1.5](#15-the-ck-model-cache-ckkid--appmetadata-encoding)) |
 

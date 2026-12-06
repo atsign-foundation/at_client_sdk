@@ -3,8 +3,8 @@
 ## 1.4.0
 
 - A put or notify to the client's own Atsign can require one namespace
-  with `sealToNamespace`, as a share can, and needs that key's private
-  (`SKILL.md`).
+  with `sealToNamespace`, as a share can, and is sealed to that key whether
+  or not the client holds its private (`SKILL.md`).
 - A `notify` stops asking for a final status after 5 minutes and reports it
   not known, without throwing, and `onError` is called once then; a result
   whose `atClientException` is an `AtTimeoutException` is that stop, as
@@ -95,8 +95,9 @@
   store holds (`SKILL.md`; `references/15`).
 - A collection write whose own copy fails writes no recipient's copy
   (`references/02`).
-- A write waits up to 30 seconds in all for start-up to ask for its namespace
-  key's private and for the answer (`SKILL.md`).
+- A write never waits for a namespace key's private: one that does not hold
+  it is sealed to the published key and cannot read back what it wrote after
+  a restart (`SKILL.md`).
 - A client never runs below its posture floor, set by its keyfile's keys
   (`SKILL.md`).
 - Sync's fallback is a 30-second timer; `AtClientPreference.syncIntervalMins`,

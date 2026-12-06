@@ -9,17 +9,19 @@ Feature: At pqActive, a write its client's start-up has yet to give a namespace 
   waits when the atServer has answered that no key is published and start-up
   will seed a namespace that covers the key, or when the key it found is
   broader than a namespace start-up has said it will seed covering the key.
-  A write that holds no private for its namespace's current generation
-  waits, within the same bound, while start-up's ask to the atSign's other
-  enrollments for that generation is outstanding. A share does not wait: it is sealed to the recipient's key, as
+  A write never waits for a private: one that holds no private for its
+  namespace's current generation is sealed to it at once, as
+  pq_own_seal_like_share.feature has it, whatever start-up's ask to the
+  atSign's other enrollments for that generation is doing. A share does not wait: it is sealed to the recipient's key, as
   pq_share_level.feature has it. Reads do not seal, and are unchanged.
 
   Races: a write never mints to find its own value's key; only start-up
   does, once per namespace, and the write waits for it. Two write paths
   still mint by design, through the same mint lock as start-up: a share
   whose sender holds no key at the recipient's level mints one for the
-  sender's own copy, and a write to the atSign's own key mints a new
-  generation when the rotation policy asks for one. After the step a
+  sender's own copy, and a write to the atSign's own key by a client that
+  holds its private mints a new generation when the rotation policy asks
+  for one. After the step a
   waiting write resolves whatever start-up published or adopted, including a
   key another enrollment minted first. A write after the step has finished
   does not wait.
@@ -139,12 +141,12 @@ Feature: At pqActive, a write its client's start-up has yet to give a namespace 
     When alice puts a value in todos.demos and shares one with bob at once
     Then both complete, sealed under alice's and bob's todos.demos keys
 
-  Scenario: A write that misses while its start-up ask is outstanding waits for the answer
+  Scenario: A write whose start-up ask is outstanding does not wait for it
     Given an enrollment of @alice that holds no private for the current generation of todos, whose start-up has asked the other enrollments for it
     When it writes in todos before an answer is filed
-    Then the write waits, at most 30 seconds, and succeeds once a holder's answer is filed; with no answer by then it throws naming the generation as not yet conveyed
+    Then the write completes at once, sealed to the advertised generation
 
-  Scenario: A write made before start-up asks for its key's private waits for the ask and its answer
+  Scenario: A write made before start-up asks for its key's private does not wait for the ask
     Given an enrollment missing the current generation's private, and its start-up yet to ask for it
     When it writes
-    Then the write waits for start-up's ask and its answer, at most 30 seconds in all, and goes on
+    Then the write completes at once, sealed to the advertised generation

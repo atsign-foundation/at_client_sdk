@@ -77,7 +77,7 @@ class _Inbox {
 void main() {
   TestUtils.isolateStorage('pq_narrow_sender_live_test');
   // NOTE: unique per run. An enrollment's `(appName, deviceName)` is one-shot
-  // and a namespace key mint takes a lock whose ttl is a cooldown.
+  // and a namespace key already published makes a second run's mint a no-op.
   final runId = DateTime.now().microsecondsSinceEpoch;
   final dev = 'dev.r$runId.atsc';
   final pump = 'pump.$dev';

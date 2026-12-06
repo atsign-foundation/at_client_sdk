@@ -147,8 +147,9 @@ void main() {
     // lock. If "immutable" ever landed on either record, rotation would stop
     // working on that one and nothing else would say so.
     final ns = 'rot${DateTime.now().microsecondsSinceEpoch}.$namespace';
-    // NOTE: the mint below holds the mint lock, and the rotation that follows
-    // is refused until the lock is gone.
+    // NOTE: the mint below leaves the lock to its ttl, because the lease is
+    // under the 60 seconds a holder needs left to delete it, and the rotation
+    // that follows is refused until the lock is gone.
     final ring = PublishedNskeyKeyRing(atClient, lockTtl: liveMintLockTtl, lockBudgetPerMember: Duration.zero);
 
     // Seed, then rotate: the second write goes through the rotation lever

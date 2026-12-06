@@ -3,19 +3,19 @@ Feature: A write to the client's own atSign can require the namespace key it is 
   A put or notify to the writer's own atSign can name one namespace with
   sealToNamespace, as a share can. The value is then sealed to this atSign's
   key at exactly that namespace, or not at all: the write never walks to a
-  broader key, never mints one, and needs this client to hold the key's
-  private, as every own write does, and a key whose private it does not
-  hold is refused before any rotation could replace it. When nothing is
-  advertised there, the
+  broader key and never mints one. Like every own write, it is sealed to the
+  key advertised there, verified as a share verifies a peer's, whether or not
+  this client holds its private (pq_own_seal_like_share.feature), and a
+  client that does not hold that private never asks for the key's rotation.
+  When nothing is advertised there, the
   write falls back to legacy where the posture and allowLegacyCryptoFallback
-  allow, and is refused otherwise. When a key is advertised there whose
-  private this client does not hold, the write is refused, with no fallback.
+  allow, and is refused otherwise.
   A NoPorts client with a wide grant, for instance, writes to a daemon on
   its own atSign requiring <device>.sshnp, so a daemon that publishes no key
   there gets legacy rather than a value sealed to the sshnp key it cannot
   read. A key at the required namespace says that some enrollment of this
-  atSign published it and that this client holds its private; it does not
-  say which enrollment will read the value.
+  atSign published it; it does not say which enrollment will read the value,
+  nor that this client can.
 
   A required namespace with no key there yet waits for this client's
   start-up only when start-up seeds exactly that namespace: then the write
@@ -32,20 +32,19 @@ Feature: A write to the client's own atSign can require the namespace key it is 
   Races: a write made before the required namespace's key is first
   published gets legacy or a refusal, decided once; the next write looks
   again, since an own write does not remember a miss. A client enrolled
-  after the key was minted is refused until the private is conveyed to it,
-  as an unpinned own write is.
+  after the key was minted writes at once, and reads back what it wrote
+  after a restart only once the private is conveyed to it.
   Replay: nothing new crosses the wire; the value is bound to its owner and
   name as before.
   DoS: one lookup at exactly the required namespace per write, served from
   the key ring's cache once found. Whoever can withhold or replace the
   advertisement there, the atServer or an enrollment that may write that
   namespace, can already refuse the write outright.
-  Forgery and impersonation: the value is sealed only to the public half of
-  a private this client holds, so a substituted advertisement gives a
-  refusal, never a seal to the substitute. Every enrollment of the atSign
-  writes as the atSign, and a required namespace does not authenticate which
-  enrollment published the key or which will read the value; it never lets
-  a client seal its own data to a key whose private it does not hold.
+  Forgery and impersonation: the advertisement is verified as a share
+  verifies a peer's, and the value is sealed to it. Every enrollment of the
+  atSign writes as the atSign, and a required namespace does not
+  authenticate which enrollment published the key or which will read the
+  value.
   Downgrade: with allowLegacyCryptoFallback, whoever can withhold the
   advertisement at the required namespace turns the write into legacy, the
   cost that flag already accepts for a share; without it the write is
@@ -72,10 +71,10 @@ Feature: A write to the client's own atSign can require the namespace key it is 
     When alice's client puts a.x.todos to her own atSign, requiring the namespace x.todos, without legacy fallback
     Then the put throws NamespaceKeyUnavailableException naming alice and x.todos, and writes nothing
 
-  Scenario: A required namespace whose private the writer does not hold is refused
+  Scenario: A required namespace whose private the writer does not hold is sealed there
     Given alice advertising a key at x.todos whose private her client does not hold
     When alice's client puts a.x.todos to her own atSign, requiring the namespace x.todos
-    Then the put throws NskeyPrivateNotHeldException and writes nothing
+    Then the value is sealed to the key at x.todos, and its content key is filed at x.todos
 
   Scenario: A required namespace mints nothing
     Given alice advertising no key at x.todos, and her client allowed to write there

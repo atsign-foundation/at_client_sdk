@@ -1,7 +1,10 @@
-import 'dart:convert' show base64Encode;
+import 'dart:convert' show base64Decode, base64Encode;
+import 'dart:typed_data';
 
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
+import 'package:at_client/src/crypto/nskey/nskey_records.dart'
+    show ckSiblingCopyKey;
 import 'package:at_client/src/secret_sharing/key_package.dart' show PackageKey;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -22,7 +25,7 @@ class _Accepting implements AdvertisedKeyVerifier {
       advertisement;
 }
 
-/// What a client seals a content key to when the key is its own atSign's.
+/// What a client seals the sibling copy of a content key it shares to.
 void main() {
   const alice = '@alice';
   const namespace = 'app_1.my_apps';
@@ -36,7 +39,7 @@ void main() {
       'Given this enrollment holds the private of its own generation G, and '
       'the atServer serves G\'s kid with a public half that is not G\'s', () {
     test(
-        'when it writes in that namespace, then the content key is sealed to '
+        'when it shares in that namespace, then its sibling copy is sealed to '
         'the public half its private derives, and opens under that private',
         () async {
       final g = await XWingKeyPair.generate();
@@ -69,40 +72,31 @@ void main() {
       final context = CryptoContext(atClient: atClient);
       final ring = PublishedNskeyKeyRing(atClient,
           verifier: _Accepting(served), privateFiling: filing);
-      final cache = ContentKeyCache();
-      final provider = NskeyProvider(keyRing: ring, cache: cache);
-      final conveyed = <AtKey, String>{};
-      when(() => atClient.put(any(), any(),
-              putRequestOptions: any(named: 'putRequestOptions')))
-          .thenAnswer((inv) async {
-        final key = inv.positionalArguments[0] as AtKey;
-        conveyed[key] = await provider.encrypt(
-            context, key, inv.positionalArguments[1] as String);
-        return true;
-      });
+      final provider = NskeyProvider(keyRing: ring, cache: ContentKeyCache());
       expect(
           (await ring.currentPublic(alice, namespace))!.keys.single.kid, gKid,
           reason: 'the control: the ring is served G\'s kid with the other '
               'public half');
 
-      await CkManager(cache: cache, keyRing: ring, pointer: null).ensureCurrent(
-          context,
-          AtKey()
-            ..key = 'treaty'
-            ..namespace = namespace
-            ..sharedBy = alice
-            ..metadata = Metadata());
+      final ck =
+          ContentKey(Uint8List.fromList(base64Decode(AESKey.generate(32).key)));
+      final copy =
+          ckSiblingCopyKey(sender: alice, ckKid: ck.ckKid, ckNs: namespace)
+            ..metadata.appMetadata = AppMetadata(
+                providerId: nskeyCryptoProviderId,
+                additional: {'destination': '@bob', 'ns': namespace});
 
-      final MapEntry(key: record, value: envelope) = conveyed.entries.single;
-      expect(record.metadata.appMetadata!.additional!['nskeyKid'], gKid);
+      final envelope = await provider.encrypt(context, copy, ck.toBase64());
+
+      expect(copy.metadata.appMetadata!.additional!['nskeyKid'], gKid);
       final String opened;
       try {
-        opened = await provider.decrypt(context, record, envelope);
+        opened = await provider.decrypt(context, copy, envelope);
       } on AtDecryptionException catch (e) {
         fail('G\'s private does not open the content key, so it was sealed '
             'to a public half G\'s private does not derive: $e');
       }
-      expect(opened, cache.current(alice, namespace)!.toBase64());
+      expect(opened, ck.toBase64());
     });
   });
 }

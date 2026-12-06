@@ -41,10 +41,13 @@ void main() {
     ..metadata = (Metadata()..appMetadata = appMetadata);
 
   /// A client whose local store holds [stored] and whose atServer serves
-  /// [served], each by at-key string. The atServer answers `lookup:meta` and
-  /// nothing else, and the client reads no value.
+  /// [served], each by at-key string, and answers `data:null` for each name in
+  /// [servedAsNull]. The atServer answers `lookup:meta` and nothing else, and
+  /// the client reads no value.
   MockAtClient clientWith(Map<String, Metadata> stored,
-      {Map<String, Metadata> served = const {}, List<String>? sent}) {
+      {Map<String, Metadata> served = const {},
+      Set<String> servedAsNull = const {},
+      List<String>? sent}) {
     final client = MockAtClient();
     final local = MockLocalSecondary();
     final keyStore = _MockKeyStore();
@@ -65,8 +68,9 @@ void main() {
       sent?.add(command.trim());
       final meta = RegExp(r'^lookup:meta:(.+)\n$').firstMatch(command);
       if (meta == null) throw StateError('unexpected command: $command');
+      if (servedAsNull.contains(meta.group(1))) return 'data:null';
       final metadata = served[meta.group(1)];
-      if (metadata == null) throw AtKeyNotFoundException(meta.group(1)!);
+      if (metadata == null) throw KeyNotFoundException(meta.group(1)!);
       return 'data:${jsonEncode(metadata.toJson())}';
     });
     when(() => client.get(any())).thenAnswer((inv) async =>
@@ -169,6 +173,38 @@ void main() {
       expect(scheme.suite, SecretSharingAlgos.mlKem1024Rfc9180);
     });
 
+    test(
+        'a value read without naming the reader takes its KEM from the '
+        'conveyance to the reader', () async {
+      final stamped = AppMetadata(
+          providerId: symmetricAesGcmCryptoProviderId,
+          additional: {'ckKid': 'ck1', 'ns': 'orders.my_app'});
+      final toMe = SymmetricAesGcmProvider.openableConveyanceKeyFor(
+          sharedValue(appMetadata: stamped), 'ck1', 'orders.my_app', me);
+      final cached = AtKey()
+        ..key = toMe.key
+        ..namespace = toMe.namespace
+        ..sharedBy = toMe.sharedBy
+        ..sharedWith = toMe.sharedWith
+        ..metadata = (Metadata()..isCached = true);
+      final sharerOnly = AtKey()
+        ..key = 'order42'
+        ..namespace = 'orders.my_app'
+        ..sharedBy = sender
+        ..metadata = (Metadata()..appMetadata = stamped);
+
+      final scheme = await clientWith({
+        cached.toString(): Metadata()
+          ..appMetadata = AppMetadata(providerId: mlKemNskeyCryptoProviderId),
+      }).schemeOf(sharerOnly);
+
+      expect(scheme.keyAlgorithm, SecretSharingAlgos.mlKem1024,
+          reason:
+              'the atServer serves order42.orders.my_app@alice to bob as the '
+              'copy shared with bob, so its content key is the one conveyed '
+              'to bob');
+    });
+
     test('a conveyance that cannot be read leaves the KEM unknown', () async {
       final scheme = await clientWith({}).schemeOf(sharedValue(
           appMetadata: AppMetadata(
@@ -215,6 +251,42 @@ void main() {
           reason: 'neither the value nor its content key is read, so a scan '
               'decrypts nothing and costs one lookup per record');
       expect(sent, hasLength(2));
+    });
+
+    test("another atSign's value its atServer serves no metadata for is legacy",
+        () async {
+      final value = sharedValue()..metadata = Metadata();
+      final sent = <String>[];
+
+      final scheme = await clientWith({},
+          sent: sent,
+          servedAsNull: {'order42.orders.my_app$sender'}).schemeOf(value);
+
+      expect(sent, ['lookup:meta:order42.orders.my_app$sender'],
+          reason: 'the value was asked for once, and answered data:null');
+      expect(scheme, ReceivedScheme(providerId: legacyCryptoProviderId),
+          reason: 'only a record of this atSign\'s own that the atServer '
+              'serves no metadata for is refused; another atSign\'s reads as '
+              'legacy');
+    });
+
+    test('a value naming no owner asks for its content key record once',
+        () async {
+      final value = AtKey()
+        ..key = 'order42'
+        ..namespace = 'orders.my_app'
+        ..metadata = (Metadata()
+          ..appMetadata = AppMetadata(
+              providerId: symmetricAesGcmCryptoProviderId,
+              additional: {'ckKid': 'ck1', 'ns': 'orders.my_app'}));
+      final sent = <String>[];
+
+      final scheme = await clientWith({}, sent: sent).schemeOf(value);
+
+      expect(scheme.keyAlgorithm, isNull);
+      expect(sent, hasLength(1),
+          reason: 'a value with no owner has no owner-addressed name for its '
+              'content key record, so the one name is asked for once');
     });
   });
 

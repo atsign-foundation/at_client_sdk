@@ -68,10 +68,11 @@ final legacyPlusPqProviders = PqPosture(
 /// `monitor:` at all.
 /// The mint lock ttl a live test takes in place of the production two minutes.
 ///
-/// at_client never deletes a mint lock, so the ttl is a cooldown: after a mint
-/// takes the lock, a rotation of the same namespace is refused until it
-/// lapses. A test that rotates deletes the lock with [releaseMintLock], or
-/// waits it out with [waitOutMintLock] when the lapse is what it tests.
+/// A holder deletes its mint lock only with at least 60 seconds of its lease
+/// left, and this is under that. So after a mint takes the lock, a rotation of
+/// the same namespace is refused until the ttl lapses. A test that rotates
+/// deletes the lock with [releaseMintLock], or waits it out with
+/// [waitOutMintLock] when the lapse is what it tests.
 ///
 /// NOTE: it must outlast a whole cold-start mint on a runner several times
 /// slower than usual, because the holder carries the lock's lease and abandons
@@ -127,8 +128,9 @@ Future<void> waitOutMintLock(AtClient client, String namespace,
 ///
 /// The caller must know the mint or rotation that took the lock has finished:
 /// deleting the lock of one still running lets a second writer in. Throws a
-/// [StateError] if the atServer holds no lock there, which means the caller
-/// named the wrong client or namespace.
+/// [StateError] if the atServer holds no lock there: the caller named the
+/// wrong client or namespace, or the lock's holder already deleted it, as one
+/// does with a lease of 60 seconds or more.
 Future<void> releaseMintLock(AtClient client, String namespace) async {
   final lock = nskeyMintLockKey(client.getCurrentAtSign()!, namespace);
   String? held;
