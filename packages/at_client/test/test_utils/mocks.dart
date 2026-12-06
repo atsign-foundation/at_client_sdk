@@ -195,6 +195,9 @@ class MockAtClient extends Mock implements AtClient {
             throw AtKeyNotFoundException('${inv.positionalArguments[0]}'));
     when(() => get(any())).thenAnswer((inv) async =>
         throw AtKeyNotFoundException('${inv.positionalArguments[0]}'));
+    when(() =>
+            getMeta(any(), getRequestOptions: any(named: 'getRequestOptions')))
+        .thenAnswer((_) async => null);
   }
 
   /// A mock has no startup to mint with, so it answers as a real client does

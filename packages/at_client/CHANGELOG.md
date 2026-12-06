@@ -4,7 +4,7 @@
   Atsign: the value is sealed to the Atsign's key at exactly that namespace,
   never a broader one, or falls back to legacy or is refused as a share
   is.
-- feat: programs enrolled for different namespaces on one Atsign can write
+- fix: programs enrolled for different namespaces on one Atsign can write
   to each other: a put or notify to the client's own Atsign no longer needs
   the namespace key's private. Without it a client cannot read back what it
   wrote after a restart.
@@ -12,8 +12,9 @@
     longer waits for a private to arrive; it is sealed to the key advertised
     at once. A client that caught that exception to retry later no longer
     sees it from its own writes.
-  - A write that names no namespace key is sealed to one whose private the
-    client holds when one is advertised along the name.
+  - A write that names no namespace key picks its level as before: the most
+    specific key advertised from its start level upward, now whether or not
+    the client holds that key's private.
   - An own write can now throw `ContentKeyFilingRefusedException`, before
     anything is written, when no grant of the enrollment lets it write the
     content key's record at the key's namespace or beneath it. An

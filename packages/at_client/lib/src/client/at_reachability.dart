@@ -56,9 +56,11 @@ class AtReachabilityResult {
   /// reachable namespace means peers can seal to it and this client cannot
   /// open what they seal: another enrollment published the key and its
   /// private has not reached this one, or never will because its grants do
-  /// not cover the namespace. A write of its own there still succeeds,
-  /// sealed to that key, and is what it cannot read back. Also false when the
-  /// check itself could not be made, which never changes [outcome].
+  /// not cover the namespace. A write of its own sealed at that namespace,
+  /// named with `sealToNamespace` or reached by the unpinned walk from its
+  /// start level, still succeeds, sealed to that key, and is what it cannot
+  /// read back. Also false when the check itself could not be made, which
+  /// never changes [outcome].
   final bool holdsPrivate;
 
   const AtReachabilityResult(this.outcome,

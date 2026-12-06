@@ -3,7 +3,8 @@ import 'dart:convert' show jsonDecode, jsonEncode;
 import 'package:at_client/src/client/at_client_spec.dart' show AtClient;
 import 'package:at_client/src/client/request_options.dart'
     show GetRequestOptions, PutRequestOptions;
-import 'package:at_commons/at_commons.dart' show AtKey, StoppedException;
+import 'package:at_commons/at_commons.dart'
+    show AtKey, AtKeyNotFoundException, KeyNotFoundException, StoppedException;
 import 'package:at_client/src/crypto/nskey/nskey_records.dart';
 import 'package:at_utils/at_logger.dart' show AtSignLogger;
 
@@ -51,59 +52,72 @@ class CurrentCkPointer {
   /// The CK this enrollment last recorded for `(owner, ckNs, sealNs)`: from
   /// the atServer, falling back to local storage when that read fails.
   ///
-  /// For [sealNs] above [ckNs], when no pointer for it was ever written, the
-  /// pointer for a key sealed at [ckNs] is read too, and its key taken only
-  /// when it is sealed to [sealedTo], since at_client 4.2 kept that one
-  /// pointer for a filing level whatever level its key was sealed at.
-  ///
   /// Null when nothing is recorded or the record cannot be read: forgetting the
   /// pointer costs an extra CK, never data.
   Future<CurrentCk?> read(AtClient atClient, String owner, String ckNs,
-      {required String sealNs, String? sealedTo}) async {
-    final key = keyFor(atClient, owner, ckNs, sealNs: sealNs);
-    if (key == null) return null;
-    final found = await _readAt(atClient, key, owner, ckNs);
-    if (found.written || sealNs == ckNs || sealedTo == null) return found.ck;
-    final filingLevels = await _readAt(
-        atClient, keyFor(atClient, owner, ckNs, sealNs: ckNs)!, owner, ckNs);
-    final ck = filingLevels.ck;
-    return ck != null && ck.nskeyKid == sealedTo ? ck : null;
-  }
+          {required String sealNs}) async =>
+      (await readRecord(atClient, owner, ckNs, sealNs: sealNs)).ck;
 
-  /// The pointer [key] holds, and whether any value was read there.
-  Future<({bool written, CurrentCk? ck})> _readAt(
-      AtClient atClient, AtKey key, String owner, String ckNs) async {
+  /// What [read] answers, and whether the record is known not to exist: the
+  /// atServer answered that it holds none, and local storage holds none
+  /// either. A read that failed any other way knows nothing.
+  Future<({CurrentCk? ck, bool absent})> readRecord(
+      AtClient atClient, String owner, String ckNs,
+      {required String sealNs}) async {
+    final key = keyFor(atClient, owner, ckNs, sealNs: sealNs);
+    if (key == null) return (ck: null, absent: false);
+    var absentRemotely = false;
     for (final remote in const [true, false]) {
+      final String? value;
       try {
-        final value = await atClient.get(key,
-            getRequestOptions: GetRequestOptions()..useRemoteAtServer = remote);
-        final decoded = jsonDecode(value.value as String);
-        if (decoded is! Map) return (written: true, ck: null);
-        final ckKid = decoded['ckKid'];
-        final nskeyKid = decoded['nskeyKid'];
-        final ownNskeyKid = decoded['ownNskeyKid'];
-        if (ckKid is! String ||
-            nskeyKid is! String ||
-            (ownNskeyKid != null && ownNskeyKid is! String)) {
-          return (written: true, ck: null);
-        }
-        return (
-          written: true,
-          ck: (
-            ckKid: ckKid,
-            nskeyKid: nskeyKid,
-            ownNskeyKid: ownNskeyKid as String?,
-            ownRecorded: decoded.containsKey('ownNskeyKid'),
-          ),
-        );
+        value = (await atClient.get(key,
+                getRequestOptions: GetRequestOptions()
+                  ..useRemoteAtServer = remote))
+            .value as String?;
       } on StoppedException {
         rethrow;
-      } catch (e) {
+      } on Exception catch (e) {
+        if (remote) {
+          absentRemotely =
+              e is AtKeyNotFoundException || e is KeyNotFoundException;
+        }
         _logger.finer('No current-CK pointer at $key for $owner:$ckNs '
             '(remote: $remote): $e');
+        continue;
       }
+      if (value == null) {
+        if (remote) absentRemotely = true;
+        continue;
+      }
+      return (ck: _decoded(value), absent: false);
     }
-    return (written: false, ck: null);
+    return (ck: null, absent: absentRemotely);
+  }
+
+  /// The pointer [value] holds, or null for one naming no CK, such as a
+  /// retired `{}`, or one that does not parse.
+  static CurrentCk? _decoded(String value) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(value);
+    } on FormatException {
+      return null;
+    }
+    if (decoded is! Map) return null;
+    final ckKid = decoded['ckKid'];
+    final nskeyKid = decoded['nskeyKid'];
+    final ownNskeyKid = decoded['ownNskeyKid'];
+    if (ckKid is! String ||
+        nskeyKid is! String ||
+        (ownNskeyKid != null && ownNskeyKid is! String)) {
+      return null;
+    }
+    return (
+      ckKid: ckKid,
+      nskeyKid: nskeyKid,
+      ownNskeyKid: ownNskeyKid as String?,
+      ownRecorded: decoded.containsKey('ownNskeyKid'),
+    );
   }
 
   /// Records [ckKid] as the CK this enrollment is writing under for

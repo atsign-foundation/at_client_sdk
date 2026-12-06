@@ -154,12 +154,11 @@ class CkManager {
   /// drops it.
   /// A write to this client's own atSign with [sealToNamespace] is sealed to
   /// this atSign's key at that namespace alone, never a broader one. Without
-  /// it, the write is sealed to the most specific key advertised along the
-  /// name from its start level, unless this client holds no private for that
-  /// key and holds one for a level above it, when it is sealed to the most
-  /// specific of those. Every write to this client's own atSign is sealed to
-  /// the key advertised, whether or not this client holds its private, and
-  /// its content key is filed as a share's is.
+  /// it, the write is sealed to the most specific key advertised from its
+  /// start level ([NskeyResolver.startLevelOf]) upward. Every write to this
+  /// client's own atSign is sealed to the key advertised, whether or not this
+  /// client holds its private, and its content key is filed as a share's
+  /// is.
   /// [sealToNamespace] is refused for a namespace [valueKey]'s name does not
   /// end with after a dot.
   ///
@@ -413,10 +412,15 @@ class CkManager {
   /// Rotates the content key for the destination [valueKey] addresses: cuts a
   /// fresh CK, conveys it, and makes it what new writes encrypt under. It is
   /// filed at the level [ensureCurrent] would file it at, which is where the
-  /// superseded one it replaces was filed.
+  /// superseded one it replaces was filed, and sealed at the level a write of
+  /// [valueKey] naming no namespace to seal to is sealed at; a key current at
+  /// another seal level under that filing level stays current.
   ///
-  /// [deleteSuperseded] deletes the record carrying the old CK, so nothing can
-  /// unwrap it again and data written under it becomes undecryptable by design.
+  /// [deleteSuperseded] deletes the record carrying the old CK, and that of
+  /// the CK current at every other seal level under the same filing level, so
+  /// nothing can unwrap them again and data written under them becomes
+  /// undecryptable by design; a write at one of those levels then cuts a
+  /// fresh CK.
   /// It is off by default, because retaining that record is what lets a
   /// late-joining enrollment read history. A client that already decapsulated
   /// the old CK keeps reading until it observes the deletion. The delete comes
@@ -457,20 +461,20 @@ class CkManager {
     final ckNs =
         await _filingLevel(context, valueKey, owner, sealNs, until: until);
 
-    // NOTE: the pointer is consulted as well as the cache because the process
-    // that cut the superseded CK may have been a different one.
-    final superseded = cache.current(owner, ckNs, sealedAt: sealNs)?.ckKid ??
-        (await pointer?.read(context.atClient, owner, ckNs,
-                sealNs: sealNs, sealedTo: advertised.nskeyKid))
-            ?.ckKid;
-
-    if (deleteSuperseded && superseded != null) {
+    if (deleteSuperseded) {
+      // NOTE: the pointers are consulted as well as the cache because the
+      // process that cut a superseded CK may have been a different one.
+      final superseded = <String, String>{};
+      for (final level in NskeyResolver.candidates(ckNs)) {
+        final ckKid = cache.current(owner, ckNs, sealedAt: level)?.ckKid ??
+            (await _pointed(context, valueKey, owner, ckNs, level))?.ckKid;
+        if (ckKid != null) superseded.putIfAbsent(ckKid, () => level);
+      }
       // NOTE: before the successor is cut. A stop or failure between the two
       // then leaves no current CK, which the next write repairs by cutting
       // one; the other order could leave the superseded record readable for
       // good.
-      await _deleteConveyance(context, valueKey, owner, ckNs, superseded,
-          sealNs: sealNs);
+      await _deleteConveyances(context, valueKey, owner, ckNs, superseded);
     }
 
     return _cutAndConvey(context, valueKey, owner, ckNs, advertised.nskeyKid,
@@ -561,7 +565,7 @@ class CkManager {
             ..useRemoteAtServer = route);
     }
     final ownNskeyKid = await _conveySiblingCopy(
-        context, valueKey, owner, ckNs, sealNs, nskeyKid, ck,
+        context, valueKey, owner, ckNs, sealNs, ck,
         useRemoteAtServer: useRemoteAtServer ?? false);
 
     // NOTE: promoted only once the record is durable — a failed conveyance left
@@ -728,21 +732,15 @@ class CkManager {
     return cut.length;
   }
 
-  /// Whether this enrollment's pointer for [scope] at [sealNs], or for a key
-  /// sealed at the scope's own level, read from local storage, names [ckKid].
+  /// Whether this enrollment's pointer for [scope] at [sealNs], read from
+  /// local storage, names [ckKid].
   Future<bool> _pointerNames(CryptoContext context,
       ({String owner, String ckNs}) scope, String sealNs, String ckKid) async {
+    final key = pointer?.keyFor(context.atClient, scope.owner, scope.ckNs,
+        sealNs: sealNs);
     final store = context.atClient.getLocalSecondary()?.keyStore;
-    if (store == null) return false;
-    for (final level in {sealNs, scope.ckNs}) {
-      final key = pointer?.keyFor(context.atClient, scope.owner, scope.ckNs,
-          sealNs: level);
-      if (key == null) return false;
-      if (_ckKidIn((await store.get(key.toString()))?.data) == ckKid) {
-        return true;
-      }
-    }
-    return false;
+    if (key == null || store == null) return false;
+    return _ckKidIn((await store.get(key.toString()))?.data) == ckKid;
   }
 
   /// Whether the folded record name [lower] is in [enrollmentId]'s reserved
@@ -870,8 +868,7 @@ class CkManager {
     final namespace = await resolver.startLevelOf(holder, valueKey);
     return (
       namespace: namespace,
-      advertised:
-          await _heldAbove(owner, await resolver.resolve(owner, namespace))
+      advertised: await resolver.resolve(owner, namespace)
     );
   }
 
@@ -1115,29 +1112,7 @@ class CkManager {
       namespace = await resolver.startLevelOf(holder, valueKey);
       advertised = await resolver.resolve(owner, namespace);
     }
-    return (
-      namespace: namespace,
-      advertised: await _heldAbove(owner, advertised)
-    );
-  }
-
-  /// [found], unless this client holds no private for it and holds one for a
-  /// level above it along the name: then the most specific such level's
-  /// advertised key whose private it holds.
-  Future<ResolvedNskey?> _heldAbove(String owner, ResolvedNskey? found) async {
-    Future<bool> holds(ResolvedNskey key) async =>
-        await keyRing.heldPublic(owner, key.namespace, key.nskeyKid) != null;
-    if (found == null || await holds(found)) return found;
-    final held = {
-      for (final namespace in await keyRing.heldNamespaces(owner))
-        namespace.toLowerCase()
-    };
-    for (final level in NskeyResolver.candidates(found.namespace).skip(1)) {
-      if (!held.contains(level)) continue;
-      final above = await resolver.resolveAt(owner, level);
-      if (above != null && await holds(above)) return above;
-    }
-    return found;
+    return (namespace: namespace, advertised: advertised);
   }
 
   /// The namespace [startUpSeeding] seeds that covers [valueKey], once its
@@ -1262,14 +1237,8 @@ class CkManager {
   /// level. While the advertised generation's private has not reached this
   /// enrollment, the copy is sealed to the generation its keys in [ckNs]
   /// already rest on, or goes without one when none is recorded.
-  Future<String?> _conveySiblingCopy(
-      CryptoContext context,
-      AtKey valueKey,
-      String destination,
-      String ckNs,
-      String sealNs,
-      String nskeyKid,
-      ContentKey ck,
+  Future<String?> _conveySiblingCopy(CryptoContext context, AtKey valueKey,
+      String destination, String ckNs, String sealNs, ContentKey ck,
       {required bool useRemoteAtServer}) async {
     final sender = context.atClient.getCurrentAtSign();
     if (sender == null || !_isShare(destination, sender)) return null;
@@ -1328,7 +1297,7 @@ class CkManager {
     if (await keyRing.privateHalf(sender, own.namespace, own.nskeyKid) ==
         null) {
       final held = await _recordedOwnGeneration(
-          context, sender, destination, ckNs, sealNs, nskeyKid, own.namespace);
+          context, valueKey, sender, destination, ckNs, sealNs, own.namespace);
       if (held == null) {
         _logger.warning('$sender holds no private for its namespace key '
             '${own.nskeyKid} covering $ckNs yet, and none of its content keys '
@@ -1365,20 +1334,21 @@ class CkManager {
   /// The public half of the own generation this enrollment's content keys in
   /// [ckNs] already rest on and whose private it holds: the one toward
   /// [destination] first, from the cache or the pointer for its key sealed
-  /// at [sealNs] to [nskeyKid], then any other.
+  /// at [sealNs], then any other.
   Future<PackageKey?> _recordedOwnGeneration(
       CryptoContext context,
+      AtKey valueKey,
       String sender,
       String destination,
       String ckNs,
       String sealNs,
-      String nskeyKid,
       String ownNs) async {
     final candidates = <String>{
-      if (cache.currentOwnNskeyKid(destination, ckNs) case final kid?) kid,
+      if (cache.currentOwnNskeyKid(destination, ckNs, sealedAt: sealNs)
+          case final kid?)
+        kid,
       ...cache.currentOwnNskeyKidsIn(ckNs),
-      if ((await pointer?.read(context.atClient, destination, ckNs,
-                  sealNs: sealNs, sealedTo: nskeyKid))
+      if ((await _pointed(context, valueKey, destination, ckNs, sealNs))
               ?.ownNskeyKid
           case final kid?)
         kid,
@@ -1390,43 +1360,120 @@ class CkManager {
     return null;
   }
 
-  /// Deletes the conveyance records carrying [ckKid] — for a shared key, the
-  /// recipient's and the sibling copy, for an own key, its one name and the
-  /// name at_client 4.0 to 4.2 may have filed it under — drops the key from
-  /// this client's cache, and retires this enrollment's pointer for
-  /// `(owner, ckNs, sealNs)`.
+  /// Deletes the conveyance records carrying each CK in [superseded], by kid
+  /// with the level it is sealed at — for a shared key, the recipient's and
+  /// the sibling copy, for an own key, its one name and the name at_client 4.0
+  /// to 4.2 may have filed it under — drops each from this client's cache, and
+  /// retires this enrollment's pointer for `(owner, ckNs)` at each level, and
+  /// the one at the filing level's own name where at_client 4.2 left it naming
+  /// a key sealed above it.
   ///
   /// Neither half is sufficient alone: the deletion stops anyone unwrapping the
   /// CK again, the eviction stops this client using the copy it already has.
-  /// A failure to retire the pointer throws before anything is deleted.
+  /// A failure to retire a pointer throws before anything is deleted.
   /// Another enrollment of this atSign evicts when it syncs the recipient's
   /// record going, whose name carries the recipient's scope.
-  Future<void> _deleteConveyance(CryptoContext context, AtKey valueKey,
-      String owner, String ckNs, String ckKid,
-      {required String sealNs}) async {
-    final record =
-        SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
-    final name = record.toString();
-    // NOTE: the eviction, the retired mark and the retire precede every delete.
-    cache.evict(owner, ckNs, ckKid);
-    _retired.update(name, (n) => n + 1, ifAbsent: () => 1);
+  Future<void> _deleteConveyances(CryptoContext context, AtKey valueKey,
+      String owner, String ckNs, Map<String, String> superseded) async {
+    final names = <String>[];
     try {
-      await pointer?.retire(context.atClient, owner, ckNs, sealNs: sealNs);
+      for (final MapEntry(key: ckKid, value: sealNs) in superseded.entries) {
+        final name =
+            SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs)
+                .toString();
+        // NOTE: the eviction, the retired mark and the retire precede every
+        // delete.
+        cache.evict(owner, ckNs, ckKid);
+        _retired.update(name, (n) => n + 1, ifAbsent: () => 1);
+        names.add(name);
+        await pointer?.retire(context.atClient, owner, ckNs, sealNs: sealNs);
+        if (sealNs != ckNs &&
+            (await pointer?.read(context.atClient, owner, ckNs, sealNs: ckNs))
+                    ?.ckKid ==
+                ckKid) {
+          await pointer?.retire(context.atClient, owner, ckNs, sealNs: ckNs);
+        }
+      }
     } catch (_) {
-      if (_retired.update(name, (n) => n - 1) == 0) _retired.remove(name);
+      for (final name in names) {
+        if (_retired.update(name, (n) => n - 1) == 0) _retired.remove(name);
+      }
       rethrow;
     }
-    // NOTE: a write of this record to the atServer still under way must land
-    // before its delete is queued, or sync can send the delete first.
-    await _pushing[name]?.then((_) {}, onError: (Object _) {});
-    await context.atClient.delete(record);
-    final ownerAddressed = ownerAddressedCkConveyanceKey(valueKey, ckKid, ckNs);
-    if (ownerAddressed != null) await context.atClient.delete(ownerAddressed);
-    final sender = context.atClient.getCurrentAtSign();
-    if (sender != null && owner != sender) {
-      await context.atClient
-          .delete(ckSiblingCopyKey(sender: sender, ckKid: ckKid, ckNs: ckNs));
+    for (final ckKid in superseded.keys) {
+      final record =
+          SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
+      // NOTE: a write of this record to the atServer still under way must
+      // land before its delete is queued, or sync can send the delete first.
+      await _pushing[record.toString()]?.then((_) {}, onError: (Object _) {});
+      await context.atClient.delete(record);
+      final ownerAddressed =
+          ownerAddressedCkConveyanceKey(valueKey, ckKid, ckNs);
+      if (ownerAddressed != null) {
+        await context.atClient.delete(ownerAddressed);
+      }
+      final sender = context.atClient.getCurrentAtSign();
+      if (sender != null && owner != sender) {
+        await context.atClient
+            .delete(ckSiblingCopyKey(sender: sender, ckKid: ckKid, ckNs: ckNs));
+      }
     }
+  }
+
+  /// The CK this enrollment's pointer for `(owner, ckNs)` at [sealNs] names.
+  ///
+  /// The pointer at the filing level's own name may be one at_client 4.2
+  /// wrote for a key sealed above it, so its key is taken only when the
+  /// record conveying it does not say another level. Where the atServer
+  /// answers that no pointer for [sealNs] above [ckNs] exists, the one at the
+  /// filing level's own name is read instead, and its key taken only when
+  /// its record says [sealNs].
+  Future<CurrentCk?> _pointed(CryptoContext context, AtKey valueKey,
+      String owner, String ckNs, String sealNs) async {
+    final pointer = this.pointer;
+    if (pointer == null) return null;
+    final atClient = context.atClient;
+    final own = await pointer.readRecord(atClient, owner, ckNs, sealNs: sealNs);
+    if (sealNs == ckNs) {
+      final ck = own.ck;
+      if (ck == null) return null;
+      final sealedAt =
+          await _conveyanceSealedAt(context, valueKey, ckNs, ck.ckKid);
+      return sealedAt == null || sealedAt == ckNs ? ck : null;
+    }
+    if (!own.absent) return own.ck;
+    final filingLevels =
+        (await pointer.readRecord(atClient, owner, ckNs, sealNs: ckNs)).ck;
+    if (filingLevels == null) return null;
+    return await _conveyanceSealedAt(
+                context, valueKey, ckNs, filingLevels.ckKid) ==
+            sealNs
+        ? filingLevels
+        : null;
+  }
+
+  /// The level the record conveying [ckKid] at [ckNs] for [valueKey] says it
+  /// is sealed at: its `ns`, or [ckNs] for one naming none; null when the
+  /// record is not found or cannot be read.
+  Future<String?> _conveyanceSealedAt(
+      CryptoContext context, AtKey valueKey, String ckNs, String ckKid) async {
+    final record =
+        SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
+    for (final remote in const [false, true]) {
+      try {
+        final meta = await context.atClient.getMeta(record,
+            getRequestOptions: GetRequestOptions()..useRemoteAtServer = remote);
+        if (meta == null) continue;
+        final ns = meta.appMetadata?.additional?['ns'];
+        return ns is String ? ns.toLowerCase() : ckNs;
+      } on StoppedException {
+        rethrow;
+      } on Exception catch (e) {
+        _logger.finer('Could not read which level $record is sealed at '
+            '(remote: $remote): $e');
+      }
+    }
+    return null;
   }
 
   /// Re-adopts the CK this sender was last writing under for `(owner, ckNs)`
@@ -1447,8 +1494,7 @@ class CkManager {
       String sealNs,
       String nskeyKid,
       String? ownGeneration) async {
-    final remembered = await pointer?.read(context.atClient, owner, ckNs,
-        sealNs: sealNs, sealedTo: nskeyKid);
+    final remembered = await _pointed(context, valueKey, owner, ckNs, sealNs);
     if (remembered == null ||
         remembered.nskeyKid != nskeyKid ||
         !remembered.ownRecorded ||

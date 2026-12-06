@@ -16461,22 +16461,32 @@ happens.
    rotation**, pinned or not, so a NoPorts client cannot replace a device's key; nor does a
    holder whose content key is filed beneath the level it seals at, since its grants do not let
    it publish a key there. A holder's rotation is asked about the key sealed to.
-6. **A write that names no key to seal to picks its level as before**, from the keys the client
-   holds, so NoPorts' own records a program reads back stay sealed to keys it holds: the most
-   specific key advertised along the name, unless the client holds no private for it and holds
-   one for a level above it, when the most specific of those.
+6. **A write that names no key to seal to picks its level as before**: it starts at the level the
+   held namespaces lengthen the key's own namespace to (`NskeyResolver.startLevelOf`) and takes
+   the first key advertised from there upward, whether or not the client holds its private. A
+   preference for a level whose private is held was built and withdrawn on 2026-12-06: during
+   another enrollment's rotation, before the successor's private is filed, it moved writes to a
+   broader key that the narrower level's readers cannot open, made the level depend on start-up
+   timing, and could pick a broader key of an algorithm the write cannot seal to.
 7. **The pointer naming the current content key is kept per filing level and seal level.** One
    sealed at its filing level keeps the record name it had,
    `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>`; one sealed above it adds a last
    label `seal-<n>`, `<n>` counting the seal level's labels. A namespace's last label has no
-   hyphen, so the two shapes never meet. After a restart each seal level resumes its own key,
-   `rotateContentKey` with `deleteSuperseded` deletes the key the pointer for its seal level names
-   whatever generation it is sealed to, retiring only that pointer, and collection keeps every
-   key a pointer names. Where no pointer for a seal level above the filing level has been
-   written, the one at the filing level's name is read, as at_client 4.2 wrote it for such a
-   share's key, and taken only when it is sealed to the generation in hand. Collection counts a
-   key as superseded from the next key cut at its own seal level, not at another level under the
-   same filing level. Rejected: a seal-level field in the one pointer, which still names one key
+   hyphen, so the two shapes never meet. After a restart each seal level resumes its own key, and
+   collection keeps every key a pointer names. `rotateContentKey` with `deleteSuperseded` deletes
+   the key current at every seal level under its filing level, whatever generation each is sealed
+   to, as it deleted a filing level's one key before, and retires each one's pointer; a write at
+   another level then cuts a fresh key. Without `deleteSuperseded` it replaces only the key of the
+   level an unpinned write seals at, since nothing is deleted and the other levels' keys stay
+   governed by `ckRotationPolicy`. The pointer at the filing level's own name may be one
+   at_client 4.2 wrote for a share's key sealed above it, so a key read there is taken only when
+   the record conveying it does not say another level. Where the atServer answers that no
+   pointer for a seal level above the filing level exists, the one at the filing level's own
+   name is read instead, and its key taken only when its record says that level; a read that
+   fails any other way takes nothing. Deleting a key found that way retires that pointer too.
+   Collection counts a key as superseded from the next key cut at its own seal level, not at
+   another level under the same filing level, reading a share key's level from the recipient's
+   record rather than its sibling copy. Rejected: a seal-level field in the one pointer, which still names one key
    per filing level, so the other level's key is neither resumed nor kept after a restart; and
    documenting the gap, which leaves a deleting rotation reporting forward secrecy it did not
    deliver.
@@ -16487,9 +16497,9 @@ earlier values after a restart, and cuts one more content key per start for each
 and seal level it writes at. A sibling copy is still sealed only to a generation its writer
 holds. A writer keeps a current content key per Atsign, filing level and seal level, so writes
 sealed at two levels under one filing level each keep their own key, local-first or straight to
-the atServer. `rotateContentKey` takes no namespace to seal to, so it rotates only the level an
-unpinned write would seal at; a key a pinned write cut at another level is rotated by the
-ckRotationPolicy or a namespace-key rotation. A holder whose private is still on its way from
+the atServer. `rotateContentKey` takes no namespace to seal to, so without `deleteSuperseded` it
+replaces only the key of the level an unpinned write would seal at; a key a pinned write cut at
+another level is replaced by the `ckRotationPolicy` or a namespace-key rotation. A holder whose private is still on its way from
 start-up's ask when it first writes does not resume and is not asked about rotation until a
 write after the private has arrived, since resuming needs the private and item 4 does not wait
 for it.

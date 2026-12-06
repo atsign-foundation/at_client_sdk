@@ -24,14 +24,11 @@ class InMemoryCkPointer extends CurrentCkPointer {
       sealNs == ckNs ? '$owner|$ckNs' : '$owner|$ckNs|$sealNs';
 
   @override
-  Future<CurrentCk?> read(AtClient atClient, String owner, String ckNs,
-      {required String sealNs, String? sealedTo}) async {
+  Future<({CurrentCk? ck, bool absent})> readRecord(
+      AtClient atClient, String owner, String ckNs,
+      {required String sealNs}) async {
     final at = _at(owner, ckNs, sealNs);
-    if (_remembered.containsKey(at) || sealNs == ckNs || sealedTo == null) {
-      return _remembered[at];
-    }
-    final filingLevels = _remembered[_at(owner, ckNs, ckNs)];
-    return filingLevels?.nskeyKid == sealedTo ? filingLevels : null;
+    return (ck: _remembered[at], absent: !_remembered.containsKey(at));
   }
 
   @override

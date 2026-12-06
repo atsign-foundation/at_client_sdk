@@ -91,7 +91,7 @@ void main() {
       'waiting for it at its first read that needs it', () async {
     final reader = await enrol('reader', writesWithoutSeeding);
     // NOTE: the reader's listener is stopped, so no background sweep files the
-    // record before the write does: what the write finds missing, it fetches.
+    // record before the read does: what the read finds missing, it fetches.
     AtClientSecretSharing.forClient(reader.enrolled.client).stopListening();
 
     final minter = await enrol('minter', PqPosture.pqActive);

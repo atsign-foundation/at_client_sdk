@@ -2281,7 +2281,9 @@ transparency is for ([section 7.4](#74-key-transparency-is-on-the-roadmap)).
 Own post-quantum data now seals as a share does: a client writing to its own atSign seals
 the content key to the published `nskey`, verified as a peer's advertisement is
 ([section 7.2](#72-what-the-signing-adds)), whether or not it holds that key's private,
-and files it where its grants allow ([ruling 172](detail/decisions.md#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06)). So
+and files it where its grants allow ([ruling 172](detail/decisions.md#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06)).
+A write that names no key picks its level as it always has, the first key advertised from its
+start level upward, held or not. So
 the confidentiality of self-data rests on what its atServer serves, as a share's does
 ([section 7.1](#71-what-the-atservers-are-trusted-for)), until key transparency checks it
 ([section 7.4](#74-key-transparency-is-on-the-roadmap)). With its atServer out of reach, an

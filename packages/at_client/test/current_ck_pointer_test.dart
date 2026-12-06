@@ -289,67 +289,61 @@ void main() {
           '{"ckKid":"ck-1","nskeyKid":"nskey-1","ownNskeyKid":null}\n');
     });
 
-    group('for a key sealed above its filing level, with none recorded yet',
-        () {
-      /// [c] whose atServer holds [records] by name and nothing else.
+    group('read as a record', () {
+      /// [c] whose atServer answers each name in [remote], says it holds no
+      /// other, or with [unreachable] cannot be reached, and whose local
+      /// storage holds nothing.
       void serving(({MockAtClient client, List<dynamic> puts}) c,
-          Map<String, String> records) {
+          Map<String, String> remote,
+          {bool unreachable = false}) {
         when(() => c.client
                 .get(any(), getRequestOptions: any(named: 'getRequestOptions')))
             .thenAnswer((inv) async {
-          final held = records[inv.positionalArguments[0].toString()];
-          if (held == null) throw KeyNotFoundException('not held');
+          final name = inv.positionalArguments[0].toString();
+          final options =
+              inv.namedArguments[#getRequestOptions] as GetRequestOptions?;
+          if (options?.useRemoteAtServer != true) {
+            throw KeyNotFoundException('$name is not in local storage');
+          }
+          if (unreachable) {
+            throw AtClientException.message('the atServer is unreachable');
+          }
+          final held = remote[name];
+          if (held == null) throw KeyNotFoundException('$name not held');
           return AtValue()..value = held;
         });
       }
 
-      const filingLevels = '__ckcur.alice.list.todos.app.enr-1.a.__e@alice';
       const sealLevels =
           '__ckcur.alice.list.todos.app.seal-2.enr-1.a.__e@alice';
-      const written42 =
-          '{"ckKid":"ck-42","nskeyKid":"nskey-1","ownNskeyKid":null}';
 
-      test(
-          'takes the key the filing level\'s pointer names when it is sealed '
-          'to the generation asked for', () async {
+      Future<({CurrentCk? ck, bool absent})> readSealLevels(
+              ({MockAtClient client, List<dynamic> puts}) c) =>
+          const CurrentCkPointer().readRecord(
+              c.client, '@alice', 'list.todos.app',
+              sealNs: 'todos.app');
+
+      test('is absent when the atServer answers that it holds none', () async {
         final c = client();
-        serving(c, {filingLevels: written42});
+        serving(c, {});
 
-        final read = await const CurrentCkPointer().read(
-            c.client, '@alice', 'list.todos.app',
-            sealNs: 'todos.app', sealedTo: 'nskey-1');
-
-        expect(read?.ckKid, 'ck-42',
-            reason: 'a pointer at_client 4.2 wrote for a key sealed above its '
-                'filing level is at the filing level\'s name');
+        expect(await readSealLevels(c), (ck: null, absent: true));
       });
 
-      test('takes nothing from it when it is sealed to another generation',
-          () async {
+      test('is not known absent when the atServer cannot be reached', () async {
         final c = client();
-        serving(c, {filingLevels: written42});
+        serving(c, {}, unreachable: true);
 
-        final read = await const CurrentCkPointer().read(
-            c.client, '@alice', 'list.todos.app',
-            sealNs: 'todos.app', sealedTo: 'nskey-2');
-
-        expect(read, isNull,
-            reason: 'there it may name the key of the filing level\'s own '
-                'seal level, sealed to that level\'s generation');
+        expect(await readSealLevels(c), (ck: null, absent: false),
+            reason: 'an offline read knows nothing, so nothing may stand in '
+                'for the record, which a rotation may have retired');
       });
 
-      test('takes nothing from it once its own pointer has been retired',
-          () async {
+      test('once retired, names no key and is not absent', () async {
         final c = client();
-        serving(c, {filingLevels: written42, sealLevels: '{}'});
+        serving(c, {sealLevels: '{}'});
 
-        final read = await const CurrentCkPointer().read(
-            c.client, '@alice', 'list.todos.app',
-            sealNs: 'todos.app', sealedTo: 'nskey-1');
-
-        expect(read, isNull,
-            reason: 'a rotation that deleted the key retired the seal '
-                'level\'s own pointer, and that is the one read');
+        expect(await readSealLevels(c), (ck: null, absent: false));
       });
     });
 
