@@ -17,8 +17,12 @@
 - fix: a value an enrollment writes to its own Atsign under a post-quantum
   key opens on the Atsign's other enrollments whether it was put or
   notified, including values at_client 4.0 to 4.2 wrote. An enrollment
-  still on 4.0 to 4.2 does not open such a value an upgraded enrollment
-  notified, so upgrade every enrollment of an Atsign together.
+  still on 4.0 to 4.2 does not open an own value addressed as
+  `@alice:x@alice`, put or notified, that an upgraded enrollment wrote, so
+  upgrade every enrollment of an Atsign together.
+- fix: a content-key rotation asked to delete the key it replaces no longer
+  leaves that key in use when one of its deletes fails. It now needs the
+  atServer, and throws before deleting anything when it cannot reach it.
 - fix: a notification, or a put sent straight to the atServer, made just
   after a local-first put at the same namespace no longer reaches its reader
   before the content key it needs, so it is no longer dropped.
