@@ -405,9 +405,10 @@ class CkManager {
     if (!sharing &&
         !holdsOwnKey &&
         _notHeldReported.add('$owner|$sealNs|${target.nskeyKid}')) {
-      _logger.info('$holder holds no private for its own namespace key '
-          '${target.nskeyKid} at $sealNs, so what it writes there sealed to '
-          'that key cannot be read back by this enrollment after a restart');
+      _logger.info('Enrollment ${context.atClient.enrollmentId} of $holder '
+          'holds no private for its own namespace key ${target.nskeyKid} at '
+          '$sealNs, so it cannot read back what it writes there sealed to '
+          'that key unless that private reaches it');
     }
 
     final cut = await _cutAndConvey(
@@ -1406,7 +1407,9 @@ class CkManager {
     for (final level in NskeyResolver.candidates(ckNs)) {
       var found = cache.current(owner, ckNs, sealedAt: level)?.ckKid;
       var atFilingLevelsName = false;
-      if (found == null && pointer != null) {
+      if (found != null && level != ckNs && pointer != null) {
+        atFilingLevelsName = (await readFilingLevels())?.ck.ckKid == found;
+      } else if (found == null && pointer != null) {
         if (level == ckNs) {
           final named = await readFilingLevels();
           if (named?.sealedAt == ckNs) found = named!.ck.ckKid;
@@ -1461,7 +1464,7 @@ class CkManager {
   /// CK again, the eviction stops this client using the copy it already has.
   /// Every key is marked retired and every pointer retired before anything is
   /// evicted or deleted. A failure to retire a pointer throws with nothing
-  /// evicted or deleted, and keeps marked only the keys whose pointers were
+  /// deleted, and keeps marked, and evicts, only the keys whose pointers were
   /// retired. Another enrollment of this atSign evicts when it syncs the
   /// recipient's record going, whose name carries the recipient's scope.
   Future<void> _deleteConveyances(
@@ -1488,7 +1491,10 @@ class CkManager {
       }
     } catch (_) {
       for (final ckKid in superseded.keys) {
-        if (retired.contains(ckKid)) continue;
+        if (retired.contains(ckKid)) {
+          cache.evict(owner, ckNs, ckKid);
+          continue;
+        }
         final name = nameOf(ckKid);
         if (_retired.update(name, (n) => n - 1) == 0) _retired.remove(name);
       }
@@ -1522,8 +1528,8 @@ class CkManager {
   /// exists, the one at the filing level's own name, which at_client
   /// 4.1.0-rc.2 to 4.2.0 wrote whatever level its key was sealed at.
   ///
-  /// A key sealed at another level is told apart by its generation, which
-  /// the caller compares.
+  /// It may name a key sealed at another level; a resume tells them apart by
+  /// its generation.
   Future<CurrentCk?> _remembered(
       CryptoContext context, String owner, String ckNs, String sealNs) async {
     final pointer = this.pointer;

@@ -16475,14 +16475,16 @@ happens.
    another level then cuts a fresh key. Without `deleteSuperseded` it replaces only the key of the
    level an unpinned write seals at, since nothing is deleted and the other levels' keys stay
    governed by `ckRotationPolicy`. The pointer at the filing level's own name may be one
-   at_client 4.1.0-rc.2 to 4.2.0 wrote for a share's key sealed above it, so a key read there is
-   taken only when the record conveying it does not say another level. Where the atServer
+   at_client 4.1.0-rc.2 to 4.2.0 wrote for a share's key sealed above it, so a resume takes a key
+   read there only when its generation matches, and a deleting rotation only when the record
+   conveying it does not say another level. Where the atServer
    answers that no pointer for a seal level above the filing level exists, the one at the filing
    level's own name is read instead: a resume takes its key when its generation matches, and a
    deleting rotation when its record says that level. A deleting rotation reads that pointer
    once, and throws before retiring or deleting anything when a pointer it needs cannot be read;
-   a resume takes nothing from a read that fails. Deleting a key found that way retires that
-   pointer too. Every pointer is retired before any key is evicted or any record deleted.
+   a resume takes nothing from a read that fails. Deleting a key that pointer names retires it
+   too, whether the key was read there or is held in memory. Every pointer is retired before any
+   key is evicted or any record deleted.
    Collection counts a key as superseded from the next key cut at its own seal level, not at
    another level under the same filing level, reading a share key's level from the recipient's
    record rather than its sibling copy. Rejected: a seal-level field in the one pointer, which still names one key

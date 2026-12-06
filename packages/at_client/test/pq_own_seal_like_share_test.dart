@@ -845,11 +845,12 @@ void main() {
       await put(startE1(), 'z.todos$_alice');
 
       expect(
-          logs.at('INFO').where((m) => m.contains('cannot be read back')),
+          logs.at('INFO').where((m) => m.contains('cannot read back')),
           [
-            '$_alice holds no private for its own namespace key ${todosKid()} '
-                'at todos, so what it writes there sealed to that key cannot '
-                'be read back by this enrollment after a restart'
+            'Enrollment e2-eid of $_alice holds no private for its own '
+                'namespace key ${todosKid()} at todos, so it cannot read back '
+                'what it writes there sealed to that key unless that private '
+                'reaches it'
           ],
           reason: 'once for E2, which does not hold it, and not for E1, '
               'which does');
@@ -905,9 +906,10 @@ void main() {
       });
 
       test(
-          'a deleting rotation whose retire of one pointer is refused evicts '
-          'and deletes nothing, and keeps retired only the key whose pointer '
-          'it retired', () async {
+          'a deleting rotation whose retire of one pointer is refused deletes '
+          'nothing, and evicts and keeps retired only the key whose pointer it '
+          'retired, so a write straight to the atServer there cuts a fresh '
+          'key', () async {
         final manager = w.data.ckManager!;
         server.refused.add(pointerName('todos.app'));
 
@@ -917,10 +919,9 @@ void main() {
         expect(server.deleted, isEmpty);
         expect(
             manager.cache
-                .current(_alice, 'list.todos.app', sealedAt: 'list.todos.app')
-                ?.ckKid,
-            ckOf(unpinned),
-            reason: 'nothing is evicted until every pointer is retired');
+                .current(_alice, 'list.todos.app', sealedAt: 'list.todos.app'),
+            isNull,
+            reason: 'its pointer is retired, so nothing names it any more');
         expect(
             manager.cache
                 .current(_alice, 'list.todos.app', sealedAt: 'todos.app')
@@ -934,6 +935,15 @@ void main() {
         expect(manager.isRetired(pinned.key, 'list.todos.app', ckOf(pinned)),
             isFalse,
             reason: 'its pointer was not, so it stays usable');
+
+        final next = AtKey.fromString('d.list.todos.app$_alice');
+        await w.data.prepareForWrite(w.context, next, useRemoteAtServer: true);
+        await w.data.encrypt(w.context, next, 'd');
+        final cut = next.metadata.appMetadata!.additional!['ckKid'];
+        expect(cut, allOf(isNotNull, isNot(ckOf(unpinned))),
+            reason: 'a write straight to the atServer at list.todos.app '
+                'cuts a fresh key rather than being refused under the '
+                'retired one');
       });
 
       test(
@@ -1063,6 +1073,34 @@ void main() {
                 'pointer, whose record says todos.app');
         expect(await pointerFor(e3, 'list.todos.app', 'list.todos.app'), isNull,
             reason: 'and that pointer no longer names the deleted key');
+      });
+
+      test(
+          'a deleting rotation retires the older pointer naming a key it '
+          'resumed through it in the same process', () async {
+        final list = await XWingKeyPair.generate();
+        final keys =
+            holding({'todos.app': todos}, advertised: {'list.todos.app': list});
+        final e3 = clientOf('e3-eid', narrow, keys);
+        final sealedAbove = await put(e3, 'a.list.todos.app$_alice');
+        as42(e3);
+        final again = clientOf('e3-eid', narrow, keys);
+        final resumed = await put(again, 'b.list.todos.app$_alice');
+        expect(ckOf(resumed), ckOf(sealedAbove),
+            reason: 'the premise: it resumed the key through the older '
+                'pointer, so the key is in memory when it rotates');
+
+        await rotate(again, 'c.list.todos.app$_alice');
+
+        expect(server.deleted, contains(conveyanceName(ckOf(sealedAbove))));
+        expect(await pointerFor(e3, 'list.todos.app', 'list.todos.app'), isNull,
+            reason: 'the older pointer names the deleted key, so it is '
+                'retired even though the key was not read through it');
+        server.deleted.clear();
+        await rotate(
+            clientOf('e3-eid', narrow, keys), 'd.list.todos.app$_alice');
+        expect(deletedOf(ckOf(sealedAbove)), isEmpty,
+            reason: 'a later rotation finds nothing naming it to delete again');
       });
 
       test(
