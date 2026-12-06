@@ -597,6 +597,18 @@ void main() {
 
   // ---------------------------------------------------------------------------
   group('items', () {
+    /// Makes the create-with-id existence check fail: [remote] is thrown by the
+    /// atServer lookup and [local] by the local metadata lookup.
+    void failExistenceChecks({required Object remote, required Object local}) {
+      when(() => alice.mock.getMeta(any(),
+              getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((inv) async {
+        final options =
+            inv.namedArguments[#getRequestOptions] as GetRequestOptions?;
+        throw options?.useRemoteAtServer == true ? remote : local;
+      });
+    }
+
     test('A create returns the item with id, owner, type, data and sharedWith',
         () async {
       final todos = await open();
@@ -630,16 +642,9 @@ void main() {
         'create with an id whose existence check fails rejects COLLECTION_FAILED, not ALREADY_EXISTS',
         () async {
       final todos = await open();
-      when(() => alice.mock.getMeta(any(),
-              getRequestOptions: any(named: 'getRequestOptions')))
-          .thenAnswer((inv) async {
-        final options =
-            inv.namedArguments[#getRequestOptions] as GetRequestOptions?;
-        if (options?.useRemoteAtServer == true) {
-          throw AtTimeoutException('no answer');
-        }
-        throw KeyNotFoundException('no record');
-      });
+      failExistenceChecks(
+          remote: AtTimeoutException('no answer'),
+          local: KeyNotFoundException('no record'));
 
       await expectLater(
         todos.create({'title': 'a'}, id: 'i1'),
@@ -653,16 +658,9 @@ void main() {
         'create with an id whose existence check fails with a StateError cause rejects COLLECTION_FAILED',
         () async {
       final todos = await open();
-      when(() => alice.mock.getMeta(any(),
-              getRequestOptions: any(named: 'getRequestOptions')))
-          .thenAnswer((inv) async {
-        final options =
-            inv.namedArguments[#getRequestOptions] as GetRequestOptions?;
-        if (options?.useRemoteAtServer == true) {
-          throw StateError('lookup broke');
-        }
-        throw KeyNotFoundException('no record');
-      });
+      failExistenceChecks(
+          remote: StateError('lookup broke'),
+          local: KeyNotFoundException('no record'));
 
       await expectLater(
         todos.create({'title': 'a'}, id: 'i1'),
@@ -676,16 +674,9 @@ void main() {
         'create with an id whose local metadata lookup fails still rejects COLLECTION_ITEM_ALREADY_EXISTS',
         () async {
       final todos = await open();
-      when(() => alice.mock.getMeta(any(),
-              getRequestOptions: any(named: 'getRequestOptions')))
-          .thenAnswer((inv) async {
-        final options =
-            inv.namedArguments[#getRequestOptions] as GetRequestOptions?;
-        if (options?.useRemoteAtServer == true) {
-          throw KeyNotFoundException('no record');
-        }
-        throw Exception('local store unreadable');
-      });
+      failExistenceChecks(
+          remote: KeyNotFoundException('no record'),
+          local: Exception('local store unreadable'));
 
       await expectLater(
         todos.create({'title': 'a'}, id: 'i1'),

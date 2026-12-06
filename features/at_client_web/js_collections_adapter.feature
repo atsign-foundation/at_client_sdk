@@ -279,6 +279,11 @@ Feature: The JS collections adapter translates onto AtCollection
     Then the remove resolves and the stored key is gone
     And a remove of that item with a sub-item and cascade false rejects with COLLECTION_ITEM_HAS_SUB_ITEMS
 
+  Scenario: a remove whose own read fails in transit rejects COLLECTION_FAILED
+    Given @alice's own item "u1" and an atServer read that times out
+    When the adapter removes "u1" owned by @alice
+    Then the remove rejects with COLLECTION_FAILED and the stored key is kept
+
   Scenario: an unreadable item owned by another atSign cannot be removed
     Given @bob shares an unreadable "b1" with @alice
     When @alice's adapter removes "b1" owned by @bob
