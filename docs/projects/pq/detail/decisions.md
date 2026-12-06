@@ -16276,3 +16276,53 @@ starts at that namespace.
 
 Amends [161](#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02)
 item 2.
+
+## 166. A program can read what post-quantum start-up did (2026-12-05)
+
+**Decided by gkc on 2026-12-05**: a readiness report now and per-step outcomes later ("Readiness
+now, per step later"), carried by the start-up itself as a future beside `startupComplete`,
+with the retrofit's outcome readable at once ("Your shape + retrofit getter (Recommended)",
+after his question "Why not a future on pqBootstrap, completed only when startupComplete
+completes?"), each after an independent second opinion; and the scenarios agreed the same day
+("Agree as written (Recommended)"), after he asked whether any change breaks a 4.2.0 caller
+(none does).
+
+`PqClientBootstrap.startupComplete` says that start-up finished, never what it did: each step
+logs what it could not do, and the code each step calls swallows failures of its own. The
+retrofit runs before start-up and was only logged. NoPorts refuses to start when post-quantum is
+not working, and guessed why a retrofit had not happened by writing its own keyfile back.
+
+1. **A readiness report, not a step log.** `PqClientBootstrap.startupReport`, a
+   `Future<PqStartupReport>`, says how start-up ended (finished, stopped, failed, or nothing was
+   asked of it), the retrofit's outcome, whether every signing key this enrollment holds has a
+   link recorded in its own advertisement (not whether the link verifies to the signing root),
+   and the algorithms of the signing keys it holds and this build can sign with. It states facts
+   and decides
+   nothing. Whether a namespace's key is published and held stays with `ensureReachable`, which
+   asks live. Rejected for now: each step's outcome, which is true only once the code each step
+   calls returns what it swallows today.
+2. **It completes with `startupComplete`**, in the same turn, never with an error, and a program
+   bounds its own wait. Rejected: an extension member on `AtClient` with its own timeout, which
+   adds API both callers would not use, since both already reach `pqBootstrap`; and a member on
+   the `AtClient` interface, which breaks every implementer.
+3. **The retrofit's outcome is readable at once**, `AtClientImpl.retrofitOutcomeOf(atClient)`:
+   not due, replaced (naming the enrollment the client opened on and the one it runs on), or not
+   replaced, with the reason. The retrofit has finished when the client opens, so a program can
+   refuse an unreplaced enrollment before waiting on start-up.
+4. **Start-up always ends.** The work before the first step runs inside the same `try/finally`
+   as the steps, so a failure there is reported, not left to leave `startupComplete` pending.
+5. **"Linked" comes from the record of which own keys have a link**, which start-up writes when
+   it links or refreshes them. Rejected: `PqSigningChain.lacksEnrollLink`, which is true only
+   when the atServer does not know `enroll:link`, so a refused link read as linked. It is null
+   where linking does not apply (the Atsign's own keys, which take no link, or no signing key
+   held) or is not known, so a program that needs linked keys requires true. False means a held
+   key has no link, whatever the reason, a refusal or nobody yet able to vouch for it.
+6. **`SealingSchemeMismatchException` is nameable from the barrel**: it moves into
+   `crypto.dart`, beside the other crypto exceptions, so the barrel's export list does not move.
+
+**What it leaves.** The report is a snapshot taken as start-up ends; a link made or a key
+conveyed later is not in it. A start-up that never ran on a client that never opened has no
+report.
+
+**Built** in at_client. Proven in-process by `pq_startup_report_test.dart`. The scenarios are in
+`features/at_client/pq_startup_report.feature`.

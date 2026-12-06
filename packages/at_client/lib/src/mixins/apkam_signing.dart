@@ -16,6 +16,8 @@ import 'package:at_client/src/signing/apsk_composition.dart'
     show apskEntries, apskValueOf;
 import 'package:at_client/src/signing/envelope_signature.dart'
     show ApkamSigningKeys, apskUri, canSignEnvelopeWith;
+import 'package:at_client/src/signing/own_linked_kids.dart'
+    show ownLinkedKidsOf, recordOwnLinkedKids;
 import 'package:at_utils/at_utils.dart' show AtSignLogger;
 
 /// The tail of each client's `_apsk` write chain, so [serialiseApskWrite] can
@@ -25,14 +27,10 @@ import 'package:at_utils/at_utils.dart' show AtSignLogger;
 /// are two enrollments writing two different records.
 final Expando<Future<void>> _apskWriteChain = Expando('apskWriteChain');
 
-/// The `kid`s of the keys each client's own enrollment has a link for, as last
-/// read from its `_apsk`; absent until something has read them.
-final Expando<Set<String>> _ownLinkedKids = Expando('ownLinkedKids');
-
 /// Records [kids] as the keys [client]'s own enrollment has a link for, which
 /// [ApkamSigning.signingKeys] then prefers.
 void rememberOwnLinkedKids(AtClient client, Set<String> kids) =>
-    _ownLinkedKids[client] = Set.unmodifiable(kids);
+    recordOwnLinkedKids(client, kids);
 
 /// Runs [action] with no other `_apsk` write for [client] interleaved.
 ///
@@ -182,7 +180,7 @@ mixin ApkamSigning {
       ];
     }
 
-    final linkedKids = _ownLinkedKids[atClient];
+    final linkedKids = ownLinkedKidsOf(atClient);
     if (linkedKids == null) return held;
     final linked = [
       for (final key in held)

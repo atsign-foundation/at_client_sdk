@@ -130,6 +130,26 @@ void main() {
     });
   });
 
+  group('the post-quantum start-up report is reachable through the barrel', () {
+    test('a program names the report, what it carries and the sealing refusal',
+        () {
+      final refusal = SealingSchemeMismatchException('no algorithm in common');
+      expect(refusal, isA<AtEncryptionException>());
+      expect(refusal.message, 'no algorithm in common');
+
+      final report = PqStartupReport(
+          atSign: '@alice',
+          enrollmentId: 'e-1',
+          end: PqStartupEnd.finished,
+          retrofit: const RetrofitOutcome.notReplaced(
+              RetrofitNotReplacedReason.noNewEnrollmentId),
+          ownKeysLinked: true,
+          signingKeyAlgorithms: const [SigningAlgoType.mldsa65]);
+      expect(report.retrofit?.result, RetrofitResult.notReplaced);
+      expect(report.signingKeyAlgorithms, [SigningAlgoType.mldsa65]);
+    });
+  });
+
   // The group above catches a surface REMOVAL; this one catches the opposite,
   // an `src/` file exported by accident. Every change to what a barrel exports
   // is a deliberate diff against a checked-in set — an intended change updates
