@@ -404,7 +404,10 @@ abstract class CryptoProvider {
   ///
   /// The SDK owns routing metadata: after this returns it stamps
   /// `atKey.metadata.appMetadata.providerId` (to this provider's [id]) and sets
-  /// `isEncrypted`, so you can't accidentally break read-routing. To carry
+  /// `isEncrypted`, so you can't accidentally break read-routing. After
+  /// `encrypt`, the SDK also sets `metadata.pubKeyHash` to
+  /// `post-quantum-not-legacy` (algorithm `sha512`) for every provider but the
+  /// legacy one, replacing any value the provider set. To carry
   /// per-record data you'll need on [decrypt] (an IV, a key id, a format
   /// version, …), set `atKey.metadata.appMetadata` with those entries in
   /// [AppMetadata.additional]; they travel with the record (as atServer-visible
