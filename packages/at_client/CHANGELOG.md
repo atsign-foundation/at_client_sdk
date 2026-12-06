@@ -20,6 +20,9 @@
   still on 4.0 to 4.2 does not open an own value addressed as
   `@alice:x@alice`, put or notified, that an upgraded enrollment wrote, so
   upgrade every enrollment of an Atsign together.
+- fix: a content-key rotation asked to delete the key it replaces no longer
+  leaves that key in use when one of its deletes fails. It now needs the
+  atServer, and throws before deleting anything when it cannot reach it.
 - fix: `schemeOf` on an enrollment that holds nothing locally reports the
   scheme of the Atsign's own records, and reports an own value that has
   expired or is not yet live as not available.

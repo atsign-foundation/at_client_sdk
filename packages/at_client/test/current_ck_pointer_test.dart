@@ -238,6 +238,9 @@ void main() {
           .buildCommand();
       expect(command,
           'update:isEncrypted:false:__ckcur.bob.app_1.my_apps.enr-1.a.__e@alice {}\n');
+      expect(options?.useRemoteAtServer, isTrue,
+          reason: 'is retired as a pointer naming no key: the retire goes to '
+              'the atServer, where the next write reads the pointer');
     });
 
     test('a retire the atServer refuses throws', () async {
