@@ -1,9 +1,15 @@
 ## 4.3.0
 
-- feat: `sealToNamespace` works on a put or notify to the client's own
-  Atsign: the value is sealed to the Atsign's key at exactly that namespace,
-  never a broader one, or falls back to legacy or is refused as a share
-  is.
+What changes for an app upgrading from 4.2.0.
+
+Upgrade every enrollment of an Atsign together: an enrollment still on 4.0
+to 4.2 does not open an own value addressed as `@alice:x@alice` that an
+upgraded enrollment wrote. Upgrade readers on 4.1.0-rc.1 or earlier first:
+they cannot open an own value whose content key is filed beneath its
+namespace key's level.
+
+Changes an upgrade may need code for:
+
 - fix: programs enrolled for different namespaces on one Atsign can write
   to each other: a put or notify to the client's own Atsign no longer needs
   the namespace key's private. Without it a client cannot read back what it
@@ -26,6 +32,57 @@
   - A reader on 4.1.0-rc.1 or earlier cannot open an own value whose
     content key is filed beneath its namespace key's level; 4.1.0-rc.2 and
     later open it. Upgrade such readers first.
+- fix: a notification, or a put sent straight to the atServer, that reuses
+  a content key a local-first write cut no longer reaches its reader before
+  that key's record does, so a notification is no longer dropped and a value
+  read at once opens. For a share, the sender's other enrollments still find
+  the key only once sync has run. Such a write now fails, and is not sent,
+  with an `AtClientException` saying so and giving the cause when that key's
+  record cannot be written to the atServer first, and with an
+  `AtEncryptionException` when a rotation deleting that key retired it, or
+  this client otherwise stopped holding it, before the write was sealed; a
+  put and `NotificationService.send` throw these. A notify returns them in
+  its `NotificationResult`, unless it waits for the final delivery status,
+  as it does by default, and cannot reach the atServer to ask for it; it
+  then throws that failure instead. A local-first write no longer fails
+  with "no content key established" when a rotation deleting its key lands
+  while the rotation policy decides; it is sealed under a key the rotation
+  keeps.
+- feat: `PublishedNskeyKeyRing.rotate` and
+  `NskeyRotation.rotateNamespaceKey` take an optional `decidedOn`, the
+  generation the caller decided to replace. `rotate` now throws a
+  `StateError` instead of rotating when another client published a changed
+  generation first, or when, once it holds the lock, nothing published there
+  verifies.
+- fix: a content-key rotation asked to delete the key it replaces no longer
+  leaves that key in use when one of its deletes fails. It now needs the
+  atServer: it throws before deleting anything when it cannot reach it or
+  a read it needs there fails. If a delete then fails, it throws, and
+  the records it had not yet deleted stay on the atServer, where a retry
+  does not find them.
+- fix: `schemeOf` on an enrollment that holds nothing locally reports the
+  scheme of the Atsign's own records, and reports an own value that has
+  expired or is not yet live as not available, throwing
+  `KeyNotFoundException` as for one that does not exist. A `local:` key this
+  enrollment does not hold now throws `KeyNotFoundException` too, where it
+  reported the scheme of the record of the same name without `local:`.
+- fix: a write sealed post-quantum carries the public key hash
+  `post-quantum-not-legacy` (`sha512`), so at_client 3.3.1 to 3.11 skip it
+  instead of dropping their connection.
+- build: requires at_lookup 4.3.0.
+
+Other changes:
+
+- feat: `sealToNamespace` works on a put or notify to the client's own
+  Atsign: the value is sealed to the Atsign's key at exactly that namespace,
+  never a broader one, or falls back to legacy or is refused as a share
+  is.
+- fix: a value an enrollment writes to its own Atsign under a post-quantum
+  key opens on the Atsign's other enrollments whether it was put or
+  notified, including values at_client 4.0 to 4.2 wrote. An enrollment
+  still on 4.0 to 4.2 does not open an own value addressed as
+  `@alice:x@alice`, put or notified, that an upgraded enrollment wrote, so
+  upgrade every enrollment of an Atsign together.
 - feat: `pqBootstrap.startupReport` says what post-quantum start-up did:
   how it ended, the retrofit's outcome, whether each signing key this
   enrollment holds has a link recorded, and which signing keys it holds.
@@ -36,54 +93,15 @@
   step no longer leaves `startupComplete` waiting for ever.
 - feat: `SealingSchemeMismatchException` can be caught by name from
   `package:at_client/at_client.dart`.
-- fix: a value an enrollment writes to its own Atsign under a post-quantum
-  key opens on the Atsign's other enrollments whether it was put or
-  notified, including values at_client 4.0 to 4.2 wrote. An enrollment
-  still on 4.0 to 4.2 does not open an own value addressed as
-  `@alice:x@alice`, put or notified, that an upgraded enrollment wrote, so
-  upgrade every enrollment of an Atsign together.
-- fix: a content-key rotation asked to delete the key it replaces no longer
-  leaves that key in use when one of its deletes fails. It now needs the
-  atServer, and throws before deleting anything when it cannot reach it.
-- fix: a notification, or a put sent straight to the atServer, that reuses
-  a content key a local-first write cut no longer reaches its reader before
-  that key's record does, so a notification is no longer dropped and a value
-  read at once opens. For a share, the sender's other enrollments still find
-  the key only once sync has run. Such a write now fails, and is not sent,
-  with an `AtClientException` saying so and giving the cause when that key's
-  record cannot be written to the atServer first, and with an
-  `AtEncryptionException` when a rotation deleting that key retired it, or
-  this client otherwise stopped holding it, before the write was sealed; a
-  put and `NotificationService.send` throw these, and a notify returns them
-  in its `NotificationResult`. A
-  local-first write no longer fails with "no content key established" when a
-  rotation deleting its key lands while the rotation policy decides; it is
-  sealed under a key the rotation keeps.
-- fix: `schemeOf` on an enrollment that holds nothing locally reports the
-  scheme of the Atsign's own records, and reports an own value that has
-  expired or is not yet live as not available, throwing
-  `KeyNotFoundException` as for one that does not exist. A `local:` key this
-  enrollment does not hold now throws `KeyNotFoundException` too, where it
-  reported the scheme of the record of the same name without `local:`.
 - fix: revoking the enrollment that signed an Atsign's namespace key soon
   after it was minted no longer leaves the Atsign's other clients refused a
   new key for minutes.
 - fix: a client refused a namespace key mint says when the key published
   there does not verify, and why, instead of saying none is published.
-- feat: `PublishedNskeyKeyRing.rotate` and
-  `NskeyRotation.rotateNamespaceKey` take an optional `decidedOn`, the
-  generation the caller decided to replace. `rotate` now throws a
-  `StateError` instead of rotating when another client published a changed
-  generation first, or when, once it holds the lock, nothing published there
-  verifies.
-- fix: a write sealed post-quantum carries the public key hash
-  `post-quantum-not-legacy` (`sha512`), so at_client 3.4 to 3.11 skip it
-  instead of dropping their connection.
 - fix: a value another Atsign shares with the client under a post-quantum
   key opens when it is read with a key naming only the sharer, as a legacy
   value does, and `schemeOf` on such a key reports the algorithm its
   content key was sealed with.
-- build: requires at_lookup 4.3.0.
 
 ## 4.2.0
 
