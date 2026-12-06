@@ -93,13 +93,15 @@ class MockRemoteSecondary extends Mock implements RemoteSecondary {
 class MockLocalSecondary extends Mock implements LocalSecondary {}
 
 /// Gives [atClient] a local secondary whose `getEnrollmentDetails` answers
-/// with [enrollment], the record a share reads its grants from. Returns the
-/// local secondary for a test that wants to stub more on it.
+/// with [enrollment], the record a share reads its grants from, and whose sync
+/// queue holds nothing. Returns the local secondary for a test that wants to
+/// stub more on it.
 MockLocalSecondary stubEnrollment(
     AtClient atClient, Future<Enrollment?> Function() enrollment) {
   final local = MockLocalSecondary();
   when(() => atClient.getLocalSecondary()).thenReturn(local);
   when(() => local.getEnrollmentDetails()).thenAnswer((_) => enrollment());
+  when(() => local.readSyncQueueEntry(any())).thenAnswer((_) async => null);
   return local;
 }
 

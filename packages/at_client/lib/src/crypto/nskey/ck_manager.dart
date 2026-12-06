@@ -175,11 +175,51 @@ class CkManager {
   /// [StartUpSeeding.wait] of the write's start, so other writes' cuts never
   /// queue behind the wait.
   ///
+  /// With [useRemoteAtServer] true, when this client's sync queue still holds
+  /// the record conveying the content key the write is to be sealed under, it
+  /// first writes that record to the atServer as stored, and throws when that
+  /// write fails.
+  ///
   /// Returns the level this write starts at, which for a share is the value's
   /// own namespace as [NskeyResolver.startLevelOf] widens it, and the level
   /// the content key it is to be sealed under is filed at, or null for a key
   /// with no owner or namespace.
   Future<({String namespace, String ckNs})?> ensureCurrent(
+      CryptoContext context, AtKey valueKey,
+      {bool? useRemoteAtServer, String? sealToNamespace}) async {
+    final chosen = await _ensureCurrent(context, valueKey,
+        useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
+    if (chosen != null && useRemoteAtServer == true) {
+      await _pushQueuedConveyance(context, valueKey, chosen.ckNs);
+    }
+    return chosen;
+  }
+
+  /// Writes the conveyance of the content key current for [valueKey]'s owner
+  /// at [ckNs] to the atServer as local storage holds it, when this client's
+  /// sync queue still holds it, and takes it off the queue.
+  Future<void> _pushQueuedConveyance(
+      CryptoContext context, AtKey valueKey, String ckNs) async {
+    final ckKid =
+        cache.current(valueKey.sharedWith ?? valueKey.sharedBy!, ckNs)?.ckKid;
+    final local = context.atClient.getLocalSecondary();
+    if (ckKid == null || local == null) return;
+    final record =
+        SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
+    final name = record.toString();
+    final queued = await local.readSyncQueueEntry(name);
+    if (queued == null) return;
+    final stored = (await local.keyStore!.get(name))!;
+    await context.atClient.put(
+        record..metadata = stored.metaData!.toCommonsMetadata(), stored.data,
+        putRequestOptions: PutRequestOptions()
+          ..shouldEncrypt = false
+          ..alreadyEncrypted = true
+          ..useRemoteAtServer = true);
+    await local.removeFromSyncQueueIfUnchanged(name, queued.seq);
+  }
+
+  Future<({String namespace, String ckNs})?> _ensureCurrent(
       CryptoContext context, AtKey valueKey,
       {bool? useRemoteAtServer, String? sealToNamespace}) async {
     final owner = valueKey.sharedWith ?? valueKey.sharedBy;
