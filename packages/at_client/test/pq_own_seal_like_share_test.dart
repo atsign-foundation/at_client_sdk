@@ -848,9 +848,9 @@ void main() {
           logs.at('INFO').where((m) => m.contains('cannot read back')),
           [
             'Enrollment e2-eid of $_alice holds no private for its own '
-                'namespace key ${todosKid()} at todos, so it cannot read back '
-                'what it writes there sealed to that key unless that private '
-                'reaches it'
+                'namespace key ${todosKid()} at todos, so after a restart it '
+                'cannot read back what it wrote there sealed to that key '
+                'unless that private reaches it'
           ],
           reason: 'once for E2, which does not hold it, and not for E1, '
               'which does');
@@ -907,16 +907,20 @@ void main() {
 
       test(
           'a deleting rotation whose retire of one pointer is refused deletes '
-          'nothing, and evicts and keeps retired only the key whose pointer it '
-          'retired, so a write straight to the atServer there cuts a fresh '
-          'key', () async {
+          'and keeps retired only the key whose pointer it retired, a write '
+          'straight to the atServer there cuts a fresh key, and a retry '
+          'deletes the rest', () async {
         final manager = w.data.ckManager!;
         server.refused.add(pointerName('todos.app'));
 
         await expectLater(rotate(w, 'c.list.todos.app$_alice'),
             throwsA(isA<AtClientException>()));
 
-        expect(server.deleted, isEmpty);
+        expect(deletedOf(ckOf(unpinned)), isNotEmpty,
+            reason: 'nothing names it once its pointer is retired, so a '
+                'retry could not find it to delete');
+        expect(deletedOf(ckOf(pinned)), isEmpty,
+            reason: 'its pointer still names it');
         expect(
             manager.cache
                 .current(_alice, 'list.todos.app', sealedAt: 'list.todos.app'),
@@ -944,6 +948,11 @@ void main() {
             reason: 'a write straight to the atServer at list.todos.app '
                 'cuts a fresh key rather than being refused under the '
                 'retired one');
+
+        server.refused.clear();
+        await rotate(w, 'e.list.todos.app$_alice');
+        expect(deletedOf(ckOf(pinned)), isNotEmpty,
+            reason: 'the retry finds the key the failed rotation left');
       });
 
       test(

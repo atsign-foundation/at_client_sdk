@@ -234,8 +234,8 @@ class CkManager {
           'sent; sending it again chooses a new key');
 
   /// How many rotations in this manager have retired each conveyance record,
-  /// by name; a rotation that fails before deleting anything takes back only
-  /// its own count.
+  /// by name; a rotation that fails takes back its own count for each key it
+  /// left current.
   ///
   /// Kept for the manager's life, one entry per key the application's own
   /// deleting rotations removed.
@@ -405,10 +405,13 @@ class CkManager {
     if (!sharing &&
         !holdsOwnKey &&
         _notHeldReported.add('$owner|$sealNs|${target.nskeyKid}')) {
-      _logger.info('Enrollment ${context.atClient.enrollmentId} of $holder '
-          'holds no private for its own namespace key ${target.nskeyKid} at '
-          '$sealNs, so it cannot read back what it writes there sealed to '
-          'that key unless that private reaches it');
+      final enrollmentId = context.atClient.enrollmentId;
+      _logger.info(
+          '${enrollmentId == null ? '' : 'Enrollment $enrollmentId of '}'
+          '$holder holds no private for its own namespace key '
+          '${target.nskeyKid} at $sealNs, so after a restart it cannot read '
+          'back what it wrote there sealed to that key unless that private '
+          'reaches it');
     }
 
     final cut = await _cutAndConvey(
@@ -441,8 +444,10 @@ class CkManager {
   /// first and a failed one throws, so a rotation that did not deliver its
   /// forward secrecy never reports success. With [deleteSuperseded], a client
   /// with an enrollment id needs its atServer: the rotation throws before
-  /// deleting anything when it cannot reach it, or cannot read the pointer to
-  /// a level's current CK this client does not hold in memory. It also waits
+  /// deleting anything when it cannot reach it, or cannot read a pointer it
+  /// needs to learn each level's current CK; when retiring one level's
+  /// pointer fails, it throws having deleted only the CKs whose pointers it
+  /// retired, and a retry deletes the rest. It also waits
   /// for a write of the old CK's record to the atServer already under way for
   /// another write.
   ///
@@ -1463,9 +1468,9 @@ class CkManager {
   /// Neither half is sufficient alone: the deletion stops anyone unwrapping the
   /// CK again, the eviction stops this client using the copy it already has.
   /// Every key is marked retired and every pointer retired before anything is
-  /// evicted or deleted. A failure to retire a pointer throws with nothing
-  /// deleted, and keeps marked, and evicts, only the keys whose pointers were
-  /// retired. Another enrollment of this atSign evicts when it syncs the
+  /// evicted or deleted. A failure to retire a pointer throws, having evicted
+  /// and deleted the keys whose pointers it retired and kept them marked, and
+  /// left every other key current and unmarked. Another enrollment of this atSign evicts when it syncs the
   /// recipient's record going, whose name carries the recipient's scope.
   Future<void> _deleteConveyances(
       CryptoContext context,
@@ -1491,19 +1496,26 @@ class CkManager {
       }
     } catch (_) {
       for (final ckKid in superseded.keys) {
-        if (retired.contains(ckKid)) {
-          cache.evict(owner, ckNs, ckKid);
-          continue;
-        }
+        if (retired.contains(ckKid)) continue;
         final name = nameOf(ckKid);
         if (_retired.update(name, (n) => n - 1) == 0) _retired.remove(name);
       }
+      // NOTE: a key whose pointer is retired is named by nothing any more, so
+      // a retried rotation cannot find it; it is deleted now or never.
+      await _evictAndDelete(context, valueKey, owner, ckNs, retired);
       rethrow;
     }
-    for (final ckKid in superseded.keys) {
+    await _evictAndDelete(context, valueKey, owner, ckNs, superseded.keys);
+  }
+
+  /// Drops each CK in [ckKids] from this client's cache, then deletes the
+  /// conveyance records carrying it.
+  Future<void> _evictAndDelete(CryptoContext context, AtKey valueKey,
+      String owner, String ckNs, Iterable<String> ckKids) async {
+    for (final ckKid in ckKids) {
       cache.evict(owner, ckNs, ckKid);
     }
-    for (final ckKid in superseded.keys) {
+    for (final ckKid in ckKids) {
       final record =
           SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
       // NOTE: a write of this record to the atServer still under way must

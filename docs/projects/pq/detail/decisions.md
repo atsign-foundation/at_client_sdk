@@ -16484,7 +16484,8 @@ happens.
    once, and throws before retiring or deleting anything when a pointer it needs cannot be read;
    a resume takes nothing from a read that fails. Deleting a key that pointer names retires it
    too, whether the key was read there or is held in memory. Every pointer is retired before any
-   key is evicted or any record deleted.
+   key is evicted or any record deleted; when retiring one fails, the rotation deletes the keys
+   whose pointers it retired, since nothing names them any more, keeps the rest, and throws.
    Collection counts a key as superseded from the next key cut at its own seal level, not at
    another level under the same filing level, reading a share key's level from the recipient's
    record rather than its sibling copy. Rejected: a seal-level field in the one pointer, which still names one key
