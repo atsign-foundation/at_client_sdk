@@ -16365,7 +16365,7 @@ value as legacy.
 **Built** in at_client. Proven in-process by `pq_own_content_key_one_name_test.dart`. The scenarios
 are in `features/at_client/pq_own_content_key_one_name.feature`.
 
-## 171. A write that goes straight to the atServer never cites a content key it lacks (2026-12-06)
+## 171. A write that goes straight to the atServer does not cite a content key while its record is still waiting in this client's sync queue (2026-12-06)
 
 **Decided by gkc on 2026-12-06**: into the 4.3.0 bundle ("Join the 4.3.0 bundle"), then the
 mechanism, with the scenarios ("(b) Push the record first"), after an independent second opinion

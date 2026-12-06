@@ -176,12 +176,6 @@ class CkManager {
   /// [StartUpSeeding.wait] of the write's start, so other writes' cuts never
   /// queue behind the wait.
   ///
-  /// With [useRemoteAtServer] true, when this client's sync queue still holds
-  /// an update of the record conveying the content key the write is to be
-  /// sealed under, it first writes that record to the atServer as stored, and
-  /// throws the put's exception, or an [AtClientException] when the atServer
-  /// gives no answer, when that write fails.
-  ///
   /// Returns the level this write starts at, which for a share is the value's
   /// own namespace as [NskeyResolver.startLevelOf] widens it, and the level
   /// the content key it is to be sealed under is filed at, or null for a key
@@ -189,7 +183,7 @@ class CkManager {
   Future<({String namespace, String ckNs})?> ensureCurrent(
       CryptoContext context, AtKey valueKey,
       {bool? useRemoteAtServer, String? sealToNamespace}) async {
-    final chosen = await ensureCurrentKey(context, valueKey,
+    final chosen = await _ensureCurrent(context, valueKey,
         useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
     return chosen == null
         ? null
@@ -198,38 +192,67 @@ class CkManager {
 
   /// [ensureCurrent], also returning the kid of the content key the write is
   /// to be sealed under.
+  ///
+  /// With [useRemoteAtServer] true, when this client's sync queue still holds
+  /// an update of that key's record, it first writes the record to the
+  /// atServer as stored, and returns only a key that is still current once its
+  /// record is written; a key replaced meanwhile is chosen again, at most
+  /// three times in all. Throws the put's exception, or an
+  /// [AtClientException] when the atServer gives no answer, and an
+  /// [AtEncryptionException] when the key is still being replaced after that.
   @internal
   Future<({String namespace, String ckNs, String ckKid})?> ensureCurrentKey(
       CryptoContext context, AtKey valueKey,
       {bool? useRemoteAtServer, String? sealToNamespace}) async {
-    final chosen = await _ensureCurrent(context, valueKey,
-        useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
-    if (chosen != null && useRemoteAtServer == true) {
+    for (var choice = 1;; choice++) {
+      final chosen = await _ensureCurrent(context, valueKey,
+          useRemoteAtServer: useRemoteAtServer,
+          sealToNamespace: sealToNamespace);
+      if (chosen == null || useRemoteAtServer != true) return chosen;
       await _pushQueuedConveyance(context, valueKey, chosen.ckNs, chosen.ckKid);
+      final owner = valueKey.sharedWith ?? valueKey.sharedBy!;
+      if (cache.current(owner, chosen.ckNs)?.ckKid == chosen.ckKid) {
+        return chosen;
+      }
+      if (choice == 3) {
+        throw AtEncryptionException('The content key for $owner:'
+            '${chosen.ckNs} was replaced $choice times while its record was '
+            'being written to the atServer, so the write was not sent');
+      }
     }
-    return chosen;
   }
+
+  /// The write to the atServer of each conveyance record under way, by name.
+  final Map<String, Future<void>> _pushing = {};
 
   /// Writes the conveyance of [ckKid] at [ckNs] to the atServer as local
   /// storage holds it, when this client's sync queue still holds an update of
-  /// it, and takes that update off the queue.
+  /// it, and takes that update off the queue; a write of the same record
+  /// already under way is awaited rather than repeated.
   Future<void> _pushQueuedConveyance(
-      CryptoContext context, AtKey valueKey, String ckNs, String ckKid) async {
-    final local = context.atClient.getLocalSecondary();
-    if (local == null) return;
+      CryptoContext context, AtKey valueKey, String ckNs, String ckKid) {
     final record =
         SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
     final name = record.toString();
+    return _pushing[name] ??=
+        _pushQueued(context, record, name).whenComplete(() {
+      _pushing.remove(name);
+    });
+  }
+
+  Future<void> _pushQueued(
+      CryptoContext context, AtKey record, String name) async {
+    final local = context.atClient.getLocalSecondary();
+    if (local == null) return;
     final queued = await local.readSyncQueueEntry(name);
     if (queued == null) return;
     // NOTE: a record already deleted here is not put back on the atServer;
-    // its key was evicted first, so the write fails when it is sealed.
+    // its key was evicted first, so it is not the key the write is sealed
+    // under.
     final stored = await local.keyStore!
         .get(name)
         .onError<KeyNotFoundException>((_, __) => null);
     if (stored == null) return;
-    _logger.info('Writing $name to the atServer ahead of sync, for a write '
-        'that goes there straight and cites it');
     final accepted = await context.atClient.put(
         record..metadata = stored.metaData!.toCommonsMetadata(), stored.data,
         putRequestOptions: PutRequestOptions()
@@ -242,6 +265,8 @@ class CkManager {
           'write was not sent');
     }
     await local.removeFromSyncQueueIfUnchanged(name, queued.seq);
+    _logger.info('Wrote $name to the atServer ahead of sync, for a write '
+        'that goes there straight and cites it');
   }
 
   Future<({String namespace, String ckNs, String ckKid})?> _ensureCurrent(
@@ -1300,8 +1325,12 @@ class CkManager {
     // never leaves a key whose record is gone for the next write to resume.
     cache.evict(owner, ckNs, ckKid);
     await pointer?.retire(context.atClient, owner, ckNs);
-    await context.atClient.delete(
-        SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs));
+    final record =
+        SymmetricAesGcmProvider.conveyanceKeyFor(valueKey, ckKid, ckNs);
+    // NOTE: a write of this record to the atServer still under way must land
+    // before its delete is queued, or sync can send the delete first.
+    await _pushing[record.toString()]?.then((_) {}, onError: (Object _) {});
+    await context.atClient.delete(record);
     final ownerAddressed = ownerAddressedCkConveyanceKey(valueKey, ckKid, ckNs);
     if (ownerAddressed != null) await context.atClient.delete(ownerAddressed);
     final sender = context.atClient.getCurrentAtSign();

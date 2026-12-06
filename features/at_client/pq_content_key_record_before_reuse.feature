@@ -1,4 +1,4 @@
-Feature: A write that goes straight to the atServer never cites a content key the atServer does not yet hold
+Feature: A write that goes straight to the atServer does not cite a content key while its record is still waiting in this client's sync queue
 
   A write at a namespace level reuses that level's current content key. A
   local-first put files the key's record in local storage, and sync pushes

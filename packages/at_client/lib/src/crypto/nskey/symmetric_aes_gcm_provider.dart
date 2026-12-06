@@ -86,12 +86,20 @@ class SymmetricAesGcmProvider
     }
     final chosen = await ckManager?.ensureCurrentKey(context, atKey,
         useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
-    if (chosen != null) _chosen[atKey] = chosen;
+    if (chosen != null) {
+      _chosen[atKey] = (
+        namespace: chosen.namespace,
+        ckNs: chosen.ckNs,
+        ckKid: useRemoteAtServer == true ? chosen.ckKid : null,
+      );
+    }
   }
 
   /// What each write's [prepareForWrite] chose, held on the key object the
   /// write pipeline carries from there to [encrypt].
-  final Expando<({String namespace, String ckNs, String ckKid})> _chosen =
+  /// A write that goes straight to the atServer also holds the content key
+  /// whose record the pre-pass put there.
+  final Expando<({String namespace, String ckNs, String? ckKid})> _chosen =
       Expando();
 
   /// Answers the question a write would otherwise answer by failing: has
@@ -126,15 +134,17 @@ class SymmetricAesGcmProvider
         _namespaceOf(atKey);
     final ckNs = chosen?.ckNs ?? await _ckNamespaceOf(owner, namespace);
 
-    final ck = chosen == null
-        ? cache.current(owner, ckNs)
-        : cache.get(owner, ckNs, chosen.ckKid);
+    final ck = cache.current(owner, ckNs);
+    final pinned = chosen?.ckKid;
+    if (pinned != null && ck?.ckKid != pinned) {
+      throw AtEncryptionException('The content key $pinned, whose record '
+          'this write put on the atServer, was replaced before the write was '
+          'sealed, so it was not sent; sending it again uses the new key');
+    }
     if (ck == null) {
-      throw AtEncryptionException(chosen == null
-          ? 'no content key established for $owner:$ckNs — convey a CK via '
-              'an $nskeyCryptoProviderId record before writing data'
-          : 'the content key ${chosen.ckKid} chosen for this write to '
-              '$owner:$ckNs was deleted before the write was sealed');
+      throw AtEncryptionException(
+          'no content key established for $owner:$ckNs — convey a CK via '
+          'an $nskeyCryptoProviderId record before writing data');
     }
 
     final salt = _freshSalt();
