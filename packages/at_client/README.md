@@ -830,7 +830,9 @@ What each posture switches on:
   as a share's is, whether or not this client holds its private, so programs
   enrolled for different namespaces on one Atsign can write to each other. A
   client without that private cannot read back what it wrote after a
-  restart, and a program that needs a value back later keeps its own copy.
+  restart (within the same process it still can, from memory, so a read-back
+  test there proves nothing), and a program that needs a value back later
+  keeps its own copy.
   `ensureReachable` reports `holdsPrivate`, but publishes a key itself when
   none is there and the client seeds, so call it only for a namespace this
   program is meant to own; for another program's namespace, `canSealTo`
