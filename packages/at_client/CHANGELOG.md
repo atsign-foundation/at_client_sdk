@@ -16,8 +16,8 @@
   `package:at_client/at_client.dart`.
 - fix: a value another Atsign shares with the client under a post-quantum
   key opens when it is read with a key naming only the sharer, as a legacy
-  value does, and `schemeOf` on such a key reports the algorithm it was
-  sealed with.
+  value does, and `schemeOf` on such a key reports the algorithm its
+  content key was sealed with.
 
 ## 4.2.0
 

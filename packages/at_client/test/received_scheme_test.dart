@@ -195,7 +195,8 @@ void main() {
       }).schemeOf(sharerOnly);
 
       expect(scheme.keyAlgorithm, SecretSharingAlgos.mlKem1024,
-          reason: 'the atServer serves x.orders.my_app@alice to bob as the '
+          reason:
+              'the atServer serves order42.orders.my_app@alice to bob as the '
               'copy shared with bob, so its content key is the one conveyed '
               'to bob');
     });

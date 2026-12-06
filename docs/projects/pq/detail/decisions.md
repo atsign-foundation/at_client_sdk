@@ -16350,6 +16350,6 @@ found no recipient, and looked for bob's own content key, so the read failed.
 reports the algorithm the value's content key was sealed with; added on 2026-12-06 from the 4.3.0
 table, "Accept all (Recommended)".
 
-**Built** in at_client. Proven in-process by `pq_received_without_sharedwith_test.dart`. The
+**Built** in at_client. Proven in-process by `pq_received_without_sharedwith_test.dart` and, for `schemeOf`, `received_scheme_test.dart`. The
 scenarios are in `features/at_client/pq_received_without_sharedwith.feature`.
 
