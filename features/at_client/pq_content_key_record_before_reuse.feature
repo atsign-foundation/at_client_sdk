@@ -13,7 +13,11 @@ Feature: A write that goes straight to the atServer does not cite a content key 
   lacks. Local-first writes are unchanged and still work offline.
 
   Races: the sync queue is this client's own; sync pushing the record between
-  the check and the write costs at most one unneeded step.
+  the check and the write costs at most one unneeded step. A rotation racing
+  such a write: the write is sealed under the key whose record it wrote, even
+  if the rotation has made another current, and is refused, unsent, if the
+  rotation deletes that key; the rotation's delete waits for a write of the
+  record already under way, so it reaches the atServer after that write.
   Replay: nothing new crosses the wire beyond a record that would have crossed
   it anyway.
   DoS: at most one extra write per content key a local-first write cut.
@@ -51,3 +55,20 @@ Feature: A write that goes straight to the atServer does not cite a content key 
     Given E1 has no connection to its atServer
     When E1 puts x.todos@alice and then y.todos@alice local-first
     Then both writes succeed and both values open on E1
+
+  Scenario: The push fails
+    When E1 puts x.todos@alice local-first, loses its connection to its atServer, and then notifies @alice:y.todos@alice
+    Then the notify fails with an AtClientException saying the notification was not sent, and the key's record is still waiting in E1's sync queue
+
+  Scenario: The key was retired by a rotation
+    When E1 puts x.todos@alice local-first, then notifies @alice:y.todos@alice, and while the key's record is being written to the atServer E1 rotates the content key at todos, deleting the one it replaces
+    Then the notify fails with an AtEncryptionException saying the key was retired by a rotation, and is not sent
+    And once E1's sync has run, the old key's record is not on the atServer
+
+  Scenario: Sealed under the outgoing key
+    When E1 puts x.todos@alice local-first, then notifies @alice:y.todos@alice, and while the key's record is being written to the atServer E1 rotates the content key at todos without deleting the old one
+    Then E2 opens the notification, which is sealed under the key whose record E1 wrote
+
+  Scenario: The key is no longer held
+    When E1 puts x.todos@alice local-first, then notifies @alice:y.todos@alice, and E1's sync sees the key's record deleted before the notification is sealed
+    Then the notify fails with an AtEncryptionException saying E1 no longer holds the key, and is not sent
