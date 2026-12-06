@@ -16,11 +16,10 @@
   `package:at_client/at_client.dart`.
 - fix: a value an enrollment writes to its own Atsign under a post-quantum
   key opens on the Atsign's other enrollments whether it was put or
-  notified. A content key at_client 4.2.0 filed for a notification to the
-  client's own Atsign is not read.
+  notified, including values at_client 4.0 to 4.2 wrote.
 - fix: `schemeOf` on an enrollment that holds nothing locally reports the
   scheme of the Atsign's own records, and reports an own value that has
-  expired or is not yet live as not available rather than legacy.
+  expired or is not yet live as not available.
 
 ## 4.2.0
 

@@ -54,7 +54,7 @@ extension ReceivedSchemes on AtClient {
   ///
   /// [key]'s own metadata is used when it carries `appMetadata`, as a
   /// received notification's does; otherwise the stored record's, from local
-  /// storage first and then from the sharer's atServer, which serves the
+  /// storage first and then from its owner's atServer, which serves the
   /// metadata without the value. For a post-quantum value the algorithm and
   /// suite come from the record that conveyed its content key, read the same
   /// way, and are null when that record cannot be read.
@@ -112,14 +112,18 @@ extension ReceivedSchemes on AtClient {
   /// is absent, expired or not yet live, which the atServer does not serve.
   Future<Metadata?> _remoteMetadataOf(AtKey key) async {
     final me = getCurrentAtSign();
-    final own = me != null && key.sharedBy?.toAtsign() == me.toAtsign();
+    final own = me != null && key.sharedBy == me;
     final asked = AtKey()
       ..key = key.key
       ..namespace = key.namespace
       ..sharedBy = key.sharedBy;
     final VerbBuilder lookup = own
         ? (LLookupVerbBuilder()
-          ..atKey = (asked..sharedWith = key.sharedWith)
+          ..atKey = (asked
+            ..sharedWith = key.sharedWith
+            ..metadata = (Metadata()
+              ..isPublic = key.metadata.isPublic
+              ..isCached = key.metadata.isCached))
           ..operation = 'meta')
         : (LookupVerbBuilder()
           ..atKey = asked
@@ -169,15 +173,31 @@ extension ReceivedSchemes on AtClient {
       ..sharedBy = conveyance.sharedBy
       ..sharedWith = conveyance.sharedWith
       ..metadata = (Metadata()..isCached = true);
+    final ownerAddressed = ownerAddressedCkConveyanceKey(value, ckKid, ckNs);
+    final names = [conveyance, if (ownerAddressed != null) ownerAddressed];
     try {
-      for (final candidate in [cachedCopy, conveyance]) {
+      for (final candidate in [cachedCopy, ...names]) {
         final local = await _localMetadataOf(candidate);
         if (local?.appMetadata != null) {
           return _keyAlgorithmOf(local!.appMetadata!.providerId);
         }
       }
-      return _keyAlgorithmOf(
-          (await _remoteMetadataOf(conveyance))?.appMetadata?.providerId);
+      for (final candidate in names) {
+        final Metadata? served;
+        try {
+          served = await _remoteMetadataOf(candidate);
+        } on AtKeyNotFoundException {
+          continue;
+        } on KeyNotFoundException {
+          continue;
+        }
+        if (served?.appMetadata != null) {
+          return _keyAlgorithmOf(served!.appMetadata!.providerId);
+        }
+      }
+      _logger.info('Could not read the conveyance ${names.join(' or ')}, so '
+          'the algorithm its content key was sealed under is unknown');
+      return null;
     } catch (e) {
       if (e is StoppedException) rethrow;
       _logger.info('Could not read the conveyance $conveyance, so the'
