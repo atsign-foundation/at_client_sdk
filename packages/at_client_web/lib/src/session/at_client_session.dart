@@ -9,8 +9,20 @@ import '../log_text.dart';
 import 'session_namespace.dart';
 import 'session_queue.dart';
 
+/// The parts of a notification's key, parsed once from its text: [name] and
+/// its [namespace], the [sharedWith] recipient and the [sharedBy] owner, both
+/// canonical atSigns, and whether the key is `public:` or `cached:`.
+typedef KeyParts = ({
+  String name,
+  String? namespace,
+  String? sharedWith,
+  String sharedBy,
+  bool isPublic,
+  bool isCached,
+});
+
 /// A decrypted notification as a subscriber receives it; [operation] is
-/// `update` or `delete`.
+/// `update` or `delete`, and [keyParts] the parsed parts of [key].
 typedef ReceivedNotification = ({
   String id,
   String from,
@@ -18,6 +30,7 @@ typedef ReceivedNotification = ({
   String? value,
   int epochMillis,
   String operation,
+  KeyParts keyParts,
 });
 
 /// An enrollment request awaiting a decision, as filed: its [id], the
@@ -351,24 +364,26 @@ class AtClientSession implements Session {
   @override
   Future<bool> notify(String key, String value) async {
     _open();
-    final atKey = _atKey(key);
-    String? rememberedId;
+    final params = NotificationParams.forUpdate(_atKey(key), value: value);
+    // Remembered before the send: an echo can arrive before the atServer
+    // reports the send, and only this client knows the id it minted.
+    final id = params.id;
+    _remember(id);
+    var sent = false;
     final NotificationResult result;
     try {
       result = await _client.notificationService
-          .notify(NotificationParams.forUpdate(atKey, value: value),
-              onSentToSecondary: (sent) {
-        rememberedId = sent.notificationID;
-        _remember(sent.notificationID);
-      });
-    } on AtException catch (e) {
-      final kind = _unreached(e);
+          .notify(params, onSentToSecondary: (_) => sent = true);
+    } on Object catch (e) {
+      // Only the final-status poll throws here: at_client files a failed send
+      // in the result. A send that reached the atServer may still be echoed,
+      // so its id stays; one that did not has no echo coming. Whatever the
+      // poll threw, the set is pruned to its bound.
+      if (!sent) _forget(id);
+      _pruneSent();
+      final kind = e is AtException ? _unreached(e) : null;
       if (kind == null) rethrow;
       throw NotifyFailedException(kind);
-    }
-    if (rememberedId == null && result.atClientException == null) {
-      rememberedId = result.notificationID;
-      _remember(result.notificationID);
     }
     if (result.notificationStatusEnum == NotificationStatusEnum.delivered) {
       _pruneSent();
@@ -377,12 +392,9 @@ class AtClientSession implements Session {
     // NOTE: an undelivered send's id is forgotten, so it holds no slot and
     // suppresses no later notification reusing it. That includes one still
     // queued when at_client stopped asking, whose echo reaches subscribers if
-    // it is delivered later. Any other status keeps the id.
-    if (result.notificationStatusEnum == NotificationStatusEnum.undelivered &&
-        rememberedId != null) {
-      _forget(rememberedId!);
-    }
-    _pruneSent();
+    // it is delivered later. Forgetting returns the set to the size it had
+    // before this send, so it needs no prune.
+    _forget(id);
     _open();
     if (result.atClientException != null) {
       final thrown = result.thrown;
@@ -419,9 +431,12 @@ class AtClientSession implements Session {
 
   void _forget(String id) => _sent.remove(id);
 
-  /// The canonical atSign that sent [n], or null when [n.key] is malformed,
-  /// targets another recipient, or its owner does not match [n.from].
-  static String? _verifiedSender(AtNotification n, {required String own}) {
+  /// The canonical atSign that sent [n] and the parts of its key, or null when
+  /// [n.key] is malformed, targets another recipient, or its owner does not
+  /// match [n.from]. The parts are built from the one [AtKey] parsed here, so
+  /// `sharedBy` is [from]'s canonical spelling.
+  static ({String from, KeyParts keyParts})? _verified(AtNotification n,
+      {required String own}) {
     final from = _canonical(n.from);
     if (from == null) return null;
     if (n.key.isEmpty || _notifInvalidChars.hasMatch(n.key)) return null;
@@ -469,11 +484,22 @@ class AtClientSession implements Session {
     if (rawOwner == null) return null;
     final owner = _canonical(rawOwner);
     if (owner == null || owner != from) return null;
-    if (!parsed.metadata.isPublic && parsed.sharedWith != null) {
-      final recipient = _canonical(parsed.sharedWith!);
-      if (recipient != own) return null;
+    final rawRecipient = parsed.sharedWith;
+    final recipient = rawRecipient == null ? null : _canonical(rawRecipient);
+    if (!parsed.metadata.isPublic && rawRecipient != null && recipient != own) {
+      return null;
     }
-    return from;
+    return (
+      from: from,
+      keyParts: (
+        name: parsed.key,
+        namespace: parsed.namespace,
+        sharedWith: recipient,
+        sharedBy: owner,
+        isPublic: parsed.metadata.isPublic,
+        isCached: parsed.metadata.isCached,
+      ),
+    );
   }
 
   /// [atSign] trimmed, lower-cased and put in `@name` form; null when it is
@@ -506,13 +532,15 @@ class AtClientSession implements Session {
     subscription = service
         .subscribe(regex: pattern.pattern, shouldDecrypt: true)
         .map((n) {
-          final from = _verifiedSender(n, own: own);
-          if (from == null) {
+          final verified = _verified(n, own: own);
+          if (verified == null) {
             // Never the value: it is the sender's, decrypted for this client.
-            _warn('Dropped notification ${sanitizeLogText(n.id)}: its sender '
-                'is not the owner of its key');
+            _warn('Dropped notification ${sanitizeLogText(n.id)}: its key is '
+                'malformed, is for another atSign, or is not owned by its '
+                'sender');
             return null;
           }
+          final (:from, :keyParts) = verified;
           if (from == own && _sent.contains(n.id)) return null;
           return (
             id: n.id,
@@ -522,6 +550,7 @@ class AtClientSession implements Session {
             epochMillis: n.epochMillis,
             operation:
                 n.operation?.endsWith('delete') == true ? 'delete' : 'update',
+            keyParts: keyParts,
           );
         })
         .where((e) => e != null)
