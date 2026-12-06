@@ -16326,3 +16326,29 @@ report.
 
 **Built** in at_client. Proven in-process by `pq_startup_report_test.dart`. The scenarios are in
 `features/at_client/pq_startup_report.feature`.
+
+## 170. A shared value read without naming the reader opens (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: "Build (d) for 4.3.0 (Recommended)", after an independent second
+opinion, with the scenarios cut to what an atServer can present ("Everything in @alice's atServer
+is either owned by (or shared by) @alice or is shared with @alice and is therefore either
+cached:@alice:[...] or @alice:[...]").
+
+An application may read a value bob shared with alice using `x.todos@bob`, naming no recipient. The
+atServer serves that read as `@alice:x.todos@bob`, and legacy decryption treats any record another
+Atsign owns as shared with the reader. The post-quantum providers took the owner from the key,
+found no recipient, and looked for bob's own content key, so the read failed.
+
+1. **`CryptoRuntime` reads such a key as shared with this client**, for every provider, before the
+   provider sees it. The caller's key is not changed. Rejected: normalising in each provider, which
+   repeats the rule per provider; and refusing the key with a clear error, which leaves
+   post-quantum narrower than legacy for a read the atServer already serves.
+2. **The recipient stays in the value's integrity check**, so a value opens only if it was sealed
+   for this client.
+
+**What it leaves.** `schemeOf` on such a key reports no algorithm when the content key's record is
+not found under the name the key gives.
+
+**Built** in at_client. Proven in-process by `pq_received_without_sharedwith_test.dart`. The
+scenarios are in `features/at_client/pq_received_without_sharedwith.feature`.
+
