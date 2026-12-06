@@ -170,9 +170,9 @@ void main() {
       // GIVEN an enrollment holds the lock and its turn ends: it published a
       //       key, or adopted one already published.
       // WHEN  the turn ends without an error.
-      // THEN  it deletes the lock, with at least 60 seconds of its lease left
-      //       and only if the lock still names it; a turn that fails deletes
-      //       nothing, and a lock key with no ttl is refused outright.
+      // THEN  it deletes the lock, with at least 60 seconds of its lease
+      //       left; a turn that fails deletes nothing, and a lock key with no
+      //       ttl is refused outright.
       // NOTE: no clause is pinned: the citations here cover the failed turn,
       // the wall-clock margin and the missing ttl, and the row's one clause
       // states more than that.

@@ -12000,7 +12000,7 @@ place with what it used to say.
    change is the *protocol*, in a ruling — not `MintLock`. See
    [decisions 105.6](#1056-built-the-cooldown-binds-rotation-too).
 
-   *Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* that ruling is the protocol change this item asks for. A namespace key's lock is now released by its holder once its turn ends without an error, and the stolen-release window this item warns about is what the 60-second margin and the check that the lock still names the holder guard against, short of a conditional delete in the atServer.
+   *Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* that ruling is the protocol change this item asks for. A namespace key's lock is now released by its holder once its turn ends without an error, and the stolen-release window this item warns about is what the 60-second margin guards against, short of a conditional delete in the atServer.
 
 8. **`revokeEnrollmentAndRotate` does NOT retry a rotation the cooldown
    refused, and that was decided rather than overlooked.** It revokes first, so
@@ -12088,8 +12088,8 @@ from plan item 14.19.1 earlier the same day.
 15. `ApkamSigning.enrollmentId` substituting the sentinel `'primary'` when
    there is none (`packages/at_client/lib/src/mixins/apkam_signing.dart:68`;
    also `server_mutex.dart`'s `_holderOf`, which this cited as
-   `mint_lock.dart:134` until 2026-10-29 and which now writes a nonce, drawn
-   afresh for each take since 2026-12-06, after it) is deliberate, not a placeholder. A legacy
+   `mint_lock.dart:134` until 2026-10-29 and which now writes a per-isolate
+   nonce after it) is deliberate, not a placeholder. A legacy
    PKAM client holding an `AtKeysIo` therefore publishes
    `public:_apsk.primary.a.__e@<atSign>` and signs approval-chain links as
    `"primary"` — because `publishPublicSigningKey` is the only writer for an
@@ -16362,10 +16362,14 @@ once. The ttl is two minutes plus a budget per enrollment conveyed to, up to 15 
    A turn that fails keeps the lock to its ttl, so a client that keeps failing does not keep
    retrying.
 2. **Only with at least 60 seconds of its lease left, by its own elapsed time and by the wall
-   clock, and only after reading the lock and finding that it still names this client** (its
-   enrollment and a per-process nonce). The atServer deletes an immutable record unconditionally
-   (the `force` flag), so a delete that landed after expiry would remove the lock a later client
-   took. The margin and the check keep a late delete from landing on a successor. Rejected: a
+   clock.** The atServer deletes an immutable record unconditionally (the `force` flag), so a
+   delete that landed after expiry would remove the lock a later client took. Within the margin
+   the atServer refuses anyone else's create, so the lock is still this client's, and the margin
+   keeps a late delete from landing on a successor. Rejected: reading the lock and comparing its
+   value before the delete, which guards only against the atServer's clock jumping a minute
+   ahead or someone force-deleting the lock, and anyone able to force-delete it already holds
+   more (gkc, 2026-12-06: "We need to stop building guards, scenarios and code against things
+   that must never happen"); a
    refused client deleting a lock it judges spent, since an advertisement failing verification
    is exactly the state while a legitimate winner is mid-mint after a revocation; and a shorter
    ttl alone, since the per-enrollment budget stays.

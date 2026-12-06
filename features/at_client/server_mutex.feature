@@ -29,7 +29,7 @@ Feature: Server mutex on AtClient
     Then it gets a lease expiring no later than 30 seconds after it asked
     And the atServer holds the record as immutable with a ttl of 30000 ms
     And the record's value is the client's enrollment id, a colon and a nonce
-      drawn afresh for each take
+      drawn once per isolate
 
   @race
   Scenario: Two processes of one enrollment write different lock values
