@@ -445,8 +445,9 @@ void main() {
       () async {
     final bobSide = await nskeyClient(bob);
     final aliceSide = await nskeyClient(alice);
-    // A namespace of its own, with a short mint lock: the lock a mint takes is
-    // what refuses a rotation, until it lapses.
+    // A namespace of its own, with a short mint lock: a lease under 60 seconds
+    // is left to its ttl, and the lock a mint leaves is what refuses a
+    // rotation until it lapses.
     final rotating = 'rotating${DateTime.now().microsecondsSinceEpoch}';
     const mintLock = Duration(seconds: 5);
     final bobRing = PublishedNskeyKeyRing(bobSide.client, lockTtl: mintLock);
@@ -577,8 +578,8 @@ void main() {
       () async {
     final bobSide = await nskeyClient(bob);
     final bobRemote = bobSide.client.getRemoteSecondary()!;
-    // NOTE: the record itself, not a re-mint. A mint here would meet bob's own
-    // lock from the tests above, still inside its ttl, and refuse.
+    // NOTE: the record itself, not a re-mint, which would publish a new key
+    // rather than restore this one.
     final genuine = (await bobRemote.executeVerb(LLookupVerbBuilder()
           ..atKey = nskeyAdvertisementKey(bob, namespace)))
         .replaceFirst('data:', '');

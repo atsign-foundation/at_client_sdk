@@ -14,6 +14,11 @@
   step no longer leaves `startupComplete` waiting for ever.
 - feat: `SealingSchemeMismatchException` can be caught by name from
   `package:at_client/at_client.dart`.
+- fix: revoking the enrollment that signed an Atsign's namespace key soon
+  after it was minted no longer leaves the Atsign's other clients refused a
+  new key for minutes.
+- fix: a client refused a namespace key mint says when the key published
+  there does not verify, and why, instead of saying none is published.
 
 ## 4.2.0
 

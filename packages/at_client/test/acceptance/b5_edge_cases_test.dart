@@ -164,13 +164,18 @@ void main() {
       );
     });
 
-    test('UC-B5.5 · the mint lock has no release but its ttl', () {
-      // GIVEN an enrollment holds the lock and finishes minting.
-      // WHEN  it completes.
-      // THEN  it does not delete the lock; the ttl is the only release, and a
-      //       lock key with no ttl is refused outright.
-      // NOTE: no clause is pinned, since "the ttl is the only release" does
-      // not hold for a holder whose turn ends without an error.
+    test(
+        'UC-B5.5 · a namespace key\'s mint lock is released once its turn is '
+        'done', () {
+      // GIVEN an enrollment holds the lock and its turn ends: it published a
+      //       key, or adopted one already published.
+      // WHEN  the turn ends without an error.
+      // THEN  it deletes the lock, with at least 60 seconds of its lease left
+      //       and only if the lock still names it; a turn that fails deletes
+      //       nothing, and a lock key with no ttl is refused outright.
+      // NOTE: no clause is pinned: the citations here cover the failed turn,
+      // the wall-clock margin and the missing ttl, and the row's one clause
+      // states more than that.
       provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
           'A failed turn keeps the lock to its ttl',
           proves: 'a holder whose turn fails deletes nothing, so the ttl is '
@@ -183,21 +188,25 @@ void main() {
       provenIn(
         'packages/at_client/test/nskey_minting_test.dart',
         'a lock key with no ttl is refused outright',
-        proves: 'with nothing deleting the record, a missing ttl would block '
-            'minting permanently rather than late',
+        proves: 'a holder that fails leaves only the ttl to free the record, '
+            'so a missing ttl would block minting permanently rather than '
+            'late',
       );
     });
 
-    test('UC-B5.6 · a rotation inside the cooldown is refused, then succeeds',
-        () {
-      // GIVEN namespace n was minted or rotated within mintLockTtl.
+    test(
+        'UC-B5.6 · a rotation while the mint lock is held is refused, then '
+        'succeeds', () {
+      // GIVEN the mint lock for namespace n is still held: its holder's turn
+      //       failed or ended with under 60 seconds of its lease left, as the
+      //       live test's 15-second lease does.
       // WHEN  the same enrollment asks to rotate n.
-      // THEN  refused, naming the cooldown; accepted once the ttl lapses.
+      // THEN  refused, naming the cooldown; accepted once the lock is gone.
       //
       // NOTE: cited live, not from a unit test: the interlock is the atServer
       // refusing a second create of an immutable record, and a mocked
       // executeVerb accepts the second take, so a unit test of this path is
-      // green whether or not the cooldown exists. The citation stops at the
+      // green whether or not the lock is held. The citation stops at the
       // apostrophe because provenIn matches raw source and the cited test's
       // name is written with an escaped quote.
       provenIn(

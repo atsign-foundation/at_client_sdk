@@ -473,16 +473,27 @@ Every re-read goes to the atServer, never to local storage or a cache. A sibling
 publication is not in local storage until sync catches up, and reading that absence as a cold
 start is what would publish a second key over the first.
 
-**The ttl is the only release, so it is also a cooldown.** Nothing deletes the lock. A rotation
-of a namespace minted or rotated within the ttl is refused rather than queued
-([ruling 105.6](detail/decisions.md#1056-built-the-cooldown-binds-rotation-too)). Because
-`NskeyRotation.revokeEnrollmentAndRotate` revokes first and rotates after, a rotation the
-cooldown refuses leaves the revoked enrollment cut off from the atServer while still holding
-the live generation, until the caller retries after the ttl. Release at
-expiry needs at_server c3.16.2 or later, and the client does not check the version
+**The holder releases the lock once its turn is done, and the ttl is the fallback.** The client
+holding a namespace key's lock deletes it when its turn ends without an error, after publishing
+or after adopting a key a sibling published under the lock. It deletes only with at least 60
+seconds of its lease left, by its own elapsed time and by the wall clock, and only after reading
+the lock and finding it still names this client: the atServer deletes an immutable record
+unconditionally, so a late delete would remove the lock a later client took
+([ruling 167](detail/decisions.md#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06)).
+A turn that fails keeps the lock to its ttl, so a client that keeps failing does not keep
+retrying, and a lock taken with a lease under 60 seconds is likewise left to expire.
+
+A rotation of a namespace whose lock is still held is refused rather than queued
+([ruling 105.6](detail/decisions.md#1056-built-the-cooldown-binds-rotation-too)). A rotation
+that takes the lock re-reads the published key and stands down if it was already replaced.
+Because `NskeyRotation.revokeEnrollmentAndRotate` revokes first and rotates after, a rotation the
+held lock refuses leaves the revoked enrollment cut off from the atServer while still holding
+the live generation, until the caller retries. Release at expiry needs at_server c3.16.2 or
+later, and the client does not check the version
 ([ruling 143.7](detail/decisions.md#1437-minting-needs-at_server-c3162-or-later)).
 
-The signing root follows the same pattern behind `_rootlock@<atSign>`
+The signing root follows the same pattern behind `_rootlock@<atSign>`, except that its lock is
+not released early: its ttl is the release
 ([ruling 101](detail/decisions.md#101-the-signing-root-becomes-an-ordinary-signing-key-and-rotatable-2026-08-15)).
 
 **The private half** is conveyed to each enrollment as a substrate `Secret` named
@@ -831,12 +842,15 @@ CK is one record that every client opens with the shared nskey private.
 O(n) in the enrollments.** `NskeyRotation.rotateNamespaceKey` runs the mint of
 [section 1.4](#14-the-nskey-and-the-signing-root) as a rotation:
 
-1. Take `_nskeylock.<ns>@<atSign>`.
+1. Take `_nskeylock.<ns>@<atSign>`, then re-read the published key and stand down if it is no
+   longer the one being superseded.
 2. Mint a new generation.
 3. Convey its privates over the substrate to every enrollment `enroll:listns` lists, except any
    in `excludeEnrollmentIds`.
 4. Overwrite `public:__nskey.<ns>@<atSign>` with the new advertisement.
-5. Leave the lock to expire.
+5. Release the lock, as for a mint
+   ([ruling 167](detail/decisions.md#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06));
+   a rotation that fails leaves it to expire.
 
 It needs `rw` on the namespace, which the atServer already requires for the advertisement
 write.
@@ -3231,8 +3245,8 @@ an older atServer goes at the next lookup of the record, or at the nightly refre
 | `public:_apsk.<enrollmentId>.a.__e@<atSign>` | at_client `ApkamSigning.publishPublicSigningKeyLocked`; at_server `EnrollVerbHandler._publishApskSigningKey` (`enroll:request`, `enroll:approve`) and `EnrollVerbHandler._writeApsk` (`enroll:update`) | none | none | A `ttl` would expire the key every verifier resolves, and with no `ttr` no reader's atServer keeps a copy ([145](detail/decisions.md#145-a-readers-atserver-caches-no-public-record-without-a-ttr-2026-09-30)); an expired enrollment's record moves to `.d.__e` at its first lookup ([144.4](detail/decisions.md#1444-the-atserver-moves-an-expired-enrollments-data-on-first-sight)) |
 | `public:__nskey.<ns>@<owner>` | `PublishedNskeyKeyRing._mint`, for a mint, a rotation and an add | none | none | The sender's 15-minute cache is the only cache, so a rotation is seen within it ([143.1](detail/decisions.md#1431-the-advertisement-carries-no-ttr)) |
 | `public:pq_signing_root@<atSign>` | `PqSigningRoot._publish` | none | none | A `ttl` would expire the root every chain anchors to; only the owner reads it, from its own atServer ([145](detail/decisions.md#145-a-readers-atserver-caches-no-public-record-without-a-ttr-2026-09-30)) |
-| `_nskeylock.<ns>@<owner>`, immutable, not committed | `MintLock.withLock`, through `ServerMutex.tryAcquireServerMutex` | 2 minutes (`mintLockTtl`); for a mint, rotation or add that conveys first, `PrePublishConveyance.lockTtlFor`: 2 minutes plus 2 seconds per listed enrollment, key and conveyance, at most 15 minutes | none | The `ttl` is the only release, and the refusal of a second immutable create is the interlock ([143.7](detail/decisions.md#1437-minting-needs-at_server-c3162-or-later)) |
-| `_rootlock@<atSign>`, immutable, not committed | `MintLock.withLock` from `PqSigningRoot`, through `ServerMutex.tryAcquireServerMutex` | 15 seconds (`signingRootMintLockTtl`) | none | As for the namespace-key lock, sized to how long a root mint takes ([143.7](detail/decisions.md#1437-minting-needs-at_server-c3162-or-later)) |
+| `_nskeylock.<ns>@<owner>`, immutable, not committed | `MintLock.withLock`, through `ServerMutex.tryAcquireServerMutex` | 2 minutes (`mintLockTtl`); for a mint, rotation or add that conveys first, `PrePublishConveyance.lockTtlFor`: 2 minutes plus 2 seconds per listed enrollment, key and conveyance, at most 15 minutes | none | The holder deletes it once its turn ends without an error, with at least 60 seconds of its lease left and only if it still names the holder ([167](detail/decisions.md#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06)); otherwise the `ttl` releases it. The refusal of a second immutable create is the interlock ([143.7](detail/decisions.md#1437-minting-needs-at_server-c3162-or-later)) |
+| `_rootlock@<atSign>`, immutable, not committed | `MintLock.withLock` from `PqSigningRoot`, through `ServerMutex.tryAcquireServerMutex` | 15 seconds (`signingRootMintLockTtl`) | none | The `ttl` is the only release, and it is sized to how long a root mint takes ([143.7](detail/decisions.md#1437-minting-needs-at_server-c3162-or-later)); the holder does not delete it ([167](detail/decisions.md#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06)) |
 | `<uuid>.<replyTo>.<kpid>.__ssenv.<ns>@<atSign>` | `PairwiseSecretSharing.sendEnvelope`, through `EnvelopeAddressing.envelopeKey` | 7 days (`envelopeTtl`) | none | An envelope nobody consumes expires; no ruling in 142 to 145 sets it |
 | `local:__nskeyverified.<ns>.<enrollmentId>.a.__e@<atSign>` | `VerifiedAdvertisementRecord._remember` | none | none | Local storage only and never synced, so a start with no atServer can trust the bytes it last verified; it carries the re-read rule of [143.3](detail/decisions.md#1433-a-clients-own-advertisement-refreshes-like-a-peers-and-on-sync) across a restart ([section 1.5](#15-the-ck-model-cache-ckkid--appmetadata-encoding)) |
 

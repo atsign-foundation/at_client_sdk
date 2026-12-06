@@ -10436,6 +10436,8 @@ which is exactly what the ttl exists to bound — so in the success case the
 cooldown costs nothing. And it makes 14.19 item 18 **cease to exist** rather
 than be fixed: no release, no stolen release.
 
+*Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* a namespace key's lock is now released by its holder once its turn is done; this step's cooldown premise did not hold after a revocation.
+
 **gkc ruled the loser's behaviour:** re-read once, adopt a key if one is there,
 otherwise **fail**. A waiting `put` fails loudly rather than hanging on another
 device's crash, and the retry is the next client start, which is where minting
@@ -10467,6 +10469,8 @@ item 18 ceased to exist rather than being fixed.
 On the client, `MintLock` has no release at all, and `withLock` refuses a lock
 key that carries no ttl: with nothing deleting the record, a lock without one
 would block minting for good.
+
+*Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* the ring's `MintLock` now deletes a namespace key's lock once its holder's turn ends without an error, and the signing root's lock still has no release. `withLock` still refuses a lock key with no ttl, because a holder that fails leaves only the ttl to free it.
 
 ### 105.4 Three client-side things the protocol needed — all three built
 
@@ -10557,6 +10561,8 @@ invisible to mocks by construction, which is why it took the live run.
 
 **gkc ruled: accept it.** Step 6 stands as specified and applies to rotation as
 well as to the mint election. Two things follow, both built:
+
+*Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* a rotation is refused only while the lock is still held, which after a mint is now the case when the holder's lease was under 60 seconds or its turn failed. A rotation that takes the lock re-reads the published key under it and stands down if it was already replaced.
 
 - **`mintLockTtl` is injectable** — `PublishedNskeyKeyRing.lockTtl` and
   `PqSigningRoot.lockTtl`, defaulting to the constant. Without it every live
@@ -11994,6 +12000,8 @@ place with what it used to say.
    change is the *protocol*, in a ruling — not `MintLock`. See
    [decisions 105.6](#1056-built-the-cooldown-binds-rotation-too).
 
+   *Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* that ruling is the protocol change this item asks for. A namespace key's lock is now released by its holder once its turn ends without an error, and the stolen-release window this item warns about is what the 60-second margin and the check that the lock still names the holder guard against, short of a conditional delete in the atServer.
+
 8. **`revokeEnrollmentAndRotate` does NOT retry a rotation the cooldown
    refused, and that was decided rather than overlooked.** It revokes first, so
    a refusal leaves the enrollment cut off from the atServer while still
@@ -12548,6 +12556,8 @@ fails the lock, waits out the cooldown, re-reads, sees the rotation happened and
 that KEM-B is absent — so it mints KEM-B, takes the lock and **adds** it. at_talk
 v3 arrives later, sees a rotated generation with KEM-B present, and does nothing.
 
+*Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* v1 deletes the lock when its turn ends without an error, with at least 60 seconds of its lease left, so v2's retry takes it then rather than after the ttl.
+
 **Rotation is also the garbage collection, which is why fresh-only is right.**
 Each generation starts empty, and only algorithms whose clients still run are
 added back; one nobody needs never returns. Removal therefore happens with nobody
@@ -12594,7 +12604,7 @@ configured algorithm and files each private under its own kid;
 `PublishedNskeyKeyRing.add` puts one client's newly minted material into the
 **current** generation in place, taking the same mint lock and re-reading inside
 it, so the cooldown paces population at one algorithm per cooldown as this
-predicted. ⚠️ **What it did not predict is that the READER was not ready
+predicted (*amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06): a holder whose turn ends without an error now deletes the lock, so only a failed turn or a lease under 60 seconds holds it to its ttl*). ⚠️ **What it did not predict is that the READER was not ready
 either**: `NskeyProvider` read the advertisement's single-key `alg`,
 `publicKey` and `nskeyKid` getters, so a sender routed to a second entry was
 refused outright and a seal past that guard would have addressed the wrong key.
@@ -12940,7 +12950,8 @@ waived**, and it comes out because the hazard is covered elsewhere:
 
 - **Concurrent rotation and add: the mint lock orders them.** c3 already makes
   the add take the same lock and re-read inside it. Rotation first: the add
-  re-reads after the cooldown and adds to the fresh generation. Add first: it
+  re-reads once the lock is gone (deleted by the rotation's holder when its turn is done,
+  or expired, per [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06)) and adds to the fresh generation. Add first: it
   mints fresh material and conveys it to the roster — which `enroll:listns`
   builds from **approved** enrollments, so a revoked one receives nothing — and
   the rotation then discards the generation. Wasted work, no exposure.
@@ -13076,6 +13087,8 @@ ruling ("B: nonce in the lock"), so the nskey lock now pays the same cost: a
 client that took it and stopped before publishing is refused for its ttl, two
 minutes plus the roster budget. The 15 seconds here stands. What follows is
 what this ruling said before.
+
+*Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* a namespace key's lock is now deleted by its holder once its turn ends without an error, so the cost in the paragraph above applies to it only after a turn that failed or ended with under 60 seconds of its lease left. The signing root's lock is unchanged.
 
 **The ttl decides two things and was sized against only one.** `MintLock`'s
 winner never releases — expiry does — so the ttl is both how long a winner may
@@ -16326,3 +16339,51 @@ report.
 
 **Built** in at_client. Proven in-process by `pq_startup_report_test.dart`. The scenarios are in
 `features/at_client/pq_startup_report.feature`.
+
+## 167. A namespace key's mint lock is released once its turn is done (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: fix the mint lock in at_client before NoPorts v6 ("Fix in
+at_client before v6"), the refusal's wording scenarios agreed ("agree"), the lock released by
+the client that holds it with a 60-second margin, after he asked why the margin ("b sounds good to
+me, but why "only if at least 60 seconds of the lock remain"?", then "b"), in its own pull request
+beside the content-key fix ("two"), and the release scenarios agreed ("agree"), each after an
+independent second opinion.
+
+NoPorts measured it (a local virtual environment): revoking the enrollment that signed an Atsign's
+published namespace key within about 150 seconds of its mint left every client of that Atsign
+refused a new key until the mint lock expired. [105](#105-the-nskey-mint-elects-a-winner-2026-08-16)
+step 6 kept the lock for its whole ttl as a cooldown, on the premise that "in the success case the
+cooldown costs nothing". This measurement falsifies that premise: an advertisement whose signer is
+withdrawn, revoked, superseded or deleted, inside the ttl of the last mint, needs a new mint at
+once. The ttl is two minutes plus a budget per enrollment conveyed to, up to 15 minutes.
+
+1. **The client holding a namespace key's mint lock deletes it when its turn ends without an
+   error**: after publishing, or after finding a verifying key already published under the lock.
+   A turn that fails keeps the lock to its ttl, so a client that keeps failing does not keep
+   retrying.
+2. **Only with at least 60 seconds of its lease left, by its own elapsed time and by the wall
+   clock, and only after reading the lock and finding that it still names this client** (its
+   enrollment and a per-process nonce). The atServer deletes an immutable record unconditionally
+   (the `force` flag), so a delete that landed after expiry would remove the lock a later client
+   took. The margin and the check keep a late delete from landing on a successor. Rejected: a
+   refused client deleting a lock it judges spent, since an advertisement failing verification
+   is exactly the state while a legitimate winner is mid-mint after a revocation; and a shorter
+   ttl alone, since the per-enrollment budget stays.
+3. **A rotation re-reads the published key under the lock and stands down** when it was already
+   replaced, or when nothing there verifies (the mint path then replaces it), so two clients that
+   both saw a revocation do not both rotate. The cooldown did that job before.
+4. **Namespace keys only.** The signing root's mint lock, already much shorter, and every other
+   server lock (an RPC request's among them) are unchanged.
+5. **A client refused while another holds the lock says what it found**: nothing published, or a
+   published key that does not verify, with the reason, and that a new one can be minted once the
+   lock expires. at_client 4.2.0 said "has published no advertisement yet" in both cases.
+
+**What it leaves.** A conditional delete in the atServer would close the gap a delayed delete
+leaves past the margin; that spans at_server, at_commons and at_client_sdk and is not built.
+Whether a 2-minute ttl is right for a namespace key's lock is a separate question.
+
+**Built** in at_client. Proven in-process by `pq_mint_lock_release_test.dart` and
+`pq_mint_lock_refusal_test.dart`. The scenarios are in
+`features/at_client/pq_mint_lock_release.feature` and
+`features/at_client/pq_mint_lock_refusal.feature`.
+

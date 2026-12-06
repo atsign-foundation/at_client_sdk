@@ -259,6 +259,12 @@ void main() {
     // NOTE: this cannot be a unit test — the interlock IS the atServer
     // refusing a second create of an immutable record, and a mocked
     // executeVerb accepts the second take happily.
+    //
+    // NOTE: the ring's lease is `liveMintLockTtl`, 15 seconds, plus half a
+    // second per listed enrollment: under the 60 seconds a holder needs left
+    // to delete its lock, so the mint below leaves the lock to its ttl and the
+    // refusal holds. A lease of a minute or more would be released and the
+    // rotation accepted.
     final ns = 'cooldown$runId.$namespace';
     final owner = await holder('cooldown-owner');
 
@@ -269,13 +275,14 @@ void main() {
         throwsA(isA<StateError>()
             .having((e) => e.message, 'names the cooldown',
                 contains('holds the mint lock'))
-            // Nothing releases a mint lock but its ttl, so an error that does
-            // not say to wait sends an operator looking for a stuck lock to
-            // clear, and there is none to find.
+            // A lock its holder did not delete is released only by its ttl, so
+            // an error that does not say to wait sends an operator looking for
+            // a stuck lock to clear, and there is none to find.
             .having((e) => e.message, 'says the retry waits the ttl out',
                 contains('retry once its ttl elapses'))),
-        reason: 'the ttl is the only release, so an election held moments ago '
-            'is still in its cooldown. A rotation must fail here rather than '
+        reason: 'the lease is under the release margin, so the ttl is the only '
+            'release and an election held moments ago is still in its '
+            'cooldown. A rotation must fail here rather than '
             'adopt: adopting would have rotated nothing while reporting '
             'success, leaving the enrollment being rotated away from on the '
             'live generation');

@@ -74,8 +74,9 @@ void main() {
   test('a rotation publishes a new generation and keeps the old private',
       timeout: const Timeout(Duration(seconds: 90)), () async {
     final ns = uniqueNs();
-    // NOTE: the cold-start mint below holds the lock, and the rotation that
-    // follows is refused until the lock is gone.
+    // NOTE: the cold-start mint below leaves the lock to its ttl, because the
+    // lease is under the 60 seconds a holder needs left to delete it, and the
+    // rotation that follows is refused until the lock is gone.
     final ring = PublishedNskeyKeyRing(atClient, lockTtl: liveMintLockTtl, lockBudgetPerMember: Duration.zero);
     // NOTE: the second generation comes from the rotation lever, not a second
     // mint — a mint that loses the lock adopts the winner and reports success,

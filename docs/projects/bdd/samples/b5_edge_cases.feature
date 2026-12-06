@@ -6,8 +6,8 @@
   # acceptance.md section 12.6 UC-B5.6 — the interlock IS the atServer refusing a second create of an immutable
   # record; a mocked executeVerb accepts the second take, so only a live run can find it.
   @UC-B5.6 @live @negative @security
-  Scenario: A rotation inside the cooldown is refused, and the same call succeeds after it
-    Given the mint lock ttl is "5 seconds"
+  Scenario: A rotation while the mint lock is held is refused, and the same call succeeds once it is gone
+    Given the mint lock ttl is "5 seconds", under the 60 seconds a holder needs left to delete its lock
     And "alice1" minted "@alice"'s namespace key for "cool.my_apps" a moment ago
     When "alice1" asks to rotate "cool.my_apps"
     Then the rotation is refused
@@ -21,9 +21,9 @@
   @UC-B5.6 @in-process @live-exempt @negative
   Scenario: Revoke-and-rotate revokes first, and one namespace refusing to rotate does not abandon the rest
     Given "alice3" is an enrollment of "@alice" holding namespace keys for "a.my_apps" and "b.my_apps"
-    And "b.my_apps" is inside its mint-lock cooldown
+    And the mint lock for "b.my_apps" is held
     When "alice1" revokes "alice3" and rotates every namespace it held
     Then "alice3" is revoked before any rotation is attempted
     And "a.my_apps" is rotated
     And the failure to rotate "b.my_apps" is logged at severe, naming "b.my_apps"
-    And the call does not wait for the cooldown
+    And the call does not wait for the lock to clear

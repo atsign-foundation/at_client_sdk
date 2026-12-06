@@ -21,9 +21,10 @@ void main() {
   late InMemoryAtKeysIo approverKeysIo;
 
   // NOTE: unique per run. The atServer refuses a second enrollment carrying an
-  // already-approved `(appName, deviceName)`, and an nskey mint takes a
-  // `_nskeylock` whose ttl is a cooldown that also refuses a rotation, so a
-  // fixed namespace fails on a second run against the same virtualenv.
+  // already-approved `(appName, deviceName)`, and an nskey already published
+  // makes a second run's mint a no-op, while a `_nskeylock` left by a mint
+  // that failed refuses it until its ttl, so a fixed namespace tests nothing
+  // new on a second run against the same virtualenv.
   final runId = DateTime.now().microsecondsSinceEpoch;
   final namespace = 'selfntfy$runId';
 

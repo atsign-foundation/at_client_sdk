@@ -1,8 +1,9 @@
 /// What the mint lock does when the lock it meets is **its own**.
 ///
-/// The winner never releases — the ttl does — so for the whole cooldown a
-/// client that took the lock and then re-entered is refused, as it would be by
-/// any other client's lock.
+/// A `MintLock` that does not release on return, as the signing root's does
+/// not, leaves the release to the ttl, so for the whole cooldown a client that
+/// took the lock and then re-entered is refused, as it would be by any other
+/// client's lock.
 library;
 
 import 'dart:convert';
