@@ -281,11 +281,20 @@ final class JsCollectionsAdapter implements ItemCollection {
 
   /// Deletes the item at [address]. Rejects with [CollectionFailure.hasSubItems] when it
   /// has sub-items and [cascade] is false.
+  ///
+  /// An own item this device cannot read is deleted by id, so a record
+  /// whose stored value does not decode does not have to stay; an
+  /// unreadable item of another atSign still rejects
+  /// [CollectionFailure.notOwner].
   @override
   Future<void> remove(ItemAddress address, {bool cascade = false}) =>
       _ownedWrite(
-          address, (current) => _collection.delete(current, cascade: cascade),
-          stateError: CollectionFailure.hasSubItems);
+        address,
+        (current) => _collection.delete(current, cascade: cascade),
+        stateError: CollectionFailure.hasSubItems,
+        onUnreadable: () =>
+            _collection.deleteById(address.id, cascade: cascade),
+      );
 
   /// Calls [onEvent] with each [CEvent] of the collection and [onError] with
   /// each error on the event stream, until the returned function is called;
@@ -313,10 +322,17 @@ final class JsCollectionsAdapter implements ItemCollection {
   /// check, and returns what it returns. A [write] that returns the item
   /// converts it with [_item] itself, so a `remove` never fails after it
   /// deleted.
+  ///
+  /// [onUnreadable], when given, runs instead of [write] for an own item
+  /// whose read fails with [CItemReadException]; the owner check has already
+  /// passed, so the item belongs to this atSign. It is not limited to records
+  /// that fail to decode: a read the atServer refused is wrapped the same way.
+  /// Any other read failure is still the operation's failure.
   Future<R> _ownedWrite<R>(
     ItemAddress address,
     Future<R> Function(CItem<Map<String, dynamic>> current) write, {
     CollectionFailure stateError = CollectionFailure.notFound,
+    Future<R> Function()? onUnreadable,
   }) =>
       _mapFailures(
         () {
@@ -328,7 +344,17 @@ final class JsCollectionsAdapter implements ItemCollection {
                 collectionOwner: _collection.atSign);
           }
           return _queueWrite(address.id, owner, () async {
-            final current = await _collection.get(address.id, owner);
+            final CItem<Map<String, dynamic>> current;
+            try {
+              current = await _collection.get(address.id, owner);
+            } on CItemReadException {
+              // Any read failure but a transport one reaches here: a record
+              // that does not decode, or an error the atServer or keystore
+              // answered with. A transport failure is a different error and
+              // stays one.
+              if (onUnreadable == null) rethrow;
+              return await onUnreadable();
+            }
             return await write(current);
           });
         },
