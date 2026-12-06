@@ -7,6 +7,8 @@ import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_client/src/client/pq_client_bootstrap.dart'
     show PqStartupGates;
 import 'package:at_client/src/crypto/encrypted_send_metadata.dart';
+import 'package:at_client/src/crypto/nskey/nskey_records.dart'
+    show currentCkPointerRecordName;
 import 'package:at_client/src/crypto/nskey/start_up_seeding.dart';
 import 'package:at_client/src/service/sync_service_impl.dart';
 import 'package:at_client/src/storage/memory/memory_at_key_value_store.dart';
@@ -15,7 +17,7 @@ import 'package:at_client/src/transformer/request_transformer/notify_request_tra
 import 'package:at_client/src/transformer/request_transformer/put_request_transformer.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart'
-    show AtData;
+    show AtData, CommitOp;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -38,23 +40,32 @@ class _AtServer {
   /// Whether it refuses every update to a conveyance record.
   bool refusesConveyances = false;
 
-  /// Whether it answers an update to a conveyance record with nothing.
-  bool answersConveyancesEmpty = false;
-
   /// While set, an update to a conveyance record completes [conveyanceHeld]
   /// and waits for it.
   Completer<void>? holdConveyance;
   final Completer<void> conveyanceHeld = Completer<void>();
 
+  /// While set, the next update to a content key pointer completes
+  /// [pointerHeld] and waits for it, then fails when [failHeldPointer] is set.
+  Completer<void>? holdPointer;
+  final Completer<void> pointerHeld = Completer<void>();
+  bool failHeldPointer = false;
+
   /// Stores [builder]'s update as the atServer would, and answers it.
   Future<bool> update(UpdateVerbBuilder builder) async {
     if (offline) throw AtConnectException('offline');
     final name = builder.buildKey();
+    final pointerHold = holdPointer;
+    if (pointerHold != null && name.startsWith(currentCkPointerRecordName)) {
+      holdPointer = null;
+      pointerHeld.complete();
+      await pointerHold.future;
+      if (failHeldPointer) throw AtConnectException('pointer update failed');
+    }
     if (name.contains('.__ck.')) {
       if (refusesConveyances) {
         throw AtClientException('AT0003', 'refused $name');
       }
-      if (answersConveyancesEmpty) return false;
       final hold = holdConveyance;
       if (hold != null) {
         holdConveyance = null;
@@ -164,7 +175,7 @@ typedef _Written = ({AtKey key, String cipher});
 /// `LocalSecondary` over an in-memory keystore, and shares one atServer. A
 /// put runs the production put transformer, then goes to that local
 /// secondary, which files and enqueues it, or to the atServer as the update
-/// command it built. A local-first record is on the atServer only once
+/// command it built, and throws as a real client's put does. A local-first record is on the atServer only once
 /// [pushSync] has run. A notify, and a put sent straight to the atServer, are
 /// modelled as the write they prepare: `prepareForWrite` with the remote route
 /// and then `encrypt`.
@@ -259,11 +270,15 @@ void main() {
                 ..one = key
                 ..two = inv.positionalArguments[1],
               requestOptions: options);
-      if (!options.useRemoteAtServer) {
-        await local.executeVerb(builder);
-        return true;
+      try {
+        if (!options.useRemoteAtServer) {
+          await local.executeVerb(builder);
+          return true;
+        }
+        return await server.update(builder);
+      } on AtException catch (e) {
+        throw AtExceptionManager.createException(e);
       }
-      return server.update(builder);
     });
 
     when(() => client.delete(any(),
@@ -394,6 +409,18 @@ void main() {
     await built.pqBootstrap?.startupComplete;
     c.manager.rotateOwnNamespaceKeyIfAsked = null;
     return built;
+  }
+
+  PutRequestOptions straight() => PutRequestOptions()..useRemoteAtServer = true;
+
+  /// The value the atServer holds at [name], as [c] opens it.
+  Future<String> openHeld(_Client c, String name) {
+    final held = server.records[name]!;
+    return c.data.decrypt(
+        c.context,
+        AtKey.fromString(name)
+          ..metadata.appMetadata = held.metadata.appMetadata,
+        held.value);
   }
 
   /// The update command [c]'s sync would send for the record [name], built
@@ -534,37 +561,28 @@ void main() {
 
   group('a put to the atServer fails, its record left queued, when the record',
       () {
-    for (final (why, cut, thrown) in [
-      (
-        'is refused',
-        () => server.refusesConveyances = true,
-        isA<AtClientException>()
-      ),
-      (
-        'cannot be sent',
-        () => server.offline = true,
-        isA<AtConnectException>()
-      ),
-      (
-        'gets no answer',
-        () => server.answersConveyancesEmpty = true,
-        isA<AtClientException>()
-            .having((e) => e.message, 'message', contains('gave no answer'))
-      ),
+    for (final (why, cut, cause) in [
+      ('is refused', () => server.refusesConveyances = true, 'refused'),
+      ('cannot be sent', () => server.offline = true, 'offline'),
     ]) {
       test(why, () async {
-        final e1 = connect(alice);
-        final put = await write(e1, own('x'), 'x', remote: false);
-        final record = '${ckKidOf(put)}.__ck.todos@alice';
+        final client = await realClient(connect(alice));
+        await client.put(own('x'), 'x');
+        final local = client.getLocalSecondary()!;
+        final record = (await local.peekSyncQueue())
+            .singleWhere((name) => name.contains('.__ck.'));
         cut();
 
         await expectLater(
-            write(e1, own('y'), 'y', remote: true), throwsA(thrown),
+            client.put(own('y'), 'y', putRequestOptions: straight()),
+            throwsA(isA<AtClientException>()
+                .having((e) => e.message, 'message', contains(cause))),
             reason: 'a write that goes straight to the atServer must not go '
                 'out citing a key whose record did not get there');
-        expect(await e1.local.readSyncQueueEntry(record), isNotNull,
+        expect(await local.readSyncQueueEntry(record), isNotNull,
             reason: 'the record is still queued for sync to push');
         expect(conveyanceUpdates(), isEmpty);
+        expect(server.records.keys, isNot(contains('y.todos@alice')));
       });
     }
   });
@@ -692,20 +710,131 @@ void main() {
     expect(conveyanceUpdates().where((u) => u.contains(record)), isEmpty);
   });
 
+  for (final remote in [false, true]) {
+    test(
+        'a ${remote ? 'remote' : 'local-first'} write that resumes a key while '
+        'a rotation deleting it retires its pointer is sealed under a fresh '
+        'key', () async {
+      final before = connect(alice);
+      final e2 = connect(alice, enrollmentId: 'e2');
+      final put = await write(before, own('x'), 'x', remote: false);
+      await pushSync(before);
+      final e1 = connect(alice, restartOf: before);
+      final retiring = server.holdPointer = Completer<void>();
+
+      final rotating = e1.manager
+          .rotateContentKey(e1.context, own('z'), deleteSuperseded: true);
+      await server.pointerHeld.future;
+      final written =
+          await write(e1, own('w')..sharedWith = alice, 'w', remote: remote);
+      retiring.complete();
+      await rotating;
+      await pushSync(e1);
+
+      expect(ckKidOf(written), isNot(ckKidOf(put)),
+          reason: 'the pointer still named the key the rotation is deleting');
+      expect(await open(e2, written), 'w');
+    });
+  }
+
+  test(
+      'a rotation whose pointer retire fails leaves the key retired by another '
+      'rotation deleting it', () async {
+    final e1 = connect(alice);
+    final put = await write(e1, own('x'), 'x', remote: false);
+    final record = '${ckKidOf(put)}.__ck.todos@alice';
+    final pushed = server.holdConveyance = Completer<void>();
+    final key = own('y')..sharedWith = alice;
+    final preparing =
+        e1.data.prepareForWrite(e1.context, key, useRemoteAtServer: true);
+    await server.conveyanceHeld.future;
+    final retiring = server.holdPointer = Completer<void>();
+    server.failHeldPointer = true;
+
+    final failing = e1.manager
+        .rotateContentKey(e1.context, own('z'), deleteSuperseded: true);
+    await server.pointerHeld.future;
+    final deleting = e1.manager
+        .rotateContentKey(e1.context, own('z'), deleteSuperseded: true);
+    await pumpEventQueue();
+    retiring.complete();
+    await expectLater(
+        failing,
+        throwsA(isA<AtClientException>().having(
+            (e) => e.message, 'message', contains('pointer update failed'))));
+    expect(await open(e1, put), 'x');
+    expect(e1.data.cache.get(alice, todos, ckKidOf(put)), isNotNull,
+        reason: 'control: the read put the evicted key back in the cache');
+    pushed.complete();
+    await preparing;
+    await deleting;
+
+    await expectLater(e1.data.encrypt(e1.context, key, 'y'), throwsA(retired));
+    await pushSync(e1);
+    expect(server.records.keys, isNot(contains(record)),
+        reason: 'control: the other rotation deleted the key');
+  });
+
+  test(
+      'a remote write whose fresh key a rotation deletes while the cut records '
+      'it is refused when it is sealed', () async {
+    final e1 = connect(alice);
+    final recording = server.holdPointer = Completer<void>();
+
+    final writing = write(e1, own('y')..sharedWith = alice, 'y', remote: true);
+    await server.pointerHeld.future;
+    final cut = e1.data.cache.current(alice, todos)!.ckKid;
+    final rotating = e1.manager
+        .rotateContentKey(e1.context, own('z'), deleteSuperseded: true);
+    await pumpEventQueue();
+    recording.complete();
+
+    await expectLater(writing, throwsA(retired));
+    await rotating;
+    await pushSync(e1);
+    expect(server.records.keys, isNot(contains('$cut.__ck.todos@alice')));
+  });
+
+  test(
+      'a remote write whose key this client stops holding before it is sealed '
+      'is refused, naming why', () async {
+    final e1 = connect(alice);
+    final put = await write(e1, own('x'), 'x', remote: false);
+    final key = own('y')..sharedWith = alice;
+    await e1.data.prepareForWrite(e1.context, key, useRemoteAtServer: true);
+    expect(e1.data.cache.get(alice, todos, ckKidOf(put)), isNotNull,
+        reason: 'control: the key was held when the write chose it');
+
+    ContentKeyEviction(e1.data.cache).onSyncProgressEvent(SyncProgress()
+      ..atSign = alice
+      ..syncStatus = SyncStatus.success
+      ..keyInfoList = [
+        KeyInfo('${ckKidOf(put)}.__ck.todos@alice', SyncDirection.remoteToLocal,
+            CommitOp.DELETE)
+      ]);
+
+    await expectLater(
+        e1.data.encrypt(e1.context, key, 'y'),
+        throwsA(isA<AtEncryptionException>().having((e) => e.message, 'message',
+            contains('is no longer held by this client'))));
+  });
+
   test('a remote write after one whose push failed pushes the record again',
       () async {
     final e1 = connect(alice);
     final e2 = connect(alice, enrollmentId: 'e2');
-    await write(e1, own('x'), 'x', remote: false);
+    final client = await realClient(e1);
+    await client.put(own('x'), 'x');
     server.offline = true;
-    await expectLater(write(e1, own('y'), 'y', remote: true),
-        throwsA(isA<AtConnectException>()));
+    await expectLater(
+        client.put(own('y'), 'y', putRequestOptions: straight()),
+        throwsA(isA<AtClientException>()
+            .having((e) => e.message, 'message', contains('offline'))));
     server.offline = false;
 
-    final notified =
-        await write(e1, own('v')..sharedWith = alice, 'v', remote: true);
+    await client.put(own('v'), 'v', putRequestOptions: straight());
 
-    expect(await open(e2, notified), 'v');
+    expect(await openHeld(e2, 'v.todos@alice'), 'v');
     expect(conveyanceUpdates(), hasLength(1));
   });
 
@@ -854,18 +983,10 @@ void main() {
     expect(conveyanceUpdates(), isEmpty,
         reason: 'control: the local-first put left its record queued');
 
-    await client.put(own('y'), 'y',
-        putRequestOptions: PutRequestOptions()..useRemoteAtServer = true);
+    await client.put(own('y'), 'y', putRequestOptions: straight());
 
     expect(conveyanceUpdates(), hasLength(1),
         reason: 'the record went to the atServer ahead of the value');
-    final held = server.records['y.todos@alice']!;
-    expect(
-        await e2.data.decrypt(
-            e2.context,
-            AtKey.fromString('y.todos@alice')
-              ..metadata.appMetadata = held.metadata.appMetadata,
-            held.value),
-        'y');
+    expect(await openHeld(e2, 'y.todos@alice'), 'y');
   });
 }

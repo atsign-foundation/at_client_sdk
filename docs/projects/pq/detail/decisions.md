@@ -16394,8 +16394,13 @@ pushed, even when another key has become current since: one overlapping a rotati
 under the outgoing key. The reader a rotation excludes, such as a revoked device, already holds
 that key and everything sealed under it, and a write racing the rotation is indistinguishable
 from one sent just before it. The write is refused only when a rotation that deletes the key it
-replaces has retired it, which this client records beside the eviction and checks at the push,
-at sealing and at a resume. Decided by gkc on 2026-12-06: "(S) Simplify (Recommended)".
+replaces has retired it, which this client records beside the eviction and checks when the write
+is sealed and when a write resumes a key in this process. Decided by gkc on 2026-12-06:
+"(S) Simplify (Recommended)".
+
+The sync queue is taken as the record's state on the atServer, so a record sync dropped for good,
+after the atServer refused it or because local storage held no value for it, reads as not
+waiting, and such a write cites a key whose record the atServer does not hold.
 
 **Built** in at_client. Proven in-process by `pq_content_key_record_before_reuse_test.dart`. The
 scenarios are in `features/at_client/pq_content_key_record_before_reuse.feature`.
