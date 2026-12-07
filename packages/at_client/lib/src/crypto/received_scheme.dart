@@ -107,9 +107,33 @@ extension ReceivedSchemes on AtClient {
         _ => null,
       };
 
-  /// [key]'s stored metadata: local storage's, else the atServer's.
+  /// [key]'s stored metadata: local storage's, under [key]'s name and then,
+  /// for a record another atSign owns, under the cached copy shared with this
+  /// client; else the atServer's.
   Future<Metadata?> _metadataOf(AtKey key) async =>
-      await _localMetadataOf(key) ?? await _remoteMetadataOf(key);
+      await _localMetadataOf(key) ??
+      await _cachedCopyMetadataOf(key) ??
+      await _remoteMetadataOf(key);
+
+  /// The metadata local storage holds for the `cached:` copy addressed to
+  /// this client of a record another atSign owns, or null for a record of
+  /// this client's own atSign or one that names no owner.
+  Future<Metadata?> _cachedCopyMetadataOf(AtKey key) async {
+    final me = getCurrentAtSign();
+    final sharedBy = key.sharedBy;
+    if (me == null ||
+        sharedBy == null ||
+        sharedBy.isEmpty ||
+        _isMine(sharedBy)) {
+      return null;
+    }
+    return _localMetadataOf(AtKey()
+      ..key = key.key
+      ..namespace = key.namespace
+      ..sharedBy = sharedBy
+      ..sharedWith = me
+      ..metadata = (Metadata()..isCached = true));
+  }
 
   /// The metadata of [key] as the atServer serves it without the value: under
   /// [key]'s own name for a record of this client's atSign, else as its owner

@@ -316,6 +316,65 @@ void main() {
         ..sharedBy = sharedBy
         ..sharedWith = sharedWith;
 
+      for (final (shape, sharedWith) in [
+        ('naming only bob', null),
+        ('naming alice as recipient', alice),
+      ]) {
+        test(
+            'a key $shape with no metadata is answered from the cached copy, '
+            'with the atServer out of reach', () async {
+          final sent = <String>[];
+          final askedLocally = <String>[];
+
+          final scheme = await clientWith({
+            'cached:@alice:report.todos@bob': Metadata()
+              ..appMetadata =
+                  AppMetadata(providerId: mlKemNskeyCryptoProviderId),
+          },
+                  atSign: alice,
+                  sent: sent,
+                  askedLocally: askedLocally,
+                  unreachable: true)
+              .schemeOf(report(sharedWith: sharedWith));
+
+          expect(
+              scheme,
+              const ReceivedScheme(
+                  providerId: mlKemNskeyCryptoProviderId,
+                  keyAlgorithm: SecretSharingAlgos.mlKem1024,
+                  suite: SecretSharingAlgos.mlKem1024Rfc9180),
+              reason: 'schemeOf answers for a received value from the cached '
+                  'copy, with the atServer out of reach');
+          expect(askedLocally, contains('cached:@alice:report.todos@bob'),
+              reason: 'a value bob shared with alice is held locally under '
+                  'its cached: name, whichever way the app named it');
+          expect(sent, isEmpty,
+              reason: 'schemeOf answers for a received value from the cached '
+                  'copy, with the atServer out of reach: it asks the atServer '
+                  'nothing');
+        });
+      }
+
+      test('a key with no metadata and no local copy is asked of the atServer',
+          () async {
+        final sent = <String>[];
+
+        final scheme = await clientWith({},
+            atSign: alice,
+            sent: sent,
+            served: {
+              'report.todos@bob': Metadata()
+                ..appMetadata =
+                    AppMetadata(providerId: mlKemNskeyCryptoProviderId),
+            }).schemeOf(report());
+
+        expect(sent, ['lookup:meta:report.todos@bob'],
+            reason: "schemeOf still asks the atServer when local storage holds "
+                "no copy: it asks bob's atServer for the record's metadata, as "
+                'it does today');
+        expect(scheme.providerId, mlKemNskeyCryptoProviderId);
+      });
+
       test(
           'a post-quantum value whose key names a malformed sharer reports '
           'the algorithm as unknown', () async {
@@ -342,6 +401,21 @@ void main() {
             reason: "it logs that the content key's record cannot be named");
         expect([...askedLocally, ...sent], isEmpty,
             reason: 'a record that cannot be named is not looked for');
+      });
+
+      test(
+          'a key with no metadata naming a malformed sharer fails as it did, '
+          'not on the name of its sharer', () async {
+        final sent = <String>[];
+
+        await expectLater(
+            clientWith({}, atSign: alice, sent: sent)
+                .schemeOf(report(sharedBy: '@bo@b')),
+            throwsA(isA<KeyNotFoundException>()),
+            reason: 'a malformed sharer does not make schemeOf throw a new '
+                'type: the cached copy is looked for without validating the '
+                'sharer, and the atServer is asked as before');
+        expect(sent, ['lookup:meta:report.todos@bo@b']);
       });
 
       test(

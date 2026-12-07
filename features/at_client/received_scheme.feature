@@ -5,6 +5,10 @@ Feature: schemeOf tells how a value was protected without reading its value
   and then its owner's atServer. For a value sealed with a content key it
   reads the algorithm from the record that conveyed that key.
 
+  A value another Atsign shared with this client is held locally under its
+  cached: name, cached:@alice:report.todos@bob, whichever way the app names
+  it. schemeOf asks for that copy before it asks the atServer.
+
   A key the app built whose sharer is not an Atsign names no content key
   record, so schemeOf reports the algorithm as unknown, as it does for a
   content key id that cannot form a record name, and throws nothing.
@@ -20,9 +24,25 @@ Feature: schemeOf tells how a value was protected without reading its value
   DoS.
   Races: none new; each answer is read from one record at one moment.
   Replay: nothing new crosses the wire.
-  DoS: for a value another Atsign shared, a content key record held nowhere
-  costs one fewer local read and one fewer lookup on the atServer.
-  Forgery and impersonation: nothing new is read.
+  DoS: a key with no metadata whose record local storage does not hold costs
+  one more local read before the atServer is asked. For a value another
+  Atsign shared, a content key record held nowhere costs one fewer local
+  read and one fewer lookup on the atServer.
+  Forgery and impersonation: the cached copy is the copy of the record bob
+  shared with alice that her client already holds, which only bob or an
+  atServer could have written.
+
+  Scenario: schemeOf answers for a received value from the cached copy, with the atServer out of reach
+    Given bob shared report.todos with alice, and alice's client holds the cached copy
+    And alice's atServer cannot be reached
+    When alice's app asks schemeOf for a key it built itself, naming bob as the sharer and carrying no metadata
+    Then it answers with the scheme the cached copy records
+    And it asks the atServer nothing
+
+  Scenario: schemeOf still asks the atServer when local storage holds no copy
+    Given bob shared report.todos with alice, and alice's client holds no copy of it
+    When alice's app asks schemeOf for a key naming bob as the sharer and carrying no metadata
+    Then it asks bob's atServer for the record's metadata, as it does today
 
   Scenario: schemeOf on a post-quantum value whose key names a malformed sharer reports the algorithm as unknown
     Given a key whose sharedBy is "@bo@b", naming no recipient, whose metadata says it was sealed with a content key
