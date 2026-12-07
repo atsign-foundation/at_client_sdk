@@ -47,13 +47,11 @@
   atServer for the atSign, is reported as that error instead of as
   `CItemReadException` when the client has already rethrown it as an
   `AtClientException` carrying the same message.
-- fix: a `typeTag` or `writeTypeTag` longer than 128 characters, the longest
-  item type a reader accepts, is refused with `ArgumentError` when the
-  collection is built or the factory registered, before any item is written.
+- fix: a `typeTag` or `writeTypeTag` over 128 characters is refused with
+  `ArgumentError` before any item is written.
 - fix: `AtCollection.create` without an id checks each generated id as `create`
-  with an id does: an id held is replaced by another, and a lookup the atServer
-  fails rejects with that lookup's own error (a `StateError` from it as
-  `AtClientException`) and writes nothing, where it wrote the item.
+  with an id does; a failed atServer lookup rejects with its own error and
+  writes nothing.
 
 ## 4.3.1
 
