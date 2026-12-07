@@ -8,6 +8,8 @@ import 'package:at_client/passkey.dart'
 import 'package:at_client_web/src/exceptions.dart';
 import 'package:at_client_web/src/js/error_codes.dart';
 import 'package:at_client_web/src/log_text.dart' show singleLine;
+import 'package:at_client_web/src/session/session_open.dart'
+    show AlreadyOpenSessionError;
 import 'package:at_lookup/at_lookup.dart' show AtLookUpException;
 import 'package:test/test.dart';
 
@@ -87,6 +89,10 @@ void main() {
       'internal'
     ),
     'AlreadyOpenException': (AlreadyOpenException(), 'already_open'),
+    'AlreadyOpenSessionError': (
+      AlreadyOpenSessionError('@alice'),
+      'already_open'
+    ),
     'SetupLockTimeoutException': (SetupLockTimeoutException('lock'), 'timeout'),
     'PasskeyLostException': (
       PasskeyLostException('@alice', 'prompt cancelled'),
@@ -471,6 +477,7 @@ void main() {
       const expected = {
         alreadyOpenMessage: [
           'AlreadyOpenException',
+          'AlreadyOpenSessionError',
           'AtStorageInUseException',
         ],
         'the atServer refused the session': [

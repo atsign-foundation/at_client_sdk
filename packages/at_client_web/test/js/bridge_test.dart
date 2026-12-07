@@ -311,7 +311,6 @@ void main() {
   late List<SessionOptions> opened;
   late bool secure;
   late Object? openFailure;
-  late bool liveClient;
   late JSObject api;
 
   setUp(() {
@@ -319,15 +318,13 @@ void main() {
     opened = [];
     secure = true;
     openFailure = null;
-    liveClient = false;
     api = createJSInteropWrapper(BridgeEntry(
         open: (o) async {
           opened.add(o);
           if (openFailure case final error?) throw error;
           return session;
         },
-        isSecureContext: () => secure,
-        hasLiveClient: (_) => liveClient));
+        isSecureContext: () => secure));
   });
 
   const keysJson = '{"@alice":{"k":"v"}}';
@@ -635,24 +632,11 @@ void main() {
       expect(r.message, isNot(contains('sentinel')));
     });
 
-    test(
-        'A second create for an atSign with a live session is refused with already_open',
+    test('a StateError that is not the already-open refusal rejects internal',
         () async {
-      // at_client refuses a second live client for the same atSign, and its
-      // registry still holds that client when the refusal reaches the bridge.
-      openFailure = StateError('a client for the atSign is already live');
-      liveClient = true;
-
-      final r = await rejected(invoke(api, 'create', [jsObject(opts())]));
-
-      expect(r.code, 'already_open');
-      expect(r.message, 'the session for this atSign is already open');
-    });
-
-    test('a StateError that is not the live-client refusal rejects internal',
-        () async {
-      // Every other StateError is a Dart Error; only the atSign that already
-      // has a live client is already_open.
+      // Every other StateError is a Dart Error; only the session layer's
+      // AlreadyOpenSessionError is already_open (bridge_wiring_test opens
+      // twice for real).
       openFailure = StateError('a key store was used after close');
 
       final r = await rejected(invoke(api, 'create', [jsObject(opts())]));
@@ -1430,6 +1414,29 @@ void main() {
             adapter.last! as (String, String, Map<String, dynamic>);
         expect((id, owner), ('i1', '@alice'));
         expect(updated, expected);
+      });
+
+      test('each member is read once, in key order', () async {
+        var reads = 0;
+        final data = jsObject({'a': 1});
+        (globalContext['Object']! as JSObject).callMethod(
+            'defineProperty'.toJS,
+            data,
+            'g'.toJS,
+            jsObject({'enumerable': true})
+              ..['get'] = () {
+                reads++;
+                return 2.toJS;
+              }.toJS);
+        data['z'] = 3.toJS;
+
+        await resolved(invoke(c, 'create', [data]));
+
+        final (created, _, _) =
+            adapter.last! as (Map<String, dynamic>, String?, List<String>);
+        expect(created, {'a': 1, 'g': 2, 'z': 3});
+        expect(created.keys, ['a', 'g', 'z']);
+        expect(reads, 1);
       });
 
       test('an undefined array element stays null', () async {

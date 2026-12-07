@@ -19,6 +19,7 @@ import 'package:at_lookup/at_lookup.dart' show AtLookUpException;
 import '../collections/js_collections_adapter.dart' show maxItemDataDepth;
 import '../exceptions.dart';
 import '../log_text.dart';
+import '../session/session_open.dart' show AlreadyOpenSessionError;
 
 // The one place an exception becomes an error code and a message for JS.
 // Both are pure functions of the thrown type and its structured fields: no
@@ -30,8 +31,10 @@ import '../log_text.dart';
 // every other message is fixed here or built from structured fields.
 
 /// The `AtError.code` for [error]: one string per typed exception the
-/// session layer throws, a `COLLECTION_*` code for a collection failure, and
-/// `internal` for anything else.
+/// session layer throws (including [AlreadyOpenSessionError], the one
+/// `StateError` that has a code of its own), a `COLLECTION_*` code for a
+/// collection failure, and `internal` for anything else, every other
+/// `StateError` among it.
 String errorCodeOf(Object error) => switch (error) {
       InvalidArgumentException() => 'invalid_argument',
       JsCollectionsError(:final kind) => collectionErrorCode(kind),
@@ -55,7 +58,7 @@ String errorCodeOf(Object error) => switch (error) {
       IndexedDbException() ||
       AtServerAtKeysWriteException() =>
         'storage_failed',
-      AtEnrollmentPendingException() => 'onboarding_incomplete',
+      AtEnrollmentPendingException() ||
       PasskeyOnboardingIncompleteException() ||
       MissingAtKeysDocumentException() =>
         'onboarding_incomplete',
@@ -72,7 +75,10 @@ String errorCodeOf(Object error) => switch (error) {
       PrfUnavailableException() ||
       UnsupportedPasskeyRecordException() =>
         'unsupported',
-      AlreadyOpenException() || AtStorageInUseException() => 'already_open',
+      AlreadyOpenException() ||
+      AlreadyOpenSessionError() ||
+      AtStorageInUseException() =>
+        'already_open',
       InvalidKeyException() ||
       InvalidAtSignException() ||
       AtKeysUnusableException() ||
@@ -234,7 +240,10 @@ String atErrorMessage(Object error) => switch (error) {
       IndexedDbException(:final browserError) => _storageMessage(browserError),
       AtServerAtKeysWriteException() =>
         'the passkey key store is not available',
-      AlreadyOpenException() || AtStorageInUseException() => alreadyOpenMessage,
+      AlreadyOpenException() ||
+      AlreadyOpenSessionError() ||
+      AtStorageInUseException() =>
+        alreadyOpenMessage,
       AtLookUpException(:final errorCode) => switch (_lookUpCode(errorCode)) {
           'pkam_refused' => 'the atServer refused the session',
           _ => 'internal error',
@@ -260,10 +269,8 @@ const _expectedOf = {
 /// long name is cut and never carries a line break; a blank name is left out.
 String _storageMessage(String? browserError) {
   const message = 'the browser storage failed';
-  if (browserError == null || singleLine(browserError).trim().isEmpty) {
-    return message;
-  }
-  return boundedRejectionText('$message (${singleLine(browserError).trim()})');
+  final name = browserError == null ? '' : singleLine(browserError).trim();
+  return name.isEmpty ? message : boundedRejectionText('$message ($name)');
 }
 
 String _keyMessage(InvalidKeyException error) =>

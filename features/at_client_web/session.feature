@@ -52,9 +52,9 @@ Feature: create opens a session and close ends it
     When the opener then returns a session
     Then create resolves with that session
 
-  Scenario: A second create for an atSign with a live session is refused with already_open
+  Scenario: A second create for an atSign and enrollment with a live session is refused with already_open
     Given a session open for an atSign
-    When create is called again for that atSign
+    When create is called again for that atSign and enrollment
     Then it rejects with code already_open and the message 'the session for this atSign is already open'
     And the first session stays open
 

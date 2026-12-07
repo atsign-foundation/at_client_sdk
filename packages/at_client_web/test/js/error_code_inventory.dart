@@ -44,6 +44,8 @@ import 'package:at_client/passkey.dart'
         PkamRefusedException,
         PublicKeyMismatchException;
 import 'package:at_client_web/src/exceptions.dart';
+import 'package:at_client_web/src/session/session_open.dart'
+    show AlreadyOpenSessionError;
 import 'package:at_lookup/at_lookup.dart' show AtLookUpException;
 
 const inventorySentinel = 'sentinel-value-7f3a';
@@ -79,6 +81,7 @@ final exceptionInventory = <({Object error, String code})>[
   (error: EnrollmentInFlightException(), code: 'enrollment_in_flight'),
   (error: SessionClosedException(), code: 'closed'),
   (error: AlreadyOpenException(), code: 'already_open'),
+  (error: AlreadyOpenSessionError('@alice'), code: 'already_open'),
   (
     error: NotifyFailedException(NotifyFailure.sendFailed),
     code: 'notify_failed'

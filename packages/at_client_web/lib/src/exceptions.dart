@@ -78,8 +78,9 @@ class SessionClosedException extends AtException {
   String toString() => 'SessionClosedException: $message';
 }
 
-/// Thrown by a bridge `create` when the atSign already has a live client in
-/// this process, which at_client refuses before building a second. The first
+/// An atSign that is already open, for the bridge's `already_open`. A second
+/// open of an enrollment that is live throws `AlreadyOpenSessionError`
+/// (lib/src/session/session_open.dart), which maps the same way; the first
 /// session has to be closed before another is opened.
 class AlreadyOpenException extends AtException {
   AlreadyOpenException() : super(alreadyOpenMessage);

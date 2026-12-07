@@ -4,7 +4,7 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:at_client/at_client.dart'
-    show AtClient, AtClientImpl, AtSignLogger, Atsign, InvalidAtSignException;
+    show AtClient, AtSignLogger, Atsign, InvalidAtSignException;
 import 'package:at_client/passkey.dart' show PasskeySession;
 import 'package:web/web.dart' as web;
 
@@ -225,25 +225,19 @@ final JSObject _reflect = globalContext['Reflect']! as JSObject;
 /// `Object.is`, called from JS so its second argument can stay `undefined`.
 final JSFunction _objectIs = _objectClass['is']! as JSFunction;
 
-/// The own enumerable members of [object] whose value is JS `undefined`. No
-/// value is read into Dart: dart2wasm cannot tell `undefined` from `null` once
-/// a value crosses, so each `Object.entries` pair is sliced to `[value]` in JS
-/// and handed to `Object.is(value)`, whose second argument is then
-/// `undefined`, and which is true only for an undefined value.
-Set<String> _undefinedMembers(JSObject object) {
-  final entries = _objectClass.callMethod('entries'.toJS, object)!
-      as JSArray<JSArray<JSAny?>>;
-  return {
-    for (final entry in entries.toDart)
-      if ((_reflect.callMethodVarArgs('apply'.toJS, [
-        _objectIs,
-        null,
-        entry.callMethod('slice'.toJS, 1.toJS)
-      ])! as JSBoolean)
-          .toDart)
-        (entry.toDart[0]! as JSString).toDart
-  };
-}
+/// Whether [entry], an `Object.entries` pair, holds JS `undefined`. Only a
+/// pair whose value reached Dart as null is asked: dart2wasm cannot tell
+/// `undefined` from `null` once a value crosses, so the pair is sliced to
+/// `[value]` in JS and handed to `Object.is(value)`, whose second argument is
+/// then `undefined`, and which is true only for an undefined value.
+bool _isUndefinedMember(JSArray<JSAny?> entry, JSAny? value) =>
+    value.isUndefinedOrNull &&
+    (_reflect.callMethodVarArgs('apply'.toJS, [
+      _objectIs,
+      null,
+      entry.callMethod('slice'.toJS, 1.toJS)
+    ])! as JSBoolean)
+        .toDart;
 
 /// The JS `Object.prototype.hasOwnProperty`, called with the object it is
 /// asked about as its `this`: `Object.hasOwn` is missing on engines older than
@@ -363,14 +357,15 @@ Object? _toDart(JSAny? value, String name, [int depth = 0]) {
     if (depth >= _maxJsDepth) {
       throw _invalidArgument(name, 'at most $_maxJsDepth levels deep');
     }
-    final keys =
-        (_objectClass.callMethod('keys'.toJS, object)! as JSArray<JSString>)
-            .toDart;
-    final undefinedKeys = _undefinedMembers(object);
+    // One pass: each own enumerable member is read once, by `Object.entries`,
+    // and an undefined member is dropped.
+    final entries = _objectClass.callMethod('entries'.toJS, object)!
+        as JSArray<JSArray<JSAny?>>;
     return <String, dynamic>{
-      for (final key in keys)
-        if (!undefinedKeys.contains(key.toDart))
-          key.toDart: _toDart(_own(object, key.toDart), name, depth + 1)
+      for (final entry in entries.toDart)
+        if (entry.toDart case [final key, final value]
+            when !_isUndefinedMember(entry, value))
+          (key! as JSString).toDart: _toDart(value, name, depth + 1)
     };
   }
   throw _invalidArgument(name, 'plain JSON values');
@@ -757,21 +752,16 @@ class BridgeCollection {
 
 /// The JS surface of the package: what `AtClient.create` calls.
 ///
-/// The opener, the secure-context check and the live-client query are
-/// injectable; they default to this browser's and to at_client's own registry.
+/// The opener and the secure-context check are injectable; they default to
+/// this browser's.
 /// Only the members carrying a member-level `@JSExport` reach JS.
 class BridgeEntry {
-  BridgeEntry(
-      {OpenJsSession? open,
-      bool Function()? isSecureContext,
-      bool Function(String atSign)? hasLiveClient})
+  BridgeEntry({OpenJsSession? open, bool Function()? isSecureContext})
       : _open = open ?? _openSession,
-        _isSecureContext = isSecureContext ?? _pageIsSecure,
-        _hasLiveClient = hasLiveClient ?? AtClientImpl.holdsLiveClient;
+        _isSecureContext = isSecureContext ?? _pageIsSecure;
 
   final OpenJsSession _open;
   final bool Function() _isSecureContext;
-  final bool Function(String atSign) _hasLiveClient;
 
   static bool _pageIsSecure() => web.window.isSecureContext;
 
@@ -789,24 +779,11 @@ class BridgeEntry {
               UnsupportedOperation.secureContext);
         }
         final options = _options(opts);
-        final Session session;
-        try {
-          session = await _open(options);
-        } on StateError catch (error, stack) {
-          // at_client refuses a second client for an atSign that already has
-          // a live one with a StateError, before building anything; that is
-          // the only StateError that means the atSign is already open. Ask
-          // at_client's own registry, which still holds the client that
-          // refused this open, rather than reading the error's text. Every
-          // other StateError is a Dart Error and stays `internal`; a store
-          // held open by another process is its own type
-          // (`AtStorageInUseException`), mapped as `already_open` by
-          // `error_codes.dart`.
-          if (!_hasLiveClient(options.atSign)) {
-            Error.throwWithStackTrace(error, stack);
-          }
-          throw AlreadyOpenException();
-        }
+        // A second open of an atSign as an enrollment that is already open
+        // throws `AlreadyOpenSessionError`, and a store held open by another
+        // process `AtStorageInUseException`; `error_codes.dart` maps both to
+        // `already_open`. Every other StateError stays `internal`.
+        final session = await _open(options);
         return createJSInteropWrapper(BridgeSession(session));
       });
 
