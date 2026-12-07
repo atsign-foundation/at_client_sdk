@@ -97,13 +97,24 @@ Future<(AtClient, Future<void> Function(), String)> _openPasskey(
   return (session.client, session.stop, lock);
 }
 
+/// The shape of [passkeyLogin], which [browserPasskeyOpener] calls.
+typedef PasskeyLogin = Future<PasskeySession> Function(
+    {required String atSign,
+    required String app,
+    required String rpId,
+    required String rpName,
+    SessionTransportOptions? transport,
+    void Function(String lock)? onOpenLock});
+
 /// The browser's passkey login, and the default a passkey session opens with:
 /// [passkeyLogin] over [transport] for [options], also returning the open
-/// queue key the client it opened ran under.
+/// queue key the client it opened ran under. [login] is for tests, to see
+/// what it is called with; no caller outside them passes it.
 Future<(PasskeySession, String)> browserPasskeyOpener(
-    PasskeySessionOptions options, SessionTransportOptions transport) async {
+    PasskeySessionOptions options, SessionTransportOptions transport,
+    {PasskeyLogin login = passkeyLogin}) async {
   late String lock;
-  final session = await passkeyLogin(
+  final session = await login(
       atSign: options.atSign,
       app: options.namespace,
       rpId: options.rpId,

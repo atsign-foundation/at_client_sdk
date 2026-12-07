@@ -14,6 +14,7 @@ import 'package:at_client_web/src/js/error_codes.dart';
 import 'package:at_client_web/src/js/bridge.dart';
 import 'package:at_client_web/src/session/at_client_session.dart';
 import 'package:at_client_web/src/session/session_options.dart';
+import 'package:at_client_web/src/session/session_queue.dart';
 import 'package:test/test.dart';
 
 import '../session/wire_fakes.dart';
@@ -223,6 +224,32 @@ void main() {
     final stops = wire.stops;
     await session.close();
     expect(wire.stops, greaterThan(stops));
+  });
+
+  test('a keys session queues its close behind the open lock of its keys',
+      () async {
+    final options = KeysSessionOptions(
+        atSign: '@alice',
+        namespace: 'wavi',
+        keys: classicalAtKeys().toJson(),
+        rootDomain: 'root.example');
+    final session = await openJsSession(options, keysTransport: (
+      lookUps: wire.lookUps,
+      finder: FixedSecondaryAddressFinder('atserver.test', 1),
+      root: options.rootDomain!,
+    ));
+    final stopsBefore = wire.stops;
+
+    final closing = session.close();
+    int? stopsWhenOpenRan;
+    final behind = queuedOpen(keysOpenLock('@alice', options.keys),
+        () async => stopsWhenOpenRan = wire.stops);
+    await Future.wait([closing, behind]);
+
+    expect(wire.stops, greaterThan(stopsBefore));
+    expect(stopsWhenOpenRan, wire.stops,
+        reason: 'an open on the same keys waits for the close to stop the '
+            'client');
   });
 
   test('opening a passkey session records the stop that close awaits',

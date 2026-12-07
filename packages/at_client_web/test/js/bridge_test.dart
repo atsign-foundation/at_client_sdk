@@ -25,6 +25,7 @@ import 'package:at_client_web/src/log_text.dart' show singleLine;
 import 'package:at_client_web/src/session/at_client_session.dart';
 import 'package:at_client_web/src/session/session_options.dart';
 import 'package:at_client_web/src/session/session_queue.dart';
+import 'package:at_client_web/src/session/session_transport_options.dart';
 import 'package:at_client_web/src/session/web_passkey_entry.dart'
     show openEntryHintStore;
 import 'package:at_lookup/at_lookup_web.dart' show HttpsSecondaryAddressFinder;
@@ -784,6 +785,43 @@ void main() {
       });
 
       test(
+          "the browser's passkey opener calls the login with the options and "
+          'a lock listener, and returns the lock the login reported', () async {
+        final passkey = GatedPasskeySession(PasskeyClient());
+        final transport =
+            SessionTransportOptions(proxyHost: 'proxy.example', proxyPort: 443);
+        final options = PasskeySessionOptions(
+            atSign: '@alice',
+            namespace: 'tally',
+            rpId: 'example.org',
+            rpName: 'Tally');
+        final calls = <(String, String, String, String, Object?)>[];
+
+        final (session, lock) = await browserPasskeyOpener(options, transport,
+            login: (
+                {required atSign,
+                required app,
+                required rpId,
+                required rpName,
+                transport,
+                onOpenLock}) async {
+          calls.add((atSign, app, rpId, rpName, transport));
+          expect(onOpenLock, isNotNull,
+              reason: 'the login is told to report its open lock');
+          onOpenLock!('@alice the-enrollment');
+          return passkey;
+        });
+
+        expect(session, same(passkey));
+        expect(lock, '@alice the-enrollment');
+        expect(calls.single.$1, '@alice');
+        expect(calls.single.$2, 'tally');
+        expect(calls.single.$3, 'example.org');
+        expect(calls.single.$4, 'Tally');
+        expect(calls.single.$5, same(transport));
+      });
+
+      test(
           "create with the passkey options opens through the browser's passkey login",
           () async {
         final store = _RefusingHintStore();
@@ -1342,18 +1380,21 @@ void main() {
       test('an undefined data member is dropped', () async {
         final data = withUndefinedMembers({
           'a': 1,
-          'nested': withUndefinedMembers({'d': 2}, ['c'])
+          'kept': null,
+          'nested': withUndefinedMembers({'d': 2, 'inner': null}, ['c'])
         }, [
           'b'
         ]);
+        final expected = {
+          'a': 1,
+          'kept': null,
+          'nested': {'d': 2, 'inner': null}
+        };
 
         await resolved(invoke(c, 'create', [data]));
         final (created, _, _) =
             adapter.last! as (Map<String, dynamic>, String?, List<String>);
-        expect(created, {
-          'a': 1,
-          'nested': {'d': 2}
-        });
+        expect(created, expected);
 
         await resolved(invoke(c, 'update', [
           jsObject({'id': 'i1'}),
@@ -1362,10 +1403,7 @@ void main() {
         final (id, owner, updated) =
             adapter.last! as (String, String, Map<String, dynamic>);
         expect((id, owner), ('i1', '@alice'));
-        expect(updated, {
-          'a': 1,
-          'nested': {'d': 2}
-        });
+        expect(updated, expected);
       });
 
       test('an undefined array element stays null', () async {
