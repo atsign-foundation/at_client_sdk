@@ -1,11 +1,12 @@
 Feature: The JS collections adapter translates onto AtCollection
 
-  at_client_web carries an unexported Dart-side adapter that the JS facade
-  will call. It turns plain values (strings, numbers, maps, lists, callbacks)
-  into AtCollection calls and turns results, events and failures back into
-  plain values. It adds no behaviour of its own: no namespace qualification,
-  no defaults, no sorting, no caching, no type filter. Items are addressed by
-  id and owner. A failure rejects with a collection error code (js-api.md §6).
+  at_client_web carries an unexported Dart-side adapter that the JS bridge
+  calls. It translates typed Dart inputs (maps, ItemAddress, WhereClause,
+  Atsign, callbacks) into AtCollection calls and returns typed CItem,
+  ItemListing, and CEvent values while raising JsCollectionsError (whose
+  CollectionFailure kind the bridge maps to JS codes in js-api.md §6). It
+  adds no behaviour of its own: no namespace qualification, no defaults, no
+  sorting, no caching, no type filter. Items are addressed by id and owner.
 
   # Threats. Each answer names the scenario that holds it.
   #
