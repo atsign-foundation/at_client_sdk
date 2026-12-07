@@ -46,9 +46,9 @@ void main() {
 
   /// A client of [atSign] whose local store holds [stored] and whose atServer
   /// serves [served], each by at-key string, and answers `data:null` for each
-  /// name in [servedAsNull]. The atServer answers `lookup:meta` and nothing
-  /// else, or nothing at all when [unreachable], and the client reads no
-  /// value. Each name asked of local storage is added to [askedLocally], and
+  /// name in [servedAsNull]. The atServer answers `lookup:meta` and
+  /// `llookup:meta` and nothing else, or nothing at all when [unreachable],
+  /// and the client reads no value. Each name asked of local storage is added to [askedLocally], and
   /// each command sent to the atServer to [sent].
   MockAtClient clientWith(Map<String, Metadata> stored,
       {Map<String, Metadata> served = const {},
@@ -81,7 +81,7 @@ void main() {
         throw SecondaryServerConnectivityException(
             'the atServer cannot be reached');
       }
-      final meta = RegExp(r'^lookup:meta:(.+)\n$').firstMatch(command);
+      final meta = RegExp(r'^l?lookup:meta:(.+)\n$').firstMatch(command);
       if (meta == null) throw StateError('unexpected command: $command');
       if (servedAsNull.contains(meta.group(1))) return 'data:null';
       final metadata = served[meta.group(1)];
@@ -416,6 +416,26 @@ void main() {
                 'type: the cached copy is looked for without validating the '
                 'sharer, and the atServer is asked as before');
         expect(sent, ['lookup:meta:report.todos@bo@b']);
+      });
+
+      test(
+          "a key of alice's own with no metadata, held nowhere, is looked for "
+          'locally under its own name only', () async {
+        final sent = <String>[];
+        final askedLocally = <String>[];
+
+        await expectLater(
+            clientWith({},
+                    atSign: alice, sent: sent, askedLocally: askedLocally)
+                .schemeOf(report(sharedBy: alice)),
+            throwsA(isA<KeyNotFoundException>()),
+            reason: 'an own record the atServer does not hold is not '
+                'available, as before');
+        expect(askedLocally, ['report.todos@alice'],
+            reason: 'only a record another Atsign shared has a cached copy, '
+                "so alice's own record is not looked for under a cached: name");
+        expect(sent, ['llookup:meta:report.todos@alice'],
+            reason: 'an own record is asked of the atServer by its own name');
       });
 
       test(
