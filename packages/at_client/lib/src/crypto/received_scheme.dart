@@ -165,7 +165,8 @@ extension ReceivedSchemes on AtClient {
     try {
       conveyance = SymmetricAesGcmProvider.openableConveyanceKeyFor(
           value, ckKid, ckNs, getCurrentAtSign());
-    } on AtDecryptionException catch (e) {
+    } on Exception catch (e) {
+      if (e is! AtDecryptionException && e is! InvalidAtSignException) rethrow;
       _logger.info('$value names a content key record no atKey can carry, so '
           'the algorithm its content key was sealed under is unknown: $e');
       return null;

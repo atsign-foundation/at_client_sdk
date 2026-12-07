@@ -9,6 +9,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import 'test_utils/mocks.dart';
+import 'test_utils/recorded_logs.dart';
 
 class _MockKeyStore extends Mock
     implements AtKeyValueStore<String, AtData, AtMetaData?> {}
@@ -27,7 +28,10 @@ void main() {
   const me = '@bob';
   const sender = '@alice';
 
+  final logs = RecordedLogs();
+
   setUpAll(() {
+    logs.installOn();
     registerFallbackValue(AtKey());
     registerFallbackValue(NotificationParams.forUpdate(AtKey()));
     registerFallbackValue(LookupVerbBuilder());
@@ -40,32 +44,43 @@ void main() {
     ..sharedWith = me
     ..metadata = (Metadata()..appMetadata = appMetadata);
 
-  /// A client whose local store holds [stored] and whose atServer serves
-  /// [served], each by at-key string, and answers `data:null` for each name in
-  /// [servedAsNull]. The atServer answers `lookup:meta` and nothing else, and
-  /// the client reads no value.
+  /// A client of [atSign] whose local store holds [stored] and whose atServer
+  /// serves [served], each by at-key string, and answers `data:null` for each
+  /// name in [servedAsNull]. The atServer answers `lookup:meta` and nothing
+  /// else, or nothing at all when [unreachable], and the client reads no
+  /// value. Each name asked of local storage is added to [askedLocally], and
+  /// each command sent to the atServer to [sent].
   MockAtClient clientWith(Map<String, Metadata> stored,
       {Map<String, Metadata> served = const {},
       Set<String> servedAsNull = const {},
-      List<String>? sent}) {
+      List<String>? sent,
+      List<String>? askedLocally,
+      bool unreachable = false,
+      String atSign = me}) {
     final client = MockAtClient();
     final local = MockLocalSecondary();
     final keyStore = _MockKeyStore();
     final remote = MockRemoteSecondary();
-    when(() => client.getCurrentAtSign()).thenReturn(me);
+    when(() => client.getCurrentAtSign()).thenReturn(atSign);
     when(() => client.getLocalSecondary()).thenReturn(local);
     when(() => local.keyStore).thenReturn(keyStore);
     when(() => keyStore.getMeta(any())).thenAnswer((inv) async {
-      final metadata = stored[inv.positionalArguments[0]];
+      final name = inv.positionalArguments[0] as String;
+      askedLocally?.add(name);
+      final metadata = stored[name];
       return metadata == null
           ? null
-          : AtMetaData.fromCommonsMetadata(metadata, me);
+          : AtMetaData.fromCommonsMetadata(metadata, atSign);
     });
     when(() => client.getRemoteSecondary()).thenReturn(remote);
     when(() => remote.executeVerb(any())).thenAnswer((inv) async {
       final command =
           (inv.positionalArguments[0] as VerbBuilder).buildCommand();
       sent?.add(command.trim());
+      if (unreachable) {
+        throw SecondaryServerConnectivityException(
+            'the atServer cannot be reached');
+      }
       final meta = RegExp(r'^lookup:meta:(.+)\n$').firstMatch(command);
       if (meta == null) throw StateError('unexpected command: $command');
       if (servedAsNull.contains(meta.group(1))) return 'data:null';
@@ -287,6 +302,47 @@ void main() {
       expect(sent, hasLength(1),
           reason: 'a value with no owner has no owner-addressed name for its '
               'content key record, so the one name is asked for once');
+    });
+
+    group("on alice's client, for what bob shared", () {
+      const alice = '@alice';
+      const bob = '@bob';
+      final contentKeySealed = AppMetadata(
+          providerId: symmetricAesGcmCryptoProviderId,
+          additional: {'ckKid': 'ck1', 'ns': 'todos'});
+      AtKey report({String? sharedBy = bob, String? sharedWith}) => AtKey()
+        ..key = 'report'
+        ..namespace = 'todos'
+        ..sharedBy = sharedBy
+        ..sharedWith = sharedWith;
+
+      test(
+          'a post-quantum value whose key names a malformed sharer reports '
+          'the algorithm as unknown', () async {
+        final sent = <String>[];
+        final askedLocally = <String>[];
+        logs.records.clear();
+
+        final scheme = await clientWith({},
+                atSign: alice, sent: sent, askedLocally: askedLocally)
+            .schemeOf(report(sharedBy: '@bo@b')
+              ..metadata = (Metadata()..appMetadata = contentKeySealed));
+
+        expect(scheme,
+            const ReceivedScheme(providerId: symmetricAesGcmCryptoProviderId),
+            reason: 'schemeOf on a post-quantum value whose key names a '
+                'malformed sharer reports the algorithm as unknown, and '
+                'throws nothing');
+        expect(
+            logs.at('INFO'),
+            contains(allOf(
+                startsWith('report.todos@bo@b names a content key record no '
+                    'atKey can carry'),
+                contains('invalid @sign'))),
+            reason: "it logs that the content key's record cannot be named");
+        expect([...askedLocally, ...sent], isEmpty,
+            reason: 'a record that cannot be named is not looked for');
+      });
     });
   });
 
