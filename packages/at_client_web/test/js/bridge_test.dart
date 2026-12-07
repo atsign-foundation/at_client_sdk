@@ -20,8 +20,12 @@ import 'package:at_client/at_client.dart'
         CAncestor,
         CEvent,
         CItem,
+        CItemAvailable,
+        CItemDeleted,
+        CItemExpiringSoon,
         CItemUpdated,
         CReadReceipt,
+        CSubItemDeleted,
         CSubItemUpdated,
         DataEvent,
         EventSource,
@@ -135,9 +139,10 @@ final _drafting = AtCollection<Map<String, dynamic>>(
 
 /// A [CItem] the fake adapter hands the bridge, with [data] and otherwise
 /// the fields the bridge's item conversions assert on.
-CItem<Map<String, dynamic>> _item({Map<String, dynamic>? data}) {
-  final item =
-      _drafting.draft(obj: data ?? <String, dynamic>{'n': 1}, id: 'i1');
+CItem<Map<String, dynamic>> _item(
+    {Map<String, dynamic>? data, Set<Atsign>? sharedWith}) {
+  final item = _drafting.draft(
+      obj: data ?? <String, dynamic>{'n': 1}, id: 'i1', sharedWith: sharedWith);
   item.createdAt = DateTime.fromMillisecondsSinceEpoch(1);
   item.expiresAt = DateTime.fromMillisecondsSinceEpoch(2);
   return item;
@@ -1347,6 +1352,7 @@ void main() {
       });
 
       test('collection create maps data, id and sharedWith', () async {
+        adapter.item = _item(sharedWith: {Atsign('@bob')});
         final item = (await resolved(invoke(c, 'create', [
           jsObject({
             'title': 'a',
@@ -1369,6 +1375,11 @@ void main() {
         expect(id, 'i9');
         expect(shared, ['@bob']);
         expect(item['id'].dartify(), 'i1');
+        expect(item['owner'].dartify(), '@alice');
+        expect(item['type'].dartify(), 'note');
+        expect(item['sharedWith'].dartify(), ['@bob']);
+        expect(item['createdAt'].dartify(), 1);
+        expect(item['expiresAt'].dartify(), 2);
         expect(item['availableAt'].dartify(), isNull);
         expect((item['data']! as JSObject)['n'].dartify(), 1);
       });
@@ -1507,6 +1518,34 @@ void main() {
           ].toJS
         ]));
         expect(adapter.last, [('a', PredicateOp.isNull, null)]);
+      });
+
+      test(
+          'collection query maps every comparison operator and the null checks',
+          () async {
+        await resolved(invoke(c, 'query', [
+          [
+            {'path': 'a', 'op': '==', 'value': 1},
+            {'path': 'b', 'op': '!=', 'value': 'x'},
+            {'path': 'c', 'op': '<', 'value': 2},
+            {'path': 'd', 'op': '<=', 'value': 3},
+            {'path': 'e', 'op': '>', 'value': 4.5},
+            {'path': 'f', 'op': '>=', 'value': 5},
+            {'path': 'g', 'op': 'isNull'},
+            {'path': 'h', 'op': 'isNotNull'},
+          ].jsify()
+        ]));
+
+        expect(adapter.last, [
+          ('a', PredicateOp.eq, 1),
+          ('b', PredicateOp.neq, 'x'),
+          ('c', PredicateOp.lt, 2),
+          ('d', PredicateOp.lte, 3),
+          ('e', PredicateOp.gt, 4.5),
+          ('f', PredicateOp.gte, 5),
+          ('g', PredicateOp.isNull, null),
+          ('h', PredicateOp.isNotNull, null),
+        ]);
       });
 
       test('collection get defaults the owner to the session and resolves null',
@@ -1865,6 +1904,7 @@ void main() {
           invoke(c, 'create', [
             jsObject({'a': 1}),
             jsObject({
+              'id': 'i1',
               'sharedWith': ['@a@b']
             })
           ]),
@@ -1877,6 +1917,8 @@ void main() {
           expect(
               r.code, collectionErrorCode(CollectionFailure.invalidArgument));
           expect(r.message, contains('invalid atSign'));
+          expect(r.field('id'), 'i1');
+          expect(r.field('owner'), '@alice');
         }
         expect(adapter.calls, isEmpty,
             reason: 'a refused recipient never reaches the collection');
@@ -1979,6 +2021,87 @@ void main() {
           }
         ]);
         expect(adapter.cancelled, 1);
+      });
+
+      test('every event type reaches JS through the bridge with its own fields',
+          () {
+        final seen = <Object?>[];
+        invoke(c, 'watch', [
+          ((JSAny? event) => seen.add(event.dartify())).toJS,
+        ]);
+        final bob = Atsign('@bob');
+        final alice = Atsign('@alice');
+        final ancestry = [CAncestor(id: 'p', subName: 'sub', owner: bob)];
+
+        for (final event in <CEvent>[
+          CItemUpdated(id: 'e1', owner: alice),
+          CItemDeleted(id: 'e2', owner: alice, wasExpired: true),
+          CItemDeleted(id: 'e3', owner: alice),
+          CItemAvailable(
+              id: 'e4',
+              owner: bob,
+              availableAt: DateTime.fromMillisecondsSinceEpoch(40)),
+          CItemExpiringSoon(
+              id: 'e5',
+              owner: bob,
+              expiresAt: DateTime.fromMillisecondsSinceEpoch(50),
+              leadTime: const Duration(milliseconds: 7)),
+          CReadReceipt(
+              id: 'e6',
+              owner: alice,
+              from: bob,
+              readAt: DateTime.fromMillisecondsSinceEpoch(60)),
+          CSubItemUpdated(id: 'e7', owner: alice, ancestry: ancestry),
+          CSubItemDeleted(id: 'e8', owner: alice, ancestry: ancestry),
+        ]) {
+          adapter.onEvent!(event);
+        }
+
+        final subAncestry = [
+          {'id': 'p', 'subName': 'sub', 'owner': '@bob'}
+        ];
+        expect(seen, [
+          {'type': 'updated', 'id': 'e1', 'owner': '@alice'},
+          {
+            'type': 'deleted',
+            'id': 'e2',
+            'owner': '@alice',
+            'wasExpired': true
+          },
+          {
+            'type': 'deleted',
+            'id': 'e3',
+            'owner': '@alice',
+            'wasExpired': false
+          },
+          {'type': 'available', 'id': 'e4', 'owner': '@bob', 'availableAt': 40},
+          {
+            'type': 'expiringSoon',
+            'id': 'e5',
+            'owner': '@bob',
+            'expiresAt': 50,
+            'leadTimeMs': 7
+          },
+          {
+            'type': 'readReceipt',
+            'id': 'e6',
+            'owner': '@alice',
+            'from': '@bob',
+            'readAt': 60
+          },
+          {
+            'type': 'subItemUpdated',
+            'id': 'e7',
+            'owner': '@alice',
+            'ancestry': subAncestry
+          },
+          {
+            'type': 'subItemDeleted',
+            'id': 'e8',
+            'owner': '@alice',
+            'ancestry': subAncestry
+          },
+        ]);
       });
 
       test("a watch event's identifiers pass whole and its subName is bounded",
