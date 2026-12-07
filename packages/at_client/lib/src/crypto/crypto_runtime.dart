@@ -297,8 +297,7 @@ class CryptoRuntime {
   /// copy naming this client: the record the atServer serves for that read.
   /// A provider's `decrypt` receives that copy, so an error that names the key
   /// names the copy's; the caller's key is not changed.
-  AtKey _asRead(AtKey atKey) =>
-      asReadBy(atKey, () => _atClient.getCurrentAtSign()!);
+  AtKey _asRead(AtKey atKey) => asReadBy(atKey, _atClient.getCurrentAtSign());
 
   // The built-in fallback, always available for [legacyProviderId] without the
   // app having to list it in CryptoConfig.providers.

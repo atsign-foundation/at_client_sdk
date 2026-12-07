@@ -465,7 +465,7 @@ class SymmetricAesGcmProvider
       AtKey value, String ckKid, String ckNs, String? me) {
     requireRecordKid(ckKid, 'ckKid');
     requireRecordNamespace(ckNs, 'ckNs');
-    final read = me == null ? value : asReadBy(value, () => me);
+    final read = asReadBy(value, me);
     final sharedOut = me != null &&
         isSameAtsign(read.sharedBy, me) &&
         read.sharedWith.isNotNullOrEmpty &&
