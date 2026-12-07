@@ -1,7 +1,8 @@
-Feature: A collection create with an id checks the store before writing
+Feature: A collection create checks the store before writing
 
-  AtCollection.create with an explicit id asks the store whether that id is
-  held, so a create never overwrites an item another writer owns. The check
+  AtCollection.create, with an explicit id or a generated one, asks the store
+  whether that id is held, so a create never overwrites an item another
+  writer owns. The check
   is a metadata lookup: when it fails, the create fails too, with the
   lookup's own cause, rather than guessing that the id is free. An item
   deleted or expired elsewhere is created again, because the check reads the
@@ -59,3 +60,25 @@ Feature: A collection create with an id checks the store before writing
     When create is called with the id "i1"
     Then the create rejects with an AtClientException naming the id and the lookup's message, not a StateError
     And no put is made
+
+  Scenario: create without an id does not write when the existence check of the generated id fails
+    Given a metadata lookup sent to the atServer fails with a timeout
+    When create is called without an id
+    Then the create rejects with that timeout and writes nothing
+    And the lookup is made once, local then atServer, with no retry under another id
+
+  Scenario: create without an id whose atServer lookup fails with a StateError is wrapped in an AtClientException
+    Given a metadata lookup sent to the atServer fails with a StateError
+    When create is called without an id
+    Then the create rejects with an AtClientException naming the generated id and the lookup's message, not a StateError
+    And no put is made
+
+  Scenario: create without an id writes when the generated id is not found
+    Given no lookup finds the generated id
+    When create is called without an id
+    Then the item is written under the generated id
+
+  Scenario: create without an id tries another id when the first is held
+    Given the first generated id is held in local storage
+    When create is called without an id
+    Then another id is generated and the item is written under it

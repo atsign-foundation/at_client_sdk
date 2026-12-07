@@ -130,6 +130,52 @@ void main() {
     });
 
     test(
+        'Given a writeTypeTag of exactly the longest type a reader accepts, when an item is created, then it is written with that type',
+        () async {
+      final tag = 'T' * 128;
+      final c = buildCollection<String>(writeTypeTag: tag);
+      final item = await c.create(obj: 'buy milk', id: 'abc');
+      expect(item.type, tag);
+      verify(() => atClient.put(any(), any())).called(1);
+    });
+
+    test(
+        'Given a writeTypeTag one longer than a reader accepts, when a collection is built, then ArgumentError is thrown and nothing is written',
+        () {
+      expect(
+        () => buildCollection<String>(writeTypeTag: 'T' * 129),
+        throwsArgumentError,
+      );
+      verifyNever(() => atClient.put(any(), any()));
+    });
+
+    test(
+        'Given a typeTag one longer than a reader accepts, when a collection is built, then ArgumentError is thrown and nothing is written',
+        () {
+      expect(
+        () => buildCollection<Widget>(
+          fromJson: (m) => Widget(m['name'] as String),
+          typeTag: 'T' * 129,
+        ),
+        throwsArgumentError,
+      );
+      verifyNever(() => atClient.put(any(), any()));
+    });
+
+    test(
+        'Given a typeTag of exactly the longest type a reader accepts, when a collection is built, then it is accepted',
+        () {
+      final tag = 'T' * 128;
+      expect(
+        () => buildCollection<Widget>(
+          fromJson: (m) => Widget(m['name'] as String),
+          typeTag: tag,
+        ),
+        returnsNormally,
+      );
+    });
+
+    test(
         'Given a writeTypeTag that differs from typeTag, when a collection is built, then ArgumentError is thrown',
         () {
       expect(
@@ -1060,16 +1106,13 @@ void main() {
     test(
         'with auto-generated id: retries on collision and gives up after 10 '
         'attempts', () async {
-      // Every get() returns an existing AtValue → every random id we try
-      // is reported as "already in use". Create should eventually throw.
-      when(() => atClient.get(any())).thenAnswer((_) async {
-        final v = AtValue();
-        v.value = jsonEncode({'type': 'n/a', 'readBy': <String>[], 'obj': 'x'});
-        v.metadata = Metadata()
-          ..createdAt = DateTime.now().toUtc()
-          ..expiresAt = DateTime.now().add(const Duration(days: 1));
-        return v;
-      });
+      // Every getMeta() returns live metadata → every random id we try is
+      // reported as "already in use". Create should eventually throw.
+      when(() => atClient.getMeta(any(),
+              getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((_) async => Metadata()
+            ..createdAt = DateTime.now().toUtc()
+            ..expiresAt = DateTime.now().add(const Duration(days: 1)));
       final c = buildCollection<String>();
       await expectLater(
         c.create(obj: 'hi'),

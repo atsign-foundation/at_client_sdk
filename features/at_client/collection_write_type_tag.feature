@@ -3,7 +3,8 @@ Feature: A collection stamps new items with its writeTypeTag
   collection and subCollection take an optional writeTypeTag. When no factory
   is registered for the item's type, the item is stamped with that tag instead
   of n/a; a registered factory's tag wins. The tag is not inherited by a
-  sub-collection. A blank tag, or one that differs from typeTag, is refused at
+  sub-collection. A blank tag, one longer than 128 characters (the longest
+  item type a reader accepts), or one that differs from typeTag, is refused at
   construction. AtClient.collection hands back the collection it already built
   for the same namespace, folded to lower case, and eventSource. While any
   collection of the namespace is open on that client, an open that would stamp
@@ -43,6 +44,26 @@ Feature: A collection stamps new items with its writeTypeTag
     Given a whitespace-only writeTypeTag
     When a collection is built
     Then ArgumentError is thrown
+
+  Scenario: Given a writeTypeTag of exactly the longest type a reader accepts, when an item is created, then it is written with that type
+    Given a writeTypeTag of exactly the longest type a reader accepts
+    When an item is created
+    Then it is written with that type
+
+  Scenario: Given a writeTypeTag one longer than a reader accepts, when a collection is built, then ArgumentError is thrown and nothing is written
+    Given a writeTypeTag one longer than a reader accepts
+    When a collection is built
+    Then ArgumentError is thrown and nothing is written
+
+  Scenario: Given a typeTag one longer than a reader accepts, when a collection is built, then ArgumentError is thrown and nothing is written
+    Given a typeTag one longer than a reader accepts
+    When a collection is built
+    Then ArgumentError is thrown and nothing is written
+
+  Scenario: Given a typeTag of exactly the longest type a reader accepts, when a collection is built, then it is accepted
+    Given a typeTag of exactly the longest type a reader accepts
+    When a collection is built
+    Then it is accepted
 
   Scenario: Given a writeTypeTag that differs from typeTag, when a collection is built, then ArgumentError is thrown
     Given a writeTypeTag that differs from typeTag
