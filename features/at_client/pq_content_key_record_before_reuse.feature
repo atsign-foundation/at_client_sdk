@@ -72,3 +72,9 @@ Feature: A write that goes straight to the atServer does not cite a content key 
   Scenario: The key is no longer held
     When E1 puts x.todos@alice local-first, then notifies @alice:y.todos@alice, and E1's sync sees the key's record deleted before the notification is sealed
     Then the notify fails with an AtEncryptionException saying E1 no longer holds the key, and is not sent
+
+  Scenario: The same refusal through send throws that the notification was not sent
+    Given E1 reuses a content key whose record is waiting in its sync queue
+    And E1 has lost its connection to its atServer
+    When E1 calls NotificationService.send
+    Then send throws an AtClientException saying the content key's record could not be written
