@@ -2,6 +2,11 @@
 
 ## 1.4.0
 
+- A write to the client's own Atsign from a narrower grant files its
+  content key as a share does, and is refused the same way (`SKILL.md`,
+  `references/02-atcollection-api.md`).
+- A remote-first `put` can fail before it sends its value, in two ways
+  (`references/12-remote-atserver.md`).
 - A put or notify to the client's own Atsign can require one namespace
   with `sealToNamespace`, as a share can, and is sealed to that key whether
   or not the client holds its private (`SKILL.md`).

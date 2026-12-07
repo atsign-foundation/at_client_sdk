@@ -59,9 +59,8 @@ class AtNotification {
       // a binary notification decodes as text.
       metadata.isBinary = _asBool(json['metadata'][AtConstants.isBinary]);
       metadata.encoding = json['metadata'][AtConstants.encoding];
-      // AtConstants.sharedWithPublicKeyHash will be sent by the server starting v3.0.52
-      // Notifications received from Secondary server before 3.0.52 does not contain
-      // AtConstants.sharedWithPublicKeyHash. Therefore, check for null.
+      // NOTE: an atServer older than 3.1.1 sends no public key hash in a
+      // notification.
       if (json['metadata'][AtConstants.sharedWithPublicKeyHash] != null) {
         var publicKeyHash =
             jsonDecode(json['metadata'][AtConstants.sharedWithPublicKeyHash]);
