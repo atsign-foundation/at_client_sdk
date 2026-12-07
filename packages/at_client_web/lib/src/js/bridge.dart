@@ -6,7 +6,6 @@ import 'dart:js_interop_unsafe';
 import 'package:at_client/at_client.dart'
     show
         AtClient,
-        AtClientImpl,
         AtSignLogger,
         Atsign,
         CAncestor,
@@ -659,18 +658,6 @@ int _wholeNumber(JSAny? value, String name) {
   return n;
 }
 
-/// The at_client [PredicateOp] each `where` operator JS writes names.
-const _whereOps = <String, PredicateOp>{
-  '==': PredicateOp.eq,
-  '!=': PredicateOp.neq,
-  '<': PredicateOp.lt,
-  '<=': PredicateOp.lte,
-  '>': PredicateOp.gt,
-  '>=': PredicateOp.gte,
-  'isNull': PredicateOp.isNull,
-  'isNotNull': PredicateOp.isNotNull,
-};
-
 /// The where-clause ops that compare against their `value`; `isNull` and
 /// `isNotNull` read none.
 const _comparisonOps = {
@@ -788,22 +775,41 @@ class BridgeCollection {
           for (final raw in (where as JSArray<JSAny?>).toDart)
             () {
               final clause = _object(raw, 'where');
-              final rawOp = _string(_own(clause, 'op'), 'op');
-              final op = _whereOps[rawOp];
+              final entries = (_objectClass.callMethod('entries'.toJS, clause)!
+                      as JSArray<JSArray<JSAny?>>)
+                  .toDart;
+              var hasValue = false;
+              JSAny? rawOp, rawPath, rawValue;
+              for (final entry in entries) {
+                if (entry.toDart case [final k, final v]) {
+                  switch ((k! as JSString).toDart) {
+                    case 'op':
+                      rawOp = v;
+                    case 'path':
+                      rawPath = v;
+                    case 'value':
+                      if (!_isUndefinedMember(entry, v)) {
+                        hasValue = true;
+                        rawValue = v;
+                      }
+                  }
+                }
+              }
+              final rawOpStr = _string(rawOp, 'op');
+              final op = whereOps[rawOpStr];
               if (op == null) {
                 throw JsCollectionsError(CollectionFailure.invalidArgument,
-                    refusal: CollectionRefusal.whereOperator, subject: rawOp);
+                    refusal: CollectionRefusal.whereOperator,
+                    subject: rawOpStr);
               }
-              if (_comparisonOps.contains(op) &&
-                  (!_hasOwn(clause, 'value') ||
-                      _undefinedMembers(clause).contains('value'))) {
+              if (_comparisonOps.contains(op) && !hasValue) {
                 throw _invalidArgument(
                     'value', 'a value; use isNull to match a missing field');
               }
               return (
-                path: _string(_own(clause, 'path'), 'path'),
+                path: _string(rawPath, 'path'),
                 op: op,
-                value: _toDart(_own(clause, 'value'), 'value'),
+                value: _toDart(rawValue, 'value'),
               );
             }()
         ];

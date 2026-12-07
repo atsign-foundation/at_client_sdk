@@ -1585,26 +1585,48 @@ void main() {
 
     test('equality on an object or array value is refused', () async {
       final todos = await seeded();
-      Matcher refusedAs(String wire) => throwsA(isA<JsCollectionsError>()
+      Matcher refusedAs(PredicateOp op) => throwsA(isA<JsCollectionsError>()
           .having(errorCodeOf, 'code', 'COLLECTION_INVALID_ARGUMENT')
           .having((e) => e.refusal, 'refusal',
               CollectionRefusal.whereStructuredValue)
-          .having((e) => e.subject, 'subject', wire));
+          .having((e) => e.subject, 'subject', op.name));
 
-      for (final (op, wire, value) in [
-        (PredicateOp.eq, '==', <String, dynamic>{'a': 1}),
-        (PredicateOp.neq, '!=', <String, dynamic>{'a': 1}),
-        (PredicateOp.eq, '==', <Object?>[1]),
-        (PredicateOp.neq, '!=', <Object?>[1]),
+      for (final (op, value) in [
+        (PredicateOp.eq, <String, dynamic>{'a': 1}),
+        (PredicateOp.neq, <String, dynamic>{'a': 1}),
+        (PredicateOp.eq, <Object?>[1]),
+        (PredicateOp.neq, <Object?>[1]),
       ]) {
-        await expectLater(todos.query([(path: 'meta', op: op, value: value)]),
-            refusedAs(wire),
+        await expectLater(
+            todos.query([(path: 'meta', op: op, value: value)]), refusedAs(op),
             reason: '${op.name} $value');
       }
 
       // A scalar value still matches.
       expect(await where(todos, 'meta.prio', PredicateOp.eq, 2), {'a'});
       expect(await where(todos, 'meta.prio', PredicateOp.neq, 2), {'b', 'c'});
+    });
+
+    test('a where operator the adapter has no path form for is refused',
+        () async {
+      final todos = await seeded();
+
+      for (final op in [
+        PredicateOp.like,
+        PredicateOp.inSet,
+        PredicateOp.between,
+        PredicateOp.contains,
+        PredicateOp.startsWith,
+      ]) {
+        await expectLater(
+            todos.query([(path: 'prio', op: op, value: 1)]),
+            throwsA(isA<JsCollectionsError>()
+                .having(errorCodeOf, 'code', 'COLLECTION_INVALID_ARGUMENT')
+                .having((e) => e.refusal, 'refusal',
+                    CollectionRefusal.whereOperator)
+                .having((e) => e.subject, 'subject', op.name)),
+            reason: op.name);
+      }
     });
 
     test('A query returns matching readable items and reports unreadable ones',

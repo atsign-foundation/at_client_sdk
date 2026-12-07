@@ -528,21 +528,10 @@ final class JsCollectionsAdapter implements ItemCollection {
     final value = clause.value;
     if (value is! num && value is! String) {
       throw JsCollectionsError(CollectionFailure.invalidArgument,
-          refusal: CollectionRefusal.whereValue, subject: _wireOf(clause.op));
+          refusal: CollectionRefusal.whereValue, subject: clause.op.name);
     }
     return field.isNotNull.and(compare(value as Comparable<dynamic>));
   }
-
-  /// The operator as JS writes it, for a refusal that names it.
-  static String _wireOf(PredicateOp op) => switch (op) {
-        PredicateOp.eq => '==',
-        PredicateOp.neq => '!=',
-        PredicateOp.lt => '<',
-        PredicateOp.lte => '<=',
-        PredicateOp.gt => '>',
-        PredicateOp.gte => '>=',
-        _ => op.name,
-      };
 
   /// Refuses an `==` or `!=` value that is a map or a list.
   ///
@@ -554,7 +543,7 @@ final class JsCollectionsAdapter implements ItemCollection {
     if (value is Map || value is List) {
       throw JsCollectionsError(CollectionFailure.invalidArgument,
           refusal: CollectionRefusal.whereStructuredValue,
-          subject: _wireOf(clause.op));
+          subject: clause.op.name);
     }
   }
 

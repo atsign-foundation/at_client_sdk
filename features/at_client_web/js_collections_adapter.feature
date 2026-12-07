@@ -320,9 +320,13 @@ Feature: The JS collections adapter translates onto AtCollection
 
   Scenario: equality on an object or array value is refused
     When the adapter queries with "==" and "!=" over an object value and over an array value
-    Then each rejects with COLLECTION_INVALID_ARGUMENT, the refusal "whereStructuredValue" and the operator as its subject
+    Then each rejects with COLLECTION_INVALID_ARGUMENT, the refusal "whereStructuredValue" and the operator's name as its subject
     And the message is 'where "<operator>" does not compare an object or array value'
     And a scalar value still matches
+
+  Scenario: a where operator the adapter has no path form for is refused
+    When the adapter queries with "like", "inSet", "between", "contains" or "startsWith"
+    Then each rejects with COLLECTION_INVALID_ARGUMENT, the refusal "whereOperator" and the operator's name as its subject
 
   Scenario: A query returns matching readable items and reports unreadable ones
     Given a readable item and an unreadable shared item "b1" owned by @bob

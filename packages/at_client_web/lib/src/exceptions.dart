@@ -337,15 +337,17 @@ enum CollectionRefusal {
   /// A `where` path has an empty segment; the subject is the path.
   wherePath,
 
-  /// A `where` operator is unknown; the subject is it.
+  /// A `where` operator is unknown, or has no path form here; the subject is
+  /// the operator as the caller wrote it, or the [PredicateOp] name.
   whereOperator,
 
   /// A `where` ordering operator (`<`, `<=`, `>`, `>=`) met a value that is
-  /// neither a number nor a string; the subject is the operator.
+  /// neither a number nor a string; the subject is the operator's
+  /// [PredicateOp] name.
   whereValue,
 
   /// A `where` `==` or `!=` met a value that is an object or an array; the
-  /// subject is the operator.
+  /// subject is the operator's [PredicateOp] name.
   whereStructuredValue,
 
   /// An atSign AtCollection refused.

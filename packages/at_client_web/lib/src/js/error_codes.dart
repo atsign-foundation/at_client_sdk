@@ -324,8 +324,33 @@ String _collectionMessage(JsCollectionsError error) {
   });
 }
 
+/// The at_client [PredicateOp] each `where` operator JS writes names: the one
+/// table of JS operator spellings, read by the bridge to parse a query and by
+/// [atErrorMessage] to word a refusal.
+const whereOps = <String, PredicateOp>{
+  '==': PredicateOp.eq,
+  '!=': PredicateOp.neq,
+  '<': PredicateOp.lt,
+  '<=': PredicateOp.lte,
+  '>': PredicateOp.gt,
+  '>=': PredicateOp.gte,
+  'isNull': PredicateOp.isNull,
+  'isNotNull': PredicateOp.isNotNull,
+};
+
+/// [whereOps] read backwards: a [PredicateOp] name to the spelling JS writes.
+final _whereTokens = {
+  for (final MapEntry(key: token, value: op) in whereOps.entries) op.name: token
+};
+
+/// [subject] as JS wrote the operator it names: a [PredicateOp] name maps back
+/// through [whereOps]; any other text (an operator the caller wrote that no
+/// [PredicateOp] names) is its own spelling.
+String _operatorToken(String subject) => _whereTokens[subject] ?? subject;
+
 String _refusalMessage(JsCollectionsError error) {
   final subject = _token(error.subject ?? '');
+  final operator = _token(_operatorToken(error.subject ?? ''));
   return switch (error.refusal) {
     CollectionRefusal.collectionName =>
       'collection name must be a valid key name',
@@ -339,9 +364,9 @@ String _refusalMessage(JsCollectionsError error) {
     CollectionRefusal.wherePath => 'empty segment in where path $subject',
     CollectionRefusal.whereOperator => 'unknown where operator $subject',
     CollectionRefusal.whereValue =>
-      'where $subject needs a number or string value',
+      'where $operator needs a number or string value',
     CollectionRefusal.whereStructuredValue =>
-      'where $subject does not compare an object or array value',
+      'where $operator does not compare an object or array value',
     CollectionRefusal.atSign => 'invalid atSign',
     CollectionRefusal.itemId => error.subject ?? 'invalid argument',
     CollectionRefusal.typeTag =>

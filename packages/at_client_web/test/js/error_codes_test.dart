@@ -642,9 +642,10 @@ void main() {
             subject: '=<'): 'unknown where operator "=<"',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.whereValue,
-            subject: '<'): 'where "<" needs a number or string value',
+            subject: 'lt'): 'where "<" needs a number or string value',
         JsCollectionsError(CollectionFailure.invalidArgument,
-                refusal: CollectionRefusal.whereStructuredValue, subject: '!='):
+                refusal: CollectionRefusal.whereStructuredValue,
+                subject: 'neq'):
             'where "!=" does not compare an object or array value',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.atSign): 'invalid atSign',

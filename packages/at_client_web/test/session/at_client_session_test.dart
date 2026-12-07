@@ -8,7 +8,6 @@ import 'package:at_client_web/src/exceptions.dart';
 import 'package:at_client_web/src/session/at_client_session.dart';
 import 'package:at_client_web/src/session/session_queue.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
 import '../collections/adapter_test_utils.dart';
@@ -942,13 +941,13 @@ void main() {
 
       await runZonedGuarded(() async {
         collection.watch(
-          (event) => received.add(event['id']! as String),
+          (event) => received.add((event as CItemUpdated).id),
           onError: (_) => throw StateError('boom'),
         );
         inner.events
           ..addError(JsCollectionsError(CollectionFailure.failed))
           ..addError(JsCollectionsError(CollectionFailure.failed))
-          ..add({'id': 'i1'});
+          ..add(CItemUpdated(owner: Atsign('@alice'), id: 'i1'));
         await pumpEventQueue();
       }, (error, stack) => escaped.add(error));
 
