@@ -418,24 +418,44 @@ void main() {
         expect(sent, ['lookup:meta:report.todos@bo@b']);
       });
 
-      test(
-          "a key of alice's own with no metadata, held nowhere, is looked for "
-          'locally under its own name only', () async {
-        final sent = <String>[];
-        final askedLocally = <String>[];
+      for (final owner in [alice, '@al.ice']) {
+        test(
+            "a key of alice's own, spelt $owner, with no metadata, held "
+            'nowhere, is looked for locally under its own name only', () async {
+          final sent = <String>[];
+          final askedLocally = <String>[];
 
-        await expectLater(
-            clientWith({},
-                    atSign: alice, sent: sent, askedLocally: askedLocally)
-                .schemeOf(report(sharedBy: alice)),
-            throwsA(isA<KeyNotFoundException>()),
-            reason: 'an own record the atServer does not hold is not '
-                'available, as before');
-        expect(askedLocally, ['report.todos@alice'],
-            reason: 'only a record another Atsign shared has a cached copy, '
-                "so alice's own record is not looked for under a cached: name");
-        expect(sent, ['llookup:meta:report.todos@alice'],
-            reason: 'an own record is asked of the atServer by its own name');
+          await expectLater(
+              clientWith({},
+                      atSign: alice, sent: sent, askedLocally: askedLocally)
+                  .schemeOf(report(sharedBy: owner)),
+              throwsA(isA<KeyNotFoundException>()),
+              reason: 'an own record the atServer does not hold is not '
+                  'available, as before');
+          expect(askedLocally, ['report.todos$owner'],
+              reason: 'only a record another Atsign shared has a cached copy, '
+                  "so alice's own record is not looked for under a cached: "
+                  'name');
+          expect(sent, ['llookup:meta:report.todos$owner'],
+              reason: 'an own record is asked of the atServer by its own '
+                  'name');
+        });
+      }
+
+      test(
+          "an own value shared with bob, its key spelling alice's Atsign with "
+          'a dot, names the content key record a plain spelling names', () {
+        String recordFor(String owner) =>
+            SymmetricAesGcmProvider.openableConveyanceKeyFor(
+                    report(sharedBy: owner, sharedWith: bob),
+                    'ck1',
+                    'todos',
+                    alice)
+                .toString();
+
+        expect(recordFor('@al.ice'), recordFor(alice),
+            reason: '@al.ice and @alice are one Atsign, so alice opens the '
+                'content key from her own copy either way');
       });
 
       for (final (shape, key) in [

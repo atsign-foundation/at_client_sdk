@@ -466,12 +466,10 @@ class SymmetricAesGcmProvider
     requireRecordKid(ckKid, 'ckKid');
     requireRecordNamespace(ckNs, 'ckNs');
     final read = me == null ? value : asReadBy(value, () => me);
-    final sharedWith = read.sharedWith;
     final sharedOut = me != null &&
-        read.sharedBy == me &&
-        sharedWith != null &&
-        sharedWith.isNotEmpty &&
-        sharedWith != me;
+        isSameAtsign(read.sharedBy, me) &&
+        read.sharedWith.isNotNullOrEmpty &&
+        !isSameAtsign(read.sharedWith, me);
     return sharedOut
         ? ckSiblingCopyKey(sender: me, ckKid: ckKid, ckNs: ckNs)
         : conveyanceKeyFor(read, ckKid, ckNs);

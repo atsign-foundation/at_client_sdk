@@ -2,6 +2,7 @@ import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/crypto/crypto.dart' show legacyCryptoProviderId;
 import 'package:at_client/src/crypto/nskey/nskey_records.dart';
 import 'package:at_client/src/crypto/nskey/symmetric_aes_gcm_provider.dart';
+import 'package:at_client/src/crypto/read_as_shared.dart';
 import 'package:at_client/src/response/default_response_parser.dart';
 import 'package:at_client/src/response/json_utils.dart';
 import 'package:at_client/src/secret_sharing/algo_ids.dart';
@@ -146,8 +147,7 @@ extension ReceivedSchemes on AtClient {
   /// Throws [KeyNotFoundException] for a record of this client's atSign that
   /// is absent, expired or not yet live, which the atServer does not serve.
   Future<Metadata?> _remoteMetadataOf(AtKey key) async {
-    final me = getCurrentAtSign();
-    final own = me != null && key.sharedBy == me;
+    final own = _isMine(key.sharedBy);
     final VerbBuilder lookup = own
         ? (LLookupVerbBuilder()
           ..atKey = key
@@ -172,15 +172,7 @@ extension ReceivedSchemes on AtClient {
 
   /// Whether [atSign] is this client's atSign; a name that is not an atSign
   /// is not.
-  bool _isMine(String? atSign) {
-    final me = getCurrentAtSign();
-    if (me == null || atSign == null || atSign.isEmpty) return false;
-    try {
-      return atSign.toAtsign() == me.toAtsign();
-    } on InvalidAtSignException {
-      return false;
-    }
-  }
+  bool _isMine(String? atSign) => isSameAtsign(atSign, getCurrentAtSign());
 
   Future<Metadata?> _localMetadataOf(AtKey key) async {
     try {

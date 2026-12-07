@@ -19,3 +19,14 @@ AtKey asReadBy(AtKey key, String Function() me) {
     ..sharedWith = reader
     ..metadata = key.metadata;
 }
+
+/// Whether [a] and [b] name the same atSign; false when either is absent or
+/// not an atSign.
+bool isSameAtsign(String? a, String? b) {
+  if (a.isNullOrEmpty || b.isNullOrEmpty) return false;
+  try {
+    return a!.toAtsign() == b!.toAtsign();
+  } on InvalidAtSignException {
+    return false;
+  }
+}
