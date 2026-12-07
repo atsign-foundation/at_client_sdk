@@ -24,6 +24,8 @@ class _Bound with AtClientBindings {
 }
 
 /// Telling how a shared value was protected, and answering in kind.
+///
+/// Catalogue: features/at_client/received_scheme.feature
 void main() {
   const me = '@bob';
   const sender = '@alice';
@@ -48,8 +50,8 @@ void main() {
   /// serves [served], each by at-key string, and answers `data:null` for each
   /// name in [servedAsNull]. The atServer answers `lookup:meta` and
   /// `llookup:meta` and nothing else, or nothing at all when [unreachable],
-  /// and the client reads no value. Each name asked of local storage is added to [askedLocally], and
-  /// each command sent to the atServer to [sent].
+  /// and the client reads no value. Each name asked of local storage is added
+  /// to [askedLocally], and each command sent to the atServer to [sent].
   MockAtClient clientWith(Map<String, Metadata> stored,
       {Map<String, Metadata> served = const {},
       Set<String> servedAsNull = const {},
@@ -316,13 +318,13 @@ void main() {
         ..sharedBy = sharedBy
         ..sharedWith = sharedWith;
 
-      for (final (shape, sharedWith) in [
-        ('naming only bob', null),
-        ('naming alice as recipient', alice),
-      ]) {
-        test(
-            'a key $shape with no metadata is answered from the cached copy, '
-            'with the atServer out of reach', () async {
+      test(
+          'schemeOf answers for a received value from the cached copy, with '
+          'the atServer out of reach', () async {
+        for (final (shape, sharedWith) in [
+          ('naming only bob', null),
+          ('naming alice as recipient', alice),
+        ]) {
           final sent = <String>[];
           final askedLocally = <String>[];
 
@@ -343,19 +345,17 @@ void main() {
                   providerId: mlKemNskeyCryptoProviderId,
                   keyAlgorithm: SecretSharingAlgos.mlKem1024,
                   suite: SecretSharingAlgos.mlKem1024Rfc9180),
-              reason: 'schemeOf answers for a received value from the cached '
-                  'copy, with the atServer out of reach');
+              reason: 'it answers with the scheme the cached copy records, '
+                  'for a key $shape');
           expect(askedLocally, contains('cached:@alice:report.todos@bob'),
               reason: 'a value bob shared with alice is held locally under '
-                  'its cached: name, whichever way the app named it');
+                  'its cached: name, for a key $shape');
           expect(sent, isEmpty,
-              reason: 'schemeOf answers for a received value from the cached '
-                  'copy, with the atServer out of reach: it asks the atServer '
-                  'nothing');
-        });
-      }
+              reason: 'it asks the atServer nothing, for a key $shape');
+        }
+      });
 
-      test('a key with no metadata and no local copy is asked of the atServer',
+      test('schemeOf still asks the atServer when local storage holds no copy',
           () async {
         final sent = <String>[];
 
@@ -369,15 +369,14 @@ void main() {
             }).schemeOf(report());
 
         expect(sent, ['lookup:meta:report.todos@bob'],
-            reason: "schemeOf still asks the atServer when local storage holds "
-                "no copy: it asks bob's atServer for the record's metadata, as "
-                'it does today');
+            reason: "it asks bob's atServer for the record's metadata, as it "
+                'does today');
         expect(scheme.providerId, mlKemNskeyCryptoProviderId);
       });
 
       test(
-          'a post-quantum value whose key names a malformed sharer reports '
-          'the algorithm as unknown', () async {
+          'schemeOf on a post-quantum value whose key names a malformed '
+          'sharer reports the algorithm as unknown', () async {
         final sent = <String>[];
         final askedLocally = <String>[];
         logs.records.clear();
@@ -389,9 +388,8 @@ void main() {
 
         expect(scheme,
             const ReceivedScheme(providerId: symmetricAesGcmCryptoProviderId),
-            reason: 'schemeOf on a post-quantum value whose key names a '
-                'malformed sharer reports the algorithm as unknown, and '
-                'throws nothing');
+            reason: 'it answers with that provider and no key algorithm or '
+                'suite, and throws nothing');
         expect(
             logs.at('INFO'),
             contains(allOf(
@@ -407,15 +405,21 @@ void main() {
           'a key with no metadata naming a malformed sharer fails as it did, '
           'not on the name of its sharer', () async {
         final sent = <String>[];
+        final askedLocally = <String>[];
 
         await expectLater(
-            clientWith({}, atSign: alice, sent: sent)
+            clientWith({},
+                    atSign: alice, sent: sent, askedLocally: askedLocally)
                 .schemeOf(report(sharedBy: '@bo@b')),
             throwsA(isA<KeyNotFoundException>()),
             reason: 'a malformed sharer does not make schemeOf throw a new '
-                'type: the cached copy is looked for without validating the '
-                'sharer, and the atServer is asked as before');
-        expect(sent, ['lookup:meta:report.todos@bo@b']);
+                'type');
+        expect(askedLocally,
+            ['report.todos@bo@b', 'cached:@alice:report.todos@bo@b'],
+            reason: 'the cached copy is looked for without validating the '
+                'sharer');
+        expect(sent, ['lookup:meta:report.todos@bo@b'],
+            reason: 'the atServer is asked as before');
       });
 
       for (final owner in [alice, '@al.ice']) {
@@ -484,7 +488,7 @@ void main() {
       }
 
       test(
-          'a value another Atsign shared is looked for only under the '
+          'schemeOf for a value another Atsign shared looks only for the '
           'record addressed to this client', () async {
         final sent = <String>[];
         final askedLocally = <String>[];

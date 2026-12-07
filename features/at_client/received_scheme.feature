@@ -6,11 +6,14 @@ Feature: schemeOf tells how a value was protected without reading its value
   reads the algorithm from the record that conveyed that key.
 
   A value another Atsign shared with this client is held locally under its
-  cached: name, cached:@alice:report.todos@bob, whichever way the app names
-  it. schemeOf asks for that copy before it asks the atServer.
+  cached: name, cached:@alice:report.todos@bob, whether the app's key names
+  only the sharer or this client too. schemeOf asks for that copy before it
+  asks the atServer, and does not ask for it for a key that is public or
+  local or names another recipient.
 
-  A key the app built whose sharer is not an Atsign names no content key
-  record, so schemeOf reports the algorithm as unknown, as it does for a
+  A key the app built that names no recipient, whose sharer is not an Atsign
+  and whose metadata says it was sealed with a content key, names no content
+  key record, so schemeOf reports the algorithm as unknown, as it does for a
   content key id that cannot form a record name, and throws nothing.
 
   The content key record of a value at_client 4.0 to 4.2 wrote to its own
@@ -24,10 +27,11 @@ Feature: schemeOf tells how a value was protected without reading its value
   DoS.
   Races: none new; each answer is read from one record at one moment.
   Replay: nothing new crosses the wire.
-  DoS: a key with no metadata whose record local storage does not hold costs
-  one more local read before the atServer is asked. For a value another
-  Atsign shared, a content key record held nowhere costs one fewer local
-  read and one fewer lookup on the atServer.
+  DoS: a key with no metadata for a value shared with this client, whose
+  record local storage does not hold, costs one more local read before the
+  atServer is asked. For a value another Atsign shared, a content key record
+  held nowhere costs one fewer local read and one fewer lookup on the
+  atServer.
   Forgery and impersonation: the cached copy is the copy of the record bob
   shared with alice that her client already holds, which only bob or an
   atServer could have written.
