@@ -183,7 +183,11 @@ abstract class NotificationService {
   /// refused it before storing it, so there is no status to ask for. A notify
   /// whose recipient the atDirectory does not know, or could not be asked
   /// about, one the atServer answers with any other code, and one that fails
-  /// while sealing for any other reason, is polled for.
+  /// while sealing for any other reason, is polled for. One polled for that
+  /// was never sent, such as a notify whose content key record could not be
+  /// written to the atServer first, is asked about all the same: while notify
+  /// waits for the final status, an ask that fails, as one does when the
+  /// atServer cannot be reached, is thrown from notify.
   ///
   /// When run asynchronously, register to onSentToSecondary, onSuccess and onError callbacks to get [NotificationResult].
   ///
