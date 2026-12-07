@@ -70,6 +70,10 @@ Post-quantum only.
 - fix: a collection item whose stored `type` is longer than 128 characters,
   holds a CR, LF, U+2028 or U+2029, or is not a string is reported unreadable
   (`CItemReadException`) instead of being read.
+- fix: a read of a collection that timed out at the atServer, or found no
+  atServer for the atSign, is reported as that error instead of as
+  `CItemReadException` when the client has already rethrown it as an
+  `AtClientException` carrying the same message.
 
 ## 4.2.0
 
