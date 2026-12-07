@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:at_chops/at_chops.dart' show XWingKeyPair;
 import 'package:at_client/at_client.dart';
-import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:at_commons/at_builders.dart';
@@ -200,10 +199,12 @@ class _Side {
   }
 
   /// The kid of the namespace key the conveyance to [owner], filed at
-  /// [ckNs], was sealed to.
+  /// [ckNs], was sealed to. A conveyance to this side's own atSign names no
+  /// recipient.
   String? sealedTo(String owner, String ckNs) {
-    final names = stored.keys.where(
-        (k) => k.startsWith('$owner:') && k.contains('.__ck.$ckNs$atSign'));
+    final names = stored.keys.where((k) =>
+        k.contains('.__ck.$ckNs$atSign') &&
+        (owner == atSign ? !k.contains(':') : k.startsWith('$owner:')));
     if (names.isEmpty) return null;
     return stored[names.single]!.metadata.appMetadata!.additional!['nskeyKid']
         as String?;

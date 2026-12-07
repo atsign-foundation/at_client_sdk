@@ -203,6 +203,12 @@ bool _replaceableOwnAdvertisement(Object e) =>
     e is AtKeyNotFoundException ||
     e is KeyNotFoundException;
 
+/// What an advertisement record holds once verified, and the atServer's stamp.
+typedef _PublishedRecord = ({
+  NskeyAdvertisement advertisement,
+  DateTime? updatedAt,
+});
+
 /// One freshly minted key: the seed that is filed, and the pair it derives.
 typedef _MintedKey = ({
   String keyAlgo,
@@ -301,7 +307,7 @@ class PublishedNskeyKeyRing
     bool askOnReadMiss = true,
   })  : lockTtl = checkedServerMutexTtl(lockTtl, 'lockTtl'),
         verifier = verifier ?? ApkamSignedAdvertisedKeys(_atClient),
-        mintLock = mintLock ?? MintLock(_atClient),
+        mintLock = mintLock ?? MintLock(_atClient, releasesOnReturn: true),
         _requestConveyance = requestConveyance,
         _fetchConveyance = fetchConveyance,
         _ownChanges = ownChanges,
@@ -407,11 +413,13 @@ class PublishedNskeyKeyRing
   /// that conveys before it publishes, so the lock outlasts the conveyance.
   final Duration lockBudgetPerMember;
 
-  /// How long this ring holds a namespace's mint lock once it has taken it.
+  /// How long this ring holds a namespace's mint lock once it has taken it,
+  /// unless it releases the lock when its turn ends without an error; a ttl of
+  /// 60 seconds or less is never released early.
   ///
-  /// Expiry is the only thing that releases the lock, so this is also the
-  /// cooldown before another election may be held for the same namespace, and
-  /// a rotation attempted inside it is refused rather than queued.
+  /// It is also how long a turn that failed blocks another election for the
+  /// same namespace, and a rotation attempted while the lock is held is
+  /// refused rather than queued.
   final Duration lockTtl;
 
   /// Where a minted private is made durable **before** its public half is
@@ -568,7 +576,8 @@ class PublishedNskeyKeyRing
             owner, namespace, lease, prepared, conveyFirst, afterPublish));
     if (minted != null) return minted;
 
-    final published = await publishedAdvertisement(owner, namespace);
+    final read = await _readPublished(owner, namespace);
+    final published = read.record?.advertisement;
     if (published != null) {
       await _warnIfPrivateMissing(
           owner,
@@ -579,10 +588,16 @@ class PublishedNskeyKeyRing
       return published;
     }
 
-    throw StateError('another client of this atSign holds the mint lock for '
-        '$owner:$namespace and has published no advertisement yet, so this client has no namespace key '
-        'to seal to and must not mint a second one; retry after the lock\'s '
-        'ttl elapses');
+    final unverified = read.unverified;
+    throw StateError(unverified == null
+        ? 'another client of this atSign holds the mint lock for '
+            '$owner:$namespace and has published no advertisement yet, so this '
+            'client has no namespace key to seal to and must not mint a second '
+            'one; retry after the lock\'s ttl elapses'
+        : 'another client of this atSign holds the mint lock for '
+            '$owner:$namespace, and the advertisement published there does not '
+            'verify ($unverified), so this client has no namespace key to seal '
+            'to; a new one can be minted once the lock\'s ttl elapses');
   }
 
   /// Says so when this client adopts an advertisement it cannot open with.
@@ -637,15 +652,20 @@ class PublishedNskeyKeyRing
   /// earlier generation still open.
   ///
   /// Throws where [mintAndPublish] adopts — on losing the mint lock, and on
-  /// finding nothing published to supersede. [conveyFirst], [afterPublish] and
-  /// [lockTtl] are as for [mintAndPublish].
+  /// finding nothing published to supersede — and when, once it holds the
+  /// lock, what is published is no longer the generation it supersedes:
+  /// [decidedOn], the generation a caller decided to rotate, or else the one
+  /// read when this is called. [conveyFirst], [afterPublish] and [lockTtl] are
+  /// as for [mintAndPublish].
   Future<({NskeyAdvertisement rotated, NskeyAdvertisement superseded})> rotate(
       String namespace,
       {Future<void> Function(List<String> nskeyKids)? conveyFirst,
       NskeyAfterPublish? afterPublish,
-      Duration? lockTtl}) async {
+      Duration? lockTtl,
+      NskeyAdvertisement? decidedOn}) async {
     final owner = _atClient.getCurrentAtSign()!;
-    final superseded = await publishedAdvertisement(owner, namespace);
+    final superseded =
+        decidedOn ?? await publishedAdvertisement(owner, namespace);
     if (superseded == null) {
       throw StateError(
           'nothing to rotate for $owner:$namespace — no nskey is published '
@@ -653,10 +673,31 @@ class PublishedNskeyKeyRing
     }
 
     final prepared = await _prepareMint(owner, namespace);
+    String? replacedBy;
     final rotated = await mintLock.withLock(
         nskeyMintLockKey(owner, namespace, ttl: lockTtl ?? this.lockTtl),
-        (lease) => _mint(owner, namespace, lease, prepared,
-            conveyFirst: conveyFirst, afterPublish: afterPublish));
+        (lease) async {
+      final current = await publishedAdvertisement(owner, namespace);
+      if (current == null || !_sameGeneration(current, superseded)) {
+        replacedBy = current == null
+            ? 'key it meant to replace, ${superseded.nskeyKid}, is no longer '
+                'published there in a form that verifies'
+            : current.createdAt.isAtSameMomentAs(superseded.createdAt)
+                ? 'generation it meant to replace, ${superseded.nskeyKid}, '
+                    'had its key set changed: another client published first'
+                : 'key it meant to replace, ${superseded.nskeyKid}, was '
+                    'already replaced: another client published '
+                    '${current.nskeyKid} first';
+        return null;
+      }
+      return _mint(owner, namespace, lease, prepared,
+          conveyFirst: conveyFirst, afterPublish: afterPublish);
+    });
+    if (replacedBy != null) {
+      throw StateError('the rotation of $owner:$namespace did not happen '
+          'because the $replacedBy, between deciding to rotate and taking the '
+          'mint lock');
+    }
     if (rotated == null) {
       throw StateError('another client of this atSign holds the mint lock for '
           '$owner:$namespace, so this rotation did not happen; retry once its '
@@ -1363,7 +1404,13 @@ class PublishedNskeyKeyRing
   /// fetch what it is checked against, and an advertisement that verifies but
   /// names nothing this build can seal to, throw at both.
   Future<({NskeyAdvertisement advertisement, DateTime? updatedAt})?>
-      publishedRecord(String owner, String namespace) async {
+      publishedRecord(String owner, String namespace) async =>
+          (await _readPublished(owner, namespace)).record;
+
+  /// [publishedRecord], and why an own advertisement that is there reads as
+  /// none: the error it failed verification with.
+  Future<({_PublishedRecord? record, Object? unverified})> _readPublished(
+      String owner, String namespace) async {
     final AtValue value;
     try {
       value = await _atClient.get(
@@ -1371,11 +1418,11 @@ class PublishedNskeyKeyRing
         getRequestOptions: GetRequestOptions()..useRemoteAtServer = true,
       );
     } on KeyNotFoundException {
-      return null;
+      return (record: null, unverified: null);
     } on AtKeyNotFoundException {
-      return null;
+      return (record: null, unverified: null);
     }
-    if (value.value == null) return null;
+    if (value.value == null) return (record: null, unverified: null);
 
     final NskeyAdvertisement advertisement;
     try {
@@ -1388,7 +1435,7 @@ class PublishedNskeyKeyRing
           'Our own advertisement at ${nskeyAdvertisementKey(owner, namespace)} '
           'does not verify ($e) — treating it as unpublished so a mint can '
           'replace it');
-      return null;
+      return (record: null, unverified: e);
     }
     _remote[_scope(owner, namespace)] = (
       advertisement: advertisement,
@@ -1398,7 +1445,13 @@ class PublishedNskeyKeyRing
     if (_isOwn(owner)) {
       await _rememberVerified(owner, namespace, value.value as String);
     }
-    return (advertisement: advertisement, updatedAt: value.metadata?.updatedAt);
+    return (
+      record: (
+        advertisement: advertisement,
+        updatedAt: value.metadata?.updatedAt
+      ),
+      unverified: null
+    );
   }
 
   /// A miss on an own generation fetches this enrollment's conveyance records

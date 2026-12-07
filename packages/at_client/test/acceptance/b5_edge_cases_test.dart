@@ -4,6 +4,7 @@
 library;
 
 import 'package:at_client/at_client.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import '../test_utils/mocks.dart';
@@ -53,6 +54,7 @@ void main() {
       final pq = _RecordingProvider(symmetricAesGcmCryptoProviderId);
 
       final client = MockAtClient();
+      when(() => client.getCurrentAtSign()).thenReturn('@alice');
       client.getPreferences().crypto = CryptoConfig(
           defaultProviderId: symmetricAesGcmCryptoProviderId,
           providers: [legacy, pq]);
@@ -164,37 +166,65 @@ void main() {
       );
     });
 
-    test('UC-B5.5 · the mint lock has no release but its ttl', () {
-      // GIVEN an enrollment holds the lock and finishes minting.
-      // WHEN  it completes.
-      // THEN  it does not delete the lock; the ttl is the only release, and a
-      //       lock key with no ttl is refused outright.
-      provenIn('packages/at_client/test/nskey_minting_test.dart',
-          'the winner does not release the lock — the ttl does',
-          proves:
-              'no delete means no stolen release, so a holder that overruns '
-              "cannot free a successor's lock",
-          clauses: [
-            'The ttl is the only release, which is what makes the record an',
-          ]);
+    test(
+        'UC-B5.5 · a namespace key\'s mint lock is released once its turn is '
+        'done', () {
+      // GIVEN an enrollment holds the lock and its turn ends: it published a
+      //       key, or adopted one already published.
+      // WHEN  the turn ends without an error.
+      // THEN  it deletes the lock, with at least 60 seconds of its lease left
+      //       and only if the lock still names it; a turn that fails deletes
+      //       nothing, and a lock key with no ttl is refused outright.
+      // NOTE: no clause is pinned: the row's one clause states more than any
+      // one citation here proves.
+      provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
+          'A client releases the lock once it has published a key',
+          proves: 'the holder sends one forced, uncommitted delete of its '
+              'lock after the key is published, and another client takes the '
+              'lock at once');
+      provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
+          'A lock that no longer names this client is not deleted',
+          proves: 'a lock whose value is not the one this take wrote is not '
+              'deleted');
+      provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
+          'A lock taken again by a second ring of this process is not deleted',
+          proves: 'a lock the same enrollment took again in the same process '
+              'names a different take, and is not deleted');
+      provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
+          'Too little of the lease left by elapsed time',
+          proves: 'a holder with less than a minute of its lease left by its '
+              'own stopwatch deletes nothing');
+      provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
+          'A failed turn keeps the lock to its ttl',
+          proves: 'a holder whose turn fails deletes nothing, so the ttl is '
+              'its only release');
+      provenIn('packages/at_client/test/pq_mint_lock_release_test.dart',
+          'Too little of the lease left by the wall clock',
+          proves: 'a holder that finishes with less than a minute of its '
+              'lease left deletes nothing, so a delete landing late cannot '
+              "free a successor's lock");
       provenIn(
         'packages/at_client/test/nskey_minting_test.dart',
         'a lock key with no ttl is refused outright',
-        proves: 'with nothing deleting the record, a missing ttl would block '
-            'minting permanently rather than late',
+        proves: 'a holder that fails leaves only the ttl to free the record, '
+            'so a missing ttl would block minting permanently rather than '
+            'late',
       );
     });
 
-    test('UC-B5.6 · a rotation inside the cooldown is refused, then succeeds',
-        () {
-      // GIVEN namespace n was minted or rotated within mintLockTtl.
+    test(
+        'UC-B5.6 · a rotation while the mint lock is held is refused, then '
+        'succeeds', () {
+      // GIVEN the mint lock for namespace n is still held: its holder's turn
+      //       failed or ended with under 60 seconds of its lease left, as the
+      //       live test's 15-second lease does.
       // WHEN  the same enrollment asks to rotate n.
-      // THEN  refused, naming the cooldown; accepted once the ttl lapses.
+      // THEN  refused, naming the mint lock; accepted once the lock is gone.
       //
       // NOTE: cited live, not from a unit test: the interlock is the atServer
       // refusing a second create of an immutable record, and a mocked
       // executeVerb accepts the second take, so a unit test of this path is
-      // green whether or not the cooldown exists. The citation stops at the
+      // green whether or not the lock is held. The citation stops at the
       // apostrophe because provenIn matches raw source and the cited test's
       // name is written with an escaped quote.
       provenIn(
@@ -205,7 +235,7 @@ void main() {
             'namespace is accepted once it lapses — the control without which '
             'the refusal would prove nothing',
         clauses: [
-          'an error naming the cooldown and saying the retry must wait the '
+          'an error naming the mint lock and saying the retry must wait the '
               'ttl out'
         ],
       );

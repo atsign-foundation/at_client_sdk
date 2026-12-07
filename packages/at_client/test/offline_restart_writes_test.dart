@@ -128,6 +128,7 @@ _Client _clientFor(_Device d) {
       .thenReturn(AtClientPreference(keyEstablishmentAlgorithms: const [_alg]));
   when(() => c.dataEvents).thenAnswer((_) => const Stream<DataEvent>.empty());
   when(() => c.getLocalSecondary()).thenReturn(local);
+  when(() => local.getEnrollmentDetails()).thenAnswer((_) async => null);
   when(() => c.getRemoteSecondary()).thenReturn(remote);
   when(() => remote.atLookUp).thenReturn(lookUp);
   when(() => local.getPkamPublicKey())

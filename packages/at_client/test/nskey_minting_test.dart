@@ -25,7 +25,7 @@ class MockAtClient extends Mock implements AtClient {}
 /// A lock that is taken successfully and hands out a lease that has already
 /// run out — the slow-winner case, without waiting for a real ttl.
 class _SpentLeaseLock extends MintLock {
-  _SpentLeaseLock(super.atClient);
+  _SpentLeaseLock(super.atClient) : super(releasesOnReturn: false);
 
   @override
   Future<T?> withLock<T>(
@@ -36,7 +36,7 @@ class _SpentLeaseLock extends MintLock {
 
 /// A lock that is taken successfully and hands out a lease of [length].
 class _ShortLeaseLock extends MintLock {
-  _ShortLeaseLock(super.atClient, this.length);
+  _ShortLeaseLock(super.atClient, this.length) : super(releasesOnReturn: false);
 
   final Duration length;
 
@@ -528,8 +528,9 @@ void main() {
             3,
             'update:nc:ttl:120000:isEncrypted:false:immutable:true:'
             '_nskeylock.app_1.my_apps@alice'),
-        reason: 'the ttl is what releases the lock, and the atServer\'s '
-            'refusal of a second immutable create is the interlock');
+        reason: 'the ttl is what releases a lock its holder does not delete, '
+            'and the atServer\'s refusal of a second immutable create is the '
+            'interlock');
   });
 
   group('the record stamp says when the generation was minted', () {
@@ -777,36 +778,20 @@ void main() {
             'good');
   });
 
-  test('the winner does not release the lock — the ttl does', () async {
-    final c = client();
-    final ring = PublishedNskeyKeyRing(c.client, privateFiling: await filing());
-
-    await ring.mintAndPublish(namespace);
-
-    expect(c.builders.whereType<DeleteVerbBuilder>(), isEmpty,
-        reason: 'the lock is an election token with a cooldown, not a mutex. '
-            'Deleting it on the way out is how a holder finishing late removed '
-            'its SUCCESSOR\'s lock — the delete forced past the immutable '
-            'record without checking it still owned the one it removed');
-    expect(c.verbs.where((k) => k.key == '_nskeylock'), hasLength(1));
-    expect(c.verbs.first.metadata.ttl, isNotNull,
-        reason: 'and with nothing deleting it, the ttl is the only thing that '
-            'ever frees it — a lock without one would block minting for good');
-  });
-
   test('a lock key with no ttl is refused outright', () async {
     final c = client();
 
     await expectLater(
-        MintLock(c.client).withLock(
+        MintLock(c.client, releasesOnReturn: false).withLock(
             AtKey()
               ..key = '_nskeylock'
               ..sharedBy = atSign
               ..metadata = (Metadata()..immutable = true),
             (_) async => 'minted'),
         throwsA(isA<ArgumentError>()),
-        reason: 'nothing else releases it, so a lock without a ttl is not a '
-            'lock held too long — it is one held for good');
+        reason: 'a holder that fails leaves only the ttl to release it, so a '
+            'lock without a ttl is not a lock held too long — it is one held '
+            'for good');
     expect(c.verbs, isEmpty,
         reason: 'and it is refused before the take goes out, so the '
             'unreleasable record is never created in the first place');
@@ -838,7 +823,7 @@ void main() {
 
     final before = DateTime.now();
     late DateTime deadline;
-    final result = await MintLock(c.client)
+    final result = await MintLock(c.client, releasesOnReturn: false)
         .withLock(nskeyMintLockKey(atSign, namespace, ttl: ttl), (lease) async {
       deadline = lease.expiresAt;
       return 'minted';

@@ -498,11 +498,11 @@ void main() {
         'else asks, else fails', () {
       // GIVEN an own nskey generation published, whose private this
       //       enrollment's client has not filed.
-      // WHEN  it writes or reads in that namespace.
+      // WHEN  it reads in that namespace; a put needs no private.
       // THEN  for a generation an own advertisement it holds names, it fetches
       //       the conveyance records addressed to it, files a private one
       //       carries, and goes on; with none, it asks the other enrollments
-      //       and the put fails saying the private key has not yet been
+      //       and the read fails saying the private key has not yet been
       //       conveyed. For a generation none it holds names, it first reads
       //       the published advertisement, once per askCooldown per namespace
       //       and only in a namespace it holds an advertisement or a private
@@ -521,11 +521,11 @@ void main() {
       provenIn(
         'tests/at_functional_test/test/nskey_fetch_on_miss_live_test.dart',
         'a client that started before the key was minted fetches the record '
-            'waiting for it at its first write',
+            'waiting for it at its first read that needs it',
         proves: 'against a live atServer: a client whose listener is stopped '
-            'and whose keyfile holds nothing for the generation writes, '
-            'reads the value back, and has filed the private the waiting '
-            'record carried',
+            'and whose keyfile holds nothing for the generation writes '
+            'without filing it, then reads a value another enrollment sealed '
+            'under it and has filed the private the waiting record carried',
         clauses: ['it fetches the conveyance records addressed to it'],
       );
       provenIn(
@@ -535,10 +535,12 @@ void main() {
         clauses: ['asks the other enrollments'],
       );
       provenIn(
-        'packages/at_client/test/nskey_data_path_test.dart',
-        'a served public half alone is refused, by name',
-        proves: 'the refusal names the generation and says the private key '
-            'has not yet been conveyed to this enrollment',
+        'packages/at_client/test/nskey_private_fetch_test.dart',
+        'when a read opens a record sealed to its own key, then it fails once '
+            'fetchOnMissTimeout passes',
+        proves: 'a read of a record sealed to a generation whose private '
+            'never arrives fails with NskeyPrivateUnavailableException, saying '
+            'the private key has not yet been conveyed to this enrollment',
         clauses: ['has not yet been conveyed to this enrollment'],
       );
       provenIn(
@@ -701,13 +703,12 @@ void main() {
       );
       provenIn(
         'packages/at_client/test/nskey_private_fetch_test.dart',
-        'when a write seals to its own key, then it is refused once '
+        'when a read opens a record sealed to its own key, then it fails once '
             'fetchOnMissTimeout passes',
-        proves: 'a write whose fetch is still filing is refused when the '
-            'bound passes, observed by the fetch being unfinished and the '
-            'timeout path logging, and the same write seals once the filing '
-            'lands. Mutation-proven: without the bound the write never '
-            'returns',
+        proves: 'a read whose fetch is still filing fails when the bound '
+            'passes, observed by the fetch being unfinished and the timeout '
+            'path logging, and the same read opens once the filing lands. '
+            'Mutation-proven: without the bound the read never returns',
         clauses: ['for a sweep already filing it'],
       );
       provenIn(
@@ -787,7 +788,7 @@ void main() {
       provenIn(
         'tests/at_functional_test/test/nskey_fetch_on_miss_live_test.dart',
         'a client that started before the key was minted fetches the record '
-            'waiting for it at its first write',
+            'waiting for it at its first read that needs it',
         proves: 'the atServer stored each conveyance record addressed to the '
             'other enrollment before it stored the advertisement, by the '
             'createdAt it stamps on both',

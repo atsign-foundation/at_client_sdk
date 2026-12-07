@@ -111,8 +111,14 @@ abstract class NotificationService {
   /// combined with [cacheAtRecipient], which persists a copy at the recipient.
   ///
   /// [sealToNamespace] is the namespace of [to]'s namespace key the body is
-  /// sealed to, as `PutRequestOptions.sealToNamespace` has it; it needs a body
-  /// to encrypt.
+  /// sealed to, as `PutRequestOptions.sealToNamespace` has it, [to] being
+  /// this client's own atSign included; it needs a body to encrypt.
+  ///
+  /// Throws as [notify] reports in its result, including an
+  /// [AtClientException] when the record of the content key the body is
+  /// sealed under cannot be written to the atServer first, and an
+  /// [AtEncryptionException] when a rotation retired that key or this client
+  /// no longer holds it; the notification is not sent.
   Future<String> send({
     required Atsign to,
     required String idAndNamespace,
@@ -202,6 +208,11 @@ abstract class NotificationService {
   ///* [AtClientException] when keys to encrypt the data are not found.
   ///* [AtClientException] when [notificationParams.notifier] is null when [notificationParams.strategy] is set to latest.
   ///* [AtClientException] when fails to connect to cloud secondary server.
+  ///* [AtClientException] when the record of the content key the notification
+  ///is sealed under, which a local-first put left for sync, cannot be written
+  ///to the atServer first; the notification is not sent.
+  ///* [AtEncryptionException] when a rotation deleting that content key retired
+  ///it, or this client no longer holds it; the notification is not sent.
   ///* [AtNotifyErrorReplyException] when the atServer answers the notify with
   ///an `error:` reply that names a code; for AT0015 it is also an
   ///[AtKeyNotFoundException].
@@ -343,8 +354,9 @@ class NotificationParams {
 
   String? get cryptoProviderId => _cryptoProviderId;
 
-  /// For a notification to another atSign, the namespace of the recipient's
-  /// namespace key its value is sealed to, as `PutRequestOptions` has it.
+  /// The namespace of the namespace key its value is sealed to, the
+  /// recipient's or, for a notification to this client's own atSign, its own,
+  /// as `PutRequestOptions` has it.
   String? get sealToNamespace => _sealToNamespace;
 
   /// Whether no atServer that supports it persists the notification.

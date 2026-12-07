@@ -1,7 +1,7 @@
+import 'package:at_chops/at_chops.dart' show HashingAlgoType;
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/crypto/crypto.dart';
 import 'package:at_client/src/crypto/legacy/legacy_crypto_provider.dart';
-import 'package:at_client/src/crypto/sealing_scheme_mismatch.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_client/src/preference/posture_floor.dart' show postureName;
 import 'package:at_commons/at_commons.dart';
@@ -47,8 +47,8 @@ class CryptoRuntime {
   /// legacy after the prepare step, because a key stamped with a provider that
   /// then declined would claim a scheme its value was never sealed under.
   ///
-  /// [sealToNamespace] is the namespace of the recipient's namespace key a
-  /// share is sealed to; see `PutRequestOptions.sealToNamespace`.
+  /// [sealToNamespace] is the namespace of the namespace key the write is
+  /// sealed to; see `PutRequestOptions.sealToNamespace`.
   Future<String> prepareWrite(AtKey atKey,
       {String? requestedProviderId,
       String? sealToNamespace,
@@ -103,7 +103,9 @@ class CryptoRuntime {
 
   /// Whether [atSign] advertises a namespace key at exactly [namespace] that
   /// this client can seal to: what a share with that `sealToNamespace` needs.
-  /// A key at a broader namespace does not count.
+  /// A key at a broader namespace does not count. For this client's own
+  /// atSign, true does not say this client holds that key's private, without
+  /// which this client cannot read back what it wrote there after a restart.
   ///
   /// Asked of the atServer whatever a share found missing, and answered from
   /// a key found within the key ring's cache. Never throws: false also for a
@@ -287,7 +289,26 @@ class CryptoRuntime {
     // provider as '' so it surfaces the provider's own "encrypted value is
     // null" error rather than a raw cast TypeError.
     return _provider(atKey, operation)
-        .decrypt(_context(), atKey, (value as String?) ?? '');
+        .decrypt(_context(), _asRead(atKey), (value as String?) ?? '');
+  }
+
+  /// [atKey], or, when another atSign owns it and it names no recipient, a
+  /// copy naming this client: the record the atServer serves for that read.
+  /// A provider's `decrypt` receives that copy, so an error that names the key
+  /// names the copy's; the caller's key is not changed.
+  AtKey _asRead(AtKey atKey) {
+    final sharedBy = atKey.sharedBy;
+    if (atKey.sharedWith.isNotNullOrEmpty || sharedBy.isNullOrEmpty) {
+      return atKey;
+    }
+    final me = _atClient.getCurrentAtSign()!;
+    if (sharedBy!.toAtsign() == me.toAtsign()) return atKey;
+    return AtKey()
+      ..key = atKey.key
+      ..namespace = atKey.namespace
+      ..sharedBy = sharedBy
+      ..sharedWith = me
+      ..metadata = atKey.metadata;
   }
 
   // The built-in fallback, always available for [legacyProviderId] without the
@@ -336,6 +357,14 @@ class CryptoRuntime {
   CryptoContext _context() =>
       CryptoContext(atClient: _atClient, atKeysIo: _atClient.atKeysIo);
 
+  /// The public key hash every value sealed by a provider other than the
+  /// legacy one carries, under the algorithm sha512.
+  ///
+  /// at_client 3.4 to 3.11 check a value's public key hash before
+  /// decrypting, find it does not match their own key, and skip the value. It is not hex, so no digest can equal it; it names no key, and
+  /// nothing that routes by provider id reads it.
+  static const String _postQuantumPubKeyHash = 'post-quantum-not-legacy';
+
   // The SDK owns routing metadata: a provider contributes only
   // appMetadata.additional; the runtime stamps the provider id and marks the
   // value encrypted, so neither can be silently forgotten and break the read
@@ -350,6 +379,10 @@ class CryptoRuntime {
       additional: atKey.metadata.appMetadata?.additional,
     );
     atKey.metadata.isEncrypted = true;
+    if (provider.id != legacyProviderId) {
+      atKey.metadata.pubKeyHash =
+          PublicKeyHash(_postQuantumPubKeyHash, HashingAlgoType.sha512.name);
+    }
     return ciphertext;
   }
 

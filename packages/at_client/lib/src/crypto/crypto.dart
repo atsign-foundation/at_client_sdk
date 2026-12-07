@@ -70,7 +70,9 @@ class LegacyEncryptionRefusedException extends AtEncryptionException {
 /// Its own type because it is the one decryption failure worth retrying: the
 /// private is conveyed to an enrollment at approval and filed asynchronously,
 /// so a value that arrives in that gap is openable moments later. Everything
-/// else that fails to decrypt is final.
+/// else that fails to decrypt is final. An enrollment whose grants do not
+/// cover the namespace is never conveyed that private, so for it a retry
+/// does not help; `AtReachabilityResult.holdsPrivate` tells the two apart.
 class NskeyPrivateUnavailableException extends AtDecryptionException {
   /// The atSign whose namespace key this is — not necessarily the reader.
   final String owner;
@@ -85,16 +87,15 @@ class NskeyPrivateUnavailableException extends AtDecryptionException {
             '$nskeyKid — $reason');
 }
 
-/// This client was asked to seal a content key to its own atSign's nskey
-/// generation [nskeyKid] without holding that generation's private half.
+/// This client was asked to seal the sibling copy of a content key it shares to
+/// its own atSign's nskey generation [nskeyKid] without holding that
+/// generation's private half.
 ///
-/// A content key is sealed to this atSign's own key only for a generation whose
-/// private this client holds, and only to the public half that private derives.
-/// Thrown once the client has fetched the conveyance records addressed to it
-/// and asked the other enrollments, so the private has not been conveyed to
-/// this enrollment yet. Never answered by falling back to the legacy path.
-/// Writes in [namespace] go through once this client holds the private, which
-/// `AtReachabilityResult.holdsPrivate` reports.
+/// A sibling copy is sealed only to a generation whose private this client
+/// holds, so that it can reopen it. Thrown once the client has fetched the
+/// conveyance records addressed to it and asked the other enrollments, so the
+/// private has not been conveyed to this enrollment yet. Never answered by
+/// falling back to the legacy path.
 class NskeyPrivateNotHeldException extends AtEncryptionException {
   final String atSign;
   final String namespace;
@@ -103,6 +104,14 @@ class NskeyPrivateNotHeldException extends AtEncryptionException {
   NskeyPrivateNotHeldException(this.atSign, this.namespace, this.nskeyKid)
       : super('the private key for $atSign:$namespace generation $nskeyKid '
             'has not yet been conveyed to this enrollment');
+}
+
+/// A write that cannot be sealed under the scheme asked of it: the crypto
+/// provider its caller named cannot handle the key, the destination
+/// advertises no key under an algorithm this client seals to, or the
+/// generation a sender's own record names is a key of another algorithm.
+class SealingSchemeMismatchException extends AtEncryptionException {
+  SealingSchemeMismatchException(super.message);
 }
 
 /// A record identifying one filed nskey private, as [SignalsPrivateFiling]
@@ -396,7 +405,10 @@ abstract class CryptoProvider {
   ///
   /// The SDK owns routing metadata: after this returns it stamps
   /// `atKey.metadata.appMetadata.providerId` (to this provider's [id]) and sets
-  /// `isEncrypted`, so you can't accidentally break read-routing. To carry
+  /// `isEncrypted`, so you can't accidentally break read-routing. After
+  /// `encrypt`, the SDK also sets `metadata.pubKeyHash` to
+  /// `post-quantum-not-legacy` (algorithm `sha512`) for every provider but the
+  /// legacy one, replacing any value the provider set. To carry
   /// per-record data you'll need on [decrypt] (an IV, a key id, a format
   /// version, …), set `atKey.metadata.appMetadata` with those entries in
   /// [AppMetadata.additional]; they travel with the record (as atServer-visible
@@ -438,8 +450,9 @@ abstract interface class PreparesWrites {
   /// the atServer, because it does not arrive until the next sync. Null means
   /// the caller expressed no preference and the client default applies.
   ///
-  /// [sealToNamespace], for a share, is the namespace of the recipient's
-  /// namespace key it must be sealed to, with no other level tried.
+  /// [sealToNamespace] is the namespace of the owner's namespace key the
+  /// write must be sealed to, the recipient's for a share and this client's
+  /// own atSign's otherwise, with no other level tried.
   Future<void> prepareForWrite(CryptoContext context, AtKey atKey,
       {bool? useRemoteAtServer, String? sealToNamespace});
 }

@@ -10436,6 +10436,8 @@ which is exactly what the ttl exists to bound — so in the success case the
 cooldown costs nothing. And it makes 14.19 item 18 **cease to exist** rather
 than be fixed: no release, no stolen release.
 
+*Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* a namespace key's lock is now released by its holder once its turn is done; this step's cooldown premise did not hold after a revocation.
+
 **gkc ruled the loser's behaviour:** re-read once, adopt a key if one is there,
 otherwise **fail**. A waiting `put` fails loudly rather than hanging on another
 device's crash, and the retry is the next client start, which is where minting
@@ -10467,6 +10469,8 @@ item 18 ceased to exist rather than being fixed.
 On the client, `MintLock` has no release at all, and `withLock` refuses a lock
 key that carries no ttl: with nothing deleting the record, a lock without one
 would block minting for good.
+
+*Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* the ring's `MintLock` now deletes a namespace key's lock once its holder's turn ends without an error, and the signing root's lock still has no release. `withLock` still refuses a lock key with no ttl, because a holder that fails leaves only the ttl to free it.
 
 ### 105.4 Three client-side things the protocol needed — all three built
 
@@ -10557,6 +10561,8 @@ invisible to mocks by construction, which is why it took the live run.
 
 **gkc ruled: accept it.** Step 6 stands as specified and applies to rotation as
 well as to the mint election. Two things follow, both built:
+
+*Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* a rotation is refused only while the lock is still held, which after a mint is now the case when the holder's lease was under 60 seconds or its turn failed. A rotation that takes the lock re-reads the published key under it and stands down if the generation changed (replaced, or added to by another client) or no longer verifies.
 
 - **`mintLockTtl` is injectable** — `PublishedNskeyKeyRing.lockTtl` and
   `PqSigningRoot.lockTtl`, defaulting to the constant. Without it every live
@@ -11994,13 +12000,15 @@ place with what it used to say.
    change is the *protocol*, in a ruling — not `MintLock`. See
    [decisions 105.6](#1056-built-the-cooldown-binds-rotation-too).
 
+   *Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* that ruling is the protocol change this item asks for. A namespace key's lock is now released by its holder once its turn ends without an error, and the stolen-release window this item warns about is what the 60-second margin and the check that the lock still names the holder guard against, short of a conditional delete in the atServer.
+
 8. **`revokeEnrollmentAndRotate` does NOT retry a rotation the cooldown
    refused, and that was decided rather than overlooked.** It revokes first, so
    a refusal leaves the enrollment cut off from the atServer while still
    holding the live generation. Retrying in-process would mean sleeping for the
    ttl inside a call that already did the destructive half, and swallowing the
    partial state rather than surfacing it. It instead catches per namespace,
-   logs `severe` naming the cooldown as the likely cause, and carries on to the
+   logs `severe` naming the mint lock as a possible cause, and carries on to the
    other namespaces. If this is revisited, the question is whether the CALLER
    can see which namespaces failed — `outcomes` lists only the successes today,
    so a caller counting them cannot tell a refusal from a namespace that had
@@ -12080,8 +12088,8 @@ from plan item 14.19.1 earlier the same day.
 15. `ApkamSigning.enrollmentId` substituting the sentinel `'primary'` when
    there is none (`packages/at_client/lib/src/mixins/apkam_signing.dart:68`;
    also `server_mutex.dart`'s `_holderOf`, which this cited as
-   `mint_lock.dart:134` until 2026-10-29 and which now writes a per-isolate
-   nonce after it) is deliberate, not a placeholder. A legacy
+   `mint_lock.dart:134` until 2026-10-29 and which now writes a nonce, drawn
+   afresh for each take since 2026-12-06, after it) is deliberate, not a placeholder. A legacy
    PKAM client holding an `AtKeysIo` therefore publishes
    `public:_apsk.primary.a.__e@<atSign>` and signs approval-chain links as
    `"primary"` — because `publishPublicSigningKey` is the only writer for an
@@ -12548,6 +12556,8 @@ fails the lock, waits out the cooldown, re-reads, sees the rotation happened and
 that KEM-B is absent — so it mints KEM-B, takes the lock and **adds** it. at_talk
 v3 arrives later, sees a rotated generation with KEM-B present, and does nothing.
 
+*Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* v1 deletes the lock when its turn ends without an error, with at least 60 seconds of its lease left, so v2's retry takes it then rather than after the ttl.
+
 **Rotation is also the garbage collection, which is why fresh-only is right.**
 Each generation starts empty, and only algorithms whose clients still run are
 added back; one nobody needs never returns. Removal therefore happens with nobody
@@ -12594,7 +12604,7 @@ configured algorithm and files each private under its own kid;
 `PublishedNskeyKeyRing.add` puts one client's newly minted material into the
 **current** generation in place, taking the same mint lock and re-reading inside
 it, so the cooldown paces population at one algorithm per cooldown as this
-predicted. ⚠️ **What it did not predict is that the READER was not ready
+predicted (*amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06): a holder whose turn ends without an error now deletes the lock, so only a failed turn or a lease under 60 seconds holds it to its ttl*). ⚠️ **What it did not predict is that the READER was not ready
 either**: `NskeyProvider` read the advertisement's single-key `alg`,
 `publicKey` and `nskeyKid` getters, so a sender routed to a second entry was
 refused outright and a seal past that guard would have addressed the wrong key.
@@ -12940,7 +12950,8 @@ waived**, and it comes out because the hazard is covered elsewhere:
 
 - **Concurrent rotation and add: the mint lock orders them.** c3 already makes
   the add take the same lock and re-read inside it. Rotation first: the add
-  re-reads after the cooldown and adds to the fresh generation. Add first: it
+  re-reads once the lock is gone (deleted by the rotation's holder when its turn is done,
+  or expired, per [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06)) and adds to the fresh generation. Add first: it
   mints fresh material and conveys it to the roster — which `enroll:listns`
   builds from **approved** enrollments, so a revoked one receives nothing — and
   the rotation then discards the generation. Wasted work, no exposure.
@@ -13076,6 +13087,8 @@ ruling ("B: nonce in the lock"), so the nskey lock now pays the same cost: a
 client that took it and stopped before publishing is refused for its ttl, two
 minutes plus the roster budget. The 15 seconds here stands. What follows is
 what this ruling said before.
+
+*Amended by [167](#167-a-namespace-keys-mint-lock-is-released-once-its-turn-is-done-2026-12-06) (2026-12-06):* a namespace key's lock is now deleted by its holder once its turn ends without an error, so the cost in the paragraph above applies to it only after a turn that failed or ended with under 60 seconds of its lease left. The signing root's lock is unchanged.
 
 **The ttl decides two things and was sized against only one.** `MintLock`'s
 winner never releases — expiry does — so the ttl is both how long a winner may
@@ -15878,6 +15891,9 @@ advertised, or fail pq sealing (and perhaps fall back to legacy) if Bob has adve
    **Amended 2026-11-03** (gkc: "(a) Auto-select (Rec.)"): a write with no `cryptoProviderId` used
    the client's default provider, which at `pqReady` is legacy, so it was refused as "the legacy
    provider seals to no namespace key" unless the program named the namespace-key provider.
+   **Amended 2026-12-05** by [165](#165-a-write-to-the-clients-own-atsign-can-require-the-namespace-key-it-is-sealed-to-2026-12-05): a write to the client's own Atsign may require a
+   namespace too, and is sealed to its own key at exactly that namespace. This item used to
+   refuse it.
 3. **`CryptoRuntime.canSealTo(atSign, namespace)`** answers true only when the recipient
    advertises a verified key at exactly that namespace. It never throws: it answers false, with a
    warning naming the cause, when the recipient's atServer cannot be reached or the advertisement
@@ -16210,3 +16226,406 @@ Amends [142.2](#1422-each-enrollment-keeps-its-own-key-and-its-siblings-can-open
 the recipient's level; [159](#159-a-write-starts-its-walk-at-the-namespace-its-key-names-in-full-2026-11-01)'s rejected list; and [160](#160-a-write-made-before-start-up-has-seeded-waits-for-it-2026-11-01) item 6 and 161
 item 1, since where a share's content key is filed can wait, within `StartUpSeeding.wait`, for
 the enrollment's grants.
+
+## 165. A write to the client's own Atsign can require the namespace key it is sealed to (2026-12-05)
+
+**Decided by gkc on 2026-12-05**: honour the required namespace ("(ii) Honour it
+(Recommended)"), and wait for start-up only when it seeds exactly that namespace ("(a) Exact pin
+only (Recommended)"), each after an independent second opinion that picked the same; and the
+scenarios agreed the same day ("Agree as written (Recommended)").
+
+Under [161](#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02)
+item 2, `sealToNamespace` on a write to the client's own Atsign threw `ArgumentError`, whatever
+key the client held. A NoPorts client with a wide grant (`sshnp:rw`) writing to a daemon on its
+own Atsign wants "a key at `<device>.sshnp`, or treat the daemon as not post-quantum": an older
+daemon publishes no key there, and an unpinned write climbs to the `sshnp` key, which that daemon
+cannot read, with no legacy fallback. Its own check before the send (`canSealTo`, then a legacy
+send) leaves two gaps: a key named `ping.<device>` in namespace `sshnp` still starts its walk at
+`sshnp`, and the advertisement can change between the check and the send.
+
+1. **The write is sealed to this Atsign's key at exactly that namespace, or not at all.** It never
+   walks to a broader key and never mints one. It needs this client to hold the key's private,
+   as every own write does ([section 7.3](../design.md#73-self-data)), checked where the key is
+   used (`_awaitOwnPrivate`, `NskeyProvider.encrypt`), not where the level is chosen, and for a
+   required namespace before the rotation policy is asked, so a client that does not hold the
+   key never replaces it. **Amended 2026-12-06** by [172](#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06): an own write no longer needs the private, and only a
+   client holding it is asked about the key's rotation. Rejected:
+   accepting the namespace and ignoring it, which makes the parameter mean "that namespace or
+   nothing" for a share and "that namespace or anything broader" for an own write; and keeping
+   the refusal, which leaves NoPorts the two gaps above.
+2. **What it throws.** Nothing advertised there gives `NamespaceKeyUnavailableException`, so the
+   existing put and notify fallbacks write legacy where the posture and
+   `allowLegacyCryptoFallback` allow. A key advertised there whose private this client does not
+   hold gives `NskeyPrivateNotHeldException`, which no fallback takes. A namespace the key's name
+   does not end with after a dot is still `ArgumentError`. **Amended 2026-12-06** by [172](#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06): a key whose private
+   this client does not hold is sealed to; the exception is thrown for a sibling copy only.
+3. **It is looked up every time** (`NskeyResolver.resolveAt`), never from a remembered miss.
+   Rejected: the share's lookup (`resolveRequired`), which remembers a miss for 30 seconds and
+   would hold off a key this client's own start-up had just published.
+4. **Finding no key there, it waits for start-up only when start-up seeds exactly that namespace**
+   (`StartUpSeeding.seedsExactly`): then at most 30 seconds (`StartUpSeeding.wait`) for the
+   seeding step to finish, after which it looks again at exactly that namespace; otherwise only
+   until start-up has said what it seeds. Start-up's failure, or the 30 seconds passing, gives
+   `NamespaceKeyUnavailableException` with the reason. After a rotation it looks again at
+   exactly that namespace too.
+   Rejected: no wait, which lets a client's first send race its own start-up, so legacy or
+   post-quantum is decided by timing; and waiting whenever start-up seeds a namespace covering
+   the key, which stalls up to 30 seconds for a key that seeding a broader namespace never
+   publishes at the required one.
+5. **The opposite direction stays refused.** A narrow client requiring its role's broader
+   namespace, as AtRpc's narrow asker would on one Atsign, holds no private there, so the write
+   throws `NskeyPrivateNotHeldException`. AtRpc does not require a namespace on its own Atsign.
+   **Amended 2026-12-06** by [172](#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06): the narrow client seals to that namespace's published key and files its
+   content key at its own grant.
+
+**What it leaves.** On one Atsign a key at the required namespace says that some enrollment of
+the Atsign published it, not which enrollment will read the value. This said it also meant that
+this client holds its private. **Amended 2026-12-06** by
+[172](#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06): an own write is
+sealed to the published key whether or not this client holds its private. A client on the primary enrollment, or with a `*` grant, whose preference namespace is
+`<device>.sshnp` publishes that key itself at start-up, and then seals post-quantum to a daemon
+that cannot read it. `rotateContentKey` takes no namespace, so for an own write it rotates the
+content key at the write's start level, which is the required one only when the two are equal.
+Readers are unchanged: the value carries the same stamps as an unpinned own write whose walk
+starts at that namespace.
+
+**Built** in at_client. Proven in-process by `pq_own_write_required_namespace_test.dart` and
+`start_up_seeding_test.dart`. The scenarios are in
+`features/at_client/pq_own_write_required_namespace.feature`.
+
+Amends [161](#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02)
+item 2.
+
+## 166. A program can read what post-quantum start-up did (2026-12-05)
+
+**Decided by gkc on 2026-12-05**: a readiness report now and per-step outcomes later ("Readiness
+now, per step later"), carried by the start-up itself as a future beside `startupComplete`,
+with the retrofit's outcome readable at once ("Your shape + retrofit getter (Recommended)",
+after his question "Why not a future on pqBootstrap, completed only when startupComplete
+completes?"), each after an independent second opinion; and the scenarios agreed the same day
+("Agree as written (Recommended)"), after he asked whether any change breaks a 4.2.0 caller
+(none does).
+
+`PqClientBootstrap.startupComplete` says that start-up finished, never what it did: each step
+logs what it could not do, and the code each step calls swallows failures of its own. The
+retrofit runs before start-up and was only logged. NoPorts refuses to start when post-quantum is
+not working, and guessed why a retrofit had not happened by writing its own keyfile back.
+
+1. **A readiness report, not a step log.** `PqClientBootstrap.startupReport`, a
+   `Future<PqStartupReport>`, says how start-up ended (finished, stopped, failed, or nothing was
+   asked of it), the retrofit's outcome, whether every signing key this enrollment holds has a
+   link recorded in its own advertisement (not whether the link verifies to the signing root),
+   and the algorithms of the signing keys it holds and this build can sign with. It states facts
+   and decides
+   nothing. Whether a namespace's key is published and held stays with `ensureReachable`, which
+   asks live. Rejected for now: each step's outcome, which is true only once the code each step
+   calls returns what it swallows today.
+2. **It completes with `startupComplete`**, in the same turn, never with an error, and a program
+   bounds its own wait. Rejected: an extension member on `AtClient` with its own timeout, which
+   adds API both callers would not use, since both already reach `pqBootstrap`; and a member on
+   the `AtClient` interface, which breaks every implementer.
+3. **The retrofit's outcome is readable at once**, `AtClientImpl.retrofitOutcomeOf(atClient)`:
+   not due, replaced (naming the enrollment the client opened on and the one it runs on), or not
+   replaced, with the reason. The retrofit has finished when the client opens, so a program can
+   refuse an unreplaced enrollment before waiting on start-up.
+4. **Start-up always ends.** The work before the first step runs inside the same `try/finally`
+   as the steps, so a failure there is reported, not left to leave `startupComplete` pending.
+5. **"Linked" comes from the record of which own keys have a link**, which start-up writes when
+   it links or refreshes them. Rejected: `PqSigningChain.lacksEnrollLink`, which is true only
+   when the atServer does not know `enroll:link`, so a refused link read as linked. It is null
+   where linking does not apply (the Atsign's own keys, which take no link, or no signing key
+   held) or is not known, so a program that needs linked keys requires true. False means a held
+   key has no link, whatever the reason, a refusal or nobody yet able to vouch for it.
+6. **`SealingSchemeMismatchException` is nameable from the barrel**: it moves into
+   `crypto.dart`, beside the other crypto exceptions, so the barrel's export list does not move.
+
+**What it leaves.** The report is a snapshot taken as start-up ends; a link made or a key
+conveyed later is not in it. A start-up that never ran on a client that never opened has no
+report.
+
+**Built** in at_client. Proven in-process by `pq_startup_report_test.dart`. The scenarios are in
+`features/at_client/pq_startup_report.feature`.
+
+## 167. A namespace key's mint lock is released once its turn is done (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: fix the mint lock in at_client before NoPorts v6 ("Fix in
+at_client before v6"), the refusal's wording scenarios agreed ("agree"), the lock released by
+the client that holds it with a 60-second margin, after he asked why the margin ("b sounds good to
+me, but why "only if at least 60 seconds of the lock remain"?", then "b"), in its own pull request
+beside the content-key fix ("two"), and the release scenarios agreed ("agree"), each after an
+independent second opinion.
+
+NoPorts measured it (a local virtual environment): revoking the enrollment that signed an Atsign's
+published namespace key within about 150 seconds of its mint left every client of that Atsign
+refused a new key until the mint lock expired. [105](#105-the-nskey-mint-elects-a-winner-2026-08-16)
+step 6 kept the lock for its whole ttl as a cooldown, on the premise that "in the success case the
+cooldown costs nothing". This measurement falsifies that premise: an advertisement whose signer is
+withdrawn, revoked, superseded or deleted, inside the ttl of the last mint, needs a new mint at
+once. The ttl is two minutes plus a budget per enrollment conveyed to, up to 15 minutes.
+
+1. **The client holding a namespace key's mint lock deletes it when its turn ends without an
+   error**: after publishing, or after finding a verifying key already published under the lock.
+   A turn that fails keeps the lock to its ttl, so a client that keeps failing does not keep
+   retrying.
+2. **Only with at least 60 seconds of its lease left, by its own elapsed time and by the wall
+   clock, and only after reading the lock and finding that it still names this client** (its
+   enrollment and a nonce drawn for this take). The atServer deletes an immutable record unconditionally
+   (the `force` flag), so a delete that landed after expiry would remove the lock a later client
+   took. The margin and the check keep a late delete from landing on a successor. Rejected: a
+   refused client deleting a lock it judges spent, since an advertisement failing verification
+   is exactly the state while a legitimate winner is mid-mint after a revocation; and a shorter
+   ttl alone, since the per-enrollment budget stays.
+3. **A rotation re-reads the published key under the lock and stands down** when it was already
+   replaced, or when nothing there verifies (the mint path then replaces it), so two clients that
+   both saw a revocation do not both rotate. The cooldown did that job before. A client still on
+   at_client 4.2.0 does not re-read, so beside a client that released early it can rotate once
+   more: an extra generation and conveyance, nothing exposed.
+4. **Namespace keys only.** The signing root's mint lock, already much shorter, and every other
+   server lock (an RPC request's among them) are unchanged.
+5. **A client refused while another holds the lock says what it found**: nothing published, or a
+   published key that does not verify, with the reason, and that a new one can be minted once the
+   lock expires. at_client 4.2.0 said "has published no advertisement yet" in both cases.
+
+**What it leaves.** A conditional delete in the atServer would close the gap a delayed delete
+leaves past the margin; that spans at_server, at_commons and at_client_sdk and is not built.
+Whether a 2-minute ttl is right for a namespace key's lock is a separate question.
+
+**Built** in at_client. Proven in-process by `pq_mint_lock_release_test.dart` and
+`pq_mint_lock_refusal_test.dart`. The scenarios are in
+`features/at_client/pq_mint_lock_release.feature` and
+`features/at_client/pq_mint_lock_refusal.feature`.
+
+## 168. An own write's content key is filed under one name (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: one name for an own content key ("A alone"), after an
+independent second opinion, with the scenarios agreed ("This is core encryption code. So be
+careful about ripple effects. If it looks very complex then try to find an alternative fix path.
+But yes the scenarios look good"); `schemeOf`'s remote read fixed in the same change ("1"), its
+scenarios agreed ("76 as ruled; canonical later (Recommended)"); the unprefixed form preferred
+("No prefix: foo.bar@alice (Recommended)"); and, once it was clear at_client 4.0 to 4.2 had all
+filed under the other name and that values sealed under those keys would be lost for good, a
+reader for that name ("put the fallback back").
+
+Within one Atsign every own write at a namespace level shares that level's current content key,
+and the key reaches the Atsign's other enrollments in a record sealed to the namespace key. at_client
+4.0 to 4.2 named that record after the value that cut the key: `<ckKid>.__ck.<ns>@alice` for a value
+addressed `x.ns@alice`, `@alice:<ckKid>.__ck.<ns>@alice` for one addressed `@alice:x.ns@alice`, as a
+notification to the client's own Atsign is. Another enrollment whose first read was of the other
+form could not find the key, and a notification it cannot open is dropped.
+
+1. **An own content key's record has one name**, `<ckKid>.__ck.<ns>@alice`, the form
+   `AtKey.self` builds, whatever form of value cut it. Readers look there first, then under the
+   `@alice:` name at_client 4.0 to 4.2 used, so a key those releases filed still opens; a rotation
+   deletes both. Rejected: reading the one name only, which loses for good every value those
+   releases sealed under an `@alice:`-named key; a writer that conveys under every form it writes,
+   which needs new state; and folding `@alice:x@alice` into `x@alice` below at_client, which
+   belongs in the atServer (atsign-foundation/at_server#2965, filed the same day, proposing the
+   same unprefixed form). The second name can go once the atServer serves one form.
+2. **`schemeOf` reads an own record under its own name** (`llookup`). `lookup` of an own name
+   reads the `@alice:` form, so a cold enrollment missed own values, own content keys and sibling
+   copies. The atServer serves an own record by its own name only while it is live, so an own value
+   that has expired or is not yet live is reported as not available, as an absent one is.
+
+**What it leaves.** An enrollment still on at_client 4.0 to 4.2 does not open an own `@alice:` value
+whose key an upgraded writer cut. `schemeOf` still reports another Atsign's expired or not-yet-live
+value as legacy.
+
+**Built** in at_client. Proven in-process by `pq_own_content_key_one_name_test.dart`. The scenarios
+are in `features/at_client/pq_own_content_key_one_name.feature`.
+
+## 169. A post-quantum write carries a public key hash older clients skip (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: the marker ("Let's do that, sounds good to me"), then where and
+what, with the scenarios ("Agree as written (Recommended)"), after an independent second opinion.
+
+at_client 3.4 to 3.11 try a value from another Atsign as legacy when the sender also holds a legacy
+shared key with them, and a post-quantum value then fails in a way their notification loop does not
+catch. Those releases compare a write's `pubKeyHash` with their own encryption public key's hash
+before decrypting, and skip a value whose hash does not match.
+
+1. **Every write sealed by a provider other than legacy carries `pubKeyHash`
+   `post-quantum-not-legacy` with `hashingAlgo` `sha512`**, set where the provider id is set, so a
+   notify, a put and a content key's conveyance all carry it. Rejected: notifications only, since
+   the atServer notifies the recipient of a shared put too.
+2. **The value is a constant that is not hex**, so no digest can equal it, and it names itself in an
+   older client's log. sha512 is the algorithm every older at_chops accepts. Legacy writes and
+   fallbacks to legacy keep their real hash; an unencrypted write carries none.
+
+**What it leaves.** at_client releases before 3.4 do not compare the hash, a notification from the
+client's own Atsign is not checked, and a value from a sender that sets no marker, such as at_client
+4.0 to 4.2, is not covered. The atServer keeps a record's previous hash when an update
+carries none, so a record later rewritten unencrypted keeps the marker.
+
+**Built** in at_client. Proven in-process by `pq_legacy_marker_test.dart`, except the old daemon
+keeping its connection, which a live run of an at_client 3.4 to 3.11 NoPorts daemon shows. The
+scenarios are in `features/at_client/pq_legacy_marker.feature`.
+
+## 170. A shared value read without naming the reader opens (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: "Build (d) for 4.3.0 (Recommended)", after an independent second
+opinion, with the scenarios cut to what an atServer can present ("Everything in @alice's atServer
+is either owned by (or shared by) @alice or is shared with @alice and is therefore either
+cached:@alice:[...] or @alice:[...]").
+
+An application may read a value bob shared with alice using `x.todos@bob`, naming no recipient. The
+atServer serves that read as `@alice:x.todos@bob`, and legacy decryption treats any record another
+Atsign owns as shared with the reader. The post-quantum providers took the owner from the key,
+found no recipient, and looked for bob's own content key, so the read failed.
+
+1. **`CryptoRuntime` reads such a key as shared with this client**, for every provider, before the
+   provider sees it. The caller's key is not changed. Rejected: normalising in each provider, which
+   repeats the rule per provider; and refusing the key with a clear error, which leaves
+   post-quantum narrower than legacy for a read the atServer already serves.
+2. **The recipient stays in the value's integrity check**, so a value opens only if it was sealed
+   for this client.
+
+`schemeOf` reads such a key's content-key record as the one conveyed to this client too, so it
+reports the algorithm the value's content key was sealed with; added on 2026-12-06 from the 4.3.0
+table, "Accept all (Recommended)".
+
+**Built** in at_client. Proven in-process by `pq_received_without_sharedwith_test.dart` and, for `schemeOf`, `received_scheme_test.dart`. The
+scenarios are in `features/at_client/pq_received_without_sharedwith.feature`.
+
+## 171. A write that goes straight to the atServer does not cite a content key while its record is still waiting in this client's sync queue (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: into the 4.3.0 bundle ("Join the 4.3.0 bundle"), then the
+mechanism, with the scenarios ("(b) Push the record first"), after an independent second opinion
+that preferred cutting a fresh key.
+
+A write at a namespace level reuses that level's current content key. A local-first put files the
+key's record in local storage, and sync pushes it later. A notification, which always goes straight
+to the atServer, or a put sent straight there, that reused the key could reach another enrollment or
+the recipient before the record did; the reader found no key and the notification was dropped.
+
+1. **Before a write that goes straight to the atServer reuses a content key, the client asks its
+   own sync queue whether the key's record is still waiting to be pushed**, and if so sends the
+   same record to the atServer first, already sealed, and takes it off the queue. If that push
+   fails, the write fails. Rejected: cutting a fresh key for such a write, which costs a key per
+   local-first cut and leaves the device unable to open its own later local-first values under that
+   key after an offline restart until it is online; filing every record straight to the atServer,
+   which makes a local-first write that cuts a key fail offline.
+2. **The sync queue decides**, so nothing new is stored, and a key resumed after a restart is
+   checked the same way.
+
+**What it leaves.** A share's sibling copy is not checked: only this Atsign's other enrollments
+read it, and they read it once sync runs.
+
+A write that goes straight to the atServer is sealed under the content key whose record it
+pushed, even when another key has become current since: one overlapping a rotation is sealed
+under the outgoing key. The reader a rotation excludes, such as a revoked device, already holds
+that key and everything sealed under it, and a write racing the rotation is indistinguishable
+from one sent just before it. The write is refused only when a rotation that deletes the key it
+replaces has retired it, which this client records beside the eviction and checks when the write
+is sealed and when a write resumes a key in this process, or when this client no longer holds the
+key. Decided by gkc on 2026-12-06:
+"(S) Simplify (Recommended)".
+
+The sync queue is taken as the record's state on the atServer, so a record sync dropped for good,
+after the atServer refused it or because local storage held no value for it, reads as not
+waiting, and such a write cites a key whose record the atServer does not hold.
+
+**Built** in at_client. Proven in-process by `pq_content_key_record_before_reuse_test.dart`. The
+scenarios are in `features/at_client/pq_content_key_record_before_reuse.feature`.
+
+## 172. A write to the client's own Atsign seals as a share does (2026-12-06)
+
+**Decided by gkc on 2026-12-06**: which at_client rule was the defect, in the NoPorts window
+("Own Atsign same as a share"); every own write sealed to the verified published key, after an
+independent second opinion that preferred keeping today's refusal for enrollments whose grants
+cover the namespace ("Uniform please"); and the scenarios ("Agree as written (Recommended)").
+What a writer without the private keeps follows his view, which a second opinion then tested
+against at_client and NoPorts and found holds: in a typical app every program shares one
+namespace and one set of grants and reads back what it wrote, while a NoPorts program sending a
+notification never needs to decrypt it, rarely needs to read back what it put, and can keep its
+own copy when it does. One current-key pointer per seal level (item 7) was his answer later that
+day to a question that set it beside a field in the one pointer and documenting the gap, after
+an independent second opinion chose it too: "(N) Pointer per seal level (Recommended)".
+
+Under [165](#165-a-write-to-the-clients-own-atsign-can-require-the-namespace-key-it-is-sealed-to-2026-12-05)
+a write to the client's own Atsign needed the client to hold the private of the key it sealed to,
+and filed its content key at the seal level. Programs of different kinds on one Atsign, each
+enrolled for only what it needs, could not write to one another: a NoPorts client sealing a
+request to a device's key, or a daemon granted `<device>.sshnp` sealing to the `sshnp` key its
+clients hold, until that key's private had been conveyed to it, which for the daemon never
+happens.
+
+1. **Every own write is sealed to the published namespace key, after the same verification a
+   share makes of a peer's advertisement, whether or not the writer holds its private.** The
+   advertisement goes through `AdvertisedKeyVerifier.verify` as a peer's does; one that does not
+   verify refuses the write before anything is sent. Rejected: keeping the refusal for an
+   enrollment whose grants cover the namespace, which keeps the self-data rule of
+   [design 7.3](../design.md#73-self-data) where the writer could ever hold the private but makes
+   the wide NoPorts client wait for a device's private; and sealing to the derived public half
+   when that generation is held, which seals to the same bytes as the advertised entry whenever
+   it succeeds and so defends nothing the refusal did not.
+2. **The content key is filed where the writer's grants allow, as a share's is**
+   ([164](#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28)): at the seal
+   level, or the most specific grant beneath it the value's name ends with.
+3. **A writer that does not hold the private keeps nothing it can reopen.** It writes no copy of
+   its own, does not try to resume its last content key after a restart, and cuts a fresh one.
+   Rejected: a writer's copy under a new name, a stored shape older readers do not know, sealed
+   to the writer's broadest held key, which widens who can open a content key the pin addressed
+   to one device.
+4. **Nobody waits for a private before writing.** An own write no longer waits for start-up's
+   ask to the other enrollments.
+5. **A writer that does not hold the private of the key it seals to never asks for that key's
+   rotation**, pinned or not, so a NoPorts client cannot replace a device's key; nor does a
+   holder whose content key is filed beneath the level it seals at, since its grants do not let
+   it publish a key there. A holder's rotation is asked about the key sealed to.
+6. **A write that names no key to seal to picks its level as before**: it starts at the level the
+   held namespaces lengthen the key's own namespace to (`NskeyResolver.startLevelOf`) and takes
+   the first key advertised from there upward, whether or not the client holds its private. A
+   preference for a level whose private is held was built and withdrawn on 2026-12-06: during
+   another enrollment's rotation, before the successor's private is filed, it moved writes to a
+   broader key that the narrower level's readers cannot open, made the level depend on start-up
+   timing, and could pick a broader key of an algorithm the write cannot seal to.
+7. **The pointer naming the current content key is kept per filing level and seal level.** One
+   sealed at its filing level keeps the record name it had,
+   `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>`; one sealed above it adds a last
+   label `seal-<n>`, `<n>` counting the seal level's labels. A namespace's last label has no
+   hyphen, so the two shapes never meet. After a restart each seal level resumes its own key, and
+   collection keeps every key a pointer names. `rotateContentKey` with `deleteSuperseded` deletes
+   the key current at every seal level under its filing level, whatever generation each is sealed
+   to, as it deleted a filing level's one key before, and retires each one's pointer; a write at
+   another level then cuts a fresh key. Without `deleteSuperseded` it replaces only the key of the
+   level an unpinned write seals at, since nothing is deleted and the other levels' keys stay
+   governed by `ckRotationPolicy`. The pointer at the filing level's own name may be one
+   at_client 4.1.0-rc.2 to 4.2.0 wrote for a share's key sealed above it, so a resume takes a key
+   read there only when its generation matches, and a deleting rotation only when the record
+   conveying it does not say another level. Where the atServer
+   answers that no pointer for a seal level above the filing level exists, the one at the filing
+   level's own name is read instead: a resume takes its key when its generation matches, and a
+   deleting rotation when its record says that level. A deleting rotation reads that pointer
+   once, and throws before retiring or deleting anything when a pointer it needs cannot be read;
+   a resume takes nothing from a read that fails. Deleting a key that pointer names retires it
+   too, whether the key was read there or is held in memory. Every pointer is retired before any
+   key is evicted or any record deleted; when retiring one fails, the rotation deletes the keys
+   whose pointers it retired, since nothing names them any more, keeps the rest, and throws.
+   Collection counts a key as superseded from the next key cut at its own seal level, not at
+   another level under the same filing level, reading a share key's level from the recipient's
+   record rather than its sibling copy. Rejected: a seal-level field in the one pointer, which still names one key
+   per filing level, so the other level's key is neither resumed nor kept after a restart; and
+   documenting the gap, which leaves a deleting rotation reporting forward secrecy it did not
+   deliver.
+
+**What it leaves.** Own post-quantum data now rests on what the atServer serves, as a share does
+([design 7.3](../design.md#73-self-data)). A writer without the private cannot read its own
+earlier values after a restart, and cuts one more content key per start for each filing level
+and seal level it writes at; collection removes those only in a client whose local storage
+holds the whole Atsign, so one with a `syncRegex` or no store leaves them on the atServer. A
+sibling copy is still sealed only to a generation its writer
+holds. A writer keeps a current content key per Atsign, filing level and seal level, so writes
+sealed at two levels under one filing level each keep their own key, local-first or straight to
+the atServer. `rotateContentKey` takes no namespace to seal to, so without `deleteSuperseded` it
+replaces only the key of the level an unpinned write would seal at; a key a pinned write cut at
+another level is replaced by the `ckRotationPolicy` or a namespace-key rotation. A holder whose private is still on its way from
+start-up's ask when it first writes does not resume and is not asked about rotation until a
+write after the private has arrived, since resuming needs the private and item 4 does not wait
+for it.
+
+**Built** in at_client. Proven in-process by `pq_own_seal_like_share_test.dart`. The scenarios are
+in `features/at_client/pq_own_seal_like_share.feature`.
+
+Amends [165](#165-a-write-to-the-clients-own-atsign-can-require-the-namespace-key-it-is-sealed-to-2026-12-05)
+items 1, 2 and 5, and extends
+[164](#164-a-narrow-sender-files-its-content-key-at-its-own-level-2026-11-28) item 1 to own writes.

@@ -31,8 +31,8 @@ import 'test_utils.dart';
 /// ⚠️ **Both enrollments run `legacyPlusPqProviders` and the seeding is driven
 /// by hand**, because of the mint lock: a seeding posture makes each client's
 /// unawaited startup tail take `_nskeylock` at the production two-minute ttl,
-/// and at_client never deletes a mint lock, so the second install's add is
-/// refused for two minutes. The cost is that the wired tail is not what runs
+/// so the second install's add can meet a lock the first install's tail still
+/// holds, and is refused. The cost is that the wired tail is not what runs
 /// here; what is proven is the behaviour of the mint, the add and the data
 /// path, not their scheduling.
 void main() {
@@ -187,8 +187,9 @@ void main() {
       AtClientSecretSharing.forClient(rolled.client).stopListening();
     });
 
-    // NOTE: the mint above holds the mint lock, so the add below is
-    // refused while the lock is there.
+    // NOTE: the mint above leaves the lock to its ttl, because the lease is
+    // under the 60 seconds a holder needs left to delete it, so the add below
+    // is refused while the lock is there.
     await releaseMintLock(old.client, namespace);
 
     await NskeySeeding(
@@ -222,19 +223,19 @@ void main() {
     final remoteWrite = PutRequestOptions()..useRemoteAtServer = true;
     final remoteRead = GetRequestOptions()..useRemoteAtServer = true;
 
-    // ── before any conveyance: the rollout-1 install cannot write ──
-    // It holds no private for the shared generation, and a client seals to its
-    // own atSign's key only when it holds the private.
+    // ── before any conveyance: the rollout-1 install writes all the same ──
+    // It holds no private for the shared generation, and seals to the
+    // advertised key, verified as a share verifies a peer's.
     final fromRolled = AtKey()
       ..key = 'ladder_new_$runId'
       ..namespace = namespace
       ..sharedBy = atSign;
-    await expectLater(
-        rolled.client.put(fromRolled, 'written by the rollout-1 install',
+    expect(
+        await rolled.client.put(fromRolled, 'written by the rollout-1 install',
             putRequestOptions: remoteWrite),
-        throwsA(isA<NskeyPrivateNotHeldException>()),
-        reason: 'an install that has not been conveyed the private must not '
-            'seal to the advertisement it was served');
+        isTrue,
+        reason: 'an install that has not been conveyed the private seals to '
+            'the advertisement it was served');
 
     // NOTE: a holder answers a request from its secret store, which the mint
     // does not fill — the bootstrap would prime it from the filing at every

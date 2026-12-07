@@ -8,15 +8,19 @@
 /// intended change (there should be none) edits the pin in the same commit,
 /// and that edit is the review.
 ///
-/// | record             | shape                                                        |
-/// |--------------------|--------------------------------------------------------------|
-/// | advertisement      | `public:__nskey.<ns>@<owner>`                                |
-/// | nskey mint lock    | `_nskeylock.<ns>@<owner>`                                    |
-/// | CK conveyance      | `[@<recipient>:]<ckKid>.__ck.<ckNs>@<sender>`                |
-/// | CK sibling copy    | `<ckKid>.__ck.<ckNs>@<sender>`, naming its recipient         |
-/// | current-CK pointer | `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>` |
-/// | signing root       | `public:pq_signing_root@<atSign>`                            |
-/// | root mint lock     | `_rootlock@<atSign>`                                         |
+/// | record             | shape                                                                 |
+/// |--------------------|-----------------------------------------------------------------------|
+/// | advertisement      | `public:__nskey.<ns>@<owner>`                                         |
+/// | nskey mint lock    | `_nskeylock.<ns>@<owner>`                                             |
+/// | CK conveyance      | `<ckKid>.__ck.<ckNs>@<owner>` for an own value, and                   |
+/// |                    | `@<recipient>:<ckKid>.__ck.<ckNs>@<sender>` for a share               |
+/// | CK sibling copy    | `<ckKid>.__ck.<ckNs>@<sender>`, naming its recipient                  |
+/// | current-CK pointer | `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>`          |
+/// |                    | for a key sealed at `<ckNs>`, and                                     |
+/// |                    | `__ckcur.<destination>.<ckNs>.seal-<n>.<enrollmentId>.a.__e@<atSign>` |
+/// |                    | for one sealed at the last `<n>` labels of `<ckNs>`                   |
+/// | signing root       | `public:pq_signing_root@<atSign>`                                     |
+/// | root mint lock     | `_rootlock@<atSign>`                                                  |
 ///
 /// At-rest ids freeze the same way — existing keyfiles hold them and scans
 /// match on them: the `nskey.<ns>.<kid>` AtKeys id and the `__nskey.<kid>`
@@ -61,10 +65,10 @@ const String nskeyMintLockRecordName = '_nskeylock';
 /// The at-key of the mint/rotate interlock for `(owner, namespace)`.
 ///
 /// The metadata is contract, not tuning: the atServer's refusal of a second
-/// **immutable** create is the interlock itself, and the [ttl] is what
-/// releases it — nothing deletes this record — so it doubles as the cooldown
-/// before another election may be held. Long enough that an ordinary mint
-/// never races its own expiry. The design lives on `MintLock`.
+/// **immutable** create is the interlock itself, and the [ttl] releases it
+/// whenever its holder does not delete it, as after a turn that failed. Long
+/// enough that an ordinary mint never races its own expiry. The design lives
+/// on `MintLock`.
 AtKey nskeyMintLockKey(String owner, String namespace,
         {Duration ttl = mintLockTtl}) =>
     AtKey()
@@ -77,23 +81,22 @@ AtKey nskeyMintLockKey(String owner, String namespace,
 
 /// How long a mint lock is held.
 ///
-/// **The only thing that releases a lock**, since the winner deliberately does
-/// not delete it — so it is both a cooldown on holding another election and
-/// what stops a holder that dies mid-mint blocking its own atSign forever.
+/// The holder deletes the lock when its turn ends without an error, while
+/// enough of this is left; otherwise this releases it, which is what stops a
+/// holder that fails or dies mid-mint blocking its own atSign forever.
 ///
 /// It is also the winner's own budget: a holder carries the matching
 /// `ServerMutexLease` and refuses to publish once this has elapsed, so an
 /// overrunning mint abandons rather than writing over the enrollment that won
 /// the next election.
 ///
-/// ⚠️ It is also how long this enrollment is refused a mint whenever its own
-/// lock is still held and no valid advertisement is published, since its own
-/// lock refuses it as another client's would: a client that died between
-/// taking the lock and publishing, on its next start, and a process that
-/// finds its advertisement missing or failing verification within the ttl of
-/// its own mint or rotation. A mint that conveys before publishing holds the
-/// lock for longer, this plus a budget for each enrollment listed, never past
-/// the atServer's 15-minute limit, and the refusal lasts as long.
+/// ⚠️ It is also how long this enrollment is refused a mint whenever a lock
+/// that was not released is still held and no valid advertisement is
+/// published, since its own lock refuses it as another client's would: a
+/// client that died between taking the lock and publishing, on its next
+/// start. A mint that conveys before publishing holds the lock for longer,
+/// this plus a budget for each enrollment listed, never past the atServer's
+/// 15-minute limit, and the refusal lasts as long.
 /// [signingRootMintLockTtl] is sized against that cost instead.
 const Duration mintLockTtl = Duration(minutes: 2);
 
@@ -114,12 +117,24 @@ const Duration mintLockTtl = Duration(minutes: 2);
 const Duration signingRootMintLockTtl = Duration(seconds: 15);
 
 /// The leading segment of the current-CK pointer record:
-/// `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>`.
+/// `__ckcur.<destination>.<ckNs>.<enrollmentId>.a.__e@<atSign>` for a key
+/// sealed at its filing level, and
+/// `__ckcur.<destination>.<ckNs>.seal-<n>.<enrollmentId>.a.__e@<atSign>` for
+/// one sealed above it.
 const String currentCkPointerRecordName = '__ckcur';
 
 /// The at-key remembering which CK [enrollmentId] of [sharedBy] is currently
-/// writing under for [destination] in [ckNs], the level that CK is filed at:
-/// the level of the destination's nskey, or a level beneath it.
+/// writing under for [destination] in [ckNs], the level that CK is filed at,
+/// sealed to the destination's nskey at [sealNs], which is [ckNs] or a level
+/// [ckNs] ends with.
+///
+/// A key sealed at [ckNs] has the name every pointer at_client 4.0 to 4.2
+/// wrote has, `__ckcur.<destination>.<ckNs>`; from 4.1.0-rc.2 that includes
+/// a share's key sealed above its filing level. One sealed above it adds
+/// a last label `seal-<n>`, `<n>` counting the labels of [sealNs]. A
+/// namespace's last label holds only word characters, so no name of the
+/// first shape ends in a label with a hyphen, and a destination holds no dot,
+/// so each name belongs to one destination, filing level and seal level.
 ///
 /// It lives in the enrollment's own reserved namespace, which the atServer
 /// lets that enrollment alone read and write, and moves aside when the
@@ -130,10 +145,12 @@ AtKey currentCkPointerKey(
         {required String? sharedBy,
         required String enrollmentId,
         required String destination,
-        required String ckNs}) =>
+        required String ckNs,
+        required String sealNs}) =>
     AtKey()
       ..key = '$currentCkPointerRecordName.${destination.replaceAll('@', '')}'
           '.$ckNs'
+          '${sealNs == ckNs ? '' : '.seal-${sealNs.split('.').length}'}'
       ..namespace = '$enrollmentId.${EnrollmentConstants.perEnrollmentApproved}'
       ..sharedBy = sharedBy
       ..metadata = Metadata();
@@ -207,11 +224,12 @@ const String ckConveyanceMarker = '.$ckConveyanceRecordName.';
 
 /// The at-key the CK for [value] was conveyed under.
 ///
-/// A conveyance mirrors the value's own addressing —
-/// `<ckKid>.__ck.<ckNs>@<owner>` for self data,
-/// `@<recipient>:<ckKid>.__ck.<ckNs>@<sender>` for a share. Deriving it from
-/// the value rather than from the nskey owner alone is what keeps the inbound
-/// case addressable, since there sender and recipient are different atSigns.
+/// A conveyance is named for the value's level, not for the form the value
+/// is addressed in: `<ckKid>.__ck.<ckNs>@<owner>` for an own value, which
+/// never names a recipient, even when the value names its owner as one, and
+/// `@<recipient>:<ckKid>.__ck.<ckNs>@<sender>` for a share. Naming a share's
+/// recipient is what keeps the inbound case addressable, since there sender
+/// and recipient are different atSigns.
 /// A share's conveyance carries `ttr -1` and `ccd: true`, so its recipient's
 /// atServer caches it from the notification and drops the copy when the
 /// original goes.
@@ -226,12 +244,22 @@ AtKey ckConveyanceKey(AtKey value, String ckKid, String ckNs) => AtKey()
   ..key = '$ckKid.$ckConveyanceRecordName'
   ..namespace = ckNs
   ..sharedBy = value.sharedBy
-  ..sharedWith = value.sharedWith
+  ..sharedWith = _isShare(value) ? value.sharedWith : null
   ..metadata = _isShare(value)
       ? (Metadata()
         ..ttr = -1
         ..ccd = true)
       : Metadata();
+
+/// The name at_client 4.0 to 4.2 filed the CK of an own [value] under when the
+/// value named its owner as recipient, `@<owner>:<ckKid>.__ck.<ckNs>@<owner>`,
+/// or null for a share or a value that names no owner.
+///
+/// It exists only to read and delete records those releases wrote.
+AtKey? ownerAddressedCkConveyanceKey(AtKey value, String ckKid, String ckNs) =>
+    !_isShare(value) && value.sharedBy != null
+        ? (ckConveyanceKey(value, ckKid, ckNs)..sharedWith = value.sharedBy)
+        : null;
 
 /// The at-key of a shared CK's **sibling copy**: `<ckKid>.__ck.<ckNs>@<sender>`,
 /// the sender's own record of a key it conveyed to a recipient.

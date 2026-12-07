@@ -14,7 +14,8 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
         ckConveyanceKey,
         ckSiblingCopyKey,
         requireRecordKid,
-        requireRecordNamespace;
+        requireRecordNamespace,
+        ownerAddressedCkConveyanceKey;
 import 'package:at_client/src/signing/envelope_signature.dart' show quotedClaim;
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/util/swallowed_error.dart';
@@ -83,14 +84,24 @@ class SymmetricAesGcmProvider
       throw ArgumentError.value(sealToNamespace, 'sealToNamespace',
           'needs a content-key manager to seal with, and this provider has none');
     }
-    final chosen = await ckManager?.ensureCurrent(context, atKey,
+    final chosen = await ckManager?.ensureCurrentKey(context, atKey,
         useRemoteAtServer: useRemoteAtServer, sealToNamespace: sealToNamespace);
-    if (chosen != null) _chosen[atKey] = chosen;
+    if (chosen != null) {
+      _chosen[atKey] = (
+        namespace: chosen.namespace,
+        ckNs: chosen.ckNs,
+        sealNs: chosen.sealNs,
+        ckKid: useRemoteAtServer == true ? chosen.ckKid : null,
+      );
+    }
   }
 
   /// What each write's [prepareForWrite] chose, held on the key object the
   /// write pipeline carries from there to [encrypt].
-  final Expando<({String namespace, String ckNs})> _chosen = Expando();
+  /// A write that goes straight to the atServer also holds the content key
+  /// whose record the pre-pass put there.
+  final Expando<({String namespace, String ckNs, String sealNs, String? ckKid})>
+      _chosen = Expando();
 
   /// Answers the question a write would otherwise answer by failing: has
   /// [atSign] published an nskey for [namespace]?
@@ -124,11 +135,25 @@ class SymmetricAesGcmProvider
         _namespaceOf(atKey);
     final ckNs = chosen?.ckNs ?? await _ckNamespaceOf(owner, namespace);
 
-    final ck = cache.current(owner, ckNs);
+    final pinned = chosen?.ckKid;
+    final ck = pinned == null
+        ? cache.current(owner, ckNs, sealedAt: chosen?.sealNs)
+        : cache.get(owner, ckNs, pinned);
+    if (pinned != null && ckManager!.isRetired(atKey, ckNs, pinned)) {
+      throw CkManager.retiredContentKey(pinned, ckNs);
+    }
     if (ck == null) {
-      throw AtEncryptionException(
-          'no content key established for $owner:$ckNs — convey a CK via '
-          'an $nskeyCryptoProviderId record before writing data');
+      throw AtEncryptionException(pinned != null
+          ? 'The content key $pinned at $ckNs that this write chose is no '
+              'longer held by this client, so the write was not sent; sending '
+              'it again chooses a key afresh'
+          : chosen != null
+              ? 'No content key is current for $owner:$ckNs sealed at '
+                  '${chosen.sealNs} any more: a deleting rotation retired the '
+                  'one this write was prepared under, so the write was not '
+                  'sent; sending it again chooses a new key'
+              : 'no content key established for $owner:$ckNs — convey a CK '
+                  'via an $nskeyCryptoProviderId record before writing data');
     }
 
     final salt = _freshSalt();
@@ -328,6 +353,9 @@ class SymmetricAesGcmProvider
   /// The conveyance itself is read after it, since one written before shares
   /// carried a `ttr` has no cached copy.
   ///
+  /// **For an own value, the name at_client 4.0 to 4.2 may have filed it
+  /// under**, after the one name: both locally, then both remotely.
+  ///
   /// **Each first where the client's preference routes a read, which is local
   /// storage by default, then from the atServer.** The remote leg is not an
   /// optimisation: a value delivered remote-only — which every notification is
@@ -404,12 +432,18 @@ class SymmetricAesGcmProvider
       }
     }
 
-    if (await read(conveyance, remote: false)) {
-      final local = cache.get(owner, namespace, ckKid);
-      if (local != null) return local;
-    }
-    if (await read(conveyance, remote: true)) {
-      return cache.get(owner, namespace, ckKid);
+    final ownerAddressed =
+        ownerAddressedCkConveyanceKey(value, ckKid, namespace);
+    for (final remote in const [false, true]) {
+      for (final record in [
+        conveyance,
+        if (ownerAddressed != null) ownerAddressed
+      ]) {
+        if (await read(record, remote: remote)) {
+          final hit = cache.get(owner, namespace, ckKid);
+          if (hit != null) return hit;
+        }
+      }
     }
     return null;
   }
@@ -420,7 +454,9 @@ class SymmetricAesGcmProvider
       ckConveyanceKey(value, ckKid, ckNs);
 
   /// The record [me] opens the CK for [value] from: the sibling copy when [me]
-  /// shared the value, else the record the CK was conveyed under.
+  /// shared the value, else the record the CK was conveyed under. A [value]
+  /// another atSign owns that names no recipient is read as shared with [me],
+  /// as the atServer serves it.
   ///
   /// Throws [AtDecryptionException] when [ckKid] or [ckNs], as [value] names
   /// them, cannot form an atKey.
@@ -429,6 +465,21 @@ class SymmetricAesGcmProvider
     requireRecordKid(ckKid, 'ckKid');
     requireRecordNamespace(ckNs, 'ckNs');
     final sharedWith = value.sharedWith;
+    final sharedBy = value.sharedBy;
+    if (me != null &&
+        (sharedWith == null || sharedWith.isEmpty) &&
+        sharedBy != null &&
+        sharedBy.isNotEmpty &&
+        sharedBy.toAtsign() != me.toAtsign()) {
+      return conveyanceKeyFor(
+          AtKey()
+            ..key = value.key
+            ..namespace = value.namespace
+            ..sharedBy = sharedBy
+            ..sharedWith = me,
+          ckKid,
+          ckNs);
+    }
     final sharedOut = me != null &&
         value.sharedBy == me &&
         sharedWith != null &&

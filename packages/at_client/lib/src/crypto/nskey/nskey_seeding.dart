@@ -381,13 +381,13 @@ class NskeySeeding {
         ring: ring,
         privateFiling: filing,
         sharing: substrate,
-      ).rotateNamespaceKey(namespace);
+      ).rotateNamespaceKey(namespace, decidedOn: generation);
       return true;
     } catch (e) {
       if (e is StoppedException) rethrow;
       _logger.warning('The rotation policy asked for a fresh namespace key for '
-          '$owner:$namespace and it did not happen; the published generation '
-          'is unchanged and the next start will ask again: $e');
+          '$owner:$namespace and it did not happen this start; the next start '
+          'will ask again: $e');
       return false;
     }
   }
@@ -458,13 +458,13 @@ class NskeySeeding {
         ring: ring,
         privateFiling: filing,
         sharing: substrate,
-      ).rotateNamespaceKey(namespace);
+      ).rotateNamespaceKey(namespace, decidedOn: record.advertisement);
       return true;
     } catch (e) {
       if (e is StoppedException) rethrow;
       _logger.warning('A revocation touched $owner:$namespace at $revokedAt '
-          'and the rotation it owes did not happen; the published generation '
-          'is unchanged and the next start asks again: $e');
+          'and the rotation it owes did not happen this start; the next start '
+          'asks again: $e');
       return false;
     }
   }

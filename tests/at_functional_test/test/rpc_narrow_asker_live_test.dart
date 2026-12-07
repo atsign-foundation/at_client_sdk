@@ -94,7 +94,7 @@ class _Answers implements AtRpcCallbacks {
 void main() {
   TestUtils.isolateStorage('rpc_narrow_asker_live_test');
   // NOTE: unique per run. An enrollment's `(appName, deviceName)` is one-shot
-  // and a namespace key mint takes a lock whose ttl is a cooldown.
+  // and a namespace key already published makes a second run's mint a no-op.
   final runId = DateTime.now().microsecondsSinceEpoch;
   final dev = 'dev.r$runId.atsc';
   final pump = 'pump.$dev';
@@ -495,7 +495,7 @@ void main() {
     expect(requestStamp.additional!['ckNs'], pump);
     expect(
         await heldOn(plantOwner,
-            '$plant:${requestStamp.additional!['ckKid']}.__ck.$pump$plant'),
+            '${requestStamp.additional!['ckKid']}.__ck.$pump$plant'),
         containsPair('ns', pump),
         reason: "the request's content key is sealed to pump's own key, not "
             "to @plant's at dev");

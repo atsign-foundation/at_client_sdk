@@ -153,7 +153,8 @@ class _RecordingRing extends PublishedNskeyKeyRing {
       String namespace,
       {Future<void> Function(List<String> nskeyKids)? conveyFirst,
       NskeyAfterPublish? afterPublish,
-      Duration? lockTtl}) async {
+      Duration? lockTtl,
+      NskeyAdvertisement? decidedOn}) async {
     rotateLockTtls[namespace] = lockTtl;
     return (
       rotated: NskeyAdvertisement.single(
