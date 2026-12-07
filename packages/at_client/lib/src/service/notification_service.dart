@@ -26,6 +26,9 @@ abstract class NotificationService {
   /// decryption of it.
   /// - A listener's subscription is held until it cancels. Any notification it
   /// was still waiting to decrypt is then reported on [droppedEvents].
+  /// - A notification whose key holds the key-sharing envelope marker
+  /// (`.__ssenv.`) reaches only a subscription whose [regex] contains
+  /// `__ssenv`; any other, one with no [regex] included, never receives it.
   /// - when [AtClientPreference.monitorAutoStart] is true, the notifications listener
   /// will be started either the first time that [subscribe] is called by the
   /// application code, or 30 seconds after creation if there have been no

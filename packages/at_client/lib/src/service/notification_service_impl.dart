@@ -22,6 +22,7 @@ import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_client/src/preference/client_config.dart';
 import 'package:at_client/src/preference/notification_replay.dart';
 import 'package:at_client/src/response/at_notification.dart';
+import 'package:at_client/src/secret_sharing/envelope_addressing.dart';
 import 'package:at_client/src/service/notification_service.dart';
 import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/util/at_client_util.dart';
@@ -267,6 +268,8 @@ class NotificationServiceImpl extends NotificationService {
     // a subscriber asking to decrypt would hand it the key in plain text.
     bool matches(String key) =>
         parseCkConveyanceKey(key) == null &&
+        (!EnvelopeAddressing.holdsMarker(key) ||
+            config.regex.contains(EnvelopeAddressing.marker)) &&
         (config.regex == emptyRegex || hasRegexMatch(key, config.regex));
 
     final keyIsCiphertext = NotificationResponseTransformer.decryptsKey(n);
@@ -1328,6 +1331,9 @@ class NotificationServiceImpl extends NotificationService {
   @visibleForTesting
   Duration? delayedStartListeningTimerDuration;
 
+  /// A notification whose key holds the key-sharing envelope marker
+  /// (`.__ssenv.`) reaches only a subscription whose regex contains `__ssenv`.
+  ///
   /// Throws [StoppedException] once this service has stopped.
   @override
   Stream<AtNotification> subscribe(
