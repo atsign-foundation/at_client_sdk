@@ -124,3 +124,12 @@ Feature: A write to the client's own Atsign seals like a share
     When it puts x.todos@alice
     Then the put throws ContentKeyFilingRefusedException
     And nothing is written to the atServer
+
+  Scenario: A narrow writer without the private cuts a new key after a restart, and a deleting rotation removes only the current one
+    Given enrollment E3 of alice, granted list.todos rw only, not holding the private of alice's key at todos
+    And E3 put x.list.todos@alice, sealed to alice's key at todos
+    When E3 restarts and puts y.list.todos@alice
+    Then the second put is sealed under a new content key
+    When E3 rotates its content key for list.todos, deleting the superseded
+    Then the record of the content key E3 used after its restart is deleted
+    And the record of the content key it used before its restart stays on the atServer
