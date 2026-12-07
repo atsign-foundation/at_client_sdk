@@ -360,7 +360,7 @@ class CryptoRuntime {
   /// The public key hash every value sealed by a provider other than the
   /// legacy one carries, under the algorithm sha512.
   ///
-  /// at_client 3.4 to 3.11 check a value's public key hash before
+  /// at_client 3.3.1 to 3.11 check a value's public key hash before
   /// decrypting, find it does not match their own key, and skip the value. It is not hex, so no digest can equal it; it names no key, and
   /// nothing that routes by provider id reads it.
   static const String _postQuantumPubKeyHash = 'post-quantum-not-legacy';

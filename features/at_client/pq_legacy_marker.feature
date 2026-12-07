@@ -1,6 +1,6 @@
 Feature: Post-quantum writes carry a marker older at_client releases skip
 
-  at_client 3.4 to 3.11, which some older NoPorts daemons run, try a
+  at_client 3.3.1 to 3.11, which some older NoPorts daemons run, try a
   notification from another Atsign as a legacy value when the sender also
   holds a legacy shared key with them. A post-quantum value then fails to
   decrypt, their monitor connection drops, and requests that arrive before
@@ -14,21 +14,28 @@ Feature: Post-quantum writes carry a marker older at_client releases skip
   does not match their own key, log that the public key has changed, and
   skip the value.
 
-  It does not cover at_client releases before 3.4, which do not compare the
+  It does not cover at_client releases before 3.3.1, which do not compare the
   hash; a notification from the daemon's own Atsign, which those releases
-  open without comparing it; or a value from a sender that sets no marker,
-  such as at_client 4.0 to 4.2. at_client 3.12 and later are not affected.
+  open without comparing it; a notification through an atServer older than
+  3.1.1, which passes no hash on; or a value from a sender that sets no
+  marker, such as at_client 4.0 to 4.2. at_client 3.12 and later are not
+  affected.
 
-  The atServer keeps a record's previous public key hash when an update
-  carries none, so the marker stays on a record later rewritten unencrypted
-  or by a legacy writer that sets no hash; such a rewrite is unusual, and
-  at_client 4.x legacy writes set their own hash, which replaces it.
+  The atServer keeps a record's previous public key hash and provider id
+  when an update carries none, so the marker stays on a record later
+  rewritten unencrypted, or by a legacy writer that sets neither, such as
+  at_client 3.3.0 or earlier. at_client 3.3.1 to 3.12 then refuse that
+  legacy value as a changed public key, and 3.13 and later read it as
+  post-quantum and cannot open it. Such a rewrite is unusual, and at_client
+  4.x legacy writes to another Atsign set their own hash and provider id,
+  which replace them.
 
   Races: none; the marker is fixed and set where the provider is stamped.
   Replay: nothing new crosses the wire that was not there before; the value
   is constant and secret-free.
-  DoS: an old daemon logs one error per marked value it is sent and keeps
-  its connection; values from senders that set no marker are not covered.
+  DoS: an old daemon logs one error per marked value it is sent for each of
+  its subscriptions that decrypts, and keeps its connection; values from
+  senders that set no marker are not covered.
   Forgery and impersonation: the marker authenticates nothing and grants
   nothing; anyone who can write the record can already set any hash, and
   at_client 3.14 and later ignore it on a post-quantum value.
@@ -72,7 +79,7 @@ Feature: Post-quantum writes carry a marker older at_client releases skip
     Then it opens both, and reports the scheme each was sealed with
 
   Scenario: An old NoPorts daemon keeps its monitor when post-quantum traffic reaches it from another atSign
-    Given a NoPorts daemon on at_client 3.4 to 3.11, on bob's atSign
+    Given a NoPorts daemon on at_client 3.3.1 to 3.11, on bob's atSign
     And alice holding a legacy shared key with bob
     When alice's client sends bob's atSign post-quantum notifications and puts
     Then the daemon's monitor stays connected, and it answers requests sent meanwhile
