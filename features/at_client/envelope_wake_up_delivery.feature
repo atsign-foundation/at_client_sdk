@@ -2,9 +2,11 @@ Feature: Key-sharing wake-ups are at_client's own and reach no application subsc
 
   A wake-up is the notification at_client sends after storing a key-sharing
   envelope: no value, from the client's Atsign to itself, its key holding the
-  __ssenv marker. Every notification whose key holds the dotted marker is
-  withheld from a subscription, whoever sent it, unless that subscription's
-  own regex contains __ssenv, as at_client's envelope listener's does.
+  __ssenv marker. Every notification about a key whose name holds the
+  dotted marker, in any case, is withheld from a subscription, whoever sent
+  it, unless that subscription's own regex contains __ssenv, as at_client's
+  envelope listener's does. A text message is delivered by its regex alone,
+  whatever its body holds.
 
   Races: none new; delivery order and the envelope listener's sweep are
   unchanged.
@@ -22,11 +24,11 @@ Feature: Key-sharing wake-ups are at_client's own and reach no application subsc
     Given alice's client has an application subscription matching every key in sshnp
     When a wake-up for an envelope in sshnp arrives
     Then the application subscription receives nothing
-    And alice's client looks for the envelope on the atServer
+    And alice's client's envelope listener starts a scan of the atServer
 
-  Scenario: A wake-up whose key carries a further namespace is withheld too
+  Scenario: A wake-up whose key carries a longer namespace is withheld too
     Given alice's client has an application subscription matching every key in sshrvd
-    When a wake-up arrives whose key ends with the envelope's namespace and then sshrvd
+    When a wake-up arrives whose namespace is sshnp.sshrvd
     Then the application subscription receives nothing
 
   Scenario: A subscription with no regex receives no wake-up
@@ -42,9 +44,17 @@ Feature: Key-sharing wake-ups are at_client's own and reach no application subsc
   Scenario: Any other notification with no value still reaches the application
     Given alice's client has an application subscription matching every key in sshnp
     When a notification with no value and an ordinary key in sshnp arrives
-    Then the application subscription receives it
+    And notifications arrive whose keys hold __ssenv without a dot on each side
+    Then the application subscription receives each of them
 
   Scenario: A subscription whose regex names the wake-up marker receives wake-ups
     Given alice's client has an application subscription whose regex contains __ssenv
+    And another whose regex contains __ssenv but matches no wake-up's key
     When a wake-up arrives
-    Then that subscription receives it
+    Then the first subscription receives it
+    And the other receives nothing
+
+  Scenario: A text message whose body holds the marker still reaches the application
+    Given alice's client has an application subscription with no regex
+    When a text message arrives whose body holds .__ssenv., in plain text or encrypted
+    Then the application subscription receives it

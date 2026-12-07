@@ -264,12 +264,14 @@ class NotificationServiceImpl extends NotificationService {
       NotificationConfig config,
       StreamController controller,
       Map<bool, Future<AtNotification>> transforms) async {
+    final isTextMessage = NotificationResponseTransformer.isText(n);
     // NOTE: a content key's conveyance is the SDK's own, and one delivered to
     // a subscriber asking to decrypt would hand it the key in plain text.
     bool matches(String key) =>
         parseCkConveyanceKey(key) == null &&
-        (!EnvelopeAddressing.holdsMarker(key) ||
-            config.regex.contains(EnvelopeAddressing.marker)) &&
+        (isTextMessage ||
+            EnvelopeAddressing.appNamespaceOfName(key.toLowerCase()) == null ||
+            config.regex.toLowerCase().contains(EnvelopeAddressing.marker)) &&
         (config.regex == emptyRegex || hasRegexMatch(key, config.regex));
 
     final keyIsCiphertext = NotificationResponseTransformer.decryptsKey(n);
@@ -1331,9 +1333,6 @@ class NotificationServiceImpl extends NotificationService {
   @visibleForTesting
   Duration? delayedStartListeningTimerDuration;
 
-  /// A notification whose key holds the key-sharing envelope marker
-  /// (`.__ssenv.`) reaches only a subscription whose regex contains `__ssenv`.
-  ///
   /// Throws [StoppedException] once this service has stopped.
   @override
   Stream<AtNotification> subscribe(

@@ -109,8 +109,4 @@ class EnvelopeAddressing {
     if (markerIndex < 0 || atIndex <= markerIndex) return null;
     return keyName.substring(markerIndex + '.$marker.'.length, atIndex);
   }
-
-  /// Whether [keyName] holds the dotted `.__ssenv.` marker, whatever follows
-  /// the envelope's namespace.
-  static bool holdsMarker(String keyName) => keyName.contains('.$marker.');
 }
