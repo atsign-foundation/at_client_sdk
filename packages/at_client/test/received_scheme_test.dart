@@ -438,6 +438,31 @@ void main() {
             reason: 'an own record is asked of the atServer by its own name');
       });
 
+      for (final (shape, key) in [
+        ('that is public', report()..metadata = (Metadata()..isPublic = true)),
+        ('that is local', report()..isLocal = true),
+        ('naming carol', report(sharedWith: '@carol')),
+        (
+          'that is already the cached copy',
+          report(sharedWith: alice)..metadata = (Metadata()..isCached = true)
+        ),
+      ]) {
+        test('a key $shape is looked for locally under its own name only',
+            () async {
+          final askedLocally = <String>[];
+
+          await clientWith({},
+              atSign: alice,
+              askedLocally: askedLocally,
+              servedAsNull: {'report.todos@bob'}).schemeOf(key);
+
+          expect(askedLocally, [key.toString()],
+              reason: 'only a key naming no recipient or alice, neither '
+                  'public nor local, has a cached copy addressed to alice '
+                  'that its own name does not already ask for');
+        });
+      }
+
       test(
           'a value another Atsign shared is looked for only under the '
           'record addressed to this client', () async {

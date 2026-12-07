@@ -116,24 +116,28 @@ extension ReceivedSchemes on AtClient {
       await _remoteMetadataOf(key);
 
   /// The metadata local storage holds for the `cached:` copy addressed to
-  /// this client of a record another atSign owns, or null for a record of
-  /// this client's own atSign or one that names no owner.
+  /// this client of a record another atSign shared with it, or null when
+  /// [key] is public, local, already that copy, this client's own, or names
+  /// another recipient.
   Future<Metadata?> _cachedCopyMetadataOf(AtKey key) async {
-    final me = getCurrentAtSign();
-    final sharedBy = key.sharedBy;
-    if (me == null ||
-        sharedBy == null ||
-        sharedBy.isEmpty ||
-        _isMine(sharedBy)) {
+    if (key.metadata.isPublic ||
+        key.metadata.isCached ||
+        key.isLocal ||
+        _isMine(key.sharedBy) ||
+        !(key.sharedWith.isNullOrEmpty || _isMine(key.sharedWith))) {
       return null;
     }
-    return _localMetadataOf(AtKey()
-      ..key = key.key
-      ..namespace = key.namespace
-      ..sharedBy = sharedBy
-      ..sharedWith = me
-      ..metadata = (Metadata()..isCached = true));
+    return _localMetadataOf(
+        _cachedCopyOf(key)..sharedWith = getCurrentAtSign());
   }
+
+  /// The `cached:` copy of [key].
+  static AtKey _cachedCopyOf(AtKey key) => AtKey()
+    ..key = key.key
+    ..namespace = key.namespace
+    ..sharedBy = key.sharedBy
+    ..sharedWith = key.sharedWith
+    ..metadata = (Metadata()..isCached = true);
 
   /// The metadata of [key] as the atServer serves it without the value: under
   /// [key]'s own name for a record of this client's atSign, else as its owner
@@ -207,12 +211,7 @@ extension ReceivedSchemes on AtClient {
           'the algorithm its content key was sealed under is unknown: $e');
       return null;
     }
-    final cachedCopy = AtKey()
-      ..key = conveyance.key
-      ..namespace = conveyance.namespace
-      ..sharedBy = conveyance.sharedBy
-      ..sharedWith = conveyance.sharedWith
-      ..metadata = (Metadata()..isCached = true);
+    final cachedCopy = _cachedCopyOf(conveyance);
     final ownerAddressed = _isMine(value.sharedBy)
         ? ownerAddressedCkConveyanceKey(value, ckKid, ckNs)
         : null;
