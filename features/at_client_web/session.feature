@@ -33,11 +33,13 @@ Feature: create opens a session and close ends it
   #   still rejects a bad option as invalid_argument instead of reporting the
   #   open as internal ("options are read without Object.hasOwn"). An open's
   #   connect and authentication are bounded by the network default, so a dead
-  #   atServer ends the open in thirty seconds at most and never at the shorter
-  #   connection budget, while one that answers late still succeeds ("an open
+  #   atServer ends the open in thirty seconds by default, at most sixty and
+  #   never at the shorter connection budget, while one that answers late still succeeds ("an open
   #   that never authenticates rejects offline when the network default is
   #   spent", "an open passes the network default as its budget on both session
-  #   forms", "an open whose authentication finishes after five seconds
+  #   forms", "an open passes the network timeout of its preference as its
+  #   budget" (a preference that sets one replaces the default, capped at sixty
+  #   seconds), "an open whose authentication finishes after five seconds
   #   succeeds").
   # Forgery: options are read only as own plain properties and keys are parsed
   #   into AtKeys rather than trusted as strings ("keys may be an object as
@@ -212,6 +214,12 @@ Feature: create opens a session and close ends it
     When the keys form is opened and the passkey form is opened
     Then each rejects offline when the seven second network default is spent
     And neither rejects at the five second connection budget
+
+  Scenario: an open passes the network timeout of its preference as its budget
+    Given a preference whose network timeout is eight seconds, forty-five seconds or ninety seconds, and one with none
+    And a session whose PKAM never answers
+    When the keys form is opened with each preference
+    Then it rejects offline after eight seconds, forty-five seconds, sixty seconds and the network default
 
   Scenario: an open that never authenticates rejects offline when the network default is spent
     Given the network default timeout is set to six seconds
