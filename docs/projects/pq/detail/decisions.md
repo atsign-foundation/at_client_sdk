@@ -16416,7 +16416,8 @@ form could not find the key, and a notification it cannot open is dropped.
 1. **An own content key's record has one name**, `<ckKid>.__ck.<ns>@alice`, the form
    `AtKey.self` builds, whatever form of value cut it. Readers look there first, then under the
    `@alice:` name at_client 4.0 to 4.2 used, so a key those releases filed still opens; a rotation
-   deletes both. Rejected: reading the one name only, which loses for good every value those
+   deletes both, once it has retired the enrollment's current-key pointer for the key on the
+   atServer, so it needs the atServer ([172](#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06) item 7). Rejected: reading the one name only, which loses for good every value those
    releases sealed under an `@alice:`-named key; a writer that conveys under every form it writes,
    which needs new state; and folding `@alice:x@alice` into `x@alice` below at_client, which
    belongs in the atServer (atsign-foundation/at_server#2965, filed the same day, proposing the
