@@ -390,6 +390,24 @@ interface class AtCollection<T> {
       _jsonUnescaped,
       (m) => '\\u${m[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, '0')}');
 
+  /// The opening words of the messages at_lookup gives a response that never
+  /// came (its overall and its idle wait) and an atDirectory with no entry
+  /// for an atSign.
+  static final RegExp _transportMessage = RegExp(
+      r'^(Full response not received after \d+ millis from remote atServer'
+      r'|Waited for \d+ millis\. No response after '
+      r'|No entry in atDirectory for )');
+
+  /// Whether [error] is a transport failure [AtClient.get] has already
+  /// rethrown as a plain [AtClientException], which keeps its message and
+  /// loses its type, so that [isTransportFailure] cannot see it.
+  ///
+  /// Only the opening words of the message count, and only on an
+  /// [AtClientException]: a value read from a peer cannot be worded to
+  /// look like one.
+  static bool _isWrappedTransportFailure(Object error) =>
+      error is AtClientException && _transportMessage.hasMatch(error.message);
+
   /// A new item's id, after folding to lower case.
   static final RegExp _newIdPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
 
@@ -1769,7 +1787,7 @@ interface class AtCollection<T> {
         // yielded raw: the listing fails with the transport error instead
         // of calling a record unreadable that may only have been slow to
         // arrive.
-        if (isTransportFailure(e)) rethrow;
+        if (isTransportFailure(e) || _isWrappedTransportFailure(e)) rethrow;
         // Per-key decode failures are yielded as stream errors rather
         // than logged-and-skipped. The stream continues after an error
         // — subsequent iterations of this for-loop produce further

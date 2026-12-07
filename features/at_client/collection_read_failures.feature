@@ -40,6 +40,16 @@ Feature: A collection read that fails in transit fails the listing, not the item
     When the item is read with get or getOrNull, or the collection with getItems
     Then each fails with the timeout error and no CItemReadException
 
+  Scenario: a read that times out at the atServer fails the listing with the timeout, however the client has worded it
+    Given a collection whose atServer read fails with at_lookup's timeout or no-atServer error, which the client rethrows as a plain AtClientException carrying the same message
+    When the collection is listed
+    Then the listing fails with that error and no CItemReadException is yielded
+
+  Scenario: a failure that only mentions a timeout in its text is still reported unreadable
+    Given a collection holding one item whose read fails with an error that is not an AtClientException, or whose message does not begin with a timeout message
+    When the collection is listed
+    Then the listing fails with a CItemReadException naming the item
+
   Scenario: isTransportFailure classes an unreachable atServer as a transport failure
     Given a timeout, a failure to connect, an IO failure or no atServer for an atSign
     When isTransportFailure is asked about it

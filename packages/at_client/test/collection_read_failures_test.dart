@@ -2,15 +2,39 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:at_client/at_client.dart';
+import 'package:at_client/memory.dart';
+import 'package:at_commons/at_builders.dart';
+import 'package:at_lookup/at_lookup.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'test_utils/fake_at_server.dart';
 import 'test_utils/mocks.dart';
+import 'test_utils/no_keys.dart';
+import 'test_utils/transport.dart';
 
 /// Catalogue: features/at_client/collection_read_failures.feature
+/// An [AtLookUp] whose atServer answers a `scan:` with one key and fails
+/// every other verb with [failure].
+class _FailingLookUp extends Mock implements AtLookUp {
+  _FailingLookUp(String scanned, Object failure) {
+    when(() => executeCommand(any(), auth: any(named: 'auth')))
+        .thenAnswer((_) async => 'data:ok');
+    when(stop).thenAnswer((_) async {});
+    when(close).thenAnswer((_) async {});
+    when(() => executeVerb(any())).thenAnswer((invocation) async {
+      if (invocation.positionalArguments.single is ScanVerbBuilder) {
+        return 'data:["$scanned"]';
+      }
+      throw failure;
+    });
+  }
+}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(FakeAtKey());
+    registerFallbackValue(ScanVerbBuilder());
   });
 
   late MockAtClient atClient;
@@ -86,6 +110,70 @@ void main() {
     await expectLater(
         collection.getOrNull('id1', owner), throwsA(same(failure)));
     await expectLater(collection.get('id1', owner), throwsA(same(failure)));
+  });
+
+  test(
+      'a read that times out at the atServer fails the listing with the '
+      'timeout, however the client has worded it', () async {
+    const at = '@wrapped';
+    const ns = 'tasks.wrapped';
+    final failures = <Object>[
+      AtTimeoutException(
+          'Full response not received after 10 millis from remote atServer'),
+      AtTimeoutException(
+          'Waited for 10 millis. No response after 2026-12-07 10:00:00.000 '),
+      SecondaryNotFoundException('No entry in atDirectory for $at'),
+    ];
+    for (final failure in failures) {
+      final client = await buildAtClient(
+          atSign: at,
+          namespace: 'wrapped',
+          preference: AtClientPreference()
+            ..namespace = 'wrapped'
+            ..remoteLocalPref = RemoteLocalPref.remoteOnly
+            ..monitorAutoStart = false,
+          secondaryAddressFinder: defaultAtDirectory,
+          atKeysIo: noKeysFor(at),
+          atLookUp: _FailingLookUp('id1.$ns$at', failure),
+          lookUps: FakeAtServer(atSign: at).lookUps,
+          storage: InMemoryAtClientStorage(atSign: at, closedByClient: true));
+      addTearDown(client.stop);
+      final collection = await client.collection<String>(
+          ns, const Duration(days: 1),
+          eventSource: EventSource.data);
+
+      final errors = await readErrors(collection);
+
+      expect(errors, hasLength(1), reason: failure.toString());
+      expect(errors.single, isNot(isA<CItemReadException>()),
+          reason: '${failure.runtimeType} read as an unreadable record');
+      expect(errors.single, isA<AtException>());
+      expect((errors.single as AtException).message,
+          (failure as AtException).message);
+      await client.stop();
+    }
+  });
+
+  test(
+      'a failure that only mentions a timeout in its text is still reported '
+      'unreadable', () async {
+    final collection = buildCollection();
+    const timeout =
+        'Full response not received after 10 millis from remote atServer';
+
+    for (final failure in <Object>[
+      AtClientException.message('the value read says: $timeout'),
+      FormatException(timeout),
+      Exception(timeout),
+    ]) {
+      when(() => atClient.get(any())).thenThrow(failure);
+
+      final errors = await readErrors(collection);
+
+      expect(errors, hasLength(1), reason: failure.toString());
+      expect(errors.single, isA<CItemReadException>(),
+          reason: '${failure.runtimeType} is not a transport failure');
+    }
   });
 
   test('a value that cannot be decoded is still reported unreadable', () async {
