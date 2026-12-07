@@ -105,6 +105,17 @@ Feature: Every failure carries a code the caller branches on
     And singleLine replaces each of them with a space
     And truncateText never splits a surrogate pair
 
+  Scenario: truncateText keeps the first maxLength units, with no ellipsis, at 3 or fewer
+    Given text longer than a bound of 0, 1 or 3
+    When it goes through truncateText with that bound
+    Then the result is the first bound units, with no ellipsis
+    And text no longer than the bound comes back unchanged
+
+  Scenario: truncateText clamps a negative bound to 0
+    Given text and a negative bound
+    When it goes through truncateText
+    Then the result is the empty string, and truncateText does not throw
+
   Scenario: every closed rejection carries the same fixed message
     Given a closed session, and an open session whose client fails a call with at_client's StoppedException
     When a call is made on each
