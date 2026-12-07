@@ -601,7 +601,13 @@ The client reconnects by itself and exposes no retry.
 **Keys.** The plaintext `.atKeys` JSON, or the flat shape `AtKeys.fromJson` accepts, opens a
 session. Documents whose key fields are self-encrypted are not decrypted in the browser.
 With `passkey: true`, `create` opens the passkey the browser holds for the atSign instead,
-and `keys` is not read.
+and `keys` is not read. On the keys path, `create` parses the document into one in-memory
+`AtKeys` copy, in plaintext, and the bridge session owns it through the client's key store
+(`SessionKeysIo`) for the life of the session. The key store takes no writes, so no copy
+goes to IndexedDB or any other storage. `close` stops the client but does not clear or zero
+the copy: it stays in memory until nothing references the closed session and the page
+reclaims it. The caller's own string or object is the caller's to discard; the bridge reads it
+once and does not zero it.
 
 **Lost notifications.** A notification sent while the tab is closed or reloading is never
 delivered to it.
@@ -662,8 +668,9 @@ detail fields `refusal?`, `subject?`, `collectionOwner?`, `foundType?` and `expe
 bridge (`error_codes.dart`) chooses the code from `kind` and turns the exception into an `AtError`
 with that `COLLECTION_*` code. `id` and `owner` name the item when known. `causeType` names the
 underlying error from a fixed set (`AtKeyNotFoundException`, `InvalidAtSignException`,
-`CItemReadException`, `AtClientException`, `AtException`, `StateError`, `ArgumentError`,
-`TimeoutException`, `FormatException`), or is `Unknown`; it is never read from the runtime
+`CItemReadException`, `CollectionOpException` (a partial failure), `AtClientException`,
+`AtException`, `StateError`, `ArgumentError`, `TimeoutException`, `FormatException`), or is
+`Unknown`; it is never read from the runtime
 type, which dart2js minifies. `failures` lists one `{op, recipient, kind}` per failed key-level
 write of a partial failure. A watch reports stream errors to `onError` in the
 same shape. The codes are a registry of their own, not the at_commons `AT00xx` codes: those
@@ -709,7 +716,7 @@ land. Until then no adapter operation validates data against a schema.
 | `closed` | `SessionClosedException`, or at_client's `StoppedException` from a call already in flight when the session closed: a call on a session or its collection after `close`; the message is `the session is closed` |
 | `invalid_argument` | `InvalidArgumentException`: a caller mistake, such as a malformed argument shape, an invalid namespace or regex, an invalid `address.owner`, or a missing or mistyped `create` option such as `passkey`, `rpId` or `rpName`; the message names the parameter and never its value, at most 128 characters on one line |
 | `unsupported` | `UnsupportedKeyMaterialException` (keys with ML-DSA-65 signing or namespace key material); `ManageAccessRequiredException` (a pairing call on a session without `__manage`); `UnsupportedOperationException` (`create` on a page that is not a secure context); `PrfUnavailableException` (this browser or authenticator has no passkey PRF); `UnsupportedPasskeyRecordException`; or an `UnsupportedError`, mapped by its type alone: its text is never read or shown, and the message is always `the operation is not supported here` (the passkey setup lock raises one on a browser without `navigator.locks`) |
-| `bad_key` | `InvalidKeyException` (a key cannot do what was asked, such as notify key text with `public:`, `cached:`, no recipient or one not written with `@`, a mismatched owner, or text the parsers refuse, or a non-JSON `keys` document), `AtNoCredentialException` (the message is `keys hold no usable credential`) or another `AtKeysUnusableException` (the keys cannot be used), `AtKeys*` validation, parse, format, source or overwrite failures, an atKey/signing/encryption failure, a passkey that cannot be used (`PasskeyRecordAuthenticationException`, `PublicKeyMismatchException`, `PasskeyCeremonyException`), `AtAuthenticationException` or `InvalidAtSignException` |
+| `bad_key` | `InvalidKeyException` (a key cannot do what was asked, such as notify key text with `public:`, `cached:`, no recipient or one not written with `@`, a mismatched owner, or text the parsers refuse, or `keys` text that is not JSON or not a JSON object), `AtNoCredentialException` (the message is `keys hold no usable credential`) or another `AtKeysUnusableException` (the keys cannot be used), `AtKeys*` validation, parse, format, source or overwrite failures, an atKey/signing/encryption failure, a passkey that cannot be used (`PasskeyRecordAuthenticationException`, `PublicKeyMismatchException`, `PasskeyCeremonyException`), `AtAuthenticationException` or `InvalidAtSignException` |
 | `notify_failed` | `NotifyFailedException` on `notify`: sending the notification failed; no at_client text reaches JS |
 | `internal` | any other error, including a `PasskeyLostException` whose cause is not a `PkamRefusedException` (a cancelled prompt, no enrollment pointer, a corrupt pointer), or `overflow` from the npm wrapper's bounded stream queues; the message is the fixed text `internal error` |
 

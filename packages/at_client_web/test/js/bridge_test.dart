@@ -548,6 +548,21 @@ void main() {
       expect(r.message, isNot(contains('sentinel')));
     });
 
+    test(
+        'keys given as JSON text of something other than an object reject with bad_key',
+        () async {
+      for (final text in ['[]', 'null', '5', '"x"']) {
+        final r = await rejected(invoke(api, 'create', [
+          jsObject(opts({'keys': text}))
+        ]));
+
+        expect(r.code, 'bad_key', reason: text);
+        expect(r.message, 'keys is not a usable .atKeys document',
+            reason: text);
+      }
+      expect(opened, isEmpty);
+    });
+
     test('an atKeys document the options refuse rejects with bad_key',
         () async {
       final r = await rejected(invoke(api, 'create', [

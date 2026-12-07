@@ -148,7 +148,7 @@ class AtClientSession implements Session {
   static final _keySegmentInvalidChars = RegExp(r'[:@\s\x00-\x1f\x7f-\x9f]');
   static final _collectionNameAllowed =
       RegExp('^(?:${Regexes.charsInEntity}|${Regexes.allowedEmoji})+\$');
-  static final _notifInvalidChars = RegExp(r'[\s\x00-\x1f\x7f-\x9f]');
+  static final _whitespace = RegExp(r'\s');
 
   final AtClient _client;
   final String _namespace;
@@ -424,7 +424,11 @@ class AtClientSession implements Session {
   static String? _verifiedSender(AtNotification n, {required String own}) {
     final from = _canonical(n.from);
     if (from == null) return null;
-    if (n.key.isEmpty || _notifInvalidChars.hasMatch(n.key)) return null;
+    if (n.key.isEmpty ||
+        _whitespace.hasMatch(n.key) ||
+        hasControlChars(n.key)) {
+      return null;
+    }
     final colonParts = n.key.split(':');
     if (colonParts.length > 3) return null;
     final String keyBody;
@@ -509,8 +513,8 @@ class AtClientSession implements Session {
           final from = _verifiedSender(n, own: own);
           if (from == null) {
             // Never the value: it is the sender's, decrypted for this client.
-            _warn('Dropped notification ${sanitizeLogText(n.id)}: its sender '
-                'is not the owner of its key');
+            _warn('Dropped notification ${sanitizeLogText(n.id)}: its key '
+                'failed the sender check');
             return null;
           }
           if (from == own && _sent.contains(n.id)) return null;

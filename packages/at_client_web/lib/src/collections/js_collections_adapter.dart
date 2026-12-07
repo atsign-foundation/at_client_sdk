@@ -119,7 +119,7 @@ final class JsCollectionsAdapter implements ItemCollection {
 
   /// Opens [namespace] through [AtClient.collection], unchanged, writing
   /// [type] as the wire type tag. [eventSource] is `'data'`, `'notifs'` or
-  /// `'both'`; when omitted, AtClient's default applies. A blank [type] or a
+  /// `'both'`; when omitted, it is `'both'`, AtClient's default. A blank [type] or a
   /// non-positive [expirationMs] rejects with
   /// [CollectionFailure.invalidArgument] before anything opens.
   static Future<JsCollectionsAdapter> open(
@@ -140,21 +140,14 @@ final class JsCollectionsAdapter implements ItemCollection {
               refusal: CollectionRefusal.type);
         }
         final expiration = Duration(milliseconds: expirationMs);
-        final AtCollection<Map<String, dynamic>> collection;
-        if (eventSource == null) {
-          collection = await client.collection<Map<String, dynamic>>(
-              namespace, expiration,
-              writeTypeTag: type);
-        } else {
-          final source = _eventSources[eventSource];
-          if (source == null) {
-            throw JsCollectionsError(CollectionFailure.invalidArgument,
-                refusal: CollectionRefusal.eventSource, subject: eventSource);
-          }
-          collection = await client.collection<Map<String, dynamic>>(
-              namespace, expiration,
-              eventSource: source, writeTypeTag: type);
+        final source = eventSource == null ? null : _eventSources[eventSource];
+        if (eventSource != null && source == null) {
+          throw JsCollectionsError(CollectionFailure.invalidArgument,
+              refusal: CollectionRefusal.eventSource, subject: eventSource);
         }
+        final collection = await client.collection<Map<String, dynamic>>(
+            namespace, expiration,
+            eventSource: source ?? EventSource.both, writeTypeTag: type);
         return JsCollectionsAdapter(collection,
             locks: locks, namespace: namespace);
       });

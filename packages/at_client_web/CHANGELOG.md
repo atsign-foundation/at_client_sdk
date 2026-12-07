@@ -1,5 +1,9 @@
 ## Unreleased
 
+- `create` with `keys` given as JSON text that is not a JSON object (`[]`, `null`, `5`, `"x"`) now rejects with `bad_key`, as an unusable keys object does, instead of `invalid_argument`.
+- The warning logged for a dropped notification no longer says its sender is not the key's owner; it says the key failed the sender check, and names the notification id, never the key.
+- Notification keys with bidirectional control characters are dropped like other unsafe keys.
+- Log text cut to a bound of 3 or fewer units is the first units with no ellipsis, and a negative bound counts as 0.
 - A session's teardown now runs inside the same per-(atSign, enrollment) open queue as its open, so a `create` issued after an unawaited `close()` of the same atSign waits for the old client to leave the queue instead of racing it and failing.
 - A collection item data member whose JS value is `undefined` is dropped when the data crosses to Dart, as `JSON.stringify` drops it, while an `undefined` array element stays null.
 - A subscribe callback or a collection watch callback, an `onError` of either included, that throws is logged and delivery continues, as a status listener's already is, so one bad callback no longer turns every later notification on the stream into an uncaught error; the bridge reads options and payloads with `Object.prototype.hasOwnProperty`, so an engine without `Object.hasOwn` still rejects a bad option as `invalid_argument` instead of reporting `internal`.
