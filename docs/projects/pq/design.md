@@ -1331,9 +1331,9 @@ as removing the need to trust the atServers.
     Missed wake-ups are partly covered by that replay of stored notifications.
   - A notification about a key whose name holds `.__ssenv.`, in any case and
     from any sender, reaches only a subscription whose regex contains
-    `__ssenv`, as the envelope listener's does; an application subscription
-    with no regex, or one over a whole namespace, never receives it. A text
-    message is delivered by its regex alone, whatever its body holds.
+    `__ssenv`, in any case, as the envelope listener's does; an application
+    subscription with no regex, or one over a whole namespace, never receives
+    it. The rule does not apply to a text message, whatever its body holds.
 - **Responder authorisation = namespace authorisation.** A holder serves a
   namespaced secret to requester `R` only if `R`'s key package is listed for that
   namespace by the server-sourced discovery verb

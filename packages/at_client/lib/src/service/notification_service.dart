@@ -28,9 +28,9 @@ abstract class NotificationService {
   /// was still waiting to decrypt is then reported on [droppedEvents].
   /// - A notification about a key whose name holds the key-sharing envelope
   /// marker (`.__ssenv.`, in any case) reaches only a subscription whose
-  /// [regex] contains `__ssenv`; any other, one with no [regex] included,
-  /// never receives it. A text message is not covered by this rule: its
-  /// [regex] alone decides, whatever its body holds.
+  /// [regex] contains `__ssenv`, in any case; any other, one with no [regex]
+  /// included, never receives it. This rule does not apply to a text message,
+  /// whatever its body holds.
   /// - when [AtClientPreference.monitorAutoStart] is true, the notifications listener
   /// will be started either the first time that [subscribe] is called by the
   /// application code, or 30 seconds after creation if there have been no

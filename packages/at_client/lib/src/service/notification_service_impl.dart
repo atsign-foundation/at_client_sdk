@@ -248,7 +248,9 @@ class NotificationServiceImpl extends NotificationService {
   }
 
   /// Delivers [n] to one subscription if its regex matches, as that
-  /// subscription asked for it.
+  /// subscription asked for it. A content key's conveyance is for no
+  /// subscription, and a key holding the envelope marker only for one whose
+  /// regex names the marker.
   ///
   /// [transforms] holds this notification's transforms, keyed by whether they
   /// decrypt, so subscriptions share one decryption, and each gets its own
