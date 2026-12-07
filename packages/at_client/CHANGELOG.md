@@ -1,32 +1,5 @@
 ## 4.4.0
 
-## 4.3.1
-
-Replaces 4.3.0, which was retracted.
-
-- fix: `schemeOf` throws `KeyNotFoundException` for an own record that has
-  expired or is not live yet.
-
-Post-quantum only.
-
-- fix: programs enrolled for different namespaces on one Atsign can write to
-  each other. A write to your own Atsign no longer throws
-  `NskeyPrivateNotHeldException`.
-- fix: a value written to your own Atsign opens on its other enrollments.
-- fix: a notification no longer arrives before the key needed to open it.
-- fix: at_client 3.3.1 to 3.11 skip post-quantum values instead of dropping
-  their connection.
-- fix: a shared value opens when read with a key naming only the sharer.
-- fix: revoking an enrollment no longer blocks new namespace keys for
-  minutes.
-- fix: a refused namespace key mint says why.
-- feat: `rotate` and `rotateNamespaceKey` take an optional `decidedOn`.
-- fix: `rotateContentKey(deleteSuperseded: true)` needs the atServer.
-- feat: `sealToNamespace` works on a write to your own Atsign.
-- feat: `pqBootstrap.startupReport` reports what post-quantum start-up did.
-- fix: post-quantum start-up always finishes.
-- feat: `SealingSchemeMismatchException` is exported from `at_client.dart`.
-
 - feat: `AtClient.collection` refuses a reopen of the cached collection with
   another `defaultExpiration`, throwing `ArgumentError` naming
   `defaultExpiration`, instead of handing the cached collection out and
@@ -74,6 +47,33 @@ Post-quantum only.
   atServer for the atSign, is reported as that error instead of as
   `CItemReadException` when the client has already rethrown it as an
   `AtClientException` carrying the same message.
+
+## 4.3.1
+
+Replaces 4.3.0, which was retracted.
+
+- fix: `schemeOf` throws `KeyNotFoundException` for an own record that has
+  expired or is not live yet.
+
+Post-quantum only.
+
+- fix: programs enrolled for different namespaces on one Atsign can write to
+  each other. A write to your own Atsign no longer throws
+  `NskeyPrivateNotHeldException`.
+- fix: a value written to your own Atsign opens on its other enrollments.
+- fix: a notification no longer arrives before the key needed to open it.
+- fix: at_client 3.3.1 to 3.11 skip post-quantum values instead of dropping
+  their connection.
+- fix: a shared value opens when read with a key naming only the sharer.
+- fix: revoking an enrollment no longer blocks new namespace keys for
+  minutes.
+- fix: a refused namespace key mint says why.
+- feat: `rotate` and `rotateNamespaceKey` take an optional `decidedOn`.
+- fix: `rotateContentKey(deleteSuperseded: true)` needs the atServer.
+- feat: `sealToNamespace` works on a write to your own Atsign.
+- feat: `pqBootstrap.startupReport` reports what post-quantum start-up did.
+- fix: post-quantum start-up always finishes.
+- feat: `SealingSchemeMismatchException` is exported from `at_client.dart`.
 
 ## 4.2.0
 
