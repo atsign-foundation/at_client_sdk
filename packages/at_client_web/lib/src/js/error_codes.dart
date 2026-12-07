@@ -39,12 +39,11 @@ String errorCodeOf(Object error) => switch (error) {
           NotifyFailure.offline => 'offline',
           NotifyFailure.timeout => 'timeout',
         },
-      // A lost passkey is split on the runtime type of its cause alone. An
-      // atServer refusal of the key this passkey derives is terminal, so it
-      // takes the refusal code; anything else, a cancelled prompt included,
-      // is a passkey this browser cannot use right now.
+      // A lost passkey whose cause is an atServer refusal of the key it
+      // derives is terminal, so it takes the refusal code. Any other lost
+      // passkey (a cancelled prompt, no enrollment pointer, a corrupt one)
+      // reaches the default arm as `internal`.
       PasskeyLostException(cause: PkamRefusedException()) => 'pkam_refused',
-      PasskeyLostException() => 'passkey_lost',
       AtOpenRefusedException() ||
       AtCredentialRefusedException() ||
       PkamRefusedException() ||
@@ -135,7 +134,6 @@ const atErrorCodes = <String>[
   'notify_failed',
   'offline',
   'onboarding_incomplete',
-  'passkey_lost',
   'pkam_refused',
   'storage_failed',
   'timeout',
@@ -225,7 +223,6 @@ String atErrorMessage(Object error) => switch (error) {
         'the key material cannot encrypt or decrypt',
       PasskeyLostException(cause: PkamRefusedException()) =>
         _pkamRefusedMessage,
-      PasskeyLostException() => _passkeyLostMessage,
       PasskeyRecordAuthenticationException() =>
         'the passkey record could not be authenticated',
       PublicKeyMismatchException() =>
@@ -255,8 +252,6 @@ String atErrorMessage(Object error) => switch (error) {
 // reads a field of the exception it came from: not the atSign, the reason,
 // the lock name, the enrollment id or the browser's error text.
 const _pkamRefusedMessage = 'the atServer refused this passkey enrollment';
-const _passkeyLostMessage =
-    'the passkey sign-in did not complete; try again or reset this browser';
 const _setupLockTimeoutMessage = 'another tab is setting up this atSign';
 
 /// [value] on one line and at most [maxErrorMessageLength] long: the one bound

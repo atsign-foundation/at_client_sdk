@@ -113,7 +113,7 @@ Feature: Every failure carries a code the caller branches on
 
   Scenario: every code the bridge can reject with is produced by one mapping
     Given the bridge's list of error codes
-    Then it holds invalid_argument, enrollment_in_flight, pkam_refused, offline, timeout, storage_failed, onboarding_incomplete, enrollment_conveyance_failed, enrollment_denied, closed, unsupported, bad_key, already_open, passkey_lost, notify_failed, internal and the eleven COLLECTION_ codes, and no other
+    Then it holds invalid_argument, enrollment_in_flight, pkam_refused, offline, timeout, storage_failed, onboarding_incomplete, enrollment_conveyance_failed, enrollment_denied, closed, unsupported, bad_key, already_open, notify_failed, internal and the eleven COLLECTION_ codes, and no other
     And each code is produced by at least one exception the mapping test names
 
   Scenario: a transport failure outside notify keeps the code and message it had
@@ -126,10 +126,10 @@ Feature: Every failure carries a code the caller branches on
     When the bridge maps it
     Then it rejects with code timeout and the message 'another tab is setting up this atSign'
 
-  Scenario: a passkey sign-in that did not complete rejects passkey_lost with a fixed message
+  Scenario: a passkey sign-in that did not complete rejects internal with the generic message
     Given a passkey that cannot open the atSign, its cause not an atServer refusal
     When the bridge maps it
-    Then it rejects with code passkey_lost and the message 'the passkey sign-in did not complete; try again or reset this browser'
+    Then it rejects with code internal and the message 'internal error'
     And nothing the exception or its cause printed is in the message
 
   Scenario: a passkey lost to an atServer refusal rejects pkam_refused with a fixed message

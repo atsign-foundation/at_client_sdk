@@ -90,7 +90,7 @@ void main() {
     'SetupLockTimeoutException': (SetupLockTimeoutException('lock'), 'timeout'),
     'PasskeyLostException': (
       PasskeyLostException('@alice', 'prompt cancelled'),
-      'passkey_lost'
+      'internal'
     ),
     'PasskeyLostException (pkam refused)': (
       PasskeyLostException('@alice', 'refused',
@@ -185,7 +185,6 @@ void main() {
   test('every code the bridge can reject with is produced by one mapping', () {
     const mapped = {
       'pkam_refused',
-      'passkey_lost',
       'offline',
       'timeout',
       'storage_failed',
@@ -284,13 +283,13 @@ void main() {
   });
 
   test(
-      'a passkey sign-in that did not complete rejects passkey_lost with a fixed message',
+      'a passkey sign-in that did not complete rejects internal with the generic message',
       () {
     final error = PasskeyLostException('@alice', inventorySentinel,
         cause: Exception(inventorySentinel));
-    expect(errorCodeOf(error), 'passkey_lost');
-    expect(atErrorMessage(error),
-        'the passkey sign-in did not complete; try again or reset this browser');
+    expect(errorCodeOf(error), 'internal');
+    expect(atErrorMessage(error), 'internal error');
+    expect(atErrorMessage(error), isNot(contains(inventorySentinel)));
   });
 
   test(
@@ -571,7 +570,7 @@ void main() {
         ]): '2 key-level write(s) failed',
         JsCollectionsError(CollectionFailure.notOwner,
                 id: 'A1', owner: '@bob', collectionOwner: '@alice'):
-            'item "A1" is owned by @bob, not @alice',
+            'item "a1" is owned by @bob, not @alice',
         JsCollectionsError(CollectionFailure.wrongType,
             id: 'a1',
             foundType: 'Note',

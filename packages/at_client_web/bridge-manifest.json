@@ -24,7 +24,6 @@
     "notify_failed",
     "offline",
     "onboarding_incomplete",
-    "passkey_lost",
     "pkam_refused",
     "storage_failed",
     "timeout",

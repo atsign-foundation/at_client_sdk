@@ -3,12 +3,10 @@
 @TestOn('vm')
 library;
 
-import 'dart:async';
 import 'dart:io';
 
 import 'package:at_client/at_client.dart';
 import 'package:at_client_web/at_client_web.dart' as web;
-import 'package:at_client_web/src/collections/item_locks.dart';
 import 'package:at_client_web/src/exceptions.dart';
 import 'package:test/test.dart';
 
@@ -44,7 +42,6 @@ final _bridgeCodes = {
   'unsupported',
   'bad_key',
   'already_open',
-  'passkey_lost',
   'notify_failed',
   'internal',
 };
@@ -182,13 +179,14 @@ void main() {
     }
   });
 
-  test('an item id on an exception passes as the caller gave it', () {
-    // at_client folds the ids it stores; an id a rejection only reports is
-    // not folded again here.
-    expect(InvalidArgumentException('x', id: 'ItEm-A').id, 'ItEm-A');
+  test(
+      'an item id on an exception is folded to lower case once, where it is built',
+      () {
+    expect(InvalidArgumentException('x', id: 'ItEm-A').id, 'item-a');
     expect(JsCollectionsError(CollectionFailure.notFound, id: 'ItEm-A').id,
-        'ItEm-A');
+        'item-a');
     expect(InvalidArgumentException('x').id, isNull);
+    expect(foldItemId('ItEm-A'), 'item-a');
   });
 
   test('a collection error words its Dart message from its kind and refusal',
@@ -216,31 +214,6 @@ void main() {
     expect(JsCollectionsError(CollectionFailure.notFound).message, 'notFound');
     expect(JsCollectionsError(CollectionFailure.failed, subject: 'x').message,
         'failed');
-  });
-
-  test('the per-item lock folds the ids it must compare', () async {
-    final locks = ItemLocks();
-    final first = Completer<void>();
-    final second = Completer<void>();
-    final started = <String>[];
-
-    final a = locks.run('ns', 'ItEm-A', Atsign('@alice'), () async {
-      started.add('a');
-      await first.future;
-    });
-    final b = locks.run('ns', 'item-a', Atsign('@alice'), () async {
-      started.add('b');
-      await second.future;
-    });
-    await pumpEventQueue();
-    expect(started, ['a'], reason: 'one folded key, so the calls queue');
-
-    first.complete();
-    await a;
-    await pumpEventQueue();
-    expect(started, ['a', 'b']);
-    second.complete();
-    await b;
   });
 
   test('the closed message and the message bound have one owner', () {

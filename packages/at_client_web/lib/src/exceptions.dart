@@ -25,6 +25,10 @@ const enrollmentInFlightMessage =
 /// The longest message an `invalid_argument` or collection rejection carries.
 const maxErrorMessageLength = 128;
 
+/// [id] folded to lower case, as AtCollection folds an item id. Exceptions
+/// and the adapter's per-item lock take their ids through this one fold.
+String foldItemId(String id) => id.toLowerCase();
+
 /// Thrown when the caller passed something the call cannot use: a missing or
 /// mistyped option, a value that does not parse, a callback that is not a
 /// function.
@@ -36,8 +40,9 @@ const maxErrorMessageLength = 128;
 class InvalidArgumentException extends AtException {
   /// [parameter] was not usable. [expected] is what it had to be (`a string`);
   /// left out, the bridge words it from [parameter].
-  InvalidArgumentException(this.parameter, {this.expected, this.id})
+  InvalidArgumentException(this.parameter, {this.expected, String? id})
       : missing = false,
+        id = id == null ? null : foldItemId(id),
         super('$parameter must be ${expected ?? 'valid'}');
 
   /// [parameter] was null or absent.
@@ -56,7 +61,7 @@ class InvalidArgumentException extends AtException {
   /// Whether [parameter] was null or absent.
   final bool missing;
 
-  /// The item id the rejected address named, as the caller gave it.
+  /// The item id the rejected address named, folded to lower case.
   final String? id;
 
   @override
@@ -353,14 +358,15 @@ final class JsCollectionsError extends AtException {
     this.kind, {
     this.refusal,
     this.subject,
-    this.id,
+    String? id,
     this.owner,
     this.collectionOwner,
     this.foundType,
     this.expectedType,
     this.causeType,
     this.failures = const [],
-  }) : super(subject != null && refusal == CollectionRefusal.itemId
+  })  : id = id == null ? null : foldItemId(id),
+        super(subject != null && refusal == CollectionRefusal.itemId
             ? subject
             : refusal == null
                 ? kind.name
@@ -374,7 +380,7 @@ final class JsCollectionsError extends AtException {
   /// The raw token [refusal] names, such as the unknown operator.
   final String? subject;
 
-  /// The item the failure is about, when known, as the caller gave it.
+  /// The item the failure is about, when known, folded to lower case.
   final String? id;
   final String? owner;
 

@@ -246,10 +246,7 @@ final exceptionInventory = <({Object error, String code})>[
   ),
   // at_client passkey.
   (error: PkamRefusedException('eid'), code: 'pkam_refused'),
-  (
-    error: PasskeyLostException('@alice', inventorySentinel),
-    code: 'passkey_lost'
-  ),
+  (error: PasskeyLostException('@alice', inventorySentinel), code: 'internal'),
   (
     error: PasskeyLostException('@alice', inventorySentinel,
         cause: PkamRefusedException('eid')),

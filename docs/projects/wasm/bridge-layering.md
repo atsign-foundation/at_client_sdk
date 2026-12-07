@@ -231,9 +231,8 @@ repeats the check it meets carries a second copy of it.
 - One owning layer per check (adopted in this PR): the closed state is `AtClientSession._open`, which
   `SessionBoundCollection` calls and the bridge does not repeat; the subscribe regex is compiled once, in
   `AtClientSession.subscribe`; the namespace is folded by `foldNamespace`
-  (`lib/src/session/session_namespace.dart`) and nowhere else; the item id is folded to lower case by
-  at_client's own collections code, with at_client_web keeping one private fold, `_foldItemId`
-  (`lib/src/collections/item_locks.dart`), which only the adapter's item lock takes its ids through. The
+  (`lib/src/session/session_namespace.dart`) and nowhere else; the item id is folded by `foldItemId`
+  (`lib/src/exceptions.dart`), which the exceptions and the adapter's item lock take their ids through. The
   bridge checks JS shapes only.
 
 **Decision and why.** The session owns all four checks. It is the layer a caller of the session meets without
