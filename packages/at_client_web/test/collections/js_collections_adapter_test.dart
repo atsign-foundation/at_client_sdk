@@ -1781,8 +1781,7 @@ void main() {
 
       tearDown(() => upstream.close());
 
-      test(
-          'Every CEvent subtype maps to its JS event and an unknown one to unknown',
+      test('Every CEvent subtype and an unknown one reach watch unchanged',
           () async {
         final alice = '@alice'.toAtsign();
         final bob = '@bob'.toAtsign();
@@ -1792,7 +1791,7 @@ void main() {
         final errors = <JsCollectionsError>[];
 
         final cancel = todos.watch(events.add, onError: errors.add);
-        for (final event in <CEvent>[
+        final sent = <CEvent>[
           CItemUpdated(owner: alice, id: 'i1'),
           CItemDeleted(owner: alice, id: 'i1', wasExpired: true),
           CItemAvailable(owner: alice, id: 'i1', availableAt: at),
@@ -1805,12 +1804,12 @@ void main() {
           CSubItemUpdated(owner: bob, id: 'n1', ancestry: ancestry),
           CSubItemDeleted(owner: bob, id: 'n1', ancestry: ancestry),
           _LaterEvent(),
-        ]) {
-          upstream.add(event);
-        }
+        ];
+        sent.forEach(upstream.add);
         await settle();
         await cancel();
 
+        expect(events, orderedEquals([for (final e in sent) same(e)]));
         final chain = [
           {'id': 'p1', 'subName': 'notes', 'owner': '@bob'}
         ];

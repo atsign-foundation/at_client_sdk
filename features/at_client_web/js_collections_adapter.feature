@@ -403,10 +403,10 @@ Feature: The JS collections adapter translates onto AtCollection
     When it is updated, deleted on expiry, and an update for a missing id arrives
     Then all three events arrive, the delete with wasExpired true
 
-  Scenario: Every CEvent subtype maps to its JS event and an unknown one to unknown
+  Scenario: Every CEvent subtype and an unknown one reach watch unchanged
     Given a watch on a collection whose events are controlled by the test
     When each CEvent subtype and an unknown subtype are emitted
-    Then each arrives as its JS type with its fields and the unknown one as "unknown"
+    Then each arrives unchanged with its fields, including the unknown subtype
 
   Scenario: A stream error reaches onError as a collection error and later events still arrive
     Given a watch on a collection whose events are controlled by the test
