@@ -142,6 +142,18 @@ extension ReceivedSchemes on AtClient {
     return metadata;
   }
 
+  /// Whether [atSign] is this client's atSign; a name that is not an atSign
+  /// is not.
+  bool _isMine(String? atSign) {
+    final me = getCurrentAtSign();
+    if (me == null || atSign == null || atSign.isEmpty) return false;
+    try {
+      return atSign.toAtsign() == me.toAtsign();
+    } on InvalidAtSignException {
+      return false;
+    }
+  }
+
   Future<Metadata?> _localMetadataOf(AtKey key) async {
     try {
       return (await getLocalSecondary()?.keyStore?.getMeta(key.toString()))
@@ -177,7 +189,9 @@ extension ReceivedSchemes on AtClient {
       ..sharedBy = conveyance.sharedBy
       ..sharedWith = conveyance.sharedWith
       ..metadata = (Metadata()..isCached = true);
-    final ownerAddressed = ownerAddressedCkConveyanceKey(value, ckKid, ckNs);
+    final ownerAddressed = _isMine(value.sharedBy)
+        ? ownerAddressedCkConveyanceKey(value, ckKid, ckNs)
+        : null;
     final names = [conveyance, if (ownerAddressed != null) ownerAddressed];
     try {
       for (final candidate in [cachedCopy, ...names]) {

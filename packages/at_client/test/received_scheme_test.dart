@@ -343,6 +343,28 @@ void main() {
         expect([...askedLocally, ...sent], isEmpty,
             reason: 'a record that cannot be named is not looked for');
       });
+
+      test(
+          'a value another Atsign shared is looked for only under the '
+          'record addressed to this client', () async {
+        final sent = <String>[];
+        final askedLocally = <String>[];
+
+        final scheme = await clientWith({},
+                atSign: alice, sent: sent, askedLocally: askedLocally)
+            .schemeOf(report()
+              ..metadata = (Metadata()..appMetadata = contentKeySealed));
+
+        expect(scheme.keyAlgorithm, isNull);
+        expect(askedLocally,
+            ['cached:@alice:ck1.__ck.todos@bob', '@alice:ck1.__ck.todos@bob'],
+            reason: 'schemeOf for a value another Atsign shared looks for the '
+                'content key record bob addressed to alice, and never for a '
+                'record addressed from bob to bob');
+        expect(sent, ['lookup:meta:ck1.__ck.todos@bob'],
+            reason: 'bob\'s atServer serves alice the record bob addressed to '
+                'her under that name, and is asked for it once');
+      });
     });
   });
 
