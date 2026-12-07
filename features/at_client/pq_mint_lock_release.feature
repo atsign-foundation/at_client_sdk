@@ -103,3 +103,9 @@ Feature: A namespace key's mint lock is released once its turn is done
   Scenario: The signing root's mint lock is still released only by its ttl
     When alice's client mints her signing root
     Then it does not delete the signing root's mint lock
+
+  Scenario: An enrollment granted one namespace releases its mint lock when its mint finishes
+    Given the virtual environment, and an enrollment of an Atsign there granted read-write on one namespace only
+    When it mints that namespace's key on a two-minute lock
+    Then the lock record is gone from the atServer when the mint returns
+    And a rotation of that namespace's key by the same enrollment follows at once
