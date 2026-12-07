@@ -3551,11 +3551,11 @@ interface class AtCollection<T> {
       // Map<String, dynamic> consumers continue to work).
       if (type != 'n/a' && _warnedMissingFactoryTags.add(type)) {
         _logger.warning(
-          'No factory registered for envelope type tag "$type" while '
+          'No factory registered for envelope type tag ${_forLog(type)} while '
           'rehydrating into $V. Falling back to a raw cast — typed '
           'access will fail. Register the factory with '
           'AtCollection.registerFactory<YourType>(YourType.fromJson, '
-          'typeTag: \'$type\') to close the gap. (Logged once per '
+          'typeTag: ${_forLog(type)}) to close the gap. (Logged once per '
           'unknown tag.)',
         );
       }

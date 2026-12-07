@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 import 'test_utils/fake_at_server.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/no_keys.dart';
+import 'test_utils/recorded_logs.dart';
 import 'test_utils/transport.dart';
 
 /// Catalogue: features/at_client/collection_read_failures.feature
@@ -32,7 +33,10 @@ class _FailingLookUp extends Mock implements AtLookUp {
 }
 
 void main() {
+  final logs = RecordedLogs();
+
   setUpAll(() {
+    logs.installOn();
     registerFallbackValue(FakeAtKey());
     registerFallbackValue(ScanVerbBuilder());
   });
@@ -386,6 +390,34 @@ void main() {
             isA<FormatException>().having((e) => e.message, 'message',
                 'item type is not a string of at most 128 characters with no line break'),
             reason: 'type $type');
+      }
+    });
+
+    test('is logged escaped when no factory is registered for it', () async {
+      final collection = buildCollection();
+      const tags = <String, String>{
+        'next\u0085line': r'next\u0085line',
+        'bidi\u202ereversed': r'bidi\u202ereversed',
+        'nul\u0000byte': r'nul\u0000byte',
+        'del\u007fchar': r'del\u007fchar',
+      };
+
+      for (final MapEntry(key: type, value: escaped) in tags.entries) {
+        when(() => atClient.get(any())).thenAnswer((_) async => envelope(type));
+
+        final items = await collection.getItemsAsStream().toList();
+
+        expect(items.single.type, type, reason: 'the tag is still read');
+        final warning = logs
+            .at('WARNING')
+            .singleWhere((m) => m.contains(escaped), orElse: () => '');
+        expect(warning, isNotEmpty,
+            reason: 'a warning names the tag escaped: $escaped');
+        expect(warning, contains('No factory registered'));
+        expect(warning, isNot(contains(type)),
+            reason: 'the raw tag is not logged');
+        expect(warning, contains('typeTag: "$escaped")'),
+            reason: 'the suggested registration quotes it too');
       }
     });
   });
