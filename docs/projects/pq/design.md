@@ -667,10 +667,10 @@ conveyance notification, and `getKeys` lists conveyances only with `showHiddenKe
 `public:__nskey.<ns>@<recipient>` by `plookup` and verifies it
 ([section 1.3.1](#131-the-advertisements-signed-envelope)). No failed decapsulation is ever
 reported back: the sender never decapsulates, and the recipient fails on its own device. So the
-sender keeps a time-bounded cache of the advertisement, and `CkManager.ensureCurrent` compares
+sender keeps a time-bounded cache of the advertisement, and `CkManager.ensureCurrentKey` compares
 the advertised kid with the one its current CK was conveyed under. A mismatch cuts a fresh CK.
 
-- **Why a cache.** It keeps the network off the write path, since `ensureCurrent` runs on every
+- **Why a cache.** It keeps the network off the write path, since `ensureCurrentKey` runs on every
   write and fetching each time would break offline writes.
 - **How long it holds.** An advertisement is trusted for `advertisementTtl` (15 minutes). After
   that, a re-fetch that fails for any reason but a not-found keeps serving it for up to
@@ -815,7 +815,7 @@ separate self copy of the value, as AtCollection does, still writes one.
 
 **Cold start.** When the walk finds no nskey for the destination, the write fails. There is
 nothing to seal to, because the signing root cannot receive an encapsulation
-([section 1.4](#14-the-nskey-and-the-signing-root)). `CkManager.ensureCurrent` raises
+([section 1.4](#14-the-nskey-and-the-signing-root)). `CkManager.ensureCurrentKey` raises
 `NamespaceKeyUnavailableException`, naming the Atsign and the namespace, in the pre-pass,
 before anything is in flight, which leaves the caller free to reroute. The recipient's first use
 of the namespace mints and publishes its nskey, and the sender's next resolution finds it. A
@@ -876,7 +876,7 @@ write.
 
 **Senders must notice.** Rotation is the revocation lever, so a peer still sealing to the
 superseded generation hands the revoked enrollment a key it can open. Nothing tells a sender, so
-it re-resolves the advertisement at every `ensureCurrent`, from its cache while that is fresh,
+it re-resolves the advertisement at every `ensureCurrentKey`, from its cache while that is fresh,
 and cuts a fresh CK when the kid has changed
 ([section 1.5](#15-the-ck-model-cache-ckkid--appmetadata-encoding)).
 
@@ -887,7 +887,7 @@ A shared CK is conveyed twice, to the recipient and as the sibling copy sealed t
 own nskey. A revocation on the sender's Atsign rotates its own namespace keys just as one on the
 recipient's rotates the recipient's.
 
-- **What it compares.** `ensureCurrent` compares the own generation the sibling copy was sealed
+- **What it compares.** `ensureCurrentKey` compares the own generation the sibling copy was sealed
   to (`ownNskeyKid`) with the newest own generation this enrollment both sees advertised and
   holds the private for. It cuts a fresh CK when they differ, unconditionally, before the
   rotation policy is asked.
