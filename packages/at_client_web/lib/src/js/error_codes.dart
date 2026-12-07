@@ -24,9 +24,10 @@ import '../log_text.dart';
 // Both are pure functions of the thrown type and its structured fields: no
 // exception's own text ever chooses a code, and the bridge authors every
 // message JS sees. The only text it passes through from an exception is the id
-// refusal AtCollection words itself (CollectionRefusal.itemId) and the id and
-// owner an error carries, each bounded by [boundedRejectionText]; every other
-// message is fixed here or built from structured fields.
+// refusal AtCollection words itself (CollectionRefusal.itemId), the browser's
+// own error name on a storage failure (IndexedDbException.browserError), and
+// the id and owner an error carries, each bounded by [boundedRejectionText];
+// every other message is fixed here or built from structured fields.
 
 /// The `AtError.code` for [error]: one string per typed exception the
 /// session layer throws, a `COLLECTION_*` code for a collection failure, and
@@ -82,8 +83,6 @@ String errorCodeOf(Object error) => switch (error) {
       AtKeysFileOverwriteException() ||
       AtKeyException() ||
       InvalidAtKeyException() ||
-      AtKeyNotFoundException() ||
-      KeyNotFoundException() ||
       AtSigningException() ||
       AtSigningVerificationException() ||
       AtEncryptionException() ||
@@ -203,6 +202,7 @@ String atErrorMessage(Object error) => switch (error) {
       UnsupportedPasskeyRecordException() =>
         'the stored passkey record is not supported',
       InvalidKeyException() => _keyMessage(error),
+      AtNoCredentialException() => 'keys hold no usable credential',
       AtKeysUnusableException() ||
       AtKeysValidationException() ||
       AtKeysParseException() ||
@@ -210,11 +210,7 @@ String atErrorMessage(Object error) => switch (error) {
       AtKeysSourceAbsentException() ||
       AtKeysFileOverwriteException() =>
         'the keys cannot be used',
-      AtKeyException() ||
-      InvalidAtKeyException() ||
-      AtKeyNotFoundException() ||
-      KeyNotFoundException() =>
-        'the key was refused',
+      AtKeyException() || InvalidAtKeyException() => 'the key was refused',
       AtSigningException() ||
       AtSigningVerificationException() =>
         'the key material cannot sign or be verified',
@@ -222,7 +218,7 @@ String atErrorMessage(Object error) => switch (error) {
       AtDecryptionException() =>
         'the key material cannot encrypt or decrypt',
       PasskeyLostException(cause: PkamRefusedException()) =>
-        _pkamRefusedMessage,
+        'the atServer refused this passkey enrollment',
       PasskeyRecordAuthenticationException() =>
         'the passkey record could not be authenticated',
       PublicKeyMismatchException() =>
@@ -234,10 +230,8 @@ String atErrorMessage(Object error) => switch (error) {
       UnAuthenticatedException() ||
       PkamRefusedException() =>
         'the atServer refused the session',
-      SetupLockTimeoutException() => _setupLockTimeoutMessage,
-      IndexedDbException(:final browserError) => browserError == null
-          ? 'the browser storage failed'
-          : 'the browser storage failed ($browserError)',
+      SetupLockTimeoutException() => 'another tab is setting up this atSign',
+      IndexedDbException(:final browserError) => _storageMessage(browserError),
       AtServerAtKeysWriteException() =>
         'the passkey key store is not available',
       AlreadyOpenException() || AtStorageInUseException() => alreadyOpenMessage,
@@ -247,12 +241,6 @@ String atErrorMessage(Object error) => switch (error) {
         },
       _ => 'internal error',
     };
-
-// The fixed messages the passkey and setup-lock arms word. None
-// reads a field of the exception it came from: not the atSign, the reason,
-// the lock name, the enrollment id or the browser's error text.
-const _pkamRefusedMessage = 'the atServer refused this passkey enrollment';
-const _setupLockTimeoutMessage = 'another tab is setting up this atSign';
 
 /// [value] on one line and at most [maxErrorMessageLength] long: the one bound
 /// every message and every echoed rejection field shares, so a peer-chosen id
@@ -266,6 +254,17 @@ String boundedRejectionText(String value) =>
 const _expectedOf = {
   'regex': 'a valid regular expression',
 };
+
+/// The storage failure's message, naming the browser's own error name (such as
+/// `QuotaExceededError`) when it gave one. The whole message is bounded, so a
+/// long name is cut and never carries a line break; a blank name is left out.
+String _storageMessage(String? browserError) {
+  const message = 'the browser storage failed';
+  if (browserError == null || singleLine(browserError).trim().isEmpty) {
+    return message;
+  }
+  return boundedRejectionText('$message (${singleLine(browserError).trim()})');
+}
 
 String _keyMessage(InvalidKeyException error) =>
     boundedRejectionText(switch (error) {

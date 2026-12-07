@@ -108,12 +108,14 @@ typedef PasskeyLogin = Future<PasskeySession> Function(
 
 /// The browser's passkey login, and the default a passkey session opens with:
 /// [passkeyLogin] over [transport] for [options], also returning the open
-/// queue key the client it opened ran under. [login] is for tests, to see
-/// what it is called with; no caller outside them passes it.
+/// queue key the client it opened ran under. A login that returns without
+/// reporting that key has its session stopped and is refused with a
+/// [StateError]. [login] is for tests, to see what it is called with; no caller
+/// outside them passes it.
 Future<(PasskeySession, String)> browserPasskeyOpener(
     PasskeySessionOptions options, SessionTransportOptions transport,
     {PasskeyLogin login = passkeyLogin}) async {
-  late String lock;
+  String? lock;
   final session = await login(
       atSign: options.atSign,
       app: options.namespace,
@@ -121,7 +123,10 @@ Future<(PasskeySession, String)> browserPasskeyOpener(
       rpName: options.rpName,
       transport: transport,
       onOpenLock: (opened) => lock = opened);
-  return (session, lock);
+  if (lock case final opened?) return (session, opened);
+  // The login reported no open lock, so there is nothing to queue the stop on.
+  await session.stop();
+  throw StateError('the passkey login did not report its open lock');
 }
 
 /// An event each time the browser goes online or offline, so a session's

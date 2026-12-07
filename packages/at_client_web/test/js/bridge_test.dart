@@ -822,6 +822,32 @@ void main() {
       });
 
       test(
+          'a passkey login that returns without reporting its open lock is '
+          'stopped and refused', () async {
+        final passkey = GatedPasskeySession(PasskeyClient());
+        final options = PasskeySessionOptions(
+            atSign: '@alice',
+            namespace: 'tally',
+            rpId: 'example.org',
+            rpName: 'Tally');
+
+        await expectLater(
+            browserPasskeyOpener(options, SessionTransportOptions(),
+                login: (
+                        {required atSign,
+                        required app,
+                        required rpId,
+                        required rpName,
+                        transport,
+                        onOpenLock}) async =>
+                    passkey),
+            throwsA(isA<StateError>().having((e) => e.message, 'message',
+                'the passkey login did not report its open lock')));
+
+        expect(passkey.stops, 1, reason: 'the session it returned is closed');
+      });
+
+      test(
           "create with the passkey options opens through the browser's passkey login",
           () async {
         final store = _RefusingHintStore();

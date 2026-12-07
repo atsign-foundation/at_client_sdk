@@ -312,6 +312,37 @@ void main() {
     expect(atErrorMessage(blocked), 'the browser storage failed');
   });
 
+  group('a storage failure echoes the browser error name, bounded', () {
+    String storage(String? browserError) => atErrorMessage(
+        IndexedDbException(inventorySentinel, browserError: browserError));
+
+    test('a normal DOMException name is echoed unchanged', () {
+      expect(storage('QuotaExceededError'),
+          'the browser storage failed (QuotaExceededError)');
+    });
+
+    test('an empty or blank name leaves out the parentheses', () {
+      expect(storage(''), 'the browser storage failed');
+      expect(storage(' \n\t '), 'the browser storage failed');
+    });
+
+    test('a long or multi-line name is one line within the message bound', () {
+      for (final name in ['Q' * 500, 'Quota\nExceeded\u202eError' * 20]) {
+        final message = storage(name);
+        expect(message, startsWith('the browser storage failed ('));
+        expect(message, isNot(contains('\n')));
+        expect(message, isNot(contains('\u202e')));
+        expect(message.length, lessThanOrEqualTo(maxErrorMessageLength));
+      }
+    });
+  });
+
+  test('a session with no usable credential keeps the message it had', () {
+    final error = AtNoCredentialException('@alice');
+    expect(errorCodeOf(error), 'bad_key');
+    expect(atErrorMessage(error), 'keys hold no usable credential');
+  });
+
   test('an invalid_argument message is cut at the shared bound', () {
     final message = atErrorMessage(
         InvalidArgumentException('a' * 300, expected: 'a string'));
@@ -465,8 +496,6 @@ void main() {
         'the key was refused': [
           'AtKeyException',
           'InvalidAtKeyException',
-          'AtKeyNotFoundException',
-          'KeyNotFoundException',
         ],
         'the key material cannot sign or be verified': [
           'AtSigningException',

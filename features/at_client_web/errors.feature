@@ -111,6 +111,18 @@ Feature: Every failure carries a code the caller branches on
     Then both reject with code closed and the message 'the session is closed'
     And the message names no Dart class
 
+  @dos @forgery
+  Scenario: a storage failure echoes the browser error name, bounded
+    Given an IndexedDB failure whose browser error name is empty, longer than 99 characters, or holds line breaks and direction characters, and one named QuotaExceededError
+    When the failure reaches JS
+    Then the message is one line of at most 128 characters, without parentheses when the name is empty
+    And the name QuotaExceededError is echoed unchanged
+
+  Scenario: a session with no usable credential keeps the message it had
+    Given an AtNoCredentialException
+    When the bridge maps it
+    Then it rejects with code bad_key and the message 'keys hold no usable credential'
+
   Scenario: every code the bridge can reject with is produced by one mapping
     Given the bridge's list of error codes
     Then it holds invalid_argument, enrollment_in_flight, pkam_refused, offline, timeout, storage_failed, onboarding_incomplete, enrollment_conveyance_failed, enrollment_denied, closed, unsupported, bad_key, already_open, notify_failed, internal and the eleven COLLECTION_ codes, and no other

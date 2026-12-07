@@ -139,6 +139,12 @@ Feature: create opens a session and close ends it
     When create is called
     Then a session opens through the passkey login and its close awaits that session's stop
 
+  Scenario: a passkey login that returns without reporting its open lock is stopped and refused
+    Given a passkey login that returns a session without calling onOpenLock
+    When the browser's passkey opener runs it
+    Then the session it returned is stopped
+    And the opener throws a StateError saying the login did not report its open lock
+
   Scenario: create with the passkey options opens through the browser's passkey login
     Given passkey options and no injected login
     When the session is opened
