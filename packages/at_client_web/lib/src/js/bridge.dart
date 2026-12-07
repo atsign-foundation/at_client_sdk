@@ -53,8 +53,8 @@ final Future<Session> Function(SessionOptions options,
 
 /// The [Session] [options] describes over [client], whose [stop] ends what
 /// opened it, queued on [lock] if given. A construction that throws awaits
-/// [stop] before rethrowing, so an opened client or passkey session is never
-/// left running.
+/// [stop] before rethrowing, queued on [lock] like the session's own close, so
+/// an opened client or passkey session is never left running.
 Future<Session> sessionOver(
     AtClient client, Future<void> Function() stop, SessionOptions options,
     {String? lock}) async {
@@ -67,7 +67,7 @@ Future<Session> sessionOver(
         stop: stop,
         lock: lock);
   } on Object {
-    await stop();
+    await (lock == null ? stop() : queuedOpen(lock, stop));
     rethrow;
   }
 }

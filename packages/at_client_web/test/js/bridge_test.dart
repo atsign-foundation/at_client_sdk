@@ -2287,6 +2287,30 @@ void main() {
       expect(stops, 1);
     });
 
+    test(
+        'a session that fails to build under an open lock is stopped after '
+        'the opens queued on that lock', () async {
+      const lock = '@alice the-enrollment';
+      final failure =
+          ArgumentError('is not a valid namespace segment', 'namespace');
+      final gate = Completer<void>();
+      final holding = queuedOpen(lock, () => gate.future);
+      var stops = 0;
+
+      final building = expectLater(
+          sessionOver(_ThrowingConnectionClient(failure), () async => stops++,
+              options(),
+              lock: lock),
+          throwsA(same(failure)));
+      await pumpEventQueue();
+      expect(stops, 0, reason: 'the stop waits its turn on the lock');
+
+      gate.complete();
+      await holding;
+      await building;
+      expect(stops, 1);
+    });
+
     test('a session that builds leaves what was opened running', () async {
       var stops = 0;
 

@@ -193,6 +193,19 @@ Feature: create opens a session and close ends it
     When create is called
     Then the error is rethrown after the opened client or passkey session is stopped
 
+  Scenario: a session that fails to build under an open lock is stopped after the opens queued on that lock
+    Given create options that open a client under an open lock whose session cannot be built, with an earlier open still queued on that lock
+    When create is called
+    Then the opened client or passkey session is stopped only once that earlier open has ended
+    And the error is rethrown after the stop
+
+  @race
+  Scenario: a close queued behind an open of its lock closes the session at once, and the teardown still cancels each stream once
+    Given a session built with the lock its open queued on, an open of that lock still running, and a subscription, a status listener and a collection watch registered
+    When close is called without awaiting it
+    Then the session reports itself closed, every later call is refused with SessionClosedException, nothing more is delivered
+    And once the open ends each stream is cancelled once and the client stops once, a later close changing nothing
+
   Scenario: close runs every step when a status cancel throws an Exception
     Given a session listening for the browser going online and offline, whose status subscription fails to cancel with an Exception
     When close is called

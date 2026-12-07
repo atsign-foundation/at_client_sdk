@@ -177,11 +177,18 @@ class AtClientSession implements Session {
     _status = next;
     for (final listener in [..._statusListeners]) {
       if (_closed || !_statusListeners.contains(listener)) continue;
-      try {
-        listener(next);
-      } on Object catch (_) {
-        _warn('Status listener threw an error');
-      }
+      _callListener(() => listener(next), 'Status listener threw an error');
+    }
+  }
+
+  /// Runs [listener], a callback the caller supplied: whatever it throws is
+  /// logged as [warning] and stepped over, so it never escapes into the zone
+  /// and one bad callback cannot stop delivery to the rest.
+  void _callListener(void Function() listener, String warning) {
+    try {
+      listener();
+    } on Object catch (_) {
+      _warn(warning);
     }
   }
 
@@ -522,15 +529,13 @@ class AtClientSession implements Session {
         .listen(
           (event) {
             if (_closed) return;
-            try {
-              onEvent(event);
-            } on Object catch (_) {
-              _warn('Notification listener threw an error');
-            }
+            _callListener(
+                () => onEvent(event), 'Notification listener threw an error');
           },
           onError: (Object error) {
             if (_closed) return;
-            onError(error);
+            _callListener(() => onError(error),
+                'Notification error listener threw an error');
           },
           onDone: () {
             done = true;
@@ -681,11 +686,18 @@ class AtClientSession implements Session {
   /// A session opened by the bridge runs its teardown inside the (atSign,
   /// enrollment) open queue it was opened under, so an open started after
   /// this close waits for it and never finds this client live. A session
-  /// built without a lock closes unqueued.
+  /// built without a lock closes unqueued. The session is closed from the
+  /// moment [close] is called, queued or not: later calls are refused and
+  /// nothing more is delivered while the teardown waits its turn.
   @override
   Future<void> close() => _closing ??= _tearDown();
 
   Future<void> _tearDown() {
+    // Synchronous, before the queue: a session whose teardown waits behind
+    // another open of its lock is already closed. [close] starts this once.
+    _closed = true;
+    _itemLocks.clear();
+    _statusListeners.clear();
     final lock = _lock;
     if (lock == null) return _tearDownNow();
     // NOTE: queuedOpen registers the teardown on the lock synchronously,
@@ -694,9 +706,6 @@ class AtClientSession implements Session {
   }
 
   Future<void> _tearDownNow() async {
-    _closed = true;
-    _itemLocks.clear();
-    _statusListeners.clear();
     Object? heldError;
     StackTrace? heldStack;
     Future<void> step(Future<void> Function() action, String what,
@@ -712,15 +721,16 @@ class AtClientSession implements Session {
           // A cancel step's Exception, or a later failure while one is
           // already held: log it, never drop it, so a second failed step is
           // not hidden.
-          _warn('Failed to $what');
+          _warn('Failed to $what (${error.runtimeType})');
         }
       }
     }
 
-    for (final cancel in [_connection.cancel, _network?.cancel]) {
-      await step(() async {
-        await cancel?.call();
-      }, 'cancel status subscription on close');
+    for (final cancel in [
+      _connection.cancel,
+      if (_network case final network?) network.cancel,
+    ]) {
+      await step(cancel, 'cancel status subscription on close');
     }
     for (final subscription in [..._subscriptions]) {
       await step(
@@ -798,15 +808,13 @@ class SessionBoundCollection implements ItemCollection {
     cancel = _inner.watch(
       (event) {
         if (_session.isClosed) return;
-        try {
-          onEvent(event);
-        } on Object catch (_) {
-          _session._warn('Collection watch listener threw an error');
-        }
+        _session._callListener(
+            () => onEvent(event), 'Collection watch listener threw an error');
       },
       onError: (error) {
         if (_session.isClosed) return;
-        onError(error);
+        _session._callListener(() => onError(error),
+            'Collection watch error listener threw an error');
       },
     );
     _session._watchCancels.add(cancel);
