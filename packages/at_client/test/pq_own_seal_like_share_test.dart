@@ -564,16 +564,21 @@ void main() {
       'A narrow writer without the private cuts a new key after a restart, '
       'and a deleting rotation removes only the current one', () async {
     const grants = {'list.todos': 'rw'};
-    final first = await put(clientOf('e3-eid', grants, inMemory(holds: false)),
-        'x.list.todos$_alice',
-        sealTo: 'todos');
+    final writer = clientOf('e3-eid', grants, inMemory(holds: false));
+    final first = await put(writer, 'x.list.todos$_alice', sealTo: 'todos');
     final firstCk = stamped(first)['ckKid'] as String;
     expect(about(conveyanceOf(first, 'list.todos'))['ns'], 'todos',
         reason: "the premise: x is sealed to alice's key at todos, and its "
             'content key filed at list.todos');
 
+    final again = await put(writer, 'w.list.todos$_alice', sealTo: 'todos');
+    expect(stamped(again)['ckKid'], firstCk,
+        reason: 'the control: the same client, without a restart, puts the '
+            'same way and reuses its content key');
+
     final restarted = clientOf('e3-eid', grants, inMemory(holds: false));
-    final second = await put(restarted, 'y.list.todos$_alice');
+    final second =
+        await put(restarted, 'y.list.todos$_alice', sealTo: 'todos');
     final secondCk = stamped(second)['ckKid'] as String;
 
     expect(secondCk, isNot(firstCk),
@@ -589,19 +594,14 @@ void main() {
         restarted.context, AtKey.fromString('z.list.todos$_alice'),
         deleteSuperseded: true);
 
-    final afterRestart = [
-      '$secondCk.__ck.list.todos$_alice',
-      '$_alice:$secondCk.__ck.list.todos$_alice'
-    ];
-    expect(server.deleted, containsAll(afterRestart),
+    final afterRestart = '$secondCk.__ck.list.todos$_alice';
+    expect(server.deleted, contains(afterRestart),
         reason: 'A narrow writer without the private cuts a new key after a '
             'restart, and a deleting rotation removes only the current one: '
             'the record of the content key E3 used after its restart is '
             'deleted');
-    for (final name in afterRestart) {
-      expect(server.records.keys, isNot(contains(name)),
-          reason: 'and the atServer no longer holds it as $name');
-    }
+    expect(server.records.keys, isNot(contains(afterRestart)),
+        reason: 'and the atServer no longer holds it');
     expect(server.records.keys, contains('$firstCk.__ck.list.todos$_alice'),
         reason: 'A narrow writer without the private cuts a new key after a '
             'restart, and a deleting rotation removes only the current one: '

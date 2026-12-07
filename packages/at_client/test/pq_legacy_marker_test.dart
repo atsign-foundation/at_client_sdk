@@ -381,7 +381,7 @@ void main() {
         reason: 'the premise: the record was sealed post-quantum');
     expect(stored?.pubKeyHash?.hash, 'post-quantum-not-legacy',
         reason: 'A post-quantum put with the default routing carries the '
-            'marker: the record in her local storage carries the marker as '
+            'marker: the record in its local storage carries the marker as '
             'its public key hash');
     expect(stored?.pubKeyHash?.hashingAlgo, 'sha512',
         reason: 'A post-quantum put with the default routing carries the '

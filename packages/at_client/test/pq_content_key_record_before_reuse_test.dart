@@ -711,8 +711,8 @@ void main() {
   });
 
   test(
-      'The same refusal through send throws that the notification was not '
-      'sent', () async {
+      "send throws that the content key's record could not be written, and "
+      'sends nothing', () async {
     final (client, service) = await afterLocalFirstPut(connect(alice));
     final record = await queuedRecord(client);
     server.offline = true;
@@ -728,12 +728,12 @@ void main() {
                     'could not be written to the atServer, so the write was '
                     'not sent'),
                 contains('offline')))),
-        reason: 'The same refusal through send throws that the notification '
-            'was not sent: send throws an AtClientException saying the '
-            "content key's record could not be written");
+        reason: "send throws that the content key's record could not be "
+            'written, and sends nothing: send throws an AtClientException '
+            "saying the content key's record could not be written");
     expect(notifies, isEmpty,
-        reason: 'The same refusal through send: the notification is not '
-            'sent');
+        reason: "send throws that the content key's record could not be "
+            'written, and sends nothing: the notification is not sent');
     expect(statusAsks, isEmpty, reason: 'send asks for no status');
     expect(
         await client.getLocalSecondary()!.readSyncQueueEntry(record), isNotNull,
