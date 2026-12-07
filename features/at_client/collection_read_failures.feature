@@ -77,3 +77,8 @@ Feature: A collection read that fails in transit fails the listing, not the item
     When the collection is listed
     Then the CItemReadException has isUndecodable true
     And for a read refused as unauthorised, a decryption that fails on get, or a well-formed envelope this collection cannot turn into its type, isUndecodable is false
+
+  Scenario: a peer-supplied type tag is logged escaped when no factory is registered for it
+    Given a collection holding one item whose type tag has no registered factory and holds U+0085, a bidirectional control, NUL or DEL
+    When the collection is listed
+    Then the item is read with that type and the warning names the tag escaped, in the message and in the suggested registration, never raw
