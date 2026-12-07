@@ -137,7 +137,7 @@ After everything is built, paste this follow-up prompt:
 | "Seen by" indicator                          | read receipts                                                                          |
 | Filter by priority / tag / date / done       | `Query<T>`, `wherePath` typed predicates                                               |
 | Card fields (priority, due, tags)            | richer domain objects (`AtCollection<T>` / `CItem<T>`, `toJson`/`typeTag`)             |
-| Delete a card by id (one whose stored value cannot be decoded) | `AtCollection.deleteById(id)` (at_client 4.3.0; removes an own item without a `CItem`) |
+| Delete a card by id (one whose stored value cannot be decoded) | `AtCollection.deleteById(id)` (at_client 4.4.0; removes an own item without a `CItem`) |
 | Offline + reconcile                          | local store + sync behavior                                                            |
 | Tests without live server                    | unit-testing-without-atServer guidance (`collections_test_hooks.dart`)                 |
 | "run on macOS desktop"                       | guarantees the desktop entitlement path is exercised                                   |
