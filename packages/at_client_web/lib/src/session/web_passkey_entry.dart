@@ -127,19 +127,24 @@ Future<PasskeySession> onboardNewAtSign(
 /// [PrfUnavailableException] and [SetupLockTimeoutException] are thrown as
 /// they are, not wrapped in [PasskeyLostException].
 ///
+/// [onOpenLock], when given, hears the open queue key the client it opens
+/// runs under.
+///
 /// Stopping the session, or its client, closes the passkey vault it holds.
 Future<PasskeySession> passkeyLogin(
         {required String atSign,
         required String app,
         required String rpId,
         required String rpName,
-        SessionTransportOptions? transport}) =>
+        SessionTransportOptions? transport,
+        void Function(String lock)? onOpenLock}) =>
     _withCustody(
         app: app,
         rpId: rpId,
         rpName: rpName,
         device: _defaultDevice,
         options: transport,
+        onOpenLock: onOpenLock,
         run: (custody) => custody.open(atSign: atSign));
 
 const _defaultDevice = 'browser';
@@ -152,8 +157,10 @@ Future<PasskeySession> _withCustody(
     required String rpName,
     required String device,
     required SessionTransportOptions? options,
+    void Function(String lock)? onOpenLock,
     required Future<PasskeySession> Function(PasskeyCustody) run}) async {
-  final server = passkeyServerSide(options: options, app: app, device: device);
+  final server = passkeyServerSide(
+      options: options, app: app, device: device, onOpenLock: onOpenLock);
   return runClosingStore(
       openEntryHintStore,
       (store) => run(PasskeyCustody(

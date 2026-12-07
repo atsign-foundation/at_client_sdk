@@ -262,9 +262,9 @@ code and finished text, the codes have more than one owner.
 
 **Decision and why.** Only the bridge maps an exception to a code and writes the text JS sees. A finished text
 would become a contract that the next change breaks, and the two sides bound text by different rules: session
-log text is bounded by `sanitizeLogText`, while JS messages have their own. The one text that passes through is
+log text is bounded by `sanitizeLogText`, while JS messages have their own. The texts that pass through are
 `AtCollection`'s item-id refusal (`CollectionRefusal.itemId`), bounded to one line of at most 128 characters
-(`maxErrorMessageLength`); the scenario `An argument AtCollection refuses still rejects with
+(`maxErrorMessageLength`), and the browser's own error name on a storage failure; the scenario `An argument AtCollection refuses still rejects with
 COLLECTION_INVALID_ARGUMENT` (`js_collections_adapter.feature:323`) holds that path.
 
 **Would reopen if.** A caller outside the bridge needs the same wording, which would make it a shared function

@@ -52,7 +52,11 @@ void main() {
     final bridge = _read('lib/src/js/bridge.dart');
     expect(
         RegExp(r'Future<Session> _openSession\(').allMatches(bridge).length, 1);
-    for (final call in ['portalSession(', 'passkeyLogin(']) {
+    for (final call in [
+      'portalSession(',
+      'await login(',
+      'PasskeyLogin login = passkeyLogin'
+    ]) {
       expect(RegExp(RegExp.escape(call)).allMatches(bridge).length, 1,
           reason: call);
     }

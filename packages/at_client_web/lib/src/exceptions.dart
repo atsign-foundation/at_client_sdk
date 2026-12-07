@@ -10,6 +10,10 @@ import 'package:at_client/at_client.dart';
 /// What a closed session rejects with, to Dart and to JS alike.
 const sessionClosedMessage = 'the session is closed';
 
+/// What a bridge `create` rejects with when the atSign already has a live
+/// client in this process.
+const alreadyOpenMessage = 'the session for this atSign is already open';
+
 /// What a session without `__manage` rejects a pairing call with.
 const manageAccessRequiredMessage = 'this session cannot manage enrollments';
 
@@ -72,6 +76,17 @@ class SessionClosedException extends AtException {
 
   @override
   String toString() => 'SessionClosedException: $message';
+}
+
+/// An atSign that is already open, for the bridge's `already_open`. A second
+/// open of an enrollment that is live throws `AlreadyOpenSessionError`
+/// (lib/src/session/session_open.dart), which maps the same way; the first
+/// session has to be closed before another is opened.
+class AlreadyOpenException extends AtException {
+  AlreadyOpenException() : super(alreadyOpenMessage);
+
+  @override
+  String toString() => 'AlreadyOpenException: $message';
 }
 
 /// What the page or browser lacks, for an [UnsupportedOperationException].
@@ -246,11 +261,16 @@ class SetupLockTimeoutException extends AtException {
 
 /// Thrown when IndexedDB refuses an operation of the passkey stores.
 ///
-/// The message names the browser's error, such as `QuotaExceededError`, when
-/// the browser gave one, and never holds a stored value.
+/// [browserError] is the browser's own error name, such as
+/// `QuotaExceededError`, when it gave one; it is never a stored value. The
+/// bridge words what JS sees from it (lib/src/js/error_codes.dart).
 class IndexedDbException extends AtException {
-  /// Creates the exception with [message].
-  IndexedDbException(super.message);
+  /// Creates the exception with [message] and, when the browser gave one,
+  /// the name of its [browserError].
+  IndexedDbException(super.message, {this.browserError});
+
+  /// The browser's error name, such as `QuotaExceededError`, or null.
+  final String? browserError;
 
   @override
   String toString() => 'IndexedDbException: $message';
