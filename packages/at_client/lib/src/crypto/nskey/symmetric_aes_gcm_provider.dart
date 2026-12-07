@@ -9,6 +9,7 @@ import 'package:at_client/src/crypto/backends/crypto_backends.dart'
 import 'package:at_client/src/client/request_options.dart'
     show GetRequestOptions;
 import 'package:at_client/src/crypto/crypto.dart';
+import 'package:at_client/src/crypto/read_as_shared.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show
         ckConveyanceKey,
@@ -464,30 +465,16 @@ class SymmetricAesGcmProvider
       AtKey value, String ckKid, String ckNs, String? me) {
     requireRecordKid(ckKid, 'ckKid');
     requireRecordNamespace(ckNs, 'ckNs');
-    final sharedWith = value.sharedWith;
-    final sharedBy = value.sharedBy;
-    if (me != null &&
-        (sharedWith == null || sharedWith.isEmpty) &&
-        sharedBy != null &&
-        sharedBy.isNotEmpty &&
-        sharedBy.toAtsign() != me.toAtsign()) {
-      return conveyanceKeyFor(
-          AtKey()
-            ..key = value.key
-            ..namespace = value.namespace
-            ..sharedBy = sharedBy
-            ..sharedWith = me,
-          ckKid,
-          ckNs);
-    }
+    final read = me == null ? value : asReadBy(value, () => me);
+    final sharedWith = read.sharedWith;
     final sharedOut = me != null &&
-        value.sharedBy == me &&
+        read.sharedBy == me &&
         sharedWith != null &&
         sharedWith.isNotEmpty &&
         sharedWith != me;
     return sharedOut
         ? ckSiblingCopyKey(sender: me, ckKid: ckKid, ckNs: ckNs)
-        : conveyanceKeyFor(value, ckKid, ckNs);
+        : conveyanceKeyFor(read, ckKid, ckNs);
   }
 
   /// The CK cache's scope: whose nskey the CK was conveyed under. On an inbound
