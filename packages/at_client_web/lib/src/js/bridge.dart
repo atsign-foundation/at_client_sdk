@@ -795,7 +795,8 @@ class BridgeCollection {
                     refusal: CollectionRefusal.whereOperator, subject: rawOp);
               }
               if (_comparisonOps.contains(op) &&
-                  _undefinedMembers(clause).contains('value')) {
+                  (!_hasOwn(clause, 'value') ||
+                      _undefinedMembers(clause).contains('value'))) {
                 throw _invalidArgument(
                     'value', 'a value; use isNull to match a missing field');
               }

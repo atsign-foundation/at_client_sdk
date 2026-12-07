@@ -124,6 +124,17 @@ Feature: Collections store, read and share items through the session
     And each comparison clause rejects with code invalid_argument naming value
     And an isNull clause and a comparison with a null value still pass through
 
+  Scenario: a comparison clause with no value member is refused like an undefined one
+    Given a query clause with the operator ==, !=, <, <=, > or >= and no value member
+    When query is called
+    Then it rejects with the code and message of an undefined value
+    And the collection is not called
+
+  Scenario: an explicit null value passes and the null checks need no value
+    Given a comparison clause whose value is null, and isNull and isNotNull clauses with no value
+    When query is called
+    Then each clause reaches the collection with a null value
+
   Scenario: an undefined array element or top-level value stays null
     Given an array holding JS undefined elements
     When create is called with that array in its data, and a query clause carries an undefined value to ignore

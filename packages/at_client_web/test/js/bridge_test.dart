@@ -148,6 +148,16 @@ CItem<Map<String, dynamic>> _item(
   return item;
 }
 
+/// The where-clause operators a caller spells, and the ops they name.
+const _ops = {
+  '==': PredicateOp.eq,
+  '!=': PredicateOp.neq,
+  '<': PredicateOp.lt,
+  '<=': PredicateOp.lte,
+  '>': PredicateOp.gt,
+  '>=': PredicateOp.gte,
+};
+
 /// A [CEvent] subtype the bridge does not know, arriving as `unknown`.
 final class _LaterEvent extends CEvent {
   _LaterEvent({required super.owner, required super.id});
@@ -1497,6 +1507,53 @@ void main() {
         expect(created, {'a': 1, 'g': 2, 'z': 3});
         expect(created.keys, ['a', 'g', 'z']);
         expect(reads, 1);
+      });
+
+      test(
+          'a comparison clause with no value member is refused like an undefined one',
+          () async {
+        adapter.calls.clear();
+        for (final op in ['==', '!=', '<', '<=', '>', '>=']) {
+          final undefinedValue = await rejected(invoke(c, 'query', [
+            [
+              withUndefinedMembers({'path': 'a', 'op': op}, ['value'])
+            ].toJS
+          ]));
+          final absent = await rejected(invoke(c, 'query', [
+            [
+              jsObject({'path': 'a', 'op': op})
+            ].toJS
+          ]));
+
+          expect(absent.code, 'invalid_argument', reason: op);
+          expect(absent.message, contains('value'), reason: op);
+          expect(absent.message, undefinedValue.message, reason: op);
+        }
+        expect(adapter.calls, isEmpty,
+            reason: 'a refused clause never reaches the collection');
+      });
+
+      test('an explicit null value passes and the null checks need no value',
+          () async {
+        for (final op in ['==', '!=', '<', '<=', '>', '>=']) {
+          await resolved(invoke(c, 'query', [
+            [
+              jsObject({'path': 'a', 'op': op, 'value': null})
+            ].toJS
+          ]));
+          expect(adapter.last, [('a', _ops[op], null)], reason: op);
+        }
+
+        await resolved(invoke(c, 'query', [
+          [
+            jsObject({'path': 'a', 'op': 'isNull'}),
+            jsObject({'path': 'b', 'op': 'isNotNull'})
+          ].toJS
+        ]));
+        expect(adapter.last, [
+          ('a', PredicateOp.isNull, null),
+          ('b', PredicateOp.isNotNull, null)
+        ]);
       });
 
       test('an undefined array element or top-level value stays null',
