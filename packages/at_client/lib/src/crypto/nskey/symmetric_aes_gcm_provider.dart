@@ -460,7 +460,8 @@ class SymmetricAesGcmProvider
   /// as the atServer serves it.
   ///
   /// Throws [AtDecryptionException] when [ckKid] or [ckNs], as [value] names
-  /// them, cannot form an atKey.
+  /// them, cannot form an atKey, and [InvalidAtSignException] when [value]
+  /// names no recipient and a sharer that is not an atSign.
   static AtKey openableConveyanceKeyFor(
       AtKey value, String ckKid, String ckNs, String? me) {
     requireRecordKid(ckKid, 'ckKid');

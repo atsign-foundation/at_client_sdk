@@ -64,7 +64,9 @@ extension ReceivedSchemes on AtClient {
   ///
   /// A record of this atSign's own that local storage holds answers from
   /// there, so an expired one still reports its scheme; only one read cold
-  /// from the atServer throws when it is expired or not yet live.
+  /// from the atServer throws when it is expired or not yet live. A value
+  /// another atSign shared is answered from the cached copy this client
+  /// holds, when it holds one, so the answer is as old as that copy.
   ///
   /// Throws [KeyNotFoundException] when [key] has no `appMetadata` and its
   /// record does not exist, or is this atSign's own, not held locally, and
@@ -109,8 +111,8 @@ extension ReceivedSchemes on AtClient {
       };
 
   /// [key]'s stored metadata: local storage's, under [key]'s name and then,
-  /// for a record another atSign owns, under the cached copy shared with this
-  /// client; else the atServer's.
+  /// for a value another atSign shared with this client, under its cached
+  /// copy; else the atServer's.
   Future<Metadata?> _metadataOf(AtKey key) async =>
       await _localMetadataOf(key) ??
       await _cachedCopyMetadataOf(key) ??
