@@ -539,6 +539,27 @@ void main() {
             'to, so the refusal above is the verification and nothing else');
   });
 
+  test('An own write whose content key the enrollment may not file is refused',
+      () async {
+    final reader = clientOf('r-eid', {'todos': 'r'}, inMemory(holds: true));
+
+    await expectLater(
+        put(reader, 'x.todos$_alice'),
+        throwsA(isA<ContentKeyFilingRefusedException>()
+            .having((e) => e.recipient, 'recipient', _alice)
+            .having((e) => e.namespace, 'namespace', 'todos')),
+        reason: 'An own write whose content key the enrollment may not file '
+            'is refused: the put throws ContentKeyFilingRefusedException');
+    expect(server.written, isEmpty,
+        reason: 'An own write whose content key the enrollment may not file '
+            'is refused: nothing is written to the atServer');
+
+    await put(startE1(), 'y.todos$_alice');
+    expect(server.written, isNotEmpty,
+        reason: 'the control: the same write by an enrollment granted todos '
+            'rw reaches the atServer, and the instrument sees it');
+  });
+
   group('Beyond the scenarios', () {
     /// A ring holding alice's [keys], each seeded at its namespace.
     NskeyKeyRing Function(MockAtClient) holding(Map<String, XWingKeyPair> keys,

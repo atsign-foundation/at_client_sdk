@@ -118,3 +118,9 @@ Feature: A write to the client's own Atsign seals like a share
     Given alice's advertisement at todos does not verify
     When E2 notifies @alice:x.todos@alice
     Then the notify is refused before anything is sent, as a share's is
+
+  Scenario: An own write whose content key the enrollment may not file is refused
+    Given an enrollment of alice at pqActive that is granted todos read-only
+    When it puts x.todos@alice
+    Then the put throws ContentKeyFilingRefusedException
+    And nothing is written to the atServer
