@@ -979,6 +979,10 @@ interface class AtCollection<T> {
   /// any reason but the item's absence counts as held, so it throws the same
   /// [StateError]; an atServer lookup that fails writes nothing and throws
   /// that lookup's own error, a [StateError] from it as an [AtClientException].
+  /// This method does not serialize creates of the same explicit [id] issued
+  /// concurrently from one client, so a caller that can issue them
+  /// concurrently should serialize them itself; the web adapter in
+  /// `at_client_web` serializes writes per id within a session.
   ///
   /// When [id] is omitted, a random 8-character id is generated with an
   /// existence check; we retry on collision (odds are astronomically low)
