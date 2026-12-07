@@ -462,6 +462,20 @@ void main() {
                 'content key from her own copy either way');
       });
 
+      test(
+          'an own value addressed to alice, spelt with a dot, names the '
+          'record its writer filed, not a copy for another recipient', () {
+        final record = SymmetricAesGcmProvider.openableConveyanceKeyFor(
+            report(sharedBy: alice, sharedWith: '@al.ice'),
+            'ck1',
+            'todos',
+            alice);
+
+        expect(record.sharedWith, '@al.ice',
+            reason: '@al.ice is alice, so the value was not shared out and '
+                'its content key record is the one addressed as the value is');
+      });
+
       for (final (shape, key) in [
         ('that is public', report()..metadata = (Metadata()..isPublic = true)),
         ('that is local', report()..isLocal = true),

@@ -120,7 +120,7 @@ extension ReceivedSchemes on AtClient {
 
   /// The metadata local storage holds for the `cached:` copy addressed to
   /// this client of a record another atSign shared with it, or null when
-  /// [key] is public, local, already that copy, this client's own, or names
+  /// [key] is public, local, already a cached copy, this client's own, or names
   /// another recipient.
   Future<Metadata?> _cachedCopyMetadataOf(AtKey key) async {
     if (key.metadata.isPublic ||
