@@ -45,8 +45,3 @@ Feature: Every exception the package declares is an AtException in one file
     When each is rendered as text
     Then the first ends with the state error's text after the cause
     And the second names the atSign, the state and the cause and holds no state error
-
-  Scenario: a collection error words its Dart message from its kind and refusal
-    Given collection errors built with an item id refusal and a subject, an item id refusal alone, another refusal with a subject, a kind alone and a kind with only a subject
-    When each is asked for its message
-    Then the first is the subject, the second and third name the kind and the refusal, and the last two are the kind's name

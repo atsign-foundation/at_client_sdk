@@ -249,7 +249,7 @@ Set<String> _undefinedMembers(JSObject object) {
 /// asked about as its `this`: `Object.hasOwn` is missing on engines older than
 /// ES2022, and `callMethod` on the prototype would bind the prototype itself.
 final JSFunction _hasOwnProperty =
-    (_objectClass['prototype']! as JSObject)['hasOwnProperty']! as JSFunction;
+    (_objectPrototype as JSObject)['hasOwnProperty']! as JSFunction;
 
 bool _hasOwn(JSObject object, String name) =>
     (_hasOwnProperty.callAsFunction(object, name.toJS)! as JSBoolean).toDart;

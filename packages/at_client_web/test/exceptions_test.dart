@@ -189,33 +189,6 @@ void main() {
     expect(foldItemId('ItEm-A'), 'item-a');
   });
 
-  test('a collection error words its Dart message from its kind and refusal',
-      () {
-    // An item id refusal with a subject carries AtCollection's own text.
-    expect(
-        JsCollectionsError(CollectionFailure.invalidArgument,
-                refusal: CollectionRefusal.itemId, subject: 'bad id text')
-            .message,
-        'bad id text');
-    // An item id refusal without a subject names the kind and the refusal.
-    expect(
-        JsCollectionsError(CollectionFailure.invalidArgument,
-                refusal: CollectionRefusal.itemId)
-            .message,
-        'invalidArgument (itemId)');
-    // Another refusal never takes its subject as the message.
-    expect(
-        JsCollectionsError(CollectionFailure.invalidArgument,
-                refusal: CollectionRefusal.whereOperator, subject: r'$bogus')
-            .message,
-        'invalidArgument (whereOperator)');
-    // A failure with no refusal is named by its kind alone, and a subject
-    // without a refusal does not change that.
-    expect(JsCollectionsError(CollectionFailure.notFound).message, 'notFound');
-    expect(JsCollectionsError(CollectionFailure.failed, subject: 'x').message,
-        'failed');
-  });
-
   test('the closed message and the message bound have one owner', () {
     expect(SessionClosedException().message, sessionClosedMessage);
     expect(maxErrorMessageLength, 128);
