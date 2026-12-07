@@ -1100,29 +1100,35 @@ void main() {
       expect(session.listeners, isEmpty);
     });
 
-    test('a peer-chosen notification id and key reach JS whole', () async {
+    test('a peer-chosen notification id and key are bounded in the envelope',
+        () async {
       final seen = <Object?>[];
       invoke(s, 'subscribe', [
         '.*'.toJS,
         ((JSAny? event) => seen.add(event.dartify())).toJS,
       ]);
-      // An atServer key may be 248 characters; an id is the sender's to
-      // choose. Neither may be shortened on the way to JS.
-      final key = 'k' * 248;
-      final id = 'n' * 300;
+      final direction = String.fromCharCode(0x202e);
+      final hostile = '${'n' * 600}\n$direction';
 
       session.listeners.single((
-        id: id,
+        id: hostile,
         from: '@alice',
-        key: key,
+        key: hostile,
         value: 'ping',
         epochMillis: 42,
         operation: 'update',
       ));
 
       final event = seen.single! as Map;
-      expect(event['id'], id);
-      expect(event['key'], key);
+      for (final field in ['id', 'key']) {
+        final text = event[field]! as String;
+        expect(text, isNot(contains('\n')), reason: '$field holds no newline');
+        expect(text, isNot(contains(direction)),
+            reason: '$field holds no direction character');
+        expect(singleLine(text), text, reason: '$field is one line');
+        expect(text.length, lessThanOrEqualTo(maxErrorMessageLength),
+            reason: '$field takes the rejection bound');
+      }
       expect(event['value'], 'ping');
       expect(event['from'], '@alice');
       expect(event['epochMillis'], 42);
@@ -1901,23 +1907,29 @@ void main() {
         }
       });
 
-      test("an unreadable record's id and owner pass whole in a listing",
+      test("an unreadable record's id and owner are bounded in a listing",
           () async {
         final direction = String.fromCharCode(0x202e);
-        final id = 'u' * 600 + '\n$direction';
-        final owner = Atsign('@bob$direction');
         adapter.listing = (
           items: const [],
           unreadable: [
-            (id: id, owner: owner, kind: CollectionFailure.unreadable),
+            (
+              id: 'u' * 600 + '\n$direction',
+              owner: Atsign('@bob$direction'),
+              kind: CollectionFailure.unreadable
+            ),
           ]
         );
 
         final listing = (await resolved(invoke(c, 'list')))! as JSObject;
         final record =
             (listing['unreadable']! as JSArray).toDart.single! as JSObject;
-        expect(record['id'].dartify(), id);
-        expect(record['owner'].dartify(), owner);
+        final id = record['id'].dartify()! as String;
+        final owner = record['owner'].dartify()! as String;
+        for (final field in [id, owner]) {
+          expect(singleLine(field), field, reason: 'one line');
+          expect(field.length, lessThanOrEqualTo(maxErrorMessageLength));
+        }
       });
 
       test('every collection code reaches JS unchanged', () async {
@@ -2161,52 +2173,66 @@ void main() {
         ]);
       });
 
-      test("a watch event's identifiers pass whole and its subName is bounded",
-          () async {
+      test('a peer-chosen watch event field is bounded', () async {
         final seen = <Object?>[];
         invoke(c, 'watch', [
           ((JSAny? event) => seen.add(event.dartify())).toJS,
         ]);
         final direction = String.fromCharCode(0x202e);
-        // An atSign may carry an emoji joined by U+200D; both it and an
-        // atServer key of 248 characters must reach JS unchanged.
-        final exotic = Atsign('@a\u200d\ud83d\ude00');
-        final longId = 'k' * 248;
         final hostile = '${'n' * 600}\n$direction';
+        final hostileAtSign = Atsign('@bob$direction');
 
         adapter.onEvent!(CReadReceipt(
-          id: longId,
-          owner: exotic,
-          from: exotic,
+          id: hostile,
+          owner: hostileAtSign,
+          from: hostileAtSign,
           readAt: DateTime.fromMillisecondsSinceEpoch(7),
         ));
         adapter.onEvent!(CSubItemUpdated(
-          id: longId,
-          owner: exotic,
+          id: hostile,
+          owner: hostileAtSign,
           ancestry: [
-            CAncestor(id: longId, subName: hostile, owner: exotic),
+            CAncestor(id: hostile, subName: hostile, owner: hostileAtSign),
+            CAncestor(id: 'a2', subName: 'plain'),
           ],
         ));
 
         final receipt = seen[0]! as Map;
-        expect(receipt['id'], longId);
-        expect(receipt['owner'], exotic);
-        expect(receipt['from'], exotic);
-        expect(receipt['readAt'], 7);
+        for (final field in ['id', 'owner', 'from']) {
+          final text = receipt[field]! as String;
+          expect(text, isNot(contains('\n')),
+              reason: '$field holds no newline');
+          expect(text, isNot(contains(direction)),
+              reason: '$field holds no direction character');
+          expect(singleLine(text), text, reason: '$field is one line');
+          expect(text.length, lessThanOrEqualTo(maxErrorMessageLength),
+              reason: '$field takes the rejection bound');
+        }
         final event = seen[1]! as Map;
-        expect(event['id'], longId);
-        expect(event['owner'], exotic);
-        final ancestor = (event['ancestry']! as List).single as Map;
-        expect(ancestor['id'], longId);
-        expect(ancestor['owner'], exotic);
-        final subName = ancestor['subName']! as String;
-        expect(subName, isNot(contains('\n')),
-            reason: 'subName holds no newline');
-        expect(subName, isNot(contains(direction)),
-            reason: 'subName holds a direction character');
-        expect(singleLine(subName), subName, reason: 'subName is one line');
-        expect(subName.length, lessThanOrEqualTo(maxErrorMessageLength),
-            reason: 'subName takes the rejection bound');
+        for (final field in ['id', 'owner']) {
+          final text = event[field]! as String;
+          expect(text, isNot(contains('\n')),
+              reason: '$field holds no newline');
+          expect(text, isNot(contains(direction)),
+              reason: '$field holds no direction character');
+          expect(singleLine(text), text, reason: '$field is one line');
+          expect(text.length, lessThanOrEqualTo(maxErrorMessageLength),
+              reason: '$field takes the rejection bound');
+        }
+        final ancestry = (event['ancestry']! as List).cast<Map>();
+        expect(ancestry, hasLength(2));
+        for (final field in ['id', 'subName', 'owner']) {
+          final text = ancestry.first[field]! as String;
+          expect(text, isNot(contains('\n')),
+              reason: 'ancestry $field holds no newline');
+          expect(text, isNot(contains(direction)),
+              reason: 'ancestry $field holds no direction character');
+          expect(singleLine(text), text, reason: 'ancestry $field is one line');
+          expect(text.length, lessThanOrEqualTo(maxErrorMessageLength),
+              reason: 'ancestry $field takes the rejection bound');
+        }
+        expect(ancestry.last['owner'], isNull,
+            reason: 'an absent ancestry owner stays null, not the text "null"');
       });
 
       test('collection watch needs a function and never throws', () {

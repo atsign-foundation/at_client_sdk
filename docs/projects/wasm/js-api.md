@@ -539,7 +539,10 @@ Events map to `{type, id, owner, ...}` with `type` one of `updated`, `deleted`
 (`wasExpired`), `available` (`availableAt`), `expiringSoon` (`expiresAt`, `leadTimeMs`),
 `readReceipt` (`from`, `readAt`), `subItemUpdated`/`subItemDeleted` (`ancestry`), and
 `unknown` for a subtype the adapter does not know (T6.8). The adapter reads no item for an
-event, so an unreadable item's event still arrives with its id and owner. Times are
+event, so an unreadable item's event still arrives with its id and owner. The `id`,
+`owner` and `from` of an event, and the `id`, `subName` and `owner` of each ancestry
+entry, are peer-chosen: each arrives on one line, at most the 128-character message
+bound long (an ancestry entry without an owner keeps a `null` owner). Times are
 milliseconds since the epoch.
 
 ---

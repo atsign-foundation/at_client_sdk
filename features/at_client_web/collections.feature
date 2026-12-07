@@ -22,12 +22,12 @@ Feature: Collections store, read and share items through the session
   #   delivers events, including unknown, and unsubscribes (T6.5, T6.8)").
   # DoS: data nesting is capped at 64 levels both inbound and outbound,
   #   unreadable items never fail list/query, non-plain objects are rejected,
-  #   and a watch event's identifiers pass whole while its human-readable
-  #   subName takes the message bound ("collection data that
+  #   and a watch event's peer-chosen labels take the message bound so none can
+  #   carry control characters or unbounded text into JS ("collection data that
   #   is an array or too deep rejects naming data", "A list reports an item
   #   nested 100000 levels deep without overflowing the stack", "non-plain JS
-  #   objects in collection arguments reject naming the parameter", "a watch
-  #   event's identifiers pass whole and its subName is bounded").
+  #   objects in collection arguments reject naming the parameter", "a
+  #   peer-chosen watch event field is bounded").
   # Forgery: item data crosses to JS as null-prototype objects and bridge reads
   #   inspect only own properties so Object.prototype pollution cannot alter
   #   arguments ("collection item data is a null-prototype object (T6.3)",
@@ -257,11 +257,11 @@ Feature: Collections store, read and share items through the session
     And no error escapes
 
   @dos @forgery
-  Scenario: a watch event's identifiers pass whole and its subName is bounded
+  Scenario: a peer-chosen watch event field is bounded
     Given a collection watch with an event callback
-    When a watch event arrives whose id, owner and ancestry id are 248 characters, its from is an atSign carrying a zero-width joiner, and its ancestry subName carries a newline, a direction character and 600 characters
-    Then the identifiers come back byte-identical
-    And the subName comes back on one line, at most the rejection bound long
+    When a watch event arrives whose id, ancestry id and ancestry subName carry a newline, a direction character and 600 characters and whose owner, ancestry owner and from carry a direction character
+    Then all six come back on one line, at most the rejection bound long
+    And an ancestry entry without an owner still arrives with a null owner
 
   Scenario: a collection rejection keeps code, message, id, owner, kind and failures
     Given a collection whose calls fail as a missing item, another owner's item, a failed open with a StateError and a partial write failure
@@ -278,10 +278,10 @@ Feature: Collections store, read and share items through the session
     Then unreadable holds {id, owner, code} with COLLECTION_ITEM_UNREADABLE for the first and COLLECTION_ITEM_TOO_DEEP for the second
 
   @dos @forgery
-  Scenario: an unreadable record's id and owner pass whole in a listing
+  Scenario: an unreadable record's id and owner are bounded in a listing
     Given an unreadable record carrying a very long id and an owner holding a direction character
     When list is called
-    Then the unreadable record's id and owner come back byte-identical
+    Then the unreadable record's id and owner are each at most 128 characters and one line
 
   Scenario: a repeated collection call builds a fresh adapter each time
     Given an open session

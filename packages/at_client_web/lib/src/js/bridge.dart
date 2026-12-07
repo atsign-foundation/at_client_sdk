@@ -434,65 +434,72 @@ JSObject _envelope(Map<String, Object?> map) {
 }
 
 /// [event] as the JS object the caller sees. Its `id`, `owner` and `from`
-/// are identifiers and pass as they are; each ancestry entry's `subName` is
-/// a human-readable label and so is bounded to one line, at most
-/// [maxErrorMessageLength] long. Every other field, the payload included,
-/// is delivered as received. A [CEvent] subclass this bridge does not know
-/// arrives as `unknown`.
-JSObject _eventObject(CEvent event) => _envelope(switch (event) {
-      CItemUpdated() => {
-          'type': 'updated',
-          'id': event.id,
-          'owner': event.owner.toString(),
-        },
-      CItemDeleted(:final wasExpired) => {
-          'type': 'deleted',
-          'id': event.id,
-          'owner': event.owner.toString(),
-          'wasExpired': wasExpired,
-        },
-      CItemAvailable(:final availableAt) => {
-          'type': 'available',
-          'id': event.id,
-          'owner': event.owner.toString(),
-          'availableAt': availableAt.millisecondsSinceEpoch,
-        },
-      CItemExpiringSoon(:final expiresAt, :final leadTime) => {
-          'type': 'expiringSoon',
-          'id': event.id,
-          'owner': event.owner.toString(),
-          'expiresAt': expiresAt.millisecondsSinceEpoch,
-          'leadTimeMs': leadTime.inMilliseconds,
-        },
-      CReadReceipt(:final from, :final readAt) => {
-          'type': 'readReceipt',
-          'id': event.id,
-          'owner': event.owner.toString(),
-          'from': from.toString(),
-          'readAt': readAt.millisecondsSinceEpoch,
-        },
-      CSubItemUpdated(:final ancestry) || CSubItemDeleted(:final ancestry) => {
-          'type':
-              event is CSubItemUpdated ? 'subItemUpdated' : 'subItemDeleted',
-          'id': event.id,
-          'owner': event.owner.toString(),
-          'ancestry': _ancestry(ancestry),
-        },
-      _ => {
-          'type': 'unknown',
-          'id': event.id,
-          'owner': event.owner.toString(),
-        },
-    });
+/// are peer-chosen, and so are each ancestry entry's `id`, `subName` and
+/// `owner` (see [_ancestry]), so all take the rejection bound: one line, at
+/// most [maxErrorMessageLength] long. Every other field, the payload
+/// included, is delivered as received. A [CEvent] subclass this bridge does
+/// not know arrives as `unknown`.
+JSObject _eventObject(CEvent event) {
+  final id = boundedRejectionText(event.id);
+  final owner = boundedRejectionText(event.owner.toString());
+  return _envelope(switch (event) {
+    CItemUpdated() => {
+        'type': 'updated',
+        'id': id,
+        'owner': owner,
+      },
+    CItemDeleted(:final wasExpired) => {
+        'type': 'deleted',
+        'id': id,
+        'owner': owner,
+        'wasExpired': wasExpired,
+      },
+    CItemAvailable(:final availableAt) => {
+        'type': 'available',
+        'id': id,
+        'owner': owner,
+        'availableAt': availableAt.millisecondsSinceEpoch,
+      },
+    CItemExpiringSoon(:final expiresAt, :final leadTime) => {
+        'type': 'expiringSoon',
+        'id': id,
+        'owner': owner,
+        'expiresAt': expiresAt.millisecondsSinceEpoch,
+        'leadTimeMs': leadTime.inMilliseconds,
+      },
+    CReadReceipt(:final from, :final readAt) => {
+        'type': 'readReceipt',
+        'id': id,
+        'owner': owner,
+        'from': boundedRejectionText(from.toString()),
+        'readAt': readAt.millisecondsSinceEpoch,
+      },
+    CSubItemUpdated(:final ancestry) || CSubItemDeleted(:final ancestry) => {
+        'type': event is CSubItemUpdated ? 'subItemUpdated' : 'subItemDeleted',
+        'id': id,
+        'owner': owner,
+        'ancestry': _ancestry(ancestry),
+      },
+    _ => {
+        'type': 'unknown',
+        'id': id,
+        'owner': owner,
+      },
+  });
+}
 
-/// [ancestry] as JS objects: each `id` and `owner` is an identifier and
-/// passes whole, and each `subName` is a human-readable label and is bounded.
+/// [ancestry] as JS objects. Each entry's `id`, `subName` and `owner` are
+/// peer-chosen and bounded like the event's own fields: one line, at most
+/// [maxErrorMessageLength] long. An absent `owner` stays `null`.
 List<Map<String, Object?>> _ancestry(List<CAncestor> ancestry) => [
       for (final ancestor in ancestry)
         {
-          'id': ancestor.id,
+          'id': boundedRejectionText(ancestor.id),
           'subName': boundedRejectionText(ancestor.subName),
-          'owner': ancestor.owner?.toString(),
+          'owner': switch (ancestor.owner) {
+            final owner? => boundedRejectionText(owner.toString()),
+            null => null,
+          },
         }
     ];
 
@@ -538,9 +545,10 @@ class BridgeSession {
   /// it the error is logged); returns the function that unsubscribes, or,
   /// when it cannot subscribe, the `{code, message}` object the promises
   /// reject with. It does not throw: a Dart `throw` reaches JS wrapped, with
-  /// no `code` for the caller to read. `id`, `key` and `from` are
-  /// identifiers and pass as they are, however long; `value` is the
-  /// notification's payload, delivered as received.
+  /// no `code` for the caller to read. `id` and `key` are peer-chosen, so
+  /// both take the rejection bound: one line, at most
+  /// [maxErrorMessageLength] long. `from` is the verified key owner, and
+  /// `value` is the notification's payload, delivered as received.
   @JSExport()
   JSAny subscribe([JSAny? regex, JSAny? callback, JSAny? onError]) {
     try {
@@ -553,9 +561,9 @@ class BridgeSession {
           deliver.callAsFunction(
               null,
               _envelope({
-                'id': n.id,
+                'id': boundedRejectionText(n.id),
                 'from': n.from,
-                'key': n.key,
+                'key': boundedRejectionText(n.key),
                 'value': n.value,
                 'epochMillis': n.epochMillis,
                 'operation': n.operation,
@@ -724,15 +732,16 @@ class BridgeCollection {
     }
   }
 
-  /// `{items, unreadable}`: each unreadable record's `id` and `owner` are
-  /// identifiers and pass whole; `code` says why it could not be read.
+  /// `{items, unreadable}`: the unreadable records carry a peer-chosen id and
+  /// owner, so both take the rejection bound: one line, at most
+  /// [maxErrorMessageLength] long.
   JSObject _listing(ItemListing listing) => JSObject()
     ..['items'] = [for (final item in listing.items) _item(item)].toJS
     ..['unreadable'] = _toJs([
       for (final u in listing.unreadable)
         {
-          'id': u.id,
-          'owner': u.owner.toString(),
+          'id': boundedRejectionText(u.id),
+          'owner': boundedRejectionText(u.owner.toString()),
           'code': collectionErrorCode(u.kind)
         }
     ]);
@@ -845,11 +854,10 @@ class BridgeCollection {
   /// Calls `onEvent` with each event of the collection and `onError`, when
   /// given, with the `{code, message}` of each error on the stream; returns
   /// the function that stops watching, or the rejection object when it
-  /// cannot start. `id`, `owner` and `from` are identifiers and pass whole,
-  /// and so does each ancestry entry's `id`; an ancestry entry's `subName`
-  /// is a human-readable label and takes the bound: one line, at most
-  /// [maxErrorMessageLength] long. Every other field, the payload included,
-  /// is delivered as received.
+  /// cannot start. `id`, `owner` and `from` are peer-chosen, and so are each
+  /// ancestry entry's `id`, `subName` and `owner`, so all take the rejection
+  /// bound: one line, at most [maxErrorMessageLength] long. Every other field,
+  /// the payload included, is delivered as received.
   @JSExport()
   JSAny watch(JSAny? onEvent, [JSAny? onError]) {
     try {
