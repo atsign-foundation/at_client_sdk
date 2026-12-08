@@ -24,6 +24,8 @@ import 'package:at_client_web/src/keys/indexeddb_store.dart';
 import 'package:at_client_web/src/log_text.dart' show singleLine;
 import 'package:at_client_web/src/session/at_client_session.dart';
 import 'package:at_client_web/src/session/session_options.dart';
+import 'package:at_client_web/src/session/session_queue.dart';
+import 'package:at_client_web/src/session/session_transport_options.dart';
 import 'package:at_client_web/src/session/web_passkey_entry.dart'
     show openEntryHintStore;
 import 'package:at_lookup/at_lookup_web.dart' show HttpsSecondaryAddressFinder;
@@ -244,6 +246,15 @@ Map<String, Object?> _nested(int levels) {
   return inner! as Map<String, Object?>;
 }
 
+/// A JS object with [levels] objects inside the first, built in a loop.
+JSObject _jsNested(int levels) {
+  var o = jsObject({});
+  for (var i = 0; i < levels; i++) {
+    o = jsObject({'n': o});
+  }
+  return o;
+}
+
 /// A JS object built by `JSON.parse`, so it can carry a `__proto__` key.
 JSObject _json(String text) =>
     (globalContext['JSON']! as JSObject).callMethod('parse'.toJS, text.toJS)!
@@ -440,6 +451,24 @@ void main() {
       expect(opened, isEmpty);
     });
 
+    test('options are read without Object.hasOwn', () async {
+      final objectClass = globalContext['Object']! as JSObject;
+      final saved = objectClass['hasOwn'];
+      expect(saved, isNotNull, reason: 'this engine has Object.hasOwn');
+      objectClass.delete('hasOwn'.toJS);
+      try {
+        final r = await rejected(invoke(api, 'create', [
+          jsObject(opts({'namespace': 5}))
+        ]));
+
+        expect(r.code, 'invalid_argument');
+        expect(r.message, contains('namespace'));
+      } finally {
+        objectClass['hasOwn'] = saved;
+      }
+      expect(opened, isEmpty);
+    });
+
     test('a caller mistake at create opens no connection', () async {
       for (final bad in <Map<String, Object?>>[
         opts({'atSign': 'not an atsign'}),
@@ -594,13 +623,27 @@ void main() {
 
     test('an unmapped exception rejects internal with a fixed message',
         () async {
-      openFailure = StateError('sentinel-secret-5');
+      openFailure = Exception('sentinel-secret-5');
 
       final r = await rejected(invoke(api, 'create', [jsObject(opts())]));
 
       expect(r.code, 'internal');
       expect(r.message, 'internal error');
       expect(r.message, isNot(contains('sentinel')));
+    });
+
+    test('a StateError that is not the already-open refusal rejects internal',
+        () async {
+      // Every other StateError is a Dart Error; only the session layer's
+      // AlreadyOpenSessionError is already_open (bridge_wiring_test opens
+      // twice for real).
+      openFailure = StateError('a key store was used after close');
+
+      final r = await rejected(invoke(api, 'create', [jsObject(opts())]));
+
+      expect(r.code, 'internal');
+      expect(r.message, 'internal error');
+      expect(r.message, isNot(contains('key store')));
     });
 
     test(
@@ -697,6 +740,95 @@ void main() {
         passkey.stopGate!.complete();
         await closing;
         expect(closed, isTrue);
+      });
+
+      test('a bridge session queues its close behind the open lock', () async {
+        final passkey = GatedPasskeySession(PasskeyClient())
+          ..stopGate = Completer<void>();
+        final login = RecordingPasskeyLogin(passkey);
+        final bridge = createJSInteropWrapper(BridgeEntry(
+            open: (o) => openJsSession(o, passkeyOpen: login.call),
+            isSecureContext: () => true));
+
+        final result =
+            await resolved(invoke(bridge, 'create', [jsObject(passkeyOpts())]))
+                as JSObject;
+
+        var ran = false;
+        final closing = resolved(invoke(result, 'close'));
+        await pumpEventQueue();
+        final behind = queuedOpen(login.lock, () async => ran = true);
+        await pumpEventQueue();
+        expect(ran, isFalse,
+            reason: 'the close holds the lock its open was queued on');
+
+        passkey.stopGate!.complete();
+        await closing;
+        await behind;
+        expect(ran, isTrue);
+      });
+
+      test(
+          "the browser's passkey opener calls the login with the options and "
+          'a lock listener, and returns the lock the login reported', () async {
+        final passkey = GatedPasskeySession(PasskeyClient());
+        final transport =
+            SessionTransportOptions(proxyHost: 'proxy.example', proxyPort: 443);
+        final options = PasskeySessionOptions(
+            atSign: '@alice',
+            namespace: 'tally',
+            rpId: 'example.org',
+            rpName: 'Tally');
+        final calls = <(String, String, String, String, Object?)>[];
+
+        final (session, lock) = await browserPasskeyOpener(options, transport,
+            login: (
+                {required atSign,
+                required app,
+                required rpId,
+                required rpName,
+                transport,
+                onOpenLock}) async {
+          calls.add((atSign, app, rpId, rpName, transport));
+          expect(onOpenLock, isNotNull,
+              reason: 'the login is told to report its open lock');
+          onOpenLock!('@alice the-enrollment');
+          return passkey;
+        });
+
+        expect(session, same(passkey));
+        expect(lock, '@alice the-enrollment');
+        expect(calls.single.$1, '@alice');
+        expect(calls.single.$2, 'tally');
+        expect(calls.single.$3, 'example.org');
+        expect(calls.single.$4, 'Tally');
+        expect(calls.single.$5, same(transport));
+      });
+
+      test(
+          'a passkey login that returns without reporting its open lock is '
+          'stopped and refused', () async {
+        final passkey = GatedPasskeySession(PasskeyClient());
+        final options = PasskeySessionOptions(
+            atSign: '@alice',
+            namespace: 'tally',
+            rpId: 'example.org',
+            rpName: 'Tally');
+
+        await expectLater(
+            browserPasskeyOpener(options, SessionTransportOptions(),
+                login: (
+                        {required atSign,
+                        required app,
+                        required rpId,
+                        required rpName,
+                        transport,
+                        onOpenLock}) async =>
+                    passkey),
+            throwsA(isA<StateError>().having((e) => e.message, 'message',
+                'the passkey login did not report its open lock')));
+
+        expect(passkey.stops, 1, reason: 'the session it returned is closed');
       });
 
       test(
@@ -1255,6 +1387,71 @@ void main() {
         expect(data.keys, containsAll(['__proto__', 'a']));
       });
 
+      test('an undefined data member is dropped', () async {
+        final data = withUndefinedMembers({
+          'a': 1,
+          'kept': null,
+          'nested': withUndefinedMembers({'d': 2, 'inner': null}, ['c'])
+        }, [
+          'b'
+        ]);
+        final expected = {
+          'a': 1,
+          'kept': null,
+          'nested': {'d': 2, 'inner': null}
+        };
+
+        await resolved(invoke(c, 'create', [data]));
+        final (created, _, _) =
+            adapter.last! as (Map<String, dynamic>, String?, List<String>);
+        expect(created, expected);
+
+        await resolved(invoke(c, 'update', [
+          jsObject({'id': 'i1'}),
+          data
+        ]));
+        final (id, owner, updated) =
+            adapter.last! as (String, String, Map<String, dynamic>);
+        expect((id, owner), ('i1', '@alice'));
+        expect(updated, expected);
+      });
+
+      test('each member is read once, in key order', () async {
+        var reads = 0;
+        final data = jsObject({'a': 1});
+        (globalContext['Object']! as JSObject).callMethod(
+            'defineProperty'.toJS,
+            data,
+            'g'.toJS,
+            jsObject({'enumerable': true})
+              ..['get'] = () {
+                reads++;
+                return 2.toJS;
+              }.toJS);
+        data['z'] = 3.toJS;
+
+        await resolved(invoke(c, 'create', [data]));
+
+        final (created, _, _) =
+            adapter.last! as (Map<String, dynamic>, String?, List<String>);
+        expect(created, {'a': 1, 'g': 2, 'z': 3});
+        expect(created.keys, ['a', 'g', 'z']);
+        expect(reads, 1);
+      });
+
+      test('an undefined array element stays null', () async {
+        await resolved(invoke(c, 'create', [
+          jsObject({
+            'list': arrayWithUndefined(2, {0: 1})
+          })
+        ]));
+        final (data, _, _) =
+            adapter.last! as (Map<String, dynamic>, String?, List<String>);
+        expect(data, {
+          'list': [1, null]
+        });
+      });
+
       test('collection get defaults the owner to the session and resolves null',
           () async {
         await resolved(invoke(c, 'get', [
@@ -1612,14 +1809,6 @@ void main() {
 
       test('collection data that is an array or too deep rejects naming data',
           () async {
-        JSObject nested(int levels) {
-          var o = jsObject({});
-          for (var i = 0; i < levels; i++) {
-            o = jsObject({'n': o});
-          }
-          return o;
-        }
-
         final cyclic = jsObject({});
         cyclic['self'] = cyclic;
         for (final (promise, message) in [
@@ -1636,7 +1825,7 @@ void main() {
             ]),
             'an object'
           ),
-          (invoke(c, 'create', [nested(100)]), 'levels deep'),
+          (invoke(c, 'create', [_jsNested(100)]), 'levels deep'),
           (invoke(c, 'create', [cyclic]), 'levels deep'),
         ]) {
           final r = await rejected(promise);
@@ -1644,6 +1833,23 @@ void main() {
           expect(r.message, contains('data'));
           expect(r.message, contains(message));
         }
+      });
+
+      test('collection data nested exactly 64 levels deep from JS is accepted',
+          () async {
+        await resolved(invoke(c, 'create', [_jsNested(63)]));
+        var levels = 0;
+        Object? at =
+            (adapter.last! as (Map<String, dynamic>, String?, List<String>)).$1;
+        while (at is Map) {
+          levels++;
+          at = at['n'];
+        }
+        expect(levels, 64);
+
+        final r = await rejected(invoke(c, 'create', [_jsNested(64)]));
+        expect(r.code, 'invalid_argument');
+        expect(r.message, contains('levels deep'));
       });
 
       test(
@@ -2111,6 +2317,30 @@ void main() {
           sessionOver(_ThrowingConnectionClient(failure), () async => stops++,
               options()),
           throwsA(same(failure)));
+      expect(stops, 1);
+    });
+
+    test(
+        'a session that fails to build under an open lock is stopped after '
+        'the opens queued on that lock', () async {
+      const lock = '@alice the-enrollment';
+      final failure =
+          ArgumentError('is not a valid namespace segment', 'namespace');
+      final gate = Completer<void>();
+      final holding = queuedOpen(lock, () => gate.future);
+      var stops = 0;
+
+      final building = expectLater(
+          sessionOver(_ThrowingConnectionClient(failure), () async => stops++,
+              options(),
+              lock: lock),
+          throwsA(same(failure)));
+      await pumpEventQueue();
+      expect(stops, 0, reason: 'the stop waits its turn on the lock');
+
+      gate.complete();
+      await holding;
+      await building;
       expect(stops, 1);
     });
 

@@ -7,6 +7,7 @@ import '../collections/item_locks.dart';
 import '../exceptions.dart';
 import '../log_text.dart';
 import 'session_namespace.dart';
+import 'session_queue.dart';
 
 /// A decrypted notification as a subscriber receives it; [operation] is
 /// `update` or `delete`.
@@ -48,8 +49,9 @@ abstract interface class Session {
   /// [regex], except the echoes of those this session sent (a sent id coming
   /// from this session's own atSign); the returned function unsubscribes.
   /// An error on the notification stream goes to [onError] and the
-  /// subscription carries on. A notification dropped because its sender is
-  /// not the owner of its key is logged, never delivered.
+  /// subscription carries on; a callback that throws is logged and delivery
+  /// carries on too. A notification dropped because its sender is not the
+  /// owner of its key is logged, never delivered.
   void Function() subscribe(
       String regex, void Function(ReceivedNotification) onEvent,
       {required void Function(Object error) onError});
@@ -90,7 +92,9 @@ abstract interface class Session {
   /// Stops the client and every subscription. The first call starts the
   /// teardown; every later call, concurrent or sequential, returns that same
   /// future, whether it succeeded or failed, so nothing re-runs and a close
-  /// whose teardown failed stays failed and returns the same error.
+  /// whose teardown failed stays failed and returns the same error. Every step
+  /// runs even when one fails: a failed cancel is logged, and a failed client
+  /// stop is rethrown once every step has run.
   Future<void> close();
 }
 
@@ -106,7 +110,10 @@ class AtClientSession implements Session {
   /// is the item lock map every collection handle shares; by default a new one.
   /// [subscriptions] is the set that holds each live notification subscription,
   /// so a test can see one leave when its stream completes; by default a new
-  /// one.
+  /// one. [lock], when given, is the open queue key the client was opened
+  /// under: [close] runs its teardown inside that queue, so an open queued
+  /// after it starts only once the client has left it. Null leaves the
+  /// teardown unqueued, for a session a caller builds itself.
   AtClientSession(this._client,
       {required String namespace,
       void Function(String message)? warn,
@@ -114,13 +121,15 @@ class AtClientSession implements Session {
       Stream<void>? networkChanges,
       Future<void> Function()? stop,
       ItemLocks? itemLocks,
-      Set<StreamSubscription<Object?>>? subscriptions})
+      Set<StreamSubscription<Object?>>? subscriptions,
+      String? lock})
       : _namespace = normalizeSessionNamespace(namespace),
         _itemLocks = itemLocks ?? ItemLocks(),
         _subscriptions = subscriptions ?? {},
         _warn = warn ?? _logger.warning,
         _isNavigatorOnline = isNavigatorOnline ?? (() => true),
-        _stop = stop ?? _client.stop {
+        _stop = stop ?? _client.stop,
+        _lock = lock {
     _status = _statusOf(_client.connection.current) ?? 'connecting';
     _connection =
         _client.connection.changes.listen((state) => _reportStatusOf(state));
@@ -151,6 +160,7 @@ class AtClientSession implements Session {
   final void Function(String message) _warn;
   final bool Function() _isNavigatorOnline;
   final Future<void> Function() _stop;
+  final String? _lock;
   final _statusListeners = <void Function(String)>{};
   late StreamSubscription<AtConnectionState> _connection;
   StreamSubscription<void>? _network;
@@ -167,11 +177,18 @@ class AtClientSession implements Session {
     _status = next;
     for (final listener in [..._statusListeners]) {
       if (_closed || !_statusListeners.contains(listener)) continue;
-      try {
-        listener(next);
-      } on Object catch (_) {
-        _warn('Status listener threw an error');
-      }
+      _callListener(() => listener(next), 'Status listener threw an error');
+    }
+  }
+
+  /// Runs [listener], a callback the caller supplied: whatever it throws is
+  /// logged as [warning] and stepped over, so it never escapes into the zone
+  /// and one bad callback cannot stop delivery to the rest.
+  void _callListener(void Function() listener, String warning) {
+    try {
+      listener();
+    } on Object catch (_) {
+      _warn(warning);
     }
   }
 
@@ -512,11 +529,13 @@ class AtClientSession implements Session {
         .listen(
           (event) {
             if (_closed) return;
-            onEvent(event);
+            _callListener(
+                () => onEvent(event), 'Notification listener threw an error');
           },
           onError: (Object error) {
             if (_closed) return;
-            onError(error);
+            _callListener(() => onError(error),
+                'Notification error listener threw an error');
           },
           onDone: () {
             done = true;
@@ -650,41 +669,82 @@ class AtClientSession implements Session {
   /// future, whether it succeeded or failed, so nothing re-runs and a close
   /// whose stop failed stays failed.
   ///
+  /// Every step runs (A17): a cancel step that throws an `Exception` is
+  /// logged as a warning and stepped over, and a Dart `Error` from any step,
+  /// or any failure of the client's stop, is held and rethrown once every
+  /// later step has run, so one failing step never hides another. The stop's
+  /// failure is held even when it is an `Exception`, not only an `Error`:
+  /// a passkey session's stop closes the vault and zeroes keys, so swallowing
+  /// its failure would lose data. When more than one step fails this way the
+  /// first failure is the one rethrown, and each later one is logged.
+  ///
   /// A keys session's close makes no time bound of its own: it awaits the
   /// client's `stop()`, whatever that takes. A passkey session's close is
   /// bounded by D-30's vault settle, the client's stop plus 10 seconds plus
   /// `AtServerAtKeysIo.lockWaitBound`.
+  ///
+  /// A session opened by the bridge runs its teardown inside the (atSign,
+  /// enrollment) open queue it was opened under, so an open started after
+  /// this close waits for it and never finds this client live. A session
+  /// built without a lock closes unqueued. The session is closed from the
+  /// moment [close] is called, queued or not: later calls are refused and
+  /// nothing more is delivered while the teardown waits its turn.
   @override
   Future<void> close() => _closing ??= _tearDown();
 
-  Future<void> _tearDown() async {
+  Future<void> _tearDown() {
+    // Synchronous, before the queue: a session whose teardown waits behind
+    // another open of its lock is already closed. [close] starts this once.
     _closed = true;
     _itemLocks.clear();
     _statusListeners.clear();
-    for (final cancel in [_connection.cancel, _network?.cancel]) {
+    final lock = _lock;
+    if (lock == null) return _tearDownNow();
+    // NOTE: queuedOpen registers the teardown on the lock synchronously,
+    // before _tearDownNow's first await, so a later open sees it in order.
+    return queuedOpen(lock, _tearDownNow);
+  }
+
+  Future<void> _tearDownNow() async {
+    Object? heldError;
+    StackTrace? heldStack;
+    Future<void> step(Future<void> Function() action, String what,
+        {bool holdFailures = false}) async {
       try {
-        await cancel?.call();
-      } on Object catch (_) {
-        _warn('Failed to cancel status subscription on close');
+        await action();
+      } on Object catch (error, stack) {
+        final hold = holdFailures || error is Error;
+        if (hold && heldError == null) {
+          heldError = error;
+          heldStack = stack;
+        } else {
+          // A cancel step's Exception, or a later failure while one is
+          // already held: log it, never drop it, so a second failed step is
+          // not hidden.
+          _warn('Failed to $what (${error.runtimeType})');
+        }
       }
     }
+
+    for (final cancel in [
+      _connection.cancel,
+      if (_network case final network?) network.cancel,
+    ]) {
+      await step(cancel, 'cancel status subscription on close');
+    }
     for (final subscription in [..._subscriptions]) {
-      try {
-        await subscription.cancel();
-      } on Object catch (_) {
-        _warn('Failed to cancel notification subscription on close');
-      }
+      await step(
+          subscription.cancel, 'cancel notification subscription on close');
     }
     _subscriptions.clear();
     for (final cancelWatch in [..._watchCancels]) {
-      try {
-        await cancelWatch();
-      } on Object catch (_) {
-        _warn('Failed to cancel collection watch on close');
-      }
+      await step(cancelWatch, 'cancel collection watch on close');
     }
     _watchCancels.clear();
-    await _stop();
+    await step(_stop, 'stop the client on close', holdFailures: true);
+    if (heldError case final error?) {
+      Error.throwWithStackTrace(error, heldStack!);
+    }
   }
 }
 
@@ -748,11 +808,13 @@ class SessionBoundCollection implements ItemCollection {
     cancel = _inner.watch(
       (event) {
         if (_session.isClosed) return;
-        onEvent(event);
+        _session._callListener(
+            () => onEvent(event), 'Collection watch listener threw an error');
       },
       onError: (error) {
         if (_session.isClosed) return;
-        onError(error);
+        _session._callListener(() => onError(error),
+            'Collection watch error listener threw an error');
       },
     );
     _session._watchCancels.add(cancel);

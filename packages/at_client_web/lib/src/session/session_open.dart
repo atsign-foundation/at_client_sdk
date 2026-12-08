@@ -6,6 +6,15 @@ import '../exceptions.dart';
 import 'portal_session.dart';
 import 'session_queue.dart';
 
+/// Thrown by [openOnline] when a client for the atSign as the same enrollment
+/// is already live in this process. A [StateError], so a Dart caller of
+/// `portalSession` sees the same type as ever; the bridge maps this type, and
+/// no other `StateError`, to `already_open`.
+class AlreadyOpenSessionError extends StateError {
+  AlreadyOpenSessionError(String atSign)
+      : super('a session for $atSign as this enrollment is already open');
+}
+
 /// Opens the client for [atSign] as [enrollmentId], on [lookUp]: the
 /// connection that already authenticated as it. The client takes over
 /// [lookUp], reads its @keys from [keysIo] and persists every change through
@@ -46,6 +55,11 @@ Future<AtClient> openSession({
 /// preference for [app] and [transport]'s root; [atLookUp], when given, is
 /// the connection the client takes over. [logger] names the caller in the
 /// teardown warning.
+///
+/// Throws an [AlreadyOpenSessionError], before building anything, when a
+/// client for [atSign] as the enrollment [keys] name is already live. Callers
+/// hold the open lock of that enrollment, so no close or open can slip in
+/// between this check and the build.
 Future<AtClient> openOnline({
   required String atSign,
   required String app,
@@ -62,6 +76,10 @@ Future<AtClient> openOnline({
         ..rootPort = transport.root.rootPort
         ..remoteLocalPref = RemoteLocalPref.remoteOnly
         ..monitorAutoStart = false);
+  if (AtClientImpl.holdsLiveClientAs(
+      atSign, await _principalOf(atSign, keys))) {
+    throw AlreadyOpenSessionError(atSign);
+  }
   final client = await Atsign(atSign).open(
     keys: keys,
     preference: preference,
@@ -87,4 +105,21 @@ Future<AtClient> openOnline({
     }
     rethrow;
   }
+}
+
+/// The enrollment `buildAtClient` will file the client under, which is how
+/// at_client's own `_principalOf` answers it for an open that names none: the
+/// keys' own enrollment when they hold authentication material (`primary`
+/// stays the string `primary`), else null, as it is too when they cannot be
+/// read.
+Future<String?> _principalOf(String atSign, AtKeysIo keys) async {
+  final AtKeys atKeys;
+  try {
+    atKeys = await keys.read(atSign);
+  } on Exception {
+    return null;
+  }
+  return atKeys.holdsAuthenticationMaterial
+      ? atKeys.enrollmentToAuthenticateAs()
+      : null;
 }
