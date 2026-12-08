@@ -1314,7 +1314,7 @@ class CkManager {
     if (await keyRing.privateHalf(sender, own.namespace, own.nskeyKid) ==
         null) {
       final held = await _recordedOwnGeneration(
-          context, valueKey, sender, destination, ckNs, sealNs, own.namespace);
+          context, sender, destination, ckNs, sealNs, own.namespace);
       if (held == null) {
         _logger.warning('$sender holds no private for its namespace key '
             '${own.nskeyKid} covering $ckNs yet, and none of its content keys '
@@ -1354,7 +1354,6 @@ class CkManager {
   /// at [sealNs], then any other.
   Future<PackageKey?> _recordedOwnGeneration(
       CryptoContext context,
-      AtKey valueKey,
       String sender,
       String destination,
       String ckNs,

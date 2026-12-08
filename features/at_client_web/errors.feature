@@ -111,12 +111,45 @@ Feature: Every failure carries a code the caller branches on
     Then both reject with code closed and the message 'the session is closed'
     And the message names no Dart class
 
+  @dos @forgery
+  Scenario: a storage failure echoes the browser error name, bounded
+    Given an IndexedDB failure whose browser error name is empty, longer than 99 characters, or holds line breaks and direction characters, and one named QuotaExceededError
+    When the failure reaches JS
+    Then the message is one line of at most 128 characters, without parentheses when the name is empty
+    And the name QuotaExceededError is echoed unchanged
+
+  Scenario: a session with no usable credential keeps the message it had
+    Given an AtNoCredentialException
+    When the bridge maps it
+    Then it rejects with code bad_key and the message 'keys hold no usable credential'
+
   Scenario: every code the bridge can reject with is produced by one mapping
     Given the bridge's list of error codes
-    Then it holds invalid_argument, enrollment_in_flight, pkam_refused, offline, timeout, onboarding_incomplete, enrollment_conveyance_failed, enrollment_denied, closed, unsupported, bad_key, notify_failed, internal and the eleven COLLECTION_ codes, and no other
+    Then it holds invalid_argument, enrollment_in_flight, pkam_refused, offline, timeout, storage_failed, onboarding_incomplete, enrollment_conveyance_failed, enrollment_denied, closed, unsupported, bad_key, already_open, notify_failed, internal and the eleven COLLECTION_ codes, and no other
     And each code is produced by at least one exception the mapping test names
 
   Scenario: a transport failure outside notify keeps the code and message it had
     Given an at_client connection, timeout or unauthorized exception from a call other than notify
     When the bridge maps it
     Then it rejects with internal and the message internal error
+
+  Scenario: a setup lock that is not granted rejects timeout with a fixed message
+    Given a passkey setup that gives up waiting for the atSign's setup lock
+    When the bridge maps it
+    Then it rejects with code timeout and the message 'another tab is setting up this atSign'
+
+  Scenario: a passkey sign-in that did not complete rejects internal with the generic message
+    Given a passkey that cannot open the atSign, its cause not an atServer refusal
+    When the bridge maps it
+    Then it rejects with code internal and the message 'internal error'
+    And nothing the exception or its cause printed is in the message
+
+  Scenario: a passkey lost to an atServer refusal rejects pkam_refused with a fixed message
+    Given a passkey that cannot open the atSign because the atServer refused the key it derives
+    When the bridge maps it
+    Then it rejects with code pkam_refused and the message 'the atServer refused this passkey enrollment'
+
+  Scenario: each alternative of a shared message arm is worded with that message
+    Given one exception of each type the bridge words with a message several types share, such as the unusable-keys family or the signing pair
+    When the bridge words each
+    Then every type gets the shared message and none falls to the generic one

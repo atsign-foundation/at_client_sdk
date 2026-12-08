@@ -15,7 +15,12 @@ Feature: create opens a session and close ends it
   #
   # Race: two concurrent close calls share one teardown so the second does not
   #   resolve before the client has stopped ("concurrent close awaits the first
-  #   stop"), and portalSession serializes opens per (atSign, enrollment).
+  #   stop"); portalSession serializes opens per (atSign, enrollment), and a
+  #   session's teardown runs inside that same queue, so a create after an
+  #   unawaited close waits for the client to leave it ("create waits for an
+  #   unawaited close of the same atSign", "close then create is queued for the
+  #   keys and the passkey session forms", "a bridge session queues its close
+  #   behind the open lock").
   # Replay: no session handle or challenge is persisted or reused across close;
   #   every post-close call rejects ("close stops the session and later calls
   #   reject with closed").
@@ -23,7 +28,10 @@ Feature: create opens a session and close ends it
   #   credential-less keys before opening a connection ("create rejects with
   #   unsupported outside a secure context", "invalid or empty atSign rejects
   #   naming atSign", "invalid or empty namespace rejects naming namespace",
-  #   "credential-less keys reject with bad_key").
+  #   "credential-less keys reject with bad_key"); options are read with
+  #   `Object.prototype.hasOwnProperty`, so an engine without `Object.hasOwn`
+  #   still rejects a bad option as invalid_argument instead of reporting the
+  #   open as internal ("options are read without Object.hasOwn").
   # Forgery: options are read only as own plain properties and keys are parsed
   #   into AtKeys rather than trusted as strings ("keys may be an object as
   #   well as the document text").
@@ -43,6 +51,12 @@ Feature: create opens a session and close ends it
     Then create's promise is still pending
     When the opener then returns a session
     Then create resolves with that session
+
+  Scenario: A second create for an atSign and enrollment with a live session is refused with already_open
+    Given a session open for an atSign
+    When create is called again for that atSign and enrollment
+    Then it rejects with code already_open and the message 'the session for this atSign is already open'
+    And the first session stays open
 
   Scenario: keys may be an object as well as the document text
     Given create options whose keys are the parsed .atKeys object instead of its JSON text
@@ -79,6 +93,30 @@ Feature: create opens a session and close ends it
     Then the client stops only once
     And the second close waits until the first stop completes
 
+  @race
+  Scenario: create waits for an unawaited close of the same atSign
+    Given a session for one atSign and enrollment whose stop is held
+    When close is called without awaiting it and create opens the same pair
+    Then create stays pending until that stop completes
+    And create then resolves with a fresh session
+
+  @race
+  Scenario: close then create is queued for the keys and the passkey session forms
+    Given a keys session and a passkey session, each built with the lock its open queued on, whose stops are held
+    When each is closed without awaiting it and create opens the same pair
+    Then each create stays pending until its session's stop completes
+    And each create then resolves
+
+  Scenario: the open queue key of the client the gateway opens reaches onOpenLock
+    Given a passkey server side built with an onOpenLock callback
+    When its gateway opens the client of @alice's enrollment eid1
+    Then the callback hears the open lock of @alice and eid1, once
+
+  Scenario: a bridge session queues its close behind the open lock
+    Given a bridge session opened with the lock its open used
+    When close is called without awaiting it and an open is queued on that lock
+    Then the queued open starts only after the session's stop completes
+
   Scenario: invalid or empty atSign rejects naming atSign
     Given create options with an empty or malformed atSign
     When create is called
@@ -100,6 +138,12 @@ Feature: create opens a session and close ends it
     Given create options with passkey: true, an atSign, a namespace, rpId and rpName and no keys
     When create is called
     Then a session opens through the passkey login and its close awaits that session's stop
+
+  Scenario: a passkey login that returns without reporting its open lock is stopped and refused
+    Given a passkey login that returns a session without calling onOpenLock
+    When the browser's passkey opener runs it
+    Then the session it returned is stopped
+    And the opener throws a StateError saying the login did not report its open lock
 
   Scenario: create with the passkey options opens through the browser's passkey login
     Given passkey options and no injected login
@@ -127,6 +171,13 @@ Feature: create opens a session and close ends it
     And no session is opened
 
   @dos
+  Scenario: options are read without Object.hasOwn
+    Given create options with an invalid option and an engine whose Object has no hasOwn
+    When create is called
+    Then it rejects with invalid_argument naming that option, not internal
+    And no session is opened
+
+  @dos
   Scenario: a caller mistake at create opens no connection
     Given create options with one invalid option and otherwise valid keys
     When create is called
@@ -148,10 +199,33 @@ Feature: create opens a session and close ends it
     When create is called
     Then the error is rethrown after the opened client or passkey session is stopped
 
-  Scenario: close removes the network listeners even when a stop step fails
-    Given a session listening for the browser going online and offline, whose status subscription fails to cancel
+  Scenario: a session that fails to build under an open lock is stopped after the opens queued on that lock
+    Given create options that open a client under an open lock whose session cannot be built, with an earlier open still queued on that lock
+    When create is called
+    Then the opened client or passkey session is stopped only once that earlier open has ended
+    And the error is rethrown after the stop
+
+  @race
+  Scenario: a close queued behind an open of its lock closes the session at once, and the teardown still cancels each stream once
+    Given a session built with the lock its open queued on, an open of that lock still running, and a subscription, a status listener and a collection watch registered
+    When close is called without awaiting it
+    Then the session reports itself closed, every later call is refused with SessionClosedException, nothing more is delivered
+    And once the open ends each stream is cancelled once and the client stops once, a later close changing nothing
+
+  Scenario: close runs every step when a status cancel throws an Exception
+    Given a session listening for the browser going online and offline, whose status subscription fails to cancel with an Exception
     When close is called
-    Then the online and offline listeners are still removed and the failure is logged
+    Then the online and offline listeners are still removed, the failure is logged, and the client is still stopped
+
+  Scenario: close rethrows an Error once every teardown step has run
+    Given a session listening for the browser going online and offline, whose status subscription fails to cancel with an Error
+    When close is called
+    Then it rejects with that Error after removing the online and offline listeners and stopping the client
+
+  Scenario: close rethrows a watch cancel Error once the stop step has run
+    Given a session with two collection watches whose cancel throws an Error
+    When close is called
+    Then it rejects with that Error after cancelling both watches and stopping the client
 
   Scenario: a close whose stop failed returns the same failure when called again
     Given a session whose stop fails on the first close

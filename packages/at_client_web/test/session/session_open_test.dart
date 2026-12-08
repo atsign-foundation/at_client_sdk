@@ -105,6 +105,54 @@ void main() {
     expect(client.enrollmentId, 'eid1');
   });
 
+  group('an open for an enrollment that is already open', () {
+    Future<AtClient> portal(String enrollmentId) => portalSession(
+        atSign: _atSign,
+        app: _app,
+        keys: classicalAtKeys(enrollmentId: enrollmentId),
+        transport: transport());
+
+    test('openSession throws AlreadyOpenSessionError and keeps the first',
+        () async {
+      final first = await open();
+
+      await expectLater(open(), throwsA(isA<AlreadyOpenSessionError>()));
+
+      expect(AtClientImpl.liveClientsFor(_atSign), [same(first)]);
+    });
+
+    test('portalSession throws AlreadyOpenSessionError, a StateError',
+        () async {
+      await open();
+
+      await expectLater(
+          portal('eid1'),
+          throwsA(isA<AlreadyOpenSessionError>()
+              .having((e) => e, 'is a StateError', isA<StateError>())));
+    });
+
+    test('an open that follows a close is not refused', () async {
+      await (await open()).stop();
+
+      expect(await open(), isA<AtClient>());
+    });
+
+    test('another enrollment of the atSign is not refused', () async {
+      await open();
+
+      expect(await open(enrollmentId: 'eid2'), isA<AtClient>());
+      expect(await portal('eid3'), isA<AtClient>());
+      expect(AtClientImpl.liveClientsFor(_atSign), hasLength(3));
+    });
+
+    test('keys that name the primary enrollment are recognised too', () async {
+      await open(enrollmentId: 'primary');
+
+      await expectLater(open(enrollmentId: 'primary'),
+          throwsA(isA<AlreadyOpenSessionError>()));
+    });
+  });
+
   group('concurrent opens', () {
     test('two opens for one atSign and enrollment give one client', () async {
       final outcomes = await Future.wait([
@@ -114,7 +162,7 @@ void main() {
 
       final clients = outcomes.whereType<AtClient>().toList();
       expect(clients, hasLength(1), reason: '$outcomes');
-      expect(outcomes.whereType<StateError>(), hasLength(1),
+      expect(outcomes.whereType<AlreadyOpenSessionError>(), hasLength(1),
           reason: 'the second open fails as it would after the first');
       expect(AtClientImpl.liveClientsFor(_atSign), [same(clients.single)]);
     });

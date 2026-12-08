@@ -12,6 +12,7 @@ import '../collections/js_collections_adapter.dart';
 import '../exceptions.dart';
 import '../session/portal_session.dart';
 import '../session/session_options.dart';
+import '../session/session_queue.dart';
 import '../session/session_transport.dart';
 import '../session/session_transport_options.dart';
 import '../session/web_passkey_entry.dart';
@@ -21,8 +22,9 @@ import '../session/at_client_session.dart';
 /// Opens the session of a caller's [SessionOptions].
 typedef OpenJsSession = Future<Session> Function(SessionOptions options);
 
-/// Opens the passkey session [options] describes over [transport].
-typedef OpenPasskeySession = Future<PasskeySession> Function(
+/// Opens the passkey session [options] describes over [transport], returning
+/// the session and the open queue key its client was opened under.
+typedef OpenPasskeySession = Future<(PasskeySession, String)> Function(
     PasskeySessionOptions options, SessionTransportOptions transport);
 
 final _logger = AtSignLogger('BridgeEntry');
@@ -34,11 +36,12 @@ final _logger = AtSignLogger('BridgeEntry');
 /// closes its vault, for a passkey.
 Future<Session> _openSession(SessionOptions options,
     {SessionTransport? keysTransport, OpenPasskeySession? passkeyOpen}) async {
-  final (AtClient client, Future<void> Function() stop) = switch (options) {
+  final (AtClient client, Future<void> Function() stop, String lock) =
+      switch (options) {
     KeysSessionOptions() => await _openKeys(options, keysTransport),
     PasskeySessionOptions() => await _openPasskey(options, passkeyOpen),
   };
-  return sessionOver(client, stop, options);
+  return sessionOver(client, stop, options, lock: lock);
 }
 
 /// [_openSession] with the keys transport and the passkey login left to the
@@ -49,19 +52,22 @@ final Future<Session> Function(SessionOptions options,
     OpenPasskeySession? passkeyOpen}) openJsSession = _openSession;
 
 /// The [Session] [options] describes over [client], whose [stop] ends what
-/// opened it. A construction that throws awaits [stop] before rethrowing, so
+/// opened it, queued on [lock] if given. A construction that throws awaits
+/// [stop] before rethrowing, queued on [lock] like the session's own close, so
 /// an opened client or passkey session is never left running.
-Future<Session> sessionOver(AtClient client, Future<void> Function() stop,
-    SessionOptions options) async {
+Future<Session> sessionOver(
+    AtClient client, Future<void> Function() stop, SessionOptions options,
+    {String? lock}) async {
   try {
     return AtClientSession(client,
         namespace: options.namespace,
         isNavigatorOnline: () => web.window.navigator.onLine,
         networkChanges: networkChanges(),
         warn: _logger.warning,
-        stop: stop);
+        stop: stop,
+        lock: lock);
   } on Object {
-    await stop();
+    await (lock == null ? stop() : queuedOpen(lock, stop));
     rethrow;
   }
 }
@@ -71,35 +77,57 @@ Future<Session> sessionOver(AtClient client, Future<void> Function() stop,
 SessionTransport keysTransport(KeysSessionOptions options) =>
     sessionTransport(SessionTransportOptions(root: options.rootDomain));
 
-Future<(AtClient, Future<void> Function())> _openKeys(
+Future<(AtClient, Future<void> Function(), String)> _openKeys(
     KeysSessionOptions options,
     [SessionTransport? transport]) async {
+  final lock = keysOpenLock(options.atSign, options.keys);
   final client = await portalSession(
       atSign: options.atSign,
       app: options.namespace,
       keys: options.keys,
       transport: transport ?? keysTransport(options));
-  return (client, client.stop);
+  return (client, client.stop, lock);
 }
 
-Future<(AtClient, Future<void> Function())> _openPasskey(
+Future<(AtClient, Future<void> Function(), String)> _openPasskey(
     PasskeySessionOptions options,
     [OpenPasskeySession? login]) async {
-  final session = await (login ?? browserPasskeyOpener)(
+  final (session, lock) = await (login ?? browserPasskeyOpener)(
       options, SessionTransportOptions(root: options.rootDomain));
-  return (session.client, session.stop);
+  return (session.client, session.stop, lock);
 }
 
+/// The shape of [passkeyLogin], which [browserPasskeyOpener] calls.
+typedef PasskeyLogin = Future<PasskeySession> Function(
+    {required String atSign,
+    required String app,
+    required String rpId,
+    required String rpName,
+    SessionTransportOptions? transport,
+    void Function(String lock)? onOpenLock});
+
 /// The browser's passkey login, and the default a passkey session opens with:
-/// [passkeyLogin] over [transport] for [options].
-Future<PasskeySession> browserPasskeyOpener(
-        PasskeySessionOptions options, SessionTransportOptions transport) =>
-    passkeyLogin(
-        atSign: options.atSign,
-        app: options.namespace,
-        rpId: options.rpId,
-        rpName: options.rpName,
-        transport: transport);
+/// [passkeyLogin] over [transport] for [options], also returning the open
+/// queue key the client it opened ran under. A login that returns without
+/// reporting that key has its session stopped and is refused with a
+/// [StateError]. [login] is for tests, to see what it is called with; no caller
+/// outside them passes it.
+Future<(PasskeySession, String)> browserPasskeyOpener(
+    PasskeySessionOptions options, SessionTransportOptions transport,
+    {PasskeyLogin login = passkeyLogin}) async {
+  String? lock;
+  final session = await login(
+      atSign: options.atSign,
+      app: options.namespace,
+      rpId: options.rpId,
+      rpName: options.rpName,
+      transport: transport,
+      onOpenLock: (opened) => lock = opened);
+  if (lock case final opened?) return (session, opened);
+  // The login reported no open lock, so there is nothing to queue the stop on.
+  await session.stop();
+  throw StateError('the passkey login did not report its open lock');
+}
 
 /// An event each time the browser goes online or offline, so a session's
 /// `waiting:network` and `waiting:server` follow it. The session [sessionOver]
@@ -192,10 +220,33 @@ Never _rejectOption(ArgumentError e) => throw switch (e.name) {
 final JSObject _objectClass = globalContext['Object']! as JSObject;
 final JSAny _objectPrototype = _objectClass['prototype']!;
 final JSObject _arrayClass = globalContext['Array']! as JSObject;
+final JSObject _reflect = globalContext['Reflect']! as JSObject;
+
+/// `Object.is`, called from JS so its second argument can stay `undefined`.
+final JSFunction _objectIs = _objectClass['is']! as JSFunction;
+
+/// Whether [entry], an `Object.entries` pair, holds JS `undefined`. Only a
+/// pair whose value reached Dart as null is asked: dart2wasm cannot tell
+/// `undefined` from `null` once a value crosses, so the pair is sliced to
+/// `[value]` in JS and handed to `Object.is(value)`, whose second argument is
+/// then `undefined`, and which is true only for an undefined value.
+bool _isUndefinedMember(JSArray<JSAny?> entry, JSAny? value) =>
+    value.isUndefinedOrNull &&
+    (_reflect.callMethodVarArgs('apply'.toJS, [
+      _objectIs,
+      null,
+      entry.callMethod('slice'.toJS, 1.toJS)
+    ])! as JSBoolean)
+        .toDart;
+
+/// The JS `Object.prototype.hasOwnProperty`, called with the object it is
+/// asked about as its `this`: `Object.hasOwn` is missing on engines older than
+/// ES2022, and `callMethod` on the prototype would bind the prototype itself.
+final JSFunction _hasOwnProperty =
+    (_objectPrototype as JSObject)['hasOwnProperty']! as JSFunction;
 
 bool _hasOwn(JSObject object, String name) =>
-    (_objectClass.callMethod('hasOwn'.toJS, object, name.toJS)! as JSBoolean)
-        .toDart;
+    (_hasOwnProperty.callAsFunction(object, name.toJS)! as JSBoolean).toDart;
 
 JSAny? _own(JSObject object, String name) =>
     _hasOwn(object, name) ? object[name] : null;
@@ -270,9 +321,11 @@ List<String> _strings(JSAny? value, String name) {
 const _maxJsDepth = maxItemDataDepth;
 
 /// The JS value [value] as plain Dart values: strings, bools, numbers
-/// (integral ones as `int`), lists and string-keyed maps. Anything else —
-/// a function, bigint, Date, Map, Set, RegExp, or typed array — is refused
-/// naming [name].
+/// (integral ones as `int`), lists and string-keyed maps. An object member
+/// whose value is JS `undefined` is dropped, as `JSON.stringify` drops it,
+/// while an `undefined` array element or top-level value is null. Anything
+/// else — a function, bigint, Date, Map, Set, RegExp, or typed array — is
+/// refused naming [name].
 Object? _toDart(JSAny? value, String name, [int depth = 0]) {
   if (value == null || value.isUndefinedOrNull) return null;
   if (value.isA<JSString>()) return (value as JSString).toDart;
@@ -304,12 +357,15 @@ Object? _toDart(JSAny? value, String name, [int depth = 0]) {
     if (depth >= _maxJsDepth) {
       throw _invalidArgument(name, 'at most $_maxJsDepth levels deep');
     }
-    final keys =
-        (_objectClass.callMethod('keys'.toJS, object)! as JSArray<JSString>)
-            .toDart;
+    // One pass: each own enumerable member is read once, by `Object.entries`,
+    // and an undefined member is dropped.
+    final entries = _objectClass.callMethod('entries'.toJS, object)!
+        as JSArray<JSArray<JSAny?>>;
     return <String, dynamic>{
-      for (final key in keys)
-        key.toDart: _toDart(_own(object, key.toDart), name, depth + 1)
+      for (final entry in entries.toDart)
+        if (entry.toDart case [final key, final value]
+            when !_isUndefinedMember(entry, value))
+          (key! as JSString).toDart: _toDart(value, name, depth + 1)
     };
   }
   throw _invalidArgument(name, 'plain JSON values');
@@ -697,8 +753,8 @@ class BridgeCollection {
 /// The JS surface of the package: what `AtClient.create` calls.
 ///
 /// The opener and the secure-context check are injectable; they default to
-/// this browser's. Only the members carrying a member-level `@JSExport` reach
-/// JS.
+/// this browser's.
+/// Only the members carrying a member-level `@JSExport` reach JS.
 class BridgeEntry {
   BridgeEntry({OpenJsSession? open, bool Function()? isSecureContext})
       : _open = open ?? _openSession,
@@ -722,7 +778,12 @@ class BridgeEntry {
           throw UnsupportedOperationException(
               UnsupportedOperation.secureContext);
         }
-        final session = await _open(_options(opts));
+        final options = _options(opts);
+        // A second open of an atSign as an enrollment that is already open
+        // throws `AlreadyOpenSessionError`, and a store held open by another
+        // process `AtStorageInUseException`; `error_codes.dart` maps both to
+        // `already_open`. Every other StateError stays `internal`.
+        final session = await _open(options);
         return createJSInteropWrapper(BridgeSession(session));
       });
 

@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:at_client/at_client.dart';
 import 'package:at_client_web/src/collections/item_locks.dart';
+import 'package:at_client_web/src/collections/js_collections_adapter.dart';
 import 'package:at_client_web/src/exceptions.dart';
 import 'package:at_client_web/src/session/at_client_session.dart';
+import 'package:at_client_web/src/session/session_queue.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
@@ -150,16 +152,38 @@ class _CancelFailingSubscription extends Fake
   Future<void> cancel() => _cancel();
 }
 
-/// A connection whose status subscription fails to cancel.
+/// A connection whose status subscription fails to cancel with [failure],
+/// a `StateError` when none is given.
 class _CancelFailingConnection extends Fake implements AtConnection {
+  _CancelFailingConnection([this.failure]);
+
+  final Object? failure;
+
   @override
   AtConnectionState get current => AtConnectionState.online();
 
   @override
-  Stream<AtConnectionState> get changes =>
-      (StreamController<AtConnectionState>()
-            ..onCancel = () => Future<void>.error(StateError('boom')))
+  Stream<AtConnectionState>
+      get changes => (StreamController<AtConnectionState>()
+            ..onCancel =
+                () => Future<void>.error(failure ?? StateError('boom')))
           .stream;
+}
+
+/// A collection whose [watch] hands each event of [events] to the listener it
+/// was given, so a test can drive watch callbacks as the real stream does.
+class _EventStreamCollection extends Fake implements ItemCollection {
+  final events = StreamController<JsEvent>.broadcast();
+
+  @override
+  Future<void> Function() watch(
+    void Function(JsEvent event) onEvent, {
+    required void Function(JsCollectionsError error) onError,
+  }) =>
+      events.stream
+          .listen(onEvent,
+              onError: (Object error) => onError(error as JsCollectionsError))
+          .cancel;
 }
 
 class _FakeClient extends Fake implements AtClient {
@@ -215,6 +239,10 @@ class _FakeClient extends Fake implements AtClient {
     }
   }
 }
+
+/// The warning a teardown step that failed with [error] logs.
+String _failedTo(String what, Object error) =>
+    'Failed to $what (${error.runtimeType})';
 
 AtNotification _event(String id,
         {String value = 'yo',
@@ -788,6 +816,127 @@ void main() {
     });
   });
 
+  group('listener errors', () {
+    test('a subscribe callback that throws is logged and delivery continues',
+        () async {
+      final attempted = <String>[];
+      final escaped = <Object>[];
+
+      await runZonedGuarded(() async {
+        session.subscribe(
+          '.*',
+          (event) {
+            attempted.add(event.id);
+            throw StateError('boom');
+          },
+          onError: (_) {},
+        );
+        service.events
+          ..add(_event('e1'))
+          ..add(_event('e2'));
+        await pumpEventQueue();
+      }, (error, stack) => escaped.add(error));
+
+      expect(attempted, ['e1', 'e2']);
+      expect(warnings, [
+        'Notification listener threw an error',
+        'Notification listener threw an error',
+      ]);
+      expect(escaped, isEmpty);
+    });
+
+    test(
+        'a collection watch callback that throws is logged and delivery '
+        'continues', () async {
+      final inner = _EventStreamCollection();
+      final collection = SessionBoundCollection(session, inner);
+      final attempted = <String>[];
+      final escaped = <Object>[];
+
+      await runZonedGuarded(() async {
+        collection.watch(
+          (event) {
+            attempted.add(event['id']! as String);
+            throw StateError('boom');
+          },
+          onError: (_) {},
+        );
+        inner.events
+          ..add({'id': 'i1'})
+          ..add({'id': 'i2'});
+        await pumpEventQueue();
+      }, (error, stack) => escaped.add(error));
+
+      expect(attempted, ['i1', 'i2']);
+      expect(warnings, [
+        'Collection watch listener threw an error',
+        'Collection watch listener threw an error',
+      ]);
+      expect(escaped, isEmpty);
+
+      await session.close();
+    });
+  });
+
+  group('listener error callbacks', () {
+    test(
+        'a subscribe onError that throws is logged and the stream keeps '
+        'delivering', () async {
+      final received = <String>[];
+      final escaped = <Object>[];
+
+      await runZonedGuarded(() async {
+        session.subscribe(
+          '.*',
+          (event) => received.add(event.id),
+          onError: (_) => throw StateError('boom'),
+        );
+        service.events
+          ..addError(StateError('monitor down'))
+          ..addError(StateError('monitor down again'))
+          ..add(_event('e1'));
+        await pumpEventQueue();
+      }, (error, stack) => escaped.add(error));
+
+      expect(received, ['e1']);
+      expect(warnings, [
+        'Notification error listener threw an error',
+        'Notification error listener threw an error',
+      ]);
+      expect(escaped, isEmpty);
+    });
+
+    test(
+        'a collection watch onError that throws is logged and the watch '
+        'keeps delivering', () async {
+      final inner = _EventStreamCollection();
+      final collection = SessionBoundCollection(session, inner);
+      final received = <String>[];
+      final escaped = <Object>[];
+
+      await runZonedGuarded(() async {
+        collection.watch(
+          (event) => received.add(event['id']! as String),
+          onError: (_) => throw StateError('boom'),
+        );
+        inner.events
+          ..addError(JsCollectionsError(CollectionFailure.failed))
+          ..addError(JsCollectionsError(CollectionFailure.failed))
+          ..add({'id': 'i1'});
+        await pumpEventQueue();
+      }, (error, stack) => escaped.add(error));
+
+      expect(received, ['i1']);
+      expect(warnings, [
+        'Collection watch error listener threw an error',
+        'Collection watch error listener threw an error',
+      ]);
+      expect(escaped, isEmpty);
+
+      await session.close();
+    });
+  });
+
   group('status', () {
     Future<void> report(AtConnectionState state) async {
       await client.connection.report(state);
@@ -1227,6 +1376,61 @@ void main() {
       expect(client.stops, 1);
     });
 
+    test(
+        'a close queued behind an open of its lock closes the session at once, '
+        'and the teardown still cancels each stream once', () async {
+      const lock = '@alice the-enrollment';
+      final gate = Completer<void>();
+      final holding = queuedOpen(lock, () => gate.future);
+      final queued = AtClientSession(client,
+          namespace: 'wavi', warn: warnings.add, lock: lock);
+      var streamCancels = 0;
+      final notifications = StreamController<AtNotification>.broadcast(
+          onCancel: () => streamCancels++);
+      service.customStream = notifications.stream;
+      final received = <ReceivedNotification>[];
+      queued.subscribe('.*', received.add, onError: (_) {});
+      final statuses = <String>[];
+      queued.onStatus(statuses.add);
+      final adapter = await queued.collection('todos', type: 'Todo');
+      adapter.watch((_) {}, onError: (_) {});
+
+      final closing = queued.close();
+
+      expect(queued.isClosed, isTrue);
+      expect(identical(queued.close(), closing), isTrue,
+          reason: 'a second close is the first one');
+      await expectLater(queued.notify('@alice:k.wavi@alice', 'v'),
+          throwsA(isA<SessionClosedException>()));
+      await expectLater(queued.collection('more', type: 'Todo'),
+          throwsA(isA<SessionClosedException>()));
+      expect(() => queued.subscribe('.*', (_) {}, onError: (_) {}),
+          throwsA(isA<SessionClosedException>()));
+      expect(() => queued.onStatus((_) {}),
+          throwsA(isA<SessionClosedException>()));
+      expect(() => adapter.watch((_) {}, onError: (_) {}),
+          throwsA(isA<SessionClosedException>()));
+      notifications.add(_event('e1'));
+      await client.connection
+          .report(AtConnectionState.offline(AtConnectionCause.unreachable));
+      await pumpEventQueue();
+      expect(received, isEmpty);
+      expect(statuses, isEmpty);
+      expect(client.stops, 0,
+          reason: 'nothing is delivered and nothing is torn down while queued');
+
+      gate.complete();
+      await holding;
+      await closing;
+
+      expect(client.stops, 1);
+      expect(streamCancels, 1);
+      expect(client.collections.single.cancels, 1);
+      await queued.close();
+      expect((client.stops, streamCancels, client.collections.single.cancels),
+          (1, 1, 1));
+    });
+
     test('every call after it throws SessionClosedException', () async {
       await session.close();
 
@@ -1238,9 +1442,10 @@ void main() {
       }
     });
 
-    test('close removes the network listeners even when a stop step fails',
+    test('close runs every step when a status cancel throws an Exception',
         () async {
-      client.connection = _CancelFailingConnection();
+      final failure = Exception('boom');
+      client.connection = _CancelFailingConnection(failure);
       var networkCancelled = false;
       final network = StreamController<void>.broadcast(
           onCancel: () => networkCancelled = true);
@@ -1252,7 +1457,27 @@ void main() {
       await watching.close();
 
       expect(networkCancelled, isTrue);
-      expect(warnings, ['Failed to cancel status subscription on close']);
+      expect(warnings,
+          [_failedTo('cancel status subscription on close', failure)]);
+      expect(client.stops, 1, reason: 'the stop step still ran');
+      await network.close();
+    });
+
+    test('close rethrows an Error once every teardown step has run', () async {
+      client.connection = _CancelFailingConnection();
+      var networkCancelled = false;
+      final network = StreamController<void>.broadcast(
+          onCancel: () => networkCancelled = true);
+      final watching = AtClientSession(client,
+          namespace: 'wavi',
+          warn: warnings.add,
+          networkChanges: network.stream);
+
+      await expectLater(watching.close(), throwsA(isA<StateError>()));
+
+      expect(networkCancelled, isTrue);
+      expect(warnings, isEmpty, reason: 'an Error is held, not logged');
+      expect(client.stops, 1, reason: 'the stop step still ran');
       await network.close();
     });
 
@@ -1301,7 +1526,8 @@ void main() {
     test('warns, never swallows silently, when a watch fails to cancel',
         () async {
       final adapter = await session.collection('todos', type: 'Todo');
-      client.collections.single.cancelFailure = StateError('boom');
+      final failure = Exception('boom');
+      client.collections.single.cancelFailure = failure;
       adapter.watch((_) {}, onError: (_) {});
       adapter.watch((_) {}, onError: (_) {});
 
@@ -1309,10 +1535,79 @@ void main() {
 
       expect(client.collections.single.cancels, 2);
       expect(warnings, [
-        'Failed to cancel collection watch on close',
-        'Failed to cancel collection watch on close',
+        _failedTo('cancel collection watch on close', failure),
+        _failedTo('cancel collection watch on close', failure),
       ]);
       expect(client.stops, 1);
+    });
+
+    test('close rethrows a watch cancel Error once the stop step has run',
+        () async {
+      final adapter = await session.collection('todos', type: 'Todo');
+      final failure = StateError('boom');
+      client.collections.single.cancelFailure = failure;
+      adapter.watch((_) {}, onError: (_) {});
+      adapter.watch((_) {}, onError: (_) {});
+
+      await expectLater(session.close(), throwsA(isA<StateError>()));
+
+      expect(client.collections.single.cancels, 2);
+      expect(client.stops, 1, reason: 'the stop step still ran');
+      expect(warnings, [_failedTo('cancel collection watch on close', failure)],
+          reason: 'the first Error is held and the second logged');
+    });
+
+    test('close rethrows a failed stop after every other teardown step has run',
+        () async {
+      // A passkey session's stop closes the vault and zeroes keys, so its
+      // failure must not be swallowed even when it is an Exception rather
+      // than an Error.
+      client.stopFailure = Exception('the vault did not close');
+      final adapter = await session.collection('todos', type: 'Todo');
+      adapter.watch((_) {}, onError: (_) {});
+
+      await expectLater(
+          session.close(),
+          throwsA(isA<Exception>()
+              .having((e) => e.toString(), 'text', contains('vault'))));
+
+      expect(client.collections.single.cancels, 1,
+          reason: 'the watch cancel ran before the stop failed');
+      expect(client.stops, 1);
+      expect(warnings, isEmpty, reason: 'a stop failure is held, not logged');
+    });
+
+    test('a stop that failed with an Exception is the same failed future later',
+        () async {
+      client.stopFailure = Exception('the vault did not close');
+
+      final first = session.close();
+      await expectLater(first, throwsA(isA<Exception>()));
+
+      final second = session.close();
+      final third = session.close();
+      expect(second, same(first));
+      expect(third, same(first));
+      await expectLater(second, throwsA(isA<Exception>()));
+      expect(client.stops, 1);
+    });
+
+    test('a second Error is logged while the first is rethrown', () async {
+      client.connection = _CancelFailingConnection();
+      final watching =
+          AtClientSession(client, namespace: 'wavi', warn: warnings.add);
+      final adapter = await watching.collection('todos', type: 'Todo');
+      final failure = StateError('watch gone');
+      client.collections.single.cancelFailure = failure;
+      adapter.watch((_) {}, onError: (_) {});
+
+      // The status cancel's Error is first, so it is the one rethrown; the
+      // watch cancel's Error is surfaced in the log instead of dropped.
+      await expectLater(watching.close(), throwsA(isA<StateError>()));
+
+      expect(
+          warnings, [_failedTo('cancel collection watch on close', failure)]);
+      expect(client.stops, 1, reason: 'the stop step still ran');
     });
 
     test('stops delivering to subscribers', () async {
