@@ -46,9 +46,9 @@ Feature: The JS collections adapter translates onto AtCollection
   #   is not dressed up as another writer's record, so it rejects
   #   COLLECTION_FAILED rather than COLLECTION_ITEM_ALREADY_EXISTS: "create
   #   with an id whose existence check fails with a StateError cause rejects
-  #   COLLECTION_FAILED". A failed lookup in local storage is still reported
-  #   as an existing item and writes nothing: "create with an id whose local
-  #   metadata lookup fails still rejects COLLECTION_ITEM_ALREADY_EXISTS". A
+  #   COLLECTION_FAILED". A failed lookup in local storage is no more an
+  #   existing item and writes nothing: "create with an id whose local
+  #   metadata lookup fails rejects COLLECTION_FAILED". A
   #   `where` value that is an object or an array is refused instead of being
   #   compared, so no clause can suggest structural equality it never had:
   #   "equality on an object or array value is refused".
@@ -129,10 +129,10 @@ Feature: The JS collections adapter translates onto AtCollection
     When the adapter creates an item with the id "i1"
     Then the create rejects with COLLECTION_FAILED and the kind "AtClientException"
 
-  Scenario: create with an id whose local metadata lookup fails still rejects COLLECTION_ITEM_ALREADY_EXISTS
+  Scenario: create with an id whose local metadata lookup fails rejects COLLECTION_FAILED
     Given a metadata lookup of "i1" in local storage fails for a reason other than absence
     When the adapter creates an item with the id "i1"
-    Then the create rejects with COLLECTION_ITEM_ALREADY_EXISTS and writes nothing
+    Then the create rejects with COLLECTION_FAILED and not COLLECTION_ITEM_ALREADY_EXISTS, and writes nothing
 
   Scenario: Two creates with one id at once are serialised by the adapter
     Given an adapter

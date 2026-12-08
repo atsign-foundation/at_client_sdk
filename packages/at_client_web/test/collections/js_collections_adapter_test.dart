@@ -671,7 +671,7 @@ void main() {
     });
 
     test(
-        'create with an id whose local metadata lookup fails still rejects COLLECTION_ITEM_ALREADY_EXISTS',
+        'create with an id whose local metadata lookup fails rejects COLLECTION_FAILED',
         () async {
       final todos = await open();
       failExistenceChecks(
@@ -680,8 +680,7 @@ void main() {
 
       await expectLater(
         todos.create({'title': 'a'}, id: 'i1'),
-        _rejectsWith(CollectionFailure.alreadyExists,
-            id: 'i1', owner: '@alice'),
+        _rejectsWith(CollectionFailure.failed, id: 'i1', owner: '@alice'),
       );
       expect(server.hasKey('i1.$_ns@alice'), isFalse);
     });
