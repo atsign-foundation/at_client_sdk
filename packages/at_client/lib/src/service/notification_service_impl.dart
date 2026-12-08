@@ -22,6 +22,7 @@ import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_client/src/preference/client_config.dart';
 import 'package:at_client/src/preference/notification_replay.dart';
 import 'package:at_client/src/response/at_notification.dart';
+import 'package:at_client/src/secret_sharing/envelope_addressing.dart';
 import 'package:at_client/src/service/notification_service.dart';
 import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/util/at_client_util.dart';
@@ -247,7 +248,9 @@ class NotificationServiceImpl extends NotificationService {
   }
 
   /// Delivers [n] to one subscription if its regex matches, as that
-  /// subscription asked for it.
+  /// subscription asked for it. A content key's conveyance is for no
+  /// subscription, and a key holding the envelope marker only for one whose
+  /// regex names the marker.
   ///
   /// [transforms] holds this notification's transforms, keyed by whether they
   /// decrypt, so subscriptions share one decryption, and each gets its own
@@ -263,10 +266,14 @@ class NotificationServiceImpl extends NotificationService {
       NotificationConfig config,
       StreamController controller,
       Map<bool, Future<AtNotification>> transforms) async {
+    final isTextMessage = NotificationResponseTransformer.isText(n);
     // NOTE: a content key's conveyance is the SDK's own, and one delivered to
     // a subscriber asking to decrypt would hand it the key in plain text.
     bool matches(String key) =>
         parseCkConveyanceKey(key) == null &&
+        (isTextMessage ||
+            EnvelopeAddressing.appNamespaceOfName(key.toLowerCase()) == null ||
+            config.regex.toLowerCase().contains(EnvelopeAddressing.marker)) &&
         (config.regex == emptyRegex || hasRegexMatch(key, config.regex));
 
     final keyIsCiphertext = NotificationResponseTransformer.decryptsKey(n);
