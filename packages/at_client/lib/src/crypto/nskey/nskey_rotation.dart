@@ -247,9 +247,9 @@ class NskeyRotation {
       } catch (e) {
         if (e is StoppedException) rethrow;
         _logger.severe('Revoked $enrollmentId but could not rotate '
-            '$namespace, so it still holds that namespace\'s live generation '
-            'and can open data written under it. Rotate it explicitly, after '
-            'the mint lock\'s ttl if that is what refused: $e');
+            '$namespace, so it may still hold that namespace\'s live generation '
+            'and be able to open data written under it. Rotate it explicitly, '
+            'once the mint lock is released if that is what refused: $e');
       }
     }
     return outcomes;

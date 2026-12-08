@@ -1,3 +1,9 @@
+## 4.3.2
+
+Post-quantum only.
+
+- fix: a mint lock refusal says when to retry.
+
 ## 4.3.1
 
 Replaces 4.3.0, which was retracted.

@@ -10,6 +10,10 @@ This is a pre-release and unpublished package intended for WebAssembly/browser t
 - The Atsign goes through `toAtsign()`: `alice` and `@Alice` open the same session, and an Atsign it rejects, such as one with whitespace, throws `InvalidAtSignException`.
 - Opens for one Atsign as one enrollment run one at a time. An open started while another for the same enrollment is running waits for it, then fails with a `StateError` if that client is live, or builds afresh if it failed. Opens for different enrollments of the Atsign do not wait on each other.
 
+## Known limitations
+
+- During passkey sign-in or onboarding, an atServer that is unreachable or does not exist currently rejects `internal` instead of a specific code; that is not a bug in your app.
+
 ## Browser entry points
 
 `package:at_client_web/at_client_web_web.dart` is the one import a browser app needs. It exports everything in `at_client_web.dart`; at_client's core API and in-memory storage; `onboardNewAtSign`, `passkeyLogin`, `prfSupported` and `clearPrfMiss` with the `PasskeySession` they return and the exceptions they throw or carry as a cause; and the browser transports:

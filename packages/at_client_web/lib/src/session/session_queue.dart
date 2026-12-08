@@ -1,8 +1,15 @@
+import 'package:at_client/at_client.dart';
+
 import '../keyed_queue.dart';
 
 /// The key opens queue on for [atSign] (already normalised) as
 /// [enrollmentId]: at_client files its clients by that pair.
 String openLock(String atSign, String enrollmentId) => '$atSign $enrollmentId';
+
+/// The key the keys open for [normalizedAtSign] on [keys] queues on: the
+/// enrollment those keys authenticate as.
+String keysOpenLock(String normalizedAtSign, AtKeys keys) =>
+    openLock(normalizedAtSign, keys.enrollmentToAuthenticateAs());
 
 /// Runs [open] once every open started earlier under [lock] has ended,
 /// however it ended, and returns its result.

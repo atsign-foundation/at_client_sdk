@@ -2,6 +2,7 @@ import 'package:at_chops/at_chops.dart' show HashingAlgoType;
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/crypto/crypto.dart';
 import 'package:at_client/src/crypto/legacy/legacy_crypto_provider.dart';
+import 'package:at_client/src/crypto/read_as_shared.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_client/src/preference/posture_floor.dart' show postureName;
 import 'package:at_commons/at_commons.dart';
@@ -296,20 +297,7 @@ class CryptoRuntime {
   /// copy naming this client: the record the atServer serves for that read.
   /// A provider's `decrypt` receives that copy, so an error that names the key
   /// names the copy's; the caller's key is not changed.
-  AtKey _asRead(AtKey atKey) {
-    final sharedBy = atKey.sharedBy;
-    if (atKey.sharedWith.isNotNullOrEmpty || sharedBy.isNullOrEmpty) {
-      return atKey;
-    }
-    final me = _atClient.getCurrentAtSign()!;
-    if (sharedBy!.toAtsign() == me.toAtsign()) return atKey;
-    return AtKey()
-      ..key = atKey.key
-      ..namespace = atKey.namespace
-      ..sharedBy = sharedBy
-      ..sharedWith = me
-      ..metadata = atKey.metadata;
-  }
+  AtKey _asRead(AtKey atKey) => asReadBy(atKey, _atClient.getCurrentAtSign());
 
   // The built-in fallback, always available for [legacyProviderId] without the
   // app having to list it in CryptoConfig.providers.
