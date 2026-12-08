@@ -103,7 +103,7 @@ void main() {
     }
   });
 
-  test('get, getOrNull and getItems fail with the transport error itself',
+  test('get, getOrNull and getItems fail with the transport exception itself',
       () async {
     final collection = buildCollection();
     final failure = AtTimeoutException('Waited for 10 millis. No response');

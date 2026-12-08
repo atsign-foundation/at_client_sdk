@@ -346,7 +346,7 @@ AtConnectionState? classifyConnectionFailure(Object error) {
   return null;
 }
 
-/// Whether [error] says the atServer could not be reached, rather than that
+/// Whether [failure] says the atServer could not be reached, rather than that
 /// it answered: a timeout, or no answer from anybody.
 ///
 /// True for anything [classifyConnectionFailure] reads as a state whose cause
@@ -357,9 +357,9 @@ AtConnectionState? classifyConnectionFailure(Object error) {
 /// refusal: the atServer answered those.
 ///
 /// A record a collection failed to read with a transport failure is not known
-/// to be unreadable, so the error is reported as itself rather than wrapped.
-bool isTransportFailure(Object error) {
-  final state = classifyConnectionFailure(error);
+/// to be unreadable, so its original exception is reported rather than wrapped.
+bool isTransportFailure(Object failure) {
+  final state = classifyConnectionFailure(failure);
   return state != null &&
       (state.cause == AtConnectionCause.unreachable ||
           state.cause == AtConnectionCause.noAtServer);

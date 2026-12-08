@@ -134,7 +134,7 @@
     {
       "id": 27,
       "prompt": "My app lists a collection with getItemsAsStream and skips every item that errors, but one item keeps failing with a decode error. How do I tell a bad item from a flaky network?",
-      "expected_output": "Says an item this device cannot read, including one whose stored type is longer than 128 characters, holds a line break or is not a string, arrives as a CItemReadException carrying its key and cause, while a read that fails in transit (AtTimeoutException, TimeoutException, an unreachable atServer) arrives as that error itself, not wrapped, so the app should handle CItemReadException only and retry on a transport failure; isTransportFailure(error) tells them apart. Does NOT suggest skipping every stream error, and does NOT treat a transport failure as a bad item to delete."
+      "expected_output": "Says an item this device cannot read, including one whose stored type is longer than 128 characters, holds a line break or is not a string, arrives as a CItemReadException carrying its key and cause, while a read that fails in transit (AtTimeoutException, TimeoutException, an unreachable atServer) arrives as its original exception, unwrapped, so the app should handle CItemReadException only, let other exceptions through and retry on a transport failure; isTransportFailure(failure) tells them apart. Does NOT suggest skipping every stream error, and does NOT treat a transport failure as a bad item to delete."
     },
     {
       "id": 28,

@@ -197,8 +197,8 @@ failures.
 Returns all matching items as a list. One item this device cannot read, such
 as one sealed to a namespace key it does not hold yet, fails the list with a
 `CItemReadException` naming it. A read that fails in transit, such as a
-timeout or an atServer that cannot be reached, fails the list with that error
-itself (see Read failures below).
+timeout or an atServer that cannot be reached, fails the list with its original
+exception, unwrapped (see Read failures below).
 
 ### `Stream<CItem<T>> getItemsAsStream({String? id, Atsign? owner})`
 
@@ -214,15 +214,16 @@ Two different failures come out of a read, and they are told apart by type:
 | What failed | What you get | What it says |
 |---|---|---|
 | The record this device holds cannot be read: it does not decode, is sealed to a key this device lacks, carries an unusable `type`, or the read is refused | `CItemReadException` (`key`, `cause`) | The record is unreadable |
-| The read itself failed in transit: an `AtTimeoutException`, a `TimeoutException`, or an atServer that cannot be reached | The transport error itself, **not** wrapped | Nothing is known about the record; retry |
+| The read itself failed in transit: an `AtTimeoutException`, a `TimeoutException`, or an atServer that cannot be reached | Its original exception (an `AtTimeoutException`, a `TimeoutException` or the like), **not** wrapped | Nothing is known about the record; retry |
 
 This holds for `getItemsAsStream` and for `get`, `getOrNull` and `getItems`
 over it. A listener that treats every stream error as `CItemReadException`
 therefore skips a record that was only slow to arrive: handle
-`CItemReadException` as above and let other errors through. `isTransportFailure(Object error)`
-(exported by `package:at_client/at_client.dart`) answers whether an error is
-a transport failure: true for `AtTimeoutException`, `TimeoutException` and an
-error that `classifyConnectionFailure` reads as an unreachable atServer or
+`CItemReadException` as above and let other exceptions through.
+`isTransportFailure(Object failure)` (exported by
+`package:at_client/at_client.dart`) answers whether an exception is a
+transport failure: true for `AtTimeoutException`, `TimeoutException` and an
+exception that `classifyConnectionFailure` reads as an unreachable atServer or
 no atServer; false for a refusal, which the atServer answered.
 
 A stored item's `type` must be a string of at most 128 characters with no CR,

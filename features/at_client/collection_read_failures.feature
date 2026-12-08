@@ -3,13 +3,13 @@ Feature: A collection read that fails in transit fails the listing, not the item
   AtCollection.getItemsAsStream yields a CItemReadException for a record this
   device cannot decode, so a caller can list the rest and know which item is
   unreadable. A transport failure is a different thing: the atServer did not
-  answer, so nothing is known about the record. Such an error is yielded raw,
-  and a listing that meets one fails with it.
+  answer, so nothing is known about the record. Its original exception is
+  yielded unwrapped, and a listing that meets one fails with it.
 
   # Threats. Each answer names the scenario that holds it.
   #
   # Race: a read that times out says nothing about the record, so the listing
-  #   fails with the transport error instead of continuing past a record
+  #   fails with its original exception instead of continuing past a record
   #   another device may only have been slow to serve: "a read that times out
   #   fails the listing instead of marking the item unreadable".
   # Replay: a stored value that does not decode is still an unreadable record,
@@ -29,18 +29,18 @@ Feature: A collection read that fails in transit fails the listing, not the item
   Scenario: a read that times out fails the listing instead of marking the item unreadable
     Given a collection holding one item whose read times out
     When the collection is listed
-    Then the listing fails with the timeout error and no CItemReadException is yielded
+    Then the listing fails with the timeout exception and no CItemReadException is yielded
     And the same holds when the read fails because the atServer cannot be reached
 
-  Scenario: get, getOrNull and getItems fail with the transport error itself
+  Scenario: get, getOrNull and getItems fail with the transport exception itself
     Given a collection holding one item whose read times out
     When the item is read with get or getOrNull, or the collection with getItems
-    Then each fails with the timeout error and no CItemReadException
+    Then each fails with the timeout exception and no CItemReadException
 
   Scenario: a read that times out at the atServer fails the listing with the timeout, however the client has worded it
-    Given a collection whose atServer read fails with at_lookup's timeout or no-atServer error, which the client rethrows as a plain AtClientException carrying the same message
+    Given a collection whose atServer read fails with at_lookup's timeout or no-atServer exception, which the client rethrows as a plain AtClientException carrying the same message
     When the collection is listed
-    Then the listing fails with that error and no CItemReadException is yielded
+    Then the listing fails with that exception and no CItemReadException is yielded
 
   Scenario: a failure that only mentions a timeout in its text is still reported unreadable
     Given a collection holding one item whose read fails with an error that is not an AtClientException, or whose message does not begin with a timeout message

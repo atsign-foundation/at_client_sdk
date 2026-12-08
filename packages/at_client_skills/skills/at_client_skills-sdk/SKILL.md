@@ -175,8 +175,8 @@ await todos.delete(item, cascade: true);     // removes self-owned descendants f
 
 A reopen of a collection with another `defaultExpiration` throws
 `ArgumentError`; `create` with an `id` asks the store each time, and a failed
-check throws instead of overwriting; a read that fails in transit throws the
-transport error, not `CItemReadException`
+check throws instead of overwriting; a read that fails in transit throws its
+original exception, unwrapped, not `CItemReadException`
 (`references/02-atcollection-api.md`).
 
 At `pqActive`, a share is sealed to each recipient's namespace key. A

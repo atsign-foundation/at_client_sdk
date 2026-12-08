@@ -17,15 +17,15 @@
   as an existing item. `upsert` is unchanged.
 - fix: `AtCollection.getItemsAsStream`, and the `get`, `getOrNull` and
   `getItems` paths over it, report a read that fails in transit, a timeout or
-  an atServer that cannot be reached, as that error instead of wrapping it in
-  `CItemReadException`; any other failure to read a record, such as a record
+  an atServer that cannot be reached, as its original exception, unwrapped,
+  instead of wrapping it in `CItemReadException`; any other failure to read a record, such as a record
   this device cannot decode or a read the atServer refuses, is still reported
   as `CItemReadException`. `isTransportFailure` exposes the distinction.
 - fix: a collection item whose stored `type` is longer than 128 characters,
   holds a CR, LF, U+2028 or U+2029, or is not a string is reported unreadable
   (`CItemReadException`) instead of being read.
 - fix: a read of a collection that timed out at the atServer, or found no
-  atServer for the atSign, is reported as that error instead of as
+  atServer for the atSign, is reported as its original exception instead of as
   `CItemReadException` when the client has already rethrown it as an
   `AtClientException` carrying the same message.
 
