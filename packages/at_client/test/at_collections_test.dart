@@ -21,6 +21,7 @@ import 'package:at_base2e15/at_base2e15.dart';
 import 'package:at_client/at_client.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+import 'test_utils/line_breaks.dart';
 import 'test_utils/mocks.dart';
 
 /// Simple domain object used for factory/rehydrate tests.
@@ -206,45 +207,45 @@ void main() {
     test(
         'Given a writeTypeTag holding a line break a reader refuses, when a collection is built, then ArgumentError is thrown and nothing is written',
         () {
-      for (final lineBreak in ['\r', '\n', '\u2028', '\u2029']) {
+      forEachRefusedLineBreak((tag, reason) {
         expect(
-          () => buildCollection<String>(writeTypeTag: 'a${lineBreak}b'),
+          () => buildCollection<String>(writeTypeTag: tag),
           throwsArgumentError,
-          reason: 'U+${lineBreak.codeUnitAt(0).toRadixString(16)}',
+          reason: reason,
         );
-      }
+      });
       verifyNever(() => atClient.put(any(), any()));
     });
 
     test(
         'Given a typeTag holding a line break a reader refuses, when a collection is built, then ArgumentError is thrown and nothing is written',
         () {
-      for (final lineBreak in ['\r', '\n', '\u2028', '\u2029']) {
+      forEachRefusedLineBreak((tag, reason) {
         expect(
           () => buildCollection<Widget>(
             fromJson: (m) => Widget(m['name'] as String),
-            typeTag: 'a${lineBreak}b',
+            typeTag: tag,
           ),
           throwsArgumentError,
-          reason: 'U+${lineBreak.codeUnitAt(0).toRadixString(16)}',
+          reason: reason,
         );
-      }
+      });
       verifyNever(() => atClient.put(any(), any()));
     });
 
     test(
         'Given a typeTag holding a line break a reader refuses, when a factory is registered, then ArgumentError is thrown and nothing is registered',
         () {
-      for (final lineBreak in ['\r', '\n', '\u2028', '\u2029']) {
+      forEachRefusedLineBreak((tag, reason) {
         expect(
           () => AtCollection.registerFactory<TagLimitProbe>(
             TagLimitProbe.fromJson,
-            typeTag: 'a${lineBreak}b',
+            typeTag: tag,
           ),
           throwsArgumentError,
-          reason: 'U+${lineBreak.codeUnitAt(0).toRadixString(16)}',
+          reason: reason,
         );
-      }
+      });
       // Nothing was registered: the type is free to take any valid tag, which
       // a leftover entry under a refused tag would reject with StateError.
       expect(

@@ -5,6 +5,7 @@ import 'package:at_client/memory.dart';
 import 'package:test/test.dart';
 
 import 'test_utils/fake_at_server.dart';
+import 'test_utils/line_breaks.dart';
 import 'test_utils/no_keys.dart';
 import 'test_utils/transport.dart';
 
@@ -97,19 +98,18 @@ void main() {
       'a line break a reader refuses, then ArgumentError is thrown, not a '
       'refusal', () async {
     final a = await open('x');
-    for (final lineBreak in ['\r', '\n', '\u2028', '\u2029']) {
-      final reason = 'U+${lineBreak.codeUnitAt(0).toRadixString(16)}';
+    await forEachRefusedLineBreakAsync((tag, reason) async {
       await expectLater(
           client.collection<_Todo>(ns, const Duration(days: 1),
-              writeTypeTag: 'a${lineBreak}b'),
+              writeTypeTag: tag),
           throwsA(badArgs()),
           reason: reason);
       await expectLater(
           client.collection<_Todo>(ns, const Duration(days: 1),
-              fromJson: (m) => _Todo(), typeTag: 'a${lineBreak}b'),
+              fromJson: (m) => _Todo(), typeTag: tag),
           throwsA(badArgs()),
           reason: reason);
-    }
+    });
     expect(await open('x'), same(a));
   });
 
