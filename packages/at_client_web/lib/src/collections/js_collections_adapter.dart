@@ -291,20 +291,14 @@ final class JsCollectionsAdapter implements ItemCollection {
   /// Deletes the item at [address]. Rejects with [CollectionFailure.hasSubItems] when it
   /// has sub-items and [cascade] is false.
   ///
-  /// An own item whose stored value cannot be decoded is deleted by id, so such
-  /// a record does not have to stay. An own item whose read fails for another
-  /// reason, as a read the atServer refuses, is left and rejects
-  /// [CollectionFailure.unreadable]; an unreadable item of another atSign
-  /// rejects [CollectionFailure.notOwner].
+  /// An item that cannot be read is not deleted: an own one rejects
+  /// [CollectionFailure.unreadable], one of another atSign
+  /// [CollectionFailure.notOwner].
   @override
   Future<void> remove(ItemAddress address, {bool cascade = false}) =>
       _ownedWrite(
-        address,
-        (current) => _collection.delete(current, cascade: cascade),
-        stateError: CollectionFailure.hasSubItems,
-        onUnreadable: () =>
-            _collection.deleteById(address.id, cascade: cascade),
-      );
+          address, (current) => _collection.delete(current, cascade: cascade),
+          stateError: CollectionFailure.hasSubItems);
 
   /// Calls [onEvent] with each [CEvent] of the collection and [onError] with
   /// each error on the event stream, until the returned function is called;
@@ -332,17 +326,10 @@ final class JsCollectionsAdapter implements ItemCollection {
   /// check, and returns what it returns. A [write] that returns the item
   /// converts it with [_item] itself, so a `remove` never fails after it
   /// deleted.
-  ///
-  /// [onUnreadable], when given, runs instead of [write] for an own item
-  /// whose read fails with a [CItemReadException] that says the stored value
-  /// is undecodable; the owner check has already passed, so the item belongs
-  /// to this atSign. Any other read failure, a read the atServer refused
-  /// included, is still the operation's failure.
   Future<R> _ownedWrite<R>(
     ItemAddress address,
     Future<R> Function(CItem<Map<String, dynamic>> current) write, {
     CollectionFailure stateError = CollectionFailure.notFound,
-    Future<R> Function()? onUnreadable,
   }) =>
       _mapFailures(
         () {
@@ -354,17 +341,7 @@ final class JsCollectionsAdapter implements ItemCollection {
                 collectionOwner: _collection.atSign);
           }
           return _queueWrite(address.id, owner, () async {
-            final CItem<Map<String, dynamic>> current;
-            try {
-              current = await _collection.get(address.id, owner);
-            } on CItemReadException catch (error) {
-              // Only a record that was read and is not an item envelope is
-              // undecodable. A read the atServer or keystore answered with an
-              // error says nothing certain about the stored value, and a
-              // transport failure is a different error that stays one.
-              if (onUnreadable == null || !error.isUndecodable) rethrow;
-              return await onUnreadable();
-            }
+            final current = await _collection.get(address.id, owner);
             return await write(current);
           });
         },

@@ -1267,40 +1267,22 @@ void main() {
       expect(await notes.getItems(), isEmpty);
     });
 
-    test('an own item whose stored value cannot be decoded can be removed',
+    test('an own item whose stored value cannot be decoded is not removed',
         () async {
       final todos = await open();
       await todos.create({'title': 'x'}, id: 'u1');
-      final raw = rawCollection(alice, _ns, writeTypeTag: 'Todo');
-      final notes = raw.subCollection<Map<String, dynamic>>(
-        parent: await raw.get('u1', alice.atSign),
-        subName: 'notes',
-        defaultExpiration: _day,
-        writeTypeTag: 'Note',
-      );
-      await notes.create(obj: {'text': 'child'}, id: 'n1');
-      await todos.create({'title': 'y'}, id: 'u2');
-      // As another client would leave them: the two items undecodable, the
-      // sub-item still readable.
-      server.overwriteValues(
-          (key) => '$key' == 'u1.$_ns@alice' || '$key' == 'u2.$_ns@alice',
-          'not json');
+      server.overwriteValues((key) => '$key' == 'u1.$_ns@alice', 'not json');
 
       await expectLater(
-        todos.remove(mine('u1')),
-        _rejectsWith(CollectionFailure.hasSubItems, id: 'u1', owner: '@alice'),
-      );
+          todos.remove(mine('u1')),
+          _rejectsWith(CollectionFailure.unreadable,
+              id: 'u1', owner: '@alice'));
+      await expectLater(
+          todos.remove(mine('u1'), cascade: true),
+          _rejectsWith(CollectionFailure.unreadable,
+              id: 'u1', owner: '@alice'));
+
       expect(server.hasKey('u1.$_ns@alice'), isTrue);
-
-      await todos.remove(mine('u1'), cascade: true);
-
-      expect(server.hasKey('u1.$_ns@alice'), isFalse);
-      expect(await notes.getItems(), isEmpty);
-
-      await todos.remove(mine('u2'));
-
-      expect(server.hasKey('u2.$_ns@alice'), isFalse);
-      expect(await raw.getItems(), isEmpty);
     });
 
     test('a remove whose own read fails in transit rejects COLLECTION_FAILED',

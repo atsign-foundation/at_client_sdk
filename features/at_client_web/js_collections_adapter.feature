@@ -39,11 +39,10 @@ Feature: The JS collections adapter translates onto AtCollection
   #   data or envelope: "An item's owner comes from the key's sharedBy, never from its data".
   #   A peer cannot make a transient failure look like corrupt data, because a
   #   transport failure fails the listing: "a listing whose read fails in transit rejects
-  #   COLLECTION_FAILED". A remove deletes by id only for an own item whose
-  #   stored value cannot be decoded, and never for a failure in transit or
-  #   a read the atServer refuses: "an own item whose stored value cannot be
-  #   decoded can be removed", "an own item whose read the atServer refuses is
-  #   not removed". A failed existence check against the atServer
+  #   COLLECTION_FAILED". A remove deletes only an item it could read, so
+  #   a value a peer corrupts cannot make it delete: "an own item whose stored
+  #   value cannot be decoded is not removed", "an own item whose read the
+  #   atServer refuses is not removed". A failed existence check against the atServer
   #   is not dressed up as another writer's record, so it rejects
   #   COLLECTION_FAILED rather than COLLECTION_ITEM_ALREADY_EXISTS: "create
   #   with an id whose existence check fails with a StateError cause rejects
@@ -276,11 +275,10 @@ Feature: The JS collections adapter translates onto AtCollection
     When the adapter removes it without cascade, then with cascade
     Then the first rejects with COLLECTION_ITEM_HAS_SUB_ITEMS and the second removes both
 
-  Scenario: an own item whose stored value cannot be decoded can be removed
+  Scenario: an own item whose stored value cannot be decoded is not removed
     Given @alice's own item "u1" stored as "not json"
-    When the adapter removes "u1" owned by @alice
-    Then the remove resolves and the stored key is gone
-    And a remove of that item with a sub-item and cascade false rejects with COLLECTION_ITEM_HAS_SUB_ITEMS
+    When the adapter removes "u1" owned by @alice, with and without cascade
+    Then each remove rejects with COLLECTION_ITEM_UNREADABLE and the stored key is kept
 
   Scenario: an own item whose read the atServer refuses is not removed
     Given @alice's own item "u1" and an atServer that refuses to read it
