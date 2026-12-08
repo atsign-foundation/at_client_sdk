@@ -427,6 +427,12 @@ abstract class CryptoProvider {
   /// `atKey.metadata.appMetadata.additional`. The returned plaintext is opaque
   /// (a `Base2e15`-encoded string for binary records). Throw an [AtException]
   /// subclass (e.g. [AtDecryptionException]) on failure.
+  ///
+  /// When another Atsign owns the record and the caller's key names no
+  /// recipient, [atKey] is a copy naming this client as recipient, the record
+  /// the atServer serves for that read. The copy carries only the caller's
+  /// `key`, `namespace`, `sharedBy` and the same `metadata` object; the
+  /// caller's key is not changed.
   Future<String> decrypt(CryptoContext context, AtKey atKey, String ciphertext);
 }
 

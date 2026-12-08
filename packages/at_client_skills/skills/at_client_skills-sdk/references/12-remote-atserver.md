@@ -141,6 +141,17 @@ never leaves the device, whatever the preference or option says.
 > so scope them to the few operations that genuinely need server-side truth, and
 > leave the rest on the default synced path.
 
+An encrypted `put` with `useRemoteAtServer = true` can also fail before it
+sends its value, in two ways:
+
+- it reuses a content key whose record a local-first put left for sync, so
+  it writes that record to the atServer first, and throws an
+  `AtClientException` when it cannot; sending it again writes the record
+  again;
+- it throws an `AtEncryptionException` when a rotation deleting that
+  content key retired it, or this client no longer holds it; sending it
+  again chooses a new key.
+
 ## AtCollection-first boundary
 
 `AtCollection<T>` methods take no per-operation request-options parameters —

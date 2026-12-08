@@ -590,14 +590,17 @@ class PublishedNskeyKeyRing
 
     final unverified = read.unverified;
     throw StateError(unverified == null
-        ? 'another client of this atSign holds the mint lock for '
-            '$owner:$namespace and has published no advertisement yet, so this '
-            'client has no namespace key to seal to and must not mint a second '
-            'one; retry after the lock\'s ttl elapses'
-        : 'another client of this atSign holds the mint lock for '
-            '$owner:$namespace, and the advertisement published there does not '
-            'verify ($unverified), so this client has no namespace key to seal '
-            'to; a new one can be minted once the lock\'s ttl elapses');
+        ? 'a client of this atSign holds the mint lock for $owner:$namespace '
+            '(another client, or an earlier attempt by this one) and has '
+            'published no advertisement yet, so this client has no namespace '
+            'key to seal to and must not mint a second one; retry once the '
+            'lock is released, at the latest when its ttl elapses'
+        : 'a client of this atSign holds the mint lock for $owner:$namespace '
+            '(another client, or an earlier attempt by this one), and the '
+            'advertisement published there does not verify ($unverified), so '
+            'this client has no namespace key to seal to; a new one can be '
+            'minted once the lock is released, at the latest when its ttl '
+            'elapses');
   }
 
   /// Says so when this client adopts an advertisement it cannot open with.
@@ -684,10 +687,10 @@ class PublishedNskeyKeyRing
                 'published there in a form that verifies'
             : current.createdAt.isAtSameMomentAs(superseded.createdAt)
                 ? 'generation it meant to replace, ${superseded.nskeyKid}, '
-                    'had its key set changed: another client published first'
+                    'had its key set changed: it was published again first'
                 : 'key it meant to replace, ${superseded.nskeyKid}, was '
-                    'already replaced: another client published '
-                    '${current.nskeyKid} first';
+                    'already replaced: ${current.nskeyKid} was published '
+                    'first';
         return null;
       }
       return _mint(owner, namespace, lease, prepared,
@@ -699,10 +702,12 @@ class PublishedNskeyKeyRing
           'mint lock');
     }
     if (rotated == null) {
-      throw StateError('another client of this atSign holds the mint lock for '
-          '$owner:$namespace, so this rotation did not happen; retry once its '
-          'ttl elapses. Reporting success here would leave the excluded '
-          'enrollment holding the live generation');
+      throw StateError('a client of this atSign holds the mint lock for '
+          '$owner:$namespace (another client, or an earlier attempt by this '
+          'one), so this rotation did not happen; retry once the lock is '
+          'released, at the latest when its ttl elapses. Reporting success '
+          'here would leave the excluded enrollment holding the live '
+          'generation');
     }
     _logger.info('Rotated $owner:$namespace from ${superseded.nskeyKid} to '
         '${rotated.nskeyKid}; the superseded private is retained so records '

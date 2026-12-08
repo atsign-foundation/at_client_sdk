@@ -58,7 +58,8 @@ Feature: A write that goes straight to the atServer does not cite a content key 
 
   Scenario: The push fails
     When E1 puts x.todos@alice local-first, loses its connection to its atServer, and then notifies @alice:y.todos@alice
-    Then the notify fails with an AtClientException saying the notification was not sent, and the key's record is still waiting in E1's sync queue
+    Then the notification is not sent, and the key's record is still waiting in E1's sync queue
+    And the notify, which still asks the atServer for the notification's status, throws the error that ask meets
 
   Scenario: The key was retired by a rotation
     When E1 puts x.todos@alice local-first, then notifies @alice:y.todos@alice, and while the key's record is being written to the atServer E1 rotates the content key at todos, deleting the one it replaces

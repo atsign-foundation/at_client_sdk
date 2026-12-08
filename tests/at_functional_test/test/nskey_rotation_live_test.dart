@@ -279,7 +279,8 @@ void main() {
             // an error that does not say to wait sends an operator looking for
             // a stuck lock to clear, and there is none to find.
             .having((e) => e.message, 'says the retry waits the ttl out',
-                contains('retry once its ttl elapses'))),
+                contains('retry once the lock is released, at the '
+                    'latest when its ttl elapses'))),
         reason: 'the lease is under the release margin, so the ttl is the only '
             'release and an election held moments ago is still in its '
             'cooldown. A rotation must fail here rather than '

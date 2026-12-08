@@ -59,7 +59,7 @@ Feature: A write to the client's own Atsign seals like a share
     And E1 reads the value
 
   Scenario: A narrow writer resumes the content key of each level it seals at
-    Given enrollment E3, granted list.todos rw only, not holding the private of alice's key at todos, and holding a key of its own at list.todos
+    Given enrollment E3, granted list.todos rw only, holding the private of alice's key at todos, and holding a key of its own at list.todos
     And E3 put x.list.todos@alice sealed to alice's key at todos
     And E3 put y.list.todos@alice sealed to its key at list.todos
     And E3 restarted

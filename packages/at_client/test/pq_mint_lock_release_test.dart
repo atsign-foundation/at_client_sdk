@@ -537,8 +537,8 @@ void main() {
             'message',
             allOf(
                 contains('the key it meant to replace, ${n.nskeyKid}, was '
-                    'already replaced: another client published '
-                    '${rotated.nskeyKid} first'),
+                    'already replaced: ${rotated.nskeyKid} was published '
+                    'first'),
                 contains('rotation of $atSign:$namespace did not happen')))),
         reason: 'A rotation whose key was replaced while it waited stands '
             'down: B decided on N, A rotated N to N+1 before B began, and B '
@@ -605,7 +605,7 @@ void main() {
             'message',
             allOf(
                 contains('the generation it meant to replace, ${decided.kid}, '
-                    'had its key set changed: another client published first'),
+                    'had its key set changed: it was published again first'),
                 isNot(contains('already replaced'))))),
         reason: 'A rotation whose key was replaced while it waited stands '
             'down: a generation another client added to is reported as '
@@ -649,8 +649,8 @@ void main() {
             'message',
             allOf(
                 contains('the generation it meant to replace, '
-                    '${decided.nskeyKid}, had its key set changed: another '
-                    'client published first'),
+                    '${decided.nskeyKid}, had its key set changed: it was '
+                    'published again first'),
                 isNot(contains('already replaced'))))),
         reason: 'A rotation whose key was replaced while it waited stands '
             'down: a generation another client added to keeps its createdAt, '

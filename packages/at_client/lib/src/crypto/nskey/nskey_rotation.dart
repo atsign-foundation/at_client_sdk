@@ -110,6 +110,10 @@ class NskeyRotation {
   /// [decidedOn] is the generation the caller decided to rotate; the rotation
   /// stands down if that generation was replaced, added to, or no longer
   /// verifies by the time it holds the lock.
+  ///
+  /// Throws a [StateError] when it stands down, when another client of this
+  /// Atsign holds the mint lock, when nothing is published at [namespace] to
+  /// rotate, or when this enrollment carries no key package.
   Future<NskeyRotationOutcome> rotateNamespaceKey(
     String namespace, {
     Set<String> excludeEnrollmentIds = const {},
@@ -243,9 +247,9 @@ class NskeyRotation {
       } catch (e) {
         if (e is StoppedException) rethrow;
         _logger.severe('Revoked $enrollmentId but could not rotate '
-            '$namespace, so it still holds that namespace\'s live generation '
-            'and can open data written under it. Rotate it explicitly, after '
-            'the mint lock\'s ttl if that is what refused: $e');
+            '$namespace, so it may still hold that namespace\'s live generation '
+            'and be able to open data written under it. Rotate it explicitly, '
+            'once the mint lock is released if that is what refused: $e');
       }
     }
     return outcomes;
