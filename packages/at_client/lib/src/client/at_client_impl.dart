@@ -2554,10 +2554,7 @@ void _refuseCollectionExpirationChange(
   throw ArgumentError.value(
       defaultExpiration,
       'defaultExpiration',
-      'the collection ${open.namespace} is already open on this client '
-          'expiring new items after $held, not $defaultExpiration, and a '
-          'collection\'s default expiration is final at construction — it '
-          'cannot adopt this one. Open it with the expiration it was first '
-          'opened with, or use another namespace. Handing it out would leave '
-          'this caller writing items that live for a time it did not ask for');
+      'the collection ${open.namespace} is already open on this client and '
+          'its default expiration, $held, is final. Open it with $held or use '
+          'another namespace');
 }

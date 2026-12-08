@@ -3,7 +3,7 @@ Feature: A collection create with an id checks the store before writing
   AtCollection.create with an explicit id asks the store whether that id is
   held, so a create never overwrites an item another writer owns. The check
   is a metadata lookup: when it fails, the create fails too, with the
-  lookup's own cause, rather than guessing that the id is free. An item
+  lookup's own cause, rather than guessing that the id is free or held. An item
   deleted or expired elsewhere is created again, because the check reads the
   store and not this process's seen-id cache.
 
@@ -48,11 +48,16 @@ Feature: A collection create with an id checks the store before writing
     When upsert is called with the id "legacy+id"
     Then the upsert rejects with an ArgumentError saying the atServer could not be checked, and nothing is written
 
-  Scenario: create with an id whose local lookup fails is refused as existing
+  Scenario: create with an id whose local lookup fails surfaces that failure
     Given an item "i1" in local storage
     And a local metadata lookup of "i1" fails for a reason other than absence
     When create is called with the id "i1"
-    Then the create rejects with a StateError and writes nothing
+    Then the create rejects with that failure, not a StateError, and writes nothing
+
+  Scenario: a failed lookup is rethrown with the stack it was thrown on
+    Given a metadata lookup of "i1", local or at the atServer, fails on a known stack
+    When create is called with the id "i1"
+    Then the create rejects with the failure on that same stack, including when a StateError is wrapped in an AtClientException
 
   Scenario: create with an id whose atServer lookup fails with a StateError is wrapped in an AtClientException
     Given a metadata lookup of "i1" sent to the atServer fails with a StateError

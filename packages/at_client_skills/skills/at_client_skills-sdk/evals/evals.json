@@ -139,7 +139,7 @@
     {
       "id": 28,
       "prompt": "I open the same todos collection in two places with different default expirations, and create items with a fixed id. What errors should I expect?",
-      "expected_output": "Says atClient.collection is cached per (namespace, eventSource) and a collection's defaultExpiration is final, so reopening it with another defaultExpiration throws ArgumentError naming defaultExpiration (the same expiration returns the cached instance): use one expiration, or another namespace. Says create with an id asks the store on every call, throws StateError if an item with the id is held, and when the atServer fails the check throws the lookup's own error and writes nothing instead of overwriting; upsert is the idempotent write."
+      "expected_output": "Says atClient.collection is cached per (namespace, eventSource) and a collection's defaultExpiration is final, so reopening it with another defaultExpiration throws ArgumentError naming defaultExpiration (the same expiration returns the cached instance): use one expiration, or another namespace. Says create with an id asks the store on every call, throws StateError if an item with the id is held, and when the check fails, at the atServer or in local storage, throws the lookup's own exception and writes nothing instead of overwriting; upsert is the idempotent write."
     }
   ]
 }

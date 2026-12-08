@@ -103,11 +103,11 @@ awaits local emission so `watch()` listeners see the update before
 - With a supplied `id`, every call asks the store whether an item with that
   id is held, instead of trusting the ids this process has written, so an
   item deleted or expired elsewhere can be created again. Throws `StateError`
-  if one is held. A check the atServer fails refuses the create, writes
-  nothing, and throws the lookup's own error (a `StateError` from the lookup
-  arrives as an `AtClientException`), so a failed check never overwrites an
-  item; a local lookup that fails counts as holding the item. A `remoteOnly`
-  client asks the atServer alone
+  if one is held. A check that fails, in local storage or at the atServer,
+  refuses the create, writes nothing, and throws the lookup's own exception
+  (a `StateError` from the lookup arrives as an `AtClientException`), so a
+  failed check never overwrites an item and never reads as "exists". A
+  `remoteOnly` client asks the atServer alone
 - If `id` omitted: retries on collision (astronomically unlikely); throws
   `StateError` after 10 attempts
 - Throws `CollectionOpException` on any key-level write failure. When the
@@ -135,9 +135,11 @@ Use for re-runnable publishers that may restart within the TTL window.
   the atServer holds an item with it, it must also meet `create`'s rule for a
   new id; a `remoteOnly` client asks the atServer alone, so an item only
   local storage holds does not count; whether an item is held is decided
-  from its metadata, so one this
-  client cannot decrypt counts as held, and an atServer lookup that fails
-  for any reason but the item's absence counts as holding none
+  from its metadata, so one this client cannot decrypt counts as held. A
+  local lookup that fails for any reason but the item's absence counts as
+  held; an atServer lookup that fails for any reason but the item's absence
+  does not, so an id that does not meet `create`'s rule is still refused with
+  an `ArgumentError` saying the atServer could not be checked
 
 ### `Future<void> update(CItem<T> item, {bool unshareWithOthers = true})`
 
@@ -218,7 +220,7 @@ Two different failures come out of a read, and they are told apart by type:
 
 This holds for `getItemsAsStream` and for `get`, `getOrNull` and `getItems`
 over it. A listener that treats every stream error as `CItemReadException`
-therefore skips a record that was only slow to arrive: handle
+therefore skips a record that was never read: handle
 `CItemReadException` as above and let other exceptions through.
 `isTransportFailure(Object failure)` (exported by
 `package:at_client/at_client.dart`) answers whether an exception is a

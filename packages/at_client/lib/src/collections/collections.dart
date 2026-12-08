@@ -391,8 +391,10 @@ interface class AtCollection<T> {
       (m) => '\\u${m[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, '0')}');
 
   /// The opening words of the messages at_lookup gives a response that never
-  /// came (its overall and its idle wait) and an atDirectory with no entry
-  /// for an atSign.
+  /// came (its overall and its idle wait), a timeout that may pass, and an
+  /// atDirectory with no entry for an atSign, which is permanent: there is no
+  /// atServer to ask for that atSign. Neither says anything about the record,
+  /// so neither is reported as an unreadable one.
   static final RegExp _transportMessage = RegExp(
       r'^(Full response not received after \d+ millis from remote atServer'
       r'|Waited for \d+ millis\. No response after '
@@ -976,10 +978,10 @@ interface class AtCollection<T> {
   /// [id] is supplied and the self-key `<id>.<namespace>@<self>` is held —
   /// use [update] to modify an existing item. With an [id], every call asks
   /// the store, local storage first and then the atServer, rather than
-  /// trusting the ids this process has written. A local lookup that fails for
-  /// any reason but the item's absence counts as held, so it throws the same
-  /// [StateError]; an atServer lookup that fails writes nothing and throws
-  /// that lookup's own error, a [StateError] from it as an [AtClientException].
+  /// trusting the ids this process has written. A lookup that fails for any
+  /// reason but the item's absence is not evidence that the id is held or
+  /// free: nothing is written, and the lookup's own exception is thrown with
+  /// its own stack, a [StateError] from it as an [AtClientException].
   /// This method does not serialize creates of the same explicit [id] issued
   /// concurrently from one client, so a caller that can issue them
   /// concurrently should serialize them itself; the web adapter in
@@ -1015,7 +1017,7 @@ interface class AtCollection<T> {
       // process wrote, and the item may since have been deleted or expired
       // elsewhere. A check that itself fails is not evidence that the id is
       // free, so create refuses with the lookup's own cause rather than
-      // overwriting.
+      // overwriting, and a failed lookup is never read as "exists".
       final probe = await _selfKeyHeld(useId);
       switch (probe.held) {
         case _Held.yes:
@@ -1026,16 +1028,19 @@ interface class AtCollection<T> {
         case _Held.no:
           break;
         case _Held.unchecked:
+        case _Held.failedLocally:
           final cause = probe.cause!;
-          if (cause is StateError) {
-            // The adapter reads any StateError from create() as "the item
-            // already exists"; a failed lookup did not establish that.
-            throw AtClientException.message(
-              'Could not check whether an item with id "$useId" exists in '
-              '$namespace: ${cause.message}',
-            );
-          }
-          Error.throwWithStackTrace(cause, StackTrace.current);
+          // The adapter reads any StateError from create() as "the item
+          // already exists"; a failed lookup did not establish that.
+          Error.throwWithStackTrace(
+            cause is StateError
+                ? AtClientException.message(
+                    'Could not check whether an item with id "$useId" exists '
+                    'in $namespace: ${cause.message}',
+                  )
+                : cause,
+            probe.stack!,
+          );
       }
     } else {
       useId = await _uniqueItemId();
@@ -1174,7 +1179,7 @@ interface class AtCollection<T> {
     );
     if (!_newIdPattern.hasMatch(draft.id)) {
       final held = (await _selfKeyHeld(draft.id)).held;
-      if (held != _Held.yes) {
+      if (held == _Held.no || held == _Held.unchecked) {
         _checkNewId(draft.id, id, atServerChecked: held == _Held.no);
       }
     }
@@ -1743,8 +1748,7 @@ interface class AtCollection<T> {
         // A read that failed in transit — a timeout, or an atServer that
         // could not be reached — says nothing about the record, so it is
         // yielded raw: the listing fails with its original exception instead
-        // of calling a record unreadable that may only have been slow to
-        // arrive.
+        // of calling a record unreadable that was never read.
         if (isTransportFailure(e) || _isWrappedTransportFailure(e)) rethrow;
         // Per-key decode failures are yielded as stream errors rather
         // than logged-and-skipped. The stream continues after an error
@@ -3358,13 +3362,15 @@ interface class AtCollection<T> {
   /// A [StoppedException] from any lookup is rethrown. A client whose
   /// `remoteLocalPref` is [RemoteLocalPref.remoteOnly] asks the atServer
   /// alone. Any other client, or one with no preference, asks local storage
-  /// first, where a lookup that fails for any reason but the item's absence
-  /// counts as held; when local storage holds nothing, it asks the atServer
-  /// too, so an item that sync has not yet brought to this device is still
-  /// held. At the atServer only metadata counts: a lookup that fails for any
-  /// reason but the item's absence leaves the item unchecked, and the
-  /// returned record's `cause` carries that failure.
-  Future<({_Held held, Object? cause})> _selfKeyHeld(String id) async {
+  /// first. A local lookup that fails for any reason but the item's absence
+  /// stops there as [_Held.failedLocally]; when local storage holds nothing,
+  /// it asks the atServer too, so an item that sync has not yet brought to
+  /// this device is still held. At the atServer only metadata counts: a
+  /// lookup that fails for any reason but the item's absence leaves the item
+  /// [_Held.unchecked]. Either failure is carried as the record's `cause`,
+  /// with the `stack` it was thrown on.
+  Future<({_Held held, Object? cause, StackTrace? stack})> _selfKeyHeld(
+      String id) async {
     final key = '$id.$namespace$atSign';
     final atServerOnly = atClient.getPreferences()?.remoteLocalPref ==
         RemoteLocalPref.remoteOnly;
@@ -3372,17 +3378,18 @@ interface class AtCollection<T> {
       try {
         await atClient.getMeta(AtKey.fromString(key),
             getRequestOptions: GetRequestOptions()..useRemoteAtServer = remote);
-        return (held: _Held.yes, cause: null);
-      } catch (e) {
+        return (held: _Held.yes, cause: null, stack: null);
+      } catch (e, st) {
         if (e is StoppedException) rethrow;
         if (e is AtKeyNotFoundException || e is KeyNotFoundException) continue;
-        if (!remote) return (held: _Held.yes, cause: null);
-        // NOTE: an atServer lookup that fails for any reason but the item's
-        // absence leaves the item unchecked.
-        return (held: _Held.unchecked, cause: e);
+        return (
+          held: remote ? _Held.unchecked : _Held.failedLocally,
+          cause: e,
+          stack: st,
+        );
       }
     }
-    return (held: _Held.no, cause: null);
+    return (held: _Held.no, cause: null, stack: null);
   }
 
   /// The longest item `type` tag a record may carry; a peer chooses it.
@@ -5557,7 +5564,7 @@ final class CollectionOpException<T> implements Exception {
 /// device does not hold yet: yielded as an error by
 /// [AtCollection.getItemsAsStream], with the stack its read failed on. A
 /// read that failed in transit is not one of these: its original exception
-/// is yielded unwrapped, because the record may be perfectly readable.
+/// is yielded unwrapped, because nothing is known about the record.
 final class CItemReadException implements Exception {
   /// The record that could not be read.
   final AtKey key;
@@ -5806,8 +5813,9 @@ final class CSubItemDeleted extends CEvent {
 }
 
 /// What [AtCollection]'s lookups of its own item's metadata found: the item
-/// is held, it is absent, or the atServer lookup failed for any other reason.
-enum _Held { yes, no, unchecked }
+/// is held, it is absent, or a lookup failed for any other reason, at local
+/// storage or at the atServer.
+enum _Held { yes, no, unchecked, failedLocally }
 
 /// An [ArgumentError] for an item id or subName whose text shows the value
 /// escaped onto one line, as AtCollection's warnings show it.

@@ -7,9 +7,9 @@
   or not the client holds its private (`SKILL.md`).
 - Collections (at_client 4.4.0): reopening a cached collection with another
   `defaultExpiration` throws `ArgumentError`; `create` with an `id` asks the
-  store on every call and, when the atServer fails that check, throws the
-  lookup's error and writes nothing; a read that fails in transit
-  surfaces as its original exception, unwrapped, not `CItemReadException`, and
+  store on every call and, when that check fails, throws the lookup's own
+  exception and writes nothing; a read that fails in transit surfaces as its
+  original exception, unwrapped, not `CItemReadException`, and
   `isTransportFailure` tells them apart; an item whose stored `type` is over
   128 characters, holds a line break or is not a string is unreadable
   (`SKILL.md`; `references/02`, `07`).

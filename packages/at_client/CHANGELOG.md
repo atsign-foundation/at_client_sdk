@@ -1,32 +1,33 @@
 ## 4.4.0
 
-- feat: `AtClient.collection` refuses a reopen of the cached collection with
-  another `defaultExpiration`, throwing `ArgumentError` naming
-  `defaultExpiration`, instead of handing the cached collection out and
-  expiring the caller's items at the first TTL. A reopen naming the
+- feat: behaviour change. `AtClient.collection`, called again for a cached
+  namespace and eventSource with another `defaultExpiration`, now throws
+  `ArgumentError` naming `defaultExpiration`; it used to return the cached
+  collection, so the caller's items expired at the first TTL. A call naming the
   expiration the collection already holds still returns that instance, and an
   open of another eventSource is a separate collection with its own
   expiration.
 - fix: `AtCollection.create` with an explicit id checks the store on every
   call instead of trusting the seen-id cache, so an item deleted or expired
-  elsewhere can be created again. A lookup at the atServer that itself fails
-  rejects with that lookup's own error and writes nothing, rather than
-  overwriting the item (a `StateError` from it is wrapped in
-  `AtClientException`); a local lookup that fails for any reason but the
-  item's absence counts the item as already existing, so the create is refused
-  as an existing item. `upsert` is unchanged.
-- fix: `AtCollection.getItemsAsStream`, and the `get`, `getOrNull` and
-  `getItems` paths over it, report a read that fails in transit, a timeout or
-  an atServer that cannot be reached, as its original exception, unwrapped,
-  instead of wrapping it in `CItemReadException`; any other failure to read a record, such as a record
-  this device cannot decode or a read the atServer refuses, is still reported
-  as `CItemReadException`. `isTransportFailure` exposes the distinction.
+  elsewhere can be created again. A lookup that itself fails, at the atServer
+  or in local storage, rejects with that lookup's own exception and stack and
+  writes nothing, rather than overwriting the item or reading as "exists" (a
+  `StateError` from it is wrapped in `AtClientException`). `upsert` is
+  unchanged.
+- fix: behaviour change. `AtCollection.getItemsAsStream`, and the `get`,
+  `getOrNull` and `getItems` paths over it, report a read that fails in
+  transit, a timeout or an atServer that cannot be reached, as its original
+  exception, unwrapped, instead of wrapping it in `CItemReadException`; code
+  that caught only `CItemReadException` for such a read now sees that
+  exception. Any other failure to read a record, such as a record this device
+  cannot decode or a read the atServer refuses, is still reported as
+  `CItemReadException`. `isTransportFailure` exposes the distinction.
 - fix: a collection item whose stored `type` is longer than 128 characters,
   holds a CR, LF, U+2028 or U+2029, or is not a string is reported unreadable
   (`CItemReadException`) instead of being read.
 - fix: a read of a collection that timed out at the atServer, or found no
-  atServer for the atSign, is reported as its original exception instead of as
-  `CItemReadException` when the client has already rethrown it as an
+  atServer for the atSign, is reported as its original exception instead of
+  as `CItemReadException` when the client has already rethrown it as an
   `AtClientException` carrying the same message.
 
 ## 4.3.1

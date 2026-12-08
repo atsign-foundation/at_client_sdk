@@ -28,6 +28,9 @@ void main() {
   late Object? Function(AtKey key)? localFailure;
   late Object? Function(AtKey key)? remoteFailure;
 
+  /// The stack a failing lookup throws on, when the test names one.
+  late StackTrace? lookupStack;
+
   String keyFor(String id) => '$id.$namespace@alice';
 
   /// Stores [value] under [id] in [store] as another writer would, with live
@@ -47,6 +50,7 @@ void main() {
     remote = {};
     localFailure = null;
     remoteFailure = null;
+    lookupStack = null;
 
     when(() => atClient.atSign).thenReturn(alice);
     when(() => atClient.getAtKeys(regex: any(named: 'regex')))
@@ -77,7 +81,9 @@ void main() {
               true;
       final store = atServer ? remote : local;
       final failure = (atServer ? remoteFailure : localFailure)?.call(key);
-      if (failure != null) throw failure;
+      if (failure != null) {
+        Error.throwWithStackTrace(failure, lookupStack ?? StackTrace.current);
+      }
       if (!store.containsKey(key.toString())) {
         throw AtKeyNotFoundException('no record for $key');
       }
@@ -187,22 +193,54 @@ void main() {
     verifyNever(() => atClient.put(any(), any()));
   });
 
-  test('create with an id whose local lookup fails is refused as existing',
+  test('create with an id whose local lookup fails surfaces that failure',
       () async {
     const original = 'first';
     seed(local, 'i1', original);
-    localFailure = (_) => AtClientException.message('local store is down');
+    final failure = AtClientException.message('local store is down');
+    localFailure = (_) => failure;
     final todos = await build();
 
     await expectLater(
       todos.create(obj: 'second', id: 'i1'),
-      throwsA(isA<StateError>()),
-      reason: 'a local lookup that fails for any reason but absence counts '
-          'as held',
+      throwsA(same(failure)),
+      reason: 'a failed lookup is not evidence that the id exists',
     );
 
     expect(local[keyFor('i1')], original);
     verifyNever(() => atClient.put(any(), any()));
+  });
+
+  test('a failed lookup is rethrown with the stack it was thrown on', () async {
+    seed(remote, 'i1', 'first');
+    final thrownOn = StackTrace.fromString('#0 the lookup\n#1 its caller');
+    lookupStack = thrownOn;
+    final todos = await build();
+
+    for (final lookup in <void Function()>[
+      () => remoteFailure = (_) => AtTimeoutException('no answer'),
+      () {
+        remoteFailure = null;
+        localFailure = (_) => AtClientException.message('local store is down');
+      },
+      () {
+        localFailure = null;
+        remoteFailure = (_) => StateError('lookup state is broken');
+      },
+    ]) {
+      lookup();
+      StackTrace? caught;
+      Object? failure;
+      try {
+        await todos.create(obj: 'second', id: 'i1');
+      } catch (e, st) {
+        failure = e;
+        caught = st;
+      }
+
+      expect(failure, isNotNull);
+      expect(caught, same(thrownOn), reason: '${failure.runtimeType}');
+    }
   });
 
   test(

@@ -5,6 +5,13 @@ import 'package:at_client/at_client.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_lookup/at_lookup.dart';
+// The messages are built inside at_lookup, which exposes no constant for them:
+// these two files are the only way to get the real exceptions.
+// ignore: implementation_imports
+import 'package:at_lookup/src/cache/atdirectory_answer.dart'
+    show checkAtDirectoryStatus;
+// ignore: implementation_imports
+import 'package:at_lookup/src/connection/outbound_message_listener.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -30,6 +37,54 @@ class _FailingLookUp extends Mock implements AtLookUp {
       throw failure;
     });
   }
+}
+
+class _MockOutboundConnection extends Mock implements OutboundConnection {}
+
+/// A budget in milliseconds no test run reaches.
+const _never = 1000 * 1000 * 1000;
+
+/// The exceptions at_lookup 4.3.0 gives a response that never came and an
+/// atSign with no atDirectory entry, raised by its own code rather than
+/// worded again here.
+///
+/// The words `_transportMessage` in collections.dart matches are these:
+/// `outbound_message_listener.dart:356` ('Full response not received after
+/// $maxWait millis from remote atServer'), `outbound_message_listener.dart:366`
+/// ('Waited for $transientWait millis. No response after $_lastReceivedTime ')
+/// and `atdirectory_answer.dart:28` ('No entry in atDirectory for $atSign').
+///
+/// at_client's pubspec allows at_lookup `^4.3.0`, so a later 4.x may word these
+/// differently. This runs against the at_lookup the package resolves to, and so
+/// is what catches such a change.
+///
+/// Each timeout is made to fire alone: the other budget is set so far out that
+/// no host stall can reach it, so which message comes is not a matter of timing.
+Future<List<AtException>> realAtLookupFailures(String atSign) async {
+  Future<AtException> timeout({int? maxWait, int? transientWait}) async {
+    final connection = _MockOutboundConnection();
+    when(connection.isInValid).thenReturn(false);
+    when(connection.close).thenAnswer((_) async {});
+    try {
+      await OutboundMessageListener(connection).read(
+          maxWaitMilliSeconds: maxWait, transientWaitTimeMillis: transientWait);
+    } on AtTimeoutException catch (e) {
+      return e;
+    }
+    throw StateError('the read did not time out');
+  }
+
+  late final AtException noEntry;
+  try {
+    checkAtDirectoryStatus('root.example', atSign, 404);
+  } on SecondaryNotFoundException catch (e) {
+    noEntry = e;
+  }
+  return [
+    await timeout(maxWait: 20, transientWait: _never),
+    await timeout(maxWait: _never, transientWait: 20),
+    noEntry,
+  ];
 }
 
 void main() {
@@ -121,14 +176,7 @@ void main() {
       'timeout, however the client has worded it', () async {
     const at = '@wrapped';
     const ns = 'tasks.wrapped';
-    final failures = <Object>[
-      AtTimeoutException(
-          'Full response not received after 10 millis from remote atServer'),
-      AtTimeoutException(
-          'Waited for 10 millis. No response after 2026-12-07 10:00:00.000 '),
-      SecondaryNotFoundException('No entry in atDirectory for $at'),
-    ];
-    for (final failure in failures) {
+    for (final failure in await realAtLookupFailures(at)) {
       final client = await buildAtClient(
           atSign: at,
           namespace: 'wrapped',
@@ -152,9 +200,42 @@ void main() {
       expect(errors.single, isNot(isA<CItemReadException>()),
           reason: '${failure.runtimeType} read as an unreadable record');
       expect(errors.single, isA<AtException>());
-      expect((errors.single as AtException).message,
-          (failure as AtException).message);
+      expect((errors.single as AtException).message, failure.message);
       await client.stop();
+    }
+  });
+
+  test('the messages the collection matches are the ones at_lookup gives',
+      () async {
+    final failures = await realAtLookupFailures('@wrapped');
+
+    expect(failures.map((f) => f.message), [
+      startsWith('Full response not received after 20 millis from remote '
+          'atServer'),
+      startsWith('Waited for 20 millis. No response after '),
+      'No entry in atDirectory for @wrapped',
+    ]);
+    expect(failures[0], isA<AtTimeoutException>());
+    expect(failures[1], isA<AtTimeoutException>());
+    expect(failures[2], isA<SecondaryNotFoundException>());
+  });
+
+  test('a timeout message with no number in it is not a transport failure',
+      () async {
+    final collection = buildCollection();
+
+    for (final message in <String>[
+      'Full response not received after  millis from remote atServer',
+      'Full response not received after millis from remote atServer',
+      'Waited for  millis. No response after 2026-12-07 10:00:00.000 ',
+    ]) {
+      final failure = AtClientException.message(message);
+      when(() => atClient.get(any())).thenThrow(failure);
+
+      final errors = await readErrors(collection);
+
+      expect(errors, hasLength(1), reason: message);
+      expect(errors.single, isA<CItemReadException>(), reason: message);
     }
   });
 
