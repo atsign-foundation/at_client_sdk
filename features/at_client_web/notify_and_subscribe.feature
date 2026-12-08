@@ -25,23 +25,30 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
   #   cancels immediately if close occurs during startListening", "bridge
   #   subscribe drops notifications and errors after session is closed").
   # Replay: the last 1024 sent notification ids are remembered for the session's
-  #   own atSign and failed sends do not evict live ids ("remembers only the last
-  #   1024 sent ids", "failed notify does not evict sent echo ids"); an id is
-  #   remembered before the send, and one whose send was never reported or whose
-  #   notification came back undelivered is forgotten ("an undelivered notify
-  #   forgets the id remembered before the send", "a notify that never reached
-  #   the atServer forgets its id when its poll throws").
+  #   own atSign; sends that never reached the atServer or came back undelivered
+  #   do not evict live ids ("remembers only the last 1024 sent ids", "failed
+  #   notify does not evict sent echo ids"), while a send that reached the
+  #   atServer before its poll threw keeps its id and prunes the oldest when the
+  #   set is full ("a notify whose final-status poll throws after its send keeps
+  #   its id within the bound"); an id is remembered before the send, and one
+  #   whose send was never reported or whose notification came back undelivered
+  #   is forgotten ("an undelivered notify forgets the id remembered before the
+  #   send", "a notify that never reached the atServer forgets its id when its
+  #   poll throws").
   # DoS: invalid keys, invalid regexes, and non-function callbacks are refused
   #   before sending or subscribing ("notify with empty or invalid key or
   #   invalid sharedWith rejects with bad_key and sends nothing", "bridge
   #   notify takes key text and refuses a non-string key", "subscribe
   #   with invalid regex rejects naming regex", "subscribe with non-function
-  #   callback returns {code: invalid_argument} without throwing"), and the
-  #   envelope's peer-chosen id and key take the message bound so neither can
-  #   carry control characters or unbounded text into JS ("a peer-chosen
-  #   notification id and key are bounded in the envelope"), while keyParts
-  #   carries the parsed parts of the key ("the envelope carries the bounded
-  #   key and its parsed parts"), and the
+  #   callback returns {code: invalid_argument} without throwing"), incoming keys
+  #   exceeding the protocol length limit are dropped before parsing
+  #   ("subscribe drops a notification whose key exceeds the protocol length
+  #   limit", "subscribe drops a notification whose key holds a control or
+  #   formatting character"), the envelope's peer-chosen id and key take the message bound so
+  #   neither can carry control characters or unbounded text into JS ("a
+  #   peer-chosen notification id and key are bounded in the envelope"),
+  #   keyParts carries the parsed parts of a legal key ("the envelope carries
+  #   the bounded key and its parsed parts"), and the
   #   prune bounds the sent set even when every poll throws ("a notify whose
   #   final-status poll throws after its send keeps its id within the bound").
   #   A subscribe or collection watch callback that throws, an onError callback
@@ -219,6 +226,24 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     When notifications arrive with multiple @s, a bare @name.ns key, cached: without recipient, wrong sharedWith, or injected text keys
     Then none of them is delivered
 
+  @dos
+  Scenario: subscribe drops a notification whose key exceeds the protocol length limit
+    Given a subscription on every key
+    When notifications arrive with keys over 248 characters (or 255 with cached:) alongside exact-limit keys
+    Then the over-limit notifications are dropped and the exact-limit notifications are delivered
+
+  @dos
+  Scenario: subscribe drops a notification whose key holds a control or formatting character
+    Given a subscription on every key
+    When notifications arrive with keys holding a control character or a bidirectional formatting character alongside a plain key
+    Then the notifications with such a character are dropped and the plain-key notification is delivered
+
+  @dos
+  Scenario: subscribe drops a notification whose key holds whitespace
+    Given a subscription on every key
+    When notifications arrive with keys holding a space, a tab, a newline, a no-break space or nothing at all alongside a plain key
+    Then the notifications with such a key are dropped and the plain-key notification is delivered
+
   Scenario: subscribe with invalid regex rejects naming regex
     Given an open session
     When subscribe is called with an invalid regular expression
@@ -302,6 +327,12 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     Given a bridge subscription on every key
     When a notification arrives with a 248-character key
     Then the envelope's key takes the rejection bound and keyParts carries its six parts
+
+  @dos
+  Scenario: subscribe drops a notification whose key exceeds the protocol length limit
+    Given a subscription on every key
+    When a notification arrives whose key exceeds 248 characters (or 255 when cached)
+    Then it is dropped and a legal 248-character key is delivered
 
   Scenario: a send at_client reports failed is a send failure
     Given a session whose notification service reports a failed send, wrapped as at_client wraps it

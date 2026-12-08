@@ -956,6 +956,67 @@ void main() {
       expect(received.map((n) => n.id), ['ok']);
     });
 
+    test(
+        'subscribe drops a notification whose key exceeds the protocol length limit',
+        () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      final legal = '@alice:${'k' * 232}.wavi@bob';
+      final tooLong = '@alice:${'k' * 233}.wavi@bob';
+      final cachedLegal = 'cached:$legal';
+      final cachedTooLong = 'cached:$tooLong';
+      expect(legal.length, 248);
+      expect(tooLong.length, 249);
+      expect(cachedLegal.length, 255);
+      expect(cachedTooLong.length, 256);
+
+      service.events
+        ..add(_event('too-long', key: tooLong, from: '@bob'))
+        ..add(_event('cached-too-long', key: cachedTooLong, from: '@bob'))
+        ..add(_event('ok', key: legal, from: '@bob'))
+        ..add(_event('cached-ok', key: cachedLegal, from: '@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.id), ['ok', 'cached-ok']);
+    });
+
+    test(
+        'subscribe drops a notification whose key holds a control or '
+        'formatting character', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events
+        ..add(_event('bidi', key: '@alice:doc\u202efdp.wavi@bob'))
+        ..add(_event('mark', key: '@alice:doc\u200ef.wavi@bob'))
+        ..add(_event('isolate', key: '@alice:doc\u2066f.wavi@bob'))
+        ..add(_event('letter-mark', key: '@alice:doc\u061cf.wavi@bob'))
+        ..add(_event('control', key: '@alice:doc\u0007f.wavi@bob'))
+        ..add(_event('ok', key: '@alice:docfdp.wavi@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.id), ['ok']);
+      expect(warnings, hasLength(5));
+    });
+
+    test('subscribe drops a notification whose key holds whitespace', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events
+        ..add(_event('space', key: '@alice:do c.wavi@bob'))
+        ..add(_event('tab', key: '@alice:do\tc.wavi@bob'))
+        ..add(_event('newline', key: '@alice:do\nc.wavi@bob'))
+        ..add(_event('no-break-space', key: '@alice:do\u00a0c.wavi@bob'))
+        ..add(_event('empty', key: ''))
+        ..add(_event('ok', key: '@alice:doc.wavi@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.id), ['ok']);
+      expect(warnings, hasLength(5));
+    });
+
     test('subscribe with invalid regex rejects naming regex', () {
       expect(
           () => session.subscribe('[', (_) {}, onError: (_) {}),
