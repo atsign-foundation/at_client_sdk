@@ -1,11 +1,13 @@
 Feature: A collection create with an id checks the store before writing
 
   AtCollection.create with an explicit id asks the store whether that id is
-  held, so a create never overwrites an item another writer owns. The check
-  is a metadata lookup: when it fails, the create fails too, with the
-  lookup's own cause, rather than guessing that the id is free or held. An item
-  deleted or expired elsewhere is created again, because the check reads the
-  store and not this process's seen-id cache.
+  held, so a create refuses an id the store already holds. The check and the
+  write are not atomic, so two concurrent creates of one id can both pass the
+  check, and the later write wins. The check is a metadata lookup: when it
+  fails, the create fails too, with the lookup's own cause, rather than
+  guessing that the id is free or held. An item deleted or expired elsewhere
+  is created again, because the check reads the store and not this process's
+  seen-id cache.
 
   # Threats. Each answer names the scenario that holds it.
   #

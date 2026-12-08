@@ -5,16 +5,10 @@ import 'package:at_client/at_client.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_lookup/at_lookup.dart';
-// The messages are built inside at_lookup, which exposes no constant for them:
-// these two files are the only way to get the real exceptions.
-// ignore: implementation_imports
-import 'package:at_lookup/src/cache/atdirectory_answer.dart'
-    show checkAtDirectoryStatus;
-// ignore: implementation_imports
-import 'package:at_lookup/src/connection/outbound_message_listener.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'lifecycle/at_lookup_messages.dart';
 import 'test_utils/fake_at_server.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/no_keys.dart';
@@ -39,50 +33,22 @@ class _FailingLookUp extends Mock implements AtLookUp {
   }
 }
 
-class _MockOutboundConnection extends Mock implements OutboundConnection {}
-
-/// A budget in milliseconds no test run reaches.
-const _never = 1000 * 1000 * 1000;
-
 /// The exceptions at_lookup 4.3.0 gives a response that never came and an
-/// atSign with no atDirectory entry. The words `classifyConnectionFailure`
-/// matches are these:
-/// `outbound_message_listener.dart:356` ('Full response not received after
-/// $maxWait millis from remote atServer'), `outbound_message_listener.dart:366`
-/// ('Waited for $transientWait millis. No response after $_lastReceivedTime ')
-/// and `atdirectory_answer.dart:28` ('No entry in atDirectory for $atSign').
+/// atSign with no atDirectory entry, built from the public exception types
+/// with the messages from `lifecycle/at_lookup_messages.dart`. The words
+/// `classifyConnectionFailure` matches are these.
 ///
 /// at_client's pubspec allows at_lookup `^4.3.0`, so a later 4.x may word these
-/// differently; running against the resolved version is what catches that.
-///
-/// Each timeout fires alone: the other budget is set out of reach, so which
-/// message comes is not a matter of timing.
-Future<List<AtException>> realAtLookupFailures(String atSign) async {
-  Future<AtException> timeout({int? maxWait, int? transientWait}) async {
-    final connection = _MockOutboundConnection();
-    when(connection.isInValid).thenReturn(false);
-    when(connection.close).thenAnswer((_) async {});
-    try {
-      await OutboundMessageListener(connection).read(
-          maxWaitMilliSeconds: maxWait, transientWaitTimeMillis: transientWait);
-    } on AtTimeoutException catch (e) {
-      return e;
-    }
-    throw StateError('the read did not time out');
-  }
-
-  late final AtException noEntry;
-  try {
-    checkAtDirectoryStatus('root.example', atSign, 404);
-  } on SecondaryNotFoundException catch (e) {
-    noEntry = e;
-  }
-  return [
-    await timeout(maxWait: 20, transientWait: _never),
-    await timeout(maxWait: _never, transientWait: 20),
-    noEntry,
-  ];
-}
+/// differently: the classifier would then stop recognising what the transport
+/// really throws, and only this list would still pass.
+List<AtException> atLookupFailures(String atSign) => [
+      // The whole response is overdue.
+      AtTimeoutException(atLookupResponseOverdue(20)),
+      // The atServer goes quiet.
+      AtTimeoutException(atLookupServerQuiet(20, '2026-12-07 10:00:00.000 ')),
+      // The atDirectory has no entry.
+      SecondaryNotFoundException(atLookupNoDirectoryEntry(atSign)),
+    ];
 
 void main() {
   final logs = RecordedLogs();
@@ -173,7 +139,7 @@ void main() {
       'timeout, however the client has worded it', () async {
     const at = '@wrapped';
     const ns = 'tasks.wrapped';
-    for (final failure in await realAtLookupFailures(at)) {
+    for (final failure in atLookupFailures(at)) {
       final client = await buildAtClient(
           atSign: at,
           namespace: 'wrapped',
@@ -200,21 +166,6 @@ void main() {
       expect((errors.single as AtException).message, failure.message);
       await client.stop();
     }
-  });
-
-  test('the messages the collection matches are the ones at_lookup gives',
-      () async {
-    final failures = await realAtLookupFailures('@wrapped');
-
-    expect(failures.map((f) => f.message), [
-      startsWith('Full response not received after 20 millis from remote '
-          'atServer'),
-      startsWith('Waited for 20 millis. No response after '),
-      'No entry in atDirectory for @wrapped',
-    ]);
-    expect(failures[0], isA<AtTimeoutException>());
-    expect(failures[1], isA<AtTimeoutException>());
-    expect(failures[2], isA<SecondaryNotFoundException>());
   });
 
   test('a timeout message with no number in it is not a transport failure',

@@ -4,6 +4,8 @@ import 'package:at_client/at_client.dart';
 import 'package:at_lookup/at_lookup.dart';
 import 'package:test/test.dart';
 
+import 'at_lookup_messages.dart';
+
 /// What each failure a connection can raise says about the connection.
 ///
 /// The error codes and the message shapes are raw literals on purpose: the
@@ -205,8 +207,8 @@ void main() {
         'at_lookup\'s timeout and no-atServer messages, rethrown by '
         'AtClient.get as a plain AtClientException', () {
       for (final message in [
-        'Full response not received after 5000 millis from remote atServer',
-        'Waited for 5000 millis. No response after 1000 millis',
+        atLookupResponseOverdue(5000),
+        atLookupServerQuiet(5000, '1000 millis'),
       ]) {
         expectClassified(
             AtClientException.message(message),
@@ -215,7 +217,7 @@ void main() {
             'a response that never came');
       }
       expectClassified(
-          AtClientException.message('No entry in atDirectory for alice'),
+          AtClientException.message(atLookupNoDirectoryEntry('alice')),
           AtConnectionOutcome.offline,
           AtConnectionCause.noAtServer,
           'the atDirectory has no atServer for the atSign');

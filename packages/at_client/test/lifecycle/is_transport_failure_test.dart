@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:at_client/at_client.dart';
 import 'package:test/test.dart';
 
+import 'at_lookup_messages.dart';
+
 /// Catalogue: features/at_client/collection_read_failures.feature
 void main() {
   group('isTransportFailure', () {
@@ -25,21 +27,21 @@ void main() {
         'is true for at_lookup\'s timeout and no-atServer messages once '
         'AtClient.get has rethrown them as a plain AtClientException', () {
       for (final message in <String>[
-        'Full response not received after 5000 millis from remote atServer',
-        'Waited for 5000 millis. No response after 1000 millis',
-        'No entry in atDirectory for alice',
+        atLookupResponseOverdue(5000),
+        atLookupServerQuiet(5000, '1000 millis'),
+        atLookupNoDirectoryEntry('alice'),
       ]) {
         final failure = AtClientException.message(message);
         expect(isTransportFailure(failure), isTrue, reason: message);
       }
       expect(
           classifyConnectionFailure(
-                  AtClientException.message('No entry in atDirectory for bob'))!
+                  AtClientException.message(atLookupNoDirectoryEntry('bob')))!
               .cause,
           AtConnectionCause.noAtServer);
       expect(
           classifyConnectionFailure(AtClientException.message(
-                  'Waited for 5000 millis. No response after 1000 millis'))!
+                  atLookupServerQuiet(5000, '1000 millis')))!
               .cause,
           AtConnectionCause.unreachable);
     });

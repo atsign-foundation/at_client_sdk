@@ -3,15 +3,15 @@ Feature: A collection is not reopened with another default expiration
   AtClient.collection hands back the collection it already built for the
   same namespace, folded to lower case, and eventSource. That collection's
   defaultExpiration is the lifetime new items get, and it is final at
-  construction: every write through the cached collection stamps expiresAt
-  from it. A reopen of the same namespace and eventSource that names another
-  default expiration is therefore refused with ArgumentError naming
-  `defaultExpiration` and caches nothing, because handing the cached
-  collection out would leave the caller writing items that live for a time
-  it did not ask for. A reopen naming the expiration the collection already
-  holds returns that same cached instance, and so does an open of another
-  eventSource, which is a separate collection with its own expiration. The
-  check holds on that client only.
+  construction: a write through the cached collection without its own
+  expiresAt gets it from defaultExpiration. A reopen of the same namespace
+  and eventSource that names another default expiration is therefore refused
+  with ArgumentError naming `defaultExpiration` and caches nothing, because
+  handing the cached collection out would leave the caller writing items that
+  live for a time it did not ask for. A reopen naming the expiration the
+  collection already holds returns that same cached instance, and so does an
+  open of another eventSource, which is a separate collection with its own
+  expiration. The check holds on that client only.
 
   Threats: none new.
   Race: the expiration check runs synchronously with the cache lookup, so
