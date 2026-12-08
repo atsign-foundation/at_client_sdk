@@ -5,6 +5,7 @@ import 'package:at_client/memory.dart';
 import 'package:test/test.dart';
 
 import 'test_utils/fake_at_server.dart';
+import 'test_utils/line_breaks.dart';
 import 'test_utils/no_keys.dart';
 import 'test_utils/transport.dart';
 
@@ -91,6 +92,26 @@ void main() {
       expect(await open(first), same(a));
     });
   }
+
+  test(
+      'Given a collection open with x, when it is reopened with a tag holding '
+      'a line break a reader refuses, then ArgumentError is thrown, not a '
+      'refusal', () async {
+    final a = await open('x');
+    await forEachRefusedLineBreakAsync((tag, reason) async {
+      await expectLater(
+          client.collection<_Todo>(ns, const Duration(days: 1),
+              writeTypeTag: tag),
+          throwsA(badArgs()),
+          reason: reason);
+      await expectLater(
+          client.collection<_Todo>(ns, const Duration(days: 1),
+              fromJson: (m) => _Todo(), typeTag: tag),
+          throwsA(badArgs()),
+          reason: reason);
+    });
+    expect(await open('x'), same(a));
+  });
 
   test(
       'Given an open that failed to register its factory, when the namespace '

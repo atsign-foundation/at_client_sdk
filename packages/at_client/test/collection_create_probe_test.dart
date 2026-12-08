@@ -227,4 +227,78 @@ void main() {
     expect(remote[keyFor('i1')], original);
     verifyNever(() => atClient.put(any(), any()));
   });
+
+  test(
+      'create without an id does not write when the existence check of the '
+      'generated id fails', () async {
+    remoteFailure = (_) => AtTimeoutException('no answer');
+    final todos = await build();
+
+    await expectLater(
+      todos.create(obj: 'first'),
+      throwsA(isA<AtTimeoutException>()),
+      reason: 'the lookup failed, so the generated id is not known to be free',
+    );
+
+    expect(remote, isEmpty);
+    verifyNever(() => atClient.put(any(), any()));
+    verify(() => atClient.getMeta(any(),
+            getRequestOptions: any(named: 'getRequestOptions')))
+        .called(2); // local, then the atServer; no retry with another id
+  });
+
+  test(
+      'create without an id whose atServer lookup fails with a StateError is '
+      'wrapped in an AtClientException', () async {
+    remoteFailure = (_) => StateError('lookup state is broken');
+    final todos = await build();
+
+    await expectLater(
+      todos.create(obj: 'first'),
+      throwsA(isA<AtClientException>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('Could not check whether an item with id "'),
+              contains('exists in $namespace: lookup state is broken')))),
+    );
+
+    expect(remote, isEmpty);
+    verifyNever(() => atClient.put(any(), any()));
+  });
+
+  test('create without an id writes when the generated id is not found',
+      () async {
+    final todos = await build();
+
+    final item = await todos.create(obj: 'first');
+
+    expect(remote.keys, [keyFor(item.id)]);
+    verify(() => atClient.put(any(), any())).called(1);
+  });
+
+  test('create without an id tries another id when the first is held',
+      () async {
+    final asked = <String>[];
+    when(() => atClient.getMeta(any(),
+            getRequestOptions: any(named: 'getRequestOptions')))
+        .thenAnswer((inv) async {
+      final key = (inv.positionalArguments.first as AtKey).toString();
+      asked.add(key);
+      // The first generated id is held in local storage; every other is free.
+      if (asked.length == 1) {
+        return Metadata()
+          ..createdAt = DateTime.now().toUtc()
+          ..expiresAt = DateTime.now().toUtc().add(const Duration(days: 7));
+      }
+      throw AtKeyNotFoundException('no record for $key');
+    });
+    final todos = await build();
+
+    final item = await todos.create(obj: 'first');
+
+    expect(asked.first, isNot(keyFor(item.id)),
+        reason: 'the held id is not the one written');
+    expect(remote.keys, [keyFor(item.id)]);
+    verify(() => atClient.put(any(), any())).called(1);
+  });
 }

@@ -21,6 +21,7 @@ import 'package:at_base2e15/at_base2e15.dart';
 import 'package:at_client/at_client.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+import 'test_utils/line_breaks.dart';
 import 'test_utils/mocks.dart';
 
 /// Simple domain object used for factory/rehydrate tests.
@@ -33,6 +34,13 @@ class Widget {
   bool operator ==(Object other) => other is Widget && other.name == name;
   @override
   int get hashCode => name.hashCode;
+}
+
+/// Type used only by the registerFactory typeTag length tests, so no other
+/// test registers it.
+class TagLimitProbe {
+  TagLimitProbe();
+  factory TagLimitProbe.fromJson(Map<String, dynamic> json) => TagLimitProbe();
 }
 
 void main() {
@@ -126,6 +134,138 @@ void main() {
       expect(
         () => buildCollection<String>(writeTypeTag: '  '),
         throwsArgumentError,
+      );
+    });
+
+    test(
+        'Given a writeTypeTag of exactly the longest type a reader accepts, when an item is created, then it is written with that type',
+        () async {
+      final tag = 'T' * 128;
+      final c = buildCollection<String>(writeTypeTag: tag);
+      final item = await c.create(obj: 'buy milk', id: 'abc');
+      expect(item.type, tag);
+      verify(() => atClient.put(any(), any())).called(1);
+    });
+
+    test(
+        'Given a writeTypeTag one longer than a reader accepts, when a collection is built, then ArgumentError is thrown and nothing is written',
+        () {
+      expect(
+        () => buildCollection<String>(writeTypeTag: 'T' * 129),
+        throwsArgumentError,
+      );
+      verifyNever(() => atClient.put(any(), any()));
+    });
+
+    test(
+        'Given a typeTag one longer than a reader accepts, when a collection is built, then ArgumentError is thrown and nothing is written',
+        () {
+      expect(
+        () => buildCollection<Widget>(
+          fromJson: (m) => Widget(m['name'] as String),
+          typeTag: 'T' * 129,
+        ),
+        throwsArgumentError,
+      );
+      verifyNever(() => atClient.put(any(), any()));
+    });
+
+    test(
+        'Given a typeTag of exactly the longest type a reader accepts, when a collection is built, then it is accepted',
+        () {
+      final tag = 'T' * 128;
+      expect(
+        () => buildCollection<Widget>(
+          fromJson: (m) => Widget(m['name'] as String),
+          typeTag: tag,
+        ),
+        returnsNormally,
+      );
+    });
+
+    test(
+        'Given a typeTag one longer than a reader accepts, when a factory is registered, then ArgumentError is thrown and nothing is registered',
+        () {
+      expect(
+        () => AtCollection.registerFactory<TagLimitProbe>(
+          TagLimitProbe.fromJson,
+          typeTag: 'T' * 129,
+        ),
+        throwsArgumentError,
+      );
+      // Nothing was registered: the type is free to take any valid tag, which
+      // a leftover entry under the refused tag would reject with StateError.
+      expect(
+        () => AtCollection.registerFactory<TagLimitProbe>(
+          TagLimitProbe.fromJson,
+          typeTag: 'Probe',
+        ),
+        returnsNormally,
+      );
+    });
+
+    test(
+        'Given a writeTypeTag holding a line break a reader refuses, when a collection is built, then ArgumentError is thrown and nothing is written',
+        () {
+      forEachRefusedLineBreak((tag, reason) {
+        expect(
+          () => buildCollection<String>(writeTypeTag: tag),
+          throwsArgumentError,
+          reason: reason,
+        );
+      });
+      verifyNever(() => atClient.put(any(), any()));
+    });
+
+    test(
+        'Given a typeTag holding a line break a reader refuses, when a collection is built, then ArgumentError is thrown and nothing is written',
+        () {
+      forEachRefusedLineBreak((tag, reason) {
+        expect(
+          () => buildCollection<Widget>(
+            fromJson: (m) => Widget(m['name'] as String),
+            typeTag: tag,
+          ),
+          throwsArgumentError,
+          reason: reason,
+        );
+      });
+      verifyNever(() => atClient.put(any(), any()));
+    });
+
+    test(
+        'Given a typeTag holding a line break a reader refuses, when a factory is registered, then ArgumentError is thrown and nothing is registered',
+        () {
+      forEachRefusedLineBreak((tag, reason) {
+        expect(
+          () => AtCollection.registerFactory<TagLimitProbe>(
+            TagLimitProbe.fromJson,
+            typeTag: tag,
+          ),
+          throwsArgumentError,
+          reason: reason,
+        );
+      });
+      // Nothing was registered: the type is free to take any valid tag, which
+      // a leftover entry under a refused tag would reject with StateError.
+      expect(
+        () => AtCollection.registerFactory<TagLimitProbe>(
+          TagLimitProbe.fromJson,
+          typeTag: 'Probe',
+        ),
+        returnsNormally,
+      );
+    });
+
+    test(
+        'Given a typeTag of exactly the longest type a reader accepts, when a factory is registered, then it is accepted',
+        () {
+      expect(
+        () => AtCollection.registerFactory<TagLimitProbe>(
+          TagLimitProbe.fromJson,
+          typeTag: 'T' * 128,
+        ),
+        returnsNormally,
       );
     });
 
@@ -1060,16 +1200,13 @@ void main() {
     test(
         'with auto-generated id: retries on collision and gives up after 10 '
         'attempts', () async {
-      // Every get() returns an existing AtValue → every random id we try
-      // is reported as "already in use". Create should eventually throw.
-      when(() => atClient.get(any())).thenAnswer((_) async {
-        final v = AtValue();
-        v.value = jsonEncode({'type': 'n/a', 'readBy': <String>[], 'obj': 'x'});
-        v.metadata = Metadata()
-          ..createdAt = DateTime.now().toUtc()
-          ..expiresAt = DateTime.now().add(const Duration(days: 1));
-        return v;
-      });
+      // Every getMeta() returns live metadata → every random id we try is
+      // reported as "already in use". Create should eventually throw.
+      when(() => atClient.getMeta(any(),
+              getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((_) async => Metadata()
+            ..createdAt = DateTime.now().toUtc()
+            ..expiresAt = DateTime.now().add(const Duration(days: 1)));
       final c = buildCollection<String>();
       await expectLater(
         c.create(obj: 'hi'),

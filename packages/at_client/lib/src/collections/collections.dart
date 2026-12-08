@@ -564,7 +564,10 @@ interface class AtCollection<T> {
   ///
   /// [writeTypeTag] stamps created items with that tag when no factory is
   /// registered for their type. It is independent of [fromJson]; when
-  /// [typeTag] is also set, the two must match.
+  /// [typeTag] is also set, the two must match. A tag, [typeTag] or
+  /// [writeTypeTag], is at most 128 characters with no CR, LF, U+2028 or
+  /// U+2029, the item types a reader accepts; any other throws
+  /// [ArgumentError].
   factory AtCollection(
     AtClient atClient,
     String namespace,
@@ -662,7 +665,8 @@ interface class AtCollection<T> {
 
   /// Throws [ArgumentError] when the tag arguments of a collection cannot be
   /// used together: [typeTag] without a `fromJson` or the reverse, a blank
-  /// [writeTypeTag], or a [writeTypeTag] that differs from [typeTag].
+  /// [writeTypeTag], a [writeTypeTag] or [typeTag] that is not an item type a
+  /// reader accepts, or a [writeTypeTag] that differs from [typeTag].
   static void _checkTagArgs<T>({
     required bool hasFromJson,
     required String? typeTag,
@@ -687,6 +691,8 @@ interface class AtCollection<T> {
     if (writeTypeTag != null && writeTypeTag.trim().isEmpty) {
       throw ArgumentError('writeTypeTag must be non-blank when supplied.');
     }
+    if (writeTypeTag != null) _checkWritableTag(writeTypeTag, 'writeTypeTag');
+    if (typeTag != null) _checkWritableTag(typeTag, 'typeTag');
     if (typeTag != null && writeTypeTag != null && writeTypeTag != typeTag) {
       throw ArgumentError(
         'writeTypeTag "$writeTypeTag" conflicts with typeTag "$typeTag". '
@@ -863,6 +869,10 @@ interface class AtCollection<T> {
   /// drift. To rotate a wire format, choose a new tag, deploy
   /// readers that accept both old and new, then retire the old.
   ///
+  /// A blank [typeTag], or one longer than 128 characters or holding a CR, LF,
+  /// U+2028 or U+2029 (the item types a reader accepts), throws
+  /// [ArgumentError].
+  ///
   /// **Process-global scope.** The registry is a single static map per
   /// Dart isolate, shared across every [AtCollection] / [AtClient] in
   /// that isolate. There is intentionally no per-AtClient registry —
@@ -880,6 +890,7 @@ interface class AtCollection<T> {
         'typeTag must be non-empty / non-whitespace; got "$typeTag" for $U.',
       );
     }
+    _checkWritableTag(typeTag, 'typeTag');
     final existing = _factoriesByType[U];
     if (existing != null && existing.tag != typeTag) {
       throw StateError(
@@ -984,9 +995,10 @@ interface class AtCollection<T> {
   /// concurrently should serialize them itself; the web adapter in
   /// `at_client_web` serializes writes per id within a session.
   ///
-  /// When [id] is omitted, a random 8-character id is generated with an
+  /// When [id] is omitted, a random 8-character id is generated with the same
   /// existence check; we retry on collision (odds are astronomically low)
-  /// and give up after 10 attempts with a [StateError].
+  /// and give up after 10 attempts with a [StateError]. An atServer lookup that
+  /// fails throws as it does for a supplied [id], writing nothing.
   ///
   /// A supplied [id] is folded to lower case, and must then be 1 to 64
   /// characters of a-z, 0-9, `-` and `_`, starting with a letter or digit;
@@ -1025,16 +1037,7 @@ interface class AtCollection<T> {
         case _Held.no:
           break;
         case _Held.unchecked:
-          final cause = probe.cause!;
-          if (cause is StateError) {
-            // The adapter reads any StateError from create() as "the item
-            // already exists"; a failed lookup did not establish that.
-            throw AtClientException.message(
-              'Could not check whether an item with id "$useId" exists in '
-              '$namespace: ${cause.message}',
-            );
-          }
-          Error.throwWithStackTrace(cause, StackTrace.current);
+          _refuseUnchecked(useId, probe.cause!);
       }
     } else {
       useId = await _uniqueItemId();
@@ -3387,10 +3390,36 @@ interface class AtCollection<T> {
     return buf.toString();
   }
 
+  /// Throws, for item [id] whose atServer lookup failed with [cause], the
+  /// lookup's own error: a failed lookup did not establish that the id is
+  /// free, so the create writes nothing.
+  Never _refuseUnchecked(String id, Object cause) {
+    if (cause is StateError) {
+      // The adapter reads any StateError from create() as "the item
+      // already exists"; a failed lookup did not establish that.
+      throw AtClientException.message(
+        'Could not check whether an item with id "$id" exists in '
+        '$namespace: ${cause.message}',
+      );
+    }
+    Error.throwWithStackTrace(cause, StackTrace.current);
+  }
+
+  /// A random item id that no lookup found held. A lookup the atServer fails
+  /// throws as [create] with an explicit id does ([_refuseUnchecked]) rather
+  /// than reading the failure as a free id.
   Future<String> _uniqueItemId({int maxAttempts = 10}) async {
     for (int i = 0; i < maxAttempts; i++) {
       final candidate = _newItemId();
-      if (!await _selfKeyExists(candidate)) return candidate;
+      final probe = await _selfKeyHeld(candidate);
+      switch (probe.held) {
+        case _Held.no:
+          return candidate;
+        case _Held.yes:
+          break;
+        case _Held.unchecked:
+          _refuseUnchecked(candidate, probe.cause!);
+      }
     }
     throw StateError(
       'Could not generate a unique item id in $maxAttempts attempts — '
@@ -3434,13 +3463,31 @@ interface class AtCollection<T> {
   /// The longest item `type` tag a record may carry; a peer chooses it.
   static const _maxTypeLength = 128;
 
+  /// The line breaks no item type may hold: CR, LF, U+2028 and U+2029.
+  static final _typeLineBreak = RegExp(r'[\r\n\u2028\u2029]');
+
+  /// Whether a reader accepts [type] as an item type: at most
+  /// [_maxTypeLength] characters, with no line break in it. The one rule the
+  /// reader ([_checkPeerType]) and the writers ([_checkWritableTag]) share.
+  static bool _isReadableType(String type) =>
+      type.length <= _maxTypeLength && !type.contains(_typeLineBreak);
+
+  /// Throws [ArgumentError] unless the item type [tag], named [argName], is
+  /// one a reader accepts ([_isReadableType]): an item stamped with any other
+  /// could be written but never read back.
+  static void _checkWritableTag(String tag, String argName) {
+    if (!_isReadableType(tag)) {
+      throw ArgumentError(
+          '$argName must be at most $_maxTypeLength characters with no CR, LF, '
+          'U+2028 or U+2029, the item types a reader accepts; got ${tag.length} '
+          'characters.');
+    }
+  }
+
   /// Throws a [FormatException], so the item is reported unreadable, unless
-  /// [type] is a string of at most [_maxTypeLength] characters with no CR, LF,
-  /// U+2028 or U+2029 in it.
+  /// [type] is a string a reader accepts ([_isReadableType]).
   static void _checkPeerType(Object? type) {
-    if (type is! String ||
-        type.length > _maxTypeLength ||
-        type.contains(RegExp(r'[\r\n\u2028\u2029]'))) {
+    if (type is! String || !_isReadableType(type)) {
       throw const FormatException(
           'item type is not a string of at most $_maxTypeLength characters with no '
           'line break');
