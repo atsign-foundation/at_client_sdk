@@ -21,7 +21,9 @@
   that caught only `CItemReadException` for such a read now sees that
   exception. Any other failure to read a record, such as a record this device
   cannot decode or a read the atServer refuses, is still reported as
-  `CItemReadException`. `isTransportFailure` exposes the distinction.
+  `CItemReadException`. `isTransportFailure` exposes the distinction, and is
+  true for at_lookup's timeout and no-atServer messages when they arrive as a
+  plain `AtClientException`.
 - fix: a collection item whose stored `type` is longer than 128 characters,
   holds a CR, LF, U+2028 or U+2029, or is not a string is reported unreadable
   (`CItemReadException`) instead of being read.

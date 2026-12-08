@@ -49,6 +49,7 @@ Feature: A collection read that fails in transit fails the listing, not the item
 
   Scenario: isTransportFailure classes an unreachable atServer as a transport failure
     Given a timeout, a failure to connect, an IO failure or no atServer for an atSign
+    And at_lookup's timeout or no-atServer message carried by a plain AtClientException
     When isTransportFailure is asked about it
     Then it answers true
     And it answers false for a refusal, an absent key, a malformed value or a bug

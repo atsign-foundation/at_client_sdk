@@ -277,7 +277,10 @@ const String _noAtServerCode = 'AT0007';
 /// to an empty response.
 const String _unknownCode = 'AT0014';
 
-/// Text a wrapped connectivity failure carries once its type is gone.
+/// Text a wrapped connectivity failure carries once its type is gone,
+/// including the opening words of the messages at_lookup gives a response that
+/// never came (its overall and its idle wait), which `AtClient.get` rethrows
+/// as a plain `AtClientException`.
 final List<Pattern> _unreachableText = [
   'SocketException',
   'HandshakeException',
@@ -291,7 +294,13 @@ final List<Pattern> _unreachableText = [
   'Request timed out',
   'timed out',
   RegExp(r'Connecting to \S+ :'),
+  RegExp(r'^Full response not received after \d+ millis from remote atServer'),
+  RegExp(r'^Waited for \d+ millis\. No response after '),
 ];
+
+/// The opening words of at_lookup's message for an atDirectory with no entry
+/// for an atSign, once its type is gone.
+const String _noAtServerText = 'No entry in atDirectory for ';
 
 /// What [error] says about the connection, or null when it says nothing:
 /// a key that was not found, a value that failed to parse, a privilege the
@@ -309,6 +318,12 @@ final List<Pattern> _unreachableText = [
 /// `AT0401` and read as its cause, whose
 /// [AtAuthErrorReplyException.errorCode] is the atServer's own code.
 /// No code is read out of a message's text.
+///
+/// An [AtException] with no code is read from its message alone for the
+/// connectivity text its type lost in a wrapper, `AtClient.get`'s rethrown
+/// `AtClientException` among them: no answer in time is
+/// [AtConnectionCause.unreachable], and an atDirectory with no entry for the
+/// atSign is [AtConnectionCause.noAtServer].
 AtConnectionState? classifyConnectionFailure(Object error) {
   if (error is AtLookUpException) {
     final cause = error.cause;
@@ -339,6 +354,10 @@ AtConnectionState? classifyConnectionFailure(Object error) {
     return AtConnectionState.offline(AtConnectionCause.unreachable,
         error: error);
   }
+  if (error is AtException && error.message.startsWith(_noAtServerText)) {
+    return AtConnectionState.offline(AtConnectionCause.noAtServer,
+        error: error);
+  }
   if (error is AtException && _readsUnreachable(error.message)) {
     return AtConnectionState.offline(AtConnectionCause.unreachable,
         error: error);
@@ -355,6 +374,10 @@ AtConnectionState? classifyConnectionFailure(Object error) {
 /// with no cause, such as [UnAuthorizedException] read as
 /// [AtConnectionOutcome.online], is not a transport failure, and neither is a
 /// refusal: the atServer answered those.
+///
+/// Also true for the form `AtClient.get` rethrows at_lookup's timeouts and
+/// no-entry-in-atDirectory failures in: a plain `AtClientException` that kept
+/// the message and lost the type.
 ///
 /// A record a collection failed to read with a transport failure is not known
 /// to be unreadable, so its original exception is reported rather than wrapped.

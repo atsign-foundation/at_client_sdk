@@ -225,9 +225,12 @@ therefore skips a record that was never read: handle
 `CItemReadException` as above and let other exceptions through.
 `isTransportFailure(Object failure)` (exported by
 `package:at_client/at_client.dart`) answers whether an exception is a
-transport failure: true for `AtTimeoutException`, `TimeoutException` and an
-exception that `classifyConnectionFailure` reads as an unreachable atServer or
-no atServer; false for a refusal, which the atServer answered.
+transport failure, a read that got no answer from an atServer: true for
+`AtTimeoutException`, `TimeoutException` and an exception that
+`classifyConnectionFailure` reads as an unreachable atServer or no atServer
+(an atSign with no atServer), including a plain `AtClientException` that
+carries at_lookup's timeout or no-atServer message; false for a refusal, which
+the atServer answered.
 
 A stored item's `type` must be a string of at most 128 characters with no CR,
 LF, U+2028 or U+2029 in it. Any other item, such as one a peer wrote with a

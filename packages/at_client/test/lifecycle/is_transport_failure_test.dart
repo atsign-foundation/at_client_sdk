@@ -21,6 +21,41 @@ void main() {
       }
     });
 
+    test(
+        'is true for at_lookup\'s timeout and no-atServer messages once '
+        'AtClient.get has rethrown them as a plain AtClientException', () {
+      for (final message in <String>[
+        'Full response not received after 5000 millis from remote atServer',
+        'Waited for 5000 millis. No response after 1000 millis',
+        'No entry in atDirectory for alice',
+      ]) {
+        final failure = AtClientException.message(message);
+        expect(isTransportFailure(failure), isTrue, reason: message);
+      }
+      expect(
+          classifyConnectionFailure(
+                  AtClientException.message('No entry in atDirectory for bob'))!
+              .cause,
+          AtConnectionCause.noAtServer);
+      expect(
+          classifyConnectionFailure(AtClientException.message(
+                  'Waited for 5000 millis. No response after 1000 millis'))!
+              .cause,
+          AtConnectionCause.unreachable);
+    });
+
+    test('is false for a message that only resembles those', () {
+      for (final message in <String>[
+        'Waited for some millis. No response after the deadline',
+        'Full response not received after a while from remote atServer',
+        'The note said: No entry in atDirectory for alice',
+        'Waited for 5000 millis',
+      ]) {
+        expect(isTransportFailure(AtClientException.message(message)), isFalse,
+            reason: message);
+      }
+    });
+
     test('is false for an answer from the atServer or an unrelated error', () {
       for (final failure in <Object>[
         UnAuthorizedException('not allowed'),

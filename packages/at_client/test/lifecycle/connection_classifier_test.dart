@@ -201,6 +201,31 @@ void main() {
           'an empty response is nothing answering');
     });
 
+    test(
+        'at_lookup\'s timeout and no-atServer messages, rethrown by '
+        'AtClient.get as a plain AtClientException', () {
+      for (final message in [
+        'Full response not received after 5000 millis from remote atServer',
+        'Waited for 5000 millis. No response after 1000 millis',
+      ]) {
+        expectClassified(
+            AtClientException.message(message),
+            AtConnectionOutcome.offline,
+            AtConnectionCause.unreachable,
+            'a response that never came');
+      }
+      expectClassified(
+          AtClientException.message('No entry in atDirectory for alice'),
+          AtConnectionOutcome.offline,
+          AtConnectionCause.noAtServer,
+          'the atDirectory has no atServer for the atSign');
+      expect(
+          classifyConnectionFailure(AtClientException.message(
+              'Waited for some millis. No response after a while')),
+          isNull,
+          reason: 'only the digits form is at_lookup\'s');
+    });
+
     test('a connection lost during a read or an authentication', () {
       const lostRead = 'The connection went away before a response arrived';
       const lostAuthentication = 'The connection this authentication began '

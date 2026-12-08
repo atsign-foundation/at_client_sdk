@@ -48,7 +48,7 @@ const _never = 1000 * 1000 * 1000;
 /// atSign with no atDirectory entry, raised by its own code rather than
 /// worded again here.
 ///
-/// The words `_transportMessage` in collections.dart matches are these:
+/// The words `classifyConnectionFailure` in at_connection.dart matches are these:
 /// `outbound_message_listener.dart:356` ('Full response not received after
 /// $maxWait millis from remote atServer'), `outbound_message_listener.dart:366`
 /// ('Waited for $transientWait millis. No response after $_lastReceivedTime ')
