@@ -167,35 +167,6 @@ Deletes the item and all recipient copies.
 - Throws `StateError` if `cascade: false` and self-owned descendants exist
 - With `cascade: true`: deletes self-owned descendants at any depth first
 
-### `Future<void> deleteById(String id, {bool cascade = false})`
-
-Deletes this atsign's own item by `id` and all its recipient copies, with no
-`CItem` needed. Use it to remove an item whose stored value cannot be decoded,
-which `getItems` reports as a `CItemReadException` with `isUndecodable` true
-and `delete` cannot be handed. Remove only when `isUndecodable` is true: any
-other unreadable record, such as a refused read, is left.
-
-- Same bookkeeping as `delete`: the `cascade` refusal (`StateError`) while
-  self-owned descendants exist, the `CItemDeleted` event, and the ancestors'
-  `CSubItemDeleted` events
-- `id` is folded to lower case; `ArgumentError`, before any read, if it is
-  empty or contains `.`, `:`, `@`, whitespace or a control character
-- When nothing is stored under `id`, nothing is deleted and nothing fails;
-  self-owned sub-items left under an id whose own key is gone still count as
-  descendants, so without `cascade` it throws `StateError` and deletes nothing
-- Throws `CollectionOpException` on any key-level failure
-
-```dart
-try {
-  await collection.getItems();
-} on CItemReadException catch (e) {
-  // e.key names the record; e.isUndecodable says its stored value is not an
-  // item envelope. Remove it by id only then, and only when it is yours to
-  // discard
-}
-await collection.deleteById('known-id');
-```
-
 **Ownership & collaboration.** `AtCollection` is owner-writes-only —
 `update` / `updateSharedWith` / `delete` reject items whose `owner` isn't this
 atsign. Collaboration is additive: each atsign owns what it creates, and
@@ -242,7 +213,7 @@ Two different failures come out of a read, and they are told apart by type:
 
 | What failed | What you get | What it says |
 |---|---|---|
-| The record this device holds cannot be read: it does not decode, is sealed to a key this device lacks, carries an unusable `type`, or the read is refused | `CItemReadException` (`key`, `cause`, `isUndecodable`) | The record is unreadable. `isUndecodable` is true only when the record was read and its stored value is not an item envelope (not JSON, not a JSON object, no `obj`, or an unusable `type`); `deleteById` can then remove an own one. For a refused read, a decryption that fails on get or an envelope this collection cannot turn into its type, it is false: leave the record. A legacy record flagged unencrypted that does not decrypt is read as stored, so it is true |
+| The record this device holds cannot be read: it does not decode, is sealed to a key this device lacks, carries an unusable `type`, or the read is refused | `CItemReadException` (`key`, `cause`) | The record is unreadable |
 | The read itself failed in transit: an `AtTimeoutException`, a `TimeoutException`, or an atServer that cannot be reached | The transport error itself, **not** wrapped | Nothing is known about the record; retry |
 
 This holds for `getItemsAsStream` and for `get`, `getOrNull` and `getItems`

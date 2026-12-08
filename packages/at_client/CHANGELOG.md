@@ -15,31 +15,12 @@
   `AtClientException`); a local lookup that fails for any reason but the
   item's absence counts the item as already existing, so the create is refused
   as an existing item. `upsert` is unchanged.
-- feat: `AtCollection.deleteById` deletes an own item by its id, so a record
-  this device cannot decode can still be removed. It keeps `delete`'s
-  bookkeeping: the refusal while self-owned descendants exist, the seen-id
-  cache eviction, the `CItemDeleted` event and the ancestors'
-  `CSubItemDeleted` events. It is on the `AtCollection` interface, so a class
-  outside this package that implements it must add the method. The
-  `StateError` that `delete` and `deleteById` throw while self-owned
-  descendants exist now reads "Call it again with cascade: true" instead of
-  naming `delete(item, cascade: true)`.
 - fix: `AtCollection.getItemsAsStream`, and the `get`, `getOrNull` and
   `getItems` paths over it, report a read that fails in transit, a timeout or
   an atServer that cannot be reached, as that error instead of wrapping it in
   `CItemReadException`; any other failure to read a record, such as a record
   this device cannot decode or a read the atServer refuses, is still reported
   as `CItemReadException`. `isTransportFailure` exposes the distinction.
-- feat: `CItemReadException.isUndecodable` is true only when the record was
-  read and its stored value is not an item envelope (not JSON, not a JSON
-  object, no `obj`, or an unusable `type`). A read the atServer refused, a
-  value this device cannot decrypt and an envelope this collection cannot turn
-  into its own type are false, except that a legacy record flagged unencrypted
-  which this device cannot decrypt is read as stored, ciphertext, and so is
-  true. A caller that removes unreadable records with `deleteById` should do so
-  only when it is true. The constructor gains an
-  optional `isUndecodable`, false by default. An envelope with no `obj` now
-  fails with a `FormatException` cause, where it failed with a `TypeError`.
 - fix: a collection item whose stored `type` is longer than 128 characters,
   holds a CR, LF, U+2028 or U+2029, or is not a string is reported unreadable
   (`CItemReadException`) instead of being read.

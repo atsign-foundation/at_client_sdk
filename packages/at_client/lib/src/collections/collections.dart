@@ -1338,36 +1338,7 @@ interface class AtCollection<T> {
   /// If [cascade] is true, every self-owned descendant (at any depth) is
   /// deleted before [item] itself.
   Future<void> delete(CItem<T> item, {bool cascade = false}) async {
-    final results = await _delete(item.id, item.owner, cascade: cascade);
-    if (results.any((r) => r is OpFailure)) {
-      throw CollectionOpException<T>(results);
-    }
-    await _awaitLocalEmissions();
-  }
-
-  /// Deletes the item stored under [id] in this collection, owned by this
-  /// atSign, and every one of its recipient copies. Throws
-  /// [CollectionOpException] on any key-level failure.
-  ///
-  /// The counterpart of [delete] for an item whose stored value cannot be
-  /// decoded, so its [CItem] cannot be built: the delete is addressed by [id]
-  /// alone, so such a record is still removable. A caller that removes
-  /// unreadable records should do so only when
-  /// [CItemReadException.isUndecodable] is true: any other failure to read a
-  /// record, a refused read for one, says nothing certain about its stored
-  /// value, so the record is left. The bookkeeping is
-  /// [delete]'s — the [cascade] refusal while self-owned descendants exist,
-  /// the seen-id cache eviction, the [CItemDeleted] event and the ancestors'
-  /// [CSubItemDeleted] events.
-  ///
-  /// [id] is folded to lower case. Throws [ArgumentError] before any read
-  /// when [id] is empty or contains `.`, `:`, `@`, whitespace or a control
-  /// character. When nothing at all is stored under that id, nothing is
-  /// deleted and nothing fails. When the item's own key is gone but self-owned
-  /// sub-items under that id remain, they still count as descendants: without
-  /// [cascade] the call throws a [StateError] and deletes nothing.
-  Future<void> deleteById(String id, {bool cascade = false}) async {
-    final results = await _delete(_foldedId(id), atSign, cascade: cascade);
+    final results = await _delete(item, cascade: cascade);
     if (results.any((r) => r is OpFailure)) {
       throw CollectionOpException<T>(results);
     }
@@ -1715,18 +1686,8 @@ interface class AtCollection<T> {
             );
             continue;
           }
-          final Map<String, dynamic> decoded;
-          try {
-            decoded = _decodeEnvelope(v.value!, k);
-            _checkPeerType(decoded['type']);
-          } on FormatException catch (e, st) {
-            // The record was read, and what it holds is not an item
-            // envelope. Only this says the stored value is undecodable:
-            // any other failure to read it leaves that open.
-            yield* Stream<CItem<T>>.error(
-                CItemReadException(k, e, isUndecodable: true), st);
-            continue;
-          }
+          final decoded = _decodeEnvelope(v.value!, k);
+          _checkPeerType(decoded['type']);
           // Parent-owner ancestry filter. Legacy items whose envelope
           // lacks `parents` are accepted lenient-ly as matching this
           // sub-collection's expected chain.
@@ -1734,14 +1695,6 @@ interface class AtCollection<T> {
           if (parsedParents != null && !_ancestryMatches(parsedParents)) {
             // Item belongs to a different parent-owner chain at the
             // same key shape — skip.
-            continue;
-          }
-          if (decoded['obj'] == null) {
-            yield* Stream<CItem<T>>.error(
-                CItemReadException(
-                    k, const FormatException('item envelope has no obj'),
-                    isUndecodable: true),
-                StackTrace.current);
             continue;
           }
           pending = CItem._(
@@ -3062,7 +3015,7 @@ interface class AtCollection<T> {
   /// CSubItemDeleted has fully-populated ancestor owners. Apps that
   /// hand-listen to deletes can take advantage; apps that
   /// match-on-id-only continue to work unchanged.
-  void _emitAncestorSubDeleted(Atsign owner, String id) {
+  void _emitAncestorSubDeleted(CItem<T> item) {
     if (_parentItem == null) return;
     final links = <CAncestor>[
       CAncestor(
@@ -3074,8 +3027,8 @@ interface class AtCollection<T> {
     AtCollection<dynamic>? cursor = _parentCollection;
     while (cursor != null) {
       cursor._emit(CSubItemDeleted(
-        owner: owner,
-        id: id,
+        owner: item.owner,
+        id: item.id,
         ancestry: links.reversed.toList(),
       ));
       if (cursor._parentItem == null) break;
@@ -3708,19 +3661,15 @@ interface class AtCollection<T> {
     return results;
   }
 
-  /// Deletes the item [id] owned by [owner] and its recipient copies; if
-  /// [cascade] is true also deletes self-owned descendants. Never throws on
-  /// key-level failure — [delete] and [deleteById] wrap this and raise
-  /// [CollectionOpException] if any op failed.
-  ///
-  /// Keyed by `(id, owner)` rather than by a [CItem] so an item whose stored
-  /// value cannot be decoded, and so has no [CItem], can still be deleted.
+  /// Deletes [item] and its recipient copies; if [cascade] is true also
+  /// deletes self-owned descendants. Never throws on key-level failure —
+  /// [delete] wraps this and raises [CollectionOpException] if any op
+  /// failed.
   Future<List<OpResult>> _delete(
-    String id,
-    Atsign owner, {
+    CItem<T> item, {
     bool cascade = false,
   }) async {
-    if (owner != atSign) {
+    if (item.owner != atSign) {
       throw ArgumentError('You may not delete items owned by other atSigns');
     }
 
@@ -3731,13 +3680,13 @@ interface class AtCollection<T> {
     // sub-items on a DIFFERENT-owner's same-id parent) are rejected.
     final expectedChainPrefix = <Atsign>[..._expectedAncestorOwners(), self];
     final descendants = await _selfOwnedDescendantKeysFiltered(
-      id,
+      item.id,
       expectedChainPrefix,
     );
     if (descendants.isNotEmpty && !cascade) {
       throw StateError(
-        'Cannot delete item $id: ${descendants.length} self-owned '
-        'descendant(s) still exist. Call it again with cascade: true to '
+        'Cannot delete item ${item.id}: ${descendants.length} self-owned '
+        'descendant(s) still exist. Call delete(item, cascade: true) to '
         'also remove them, or delete them explicitly first.',
       );
     }
@@ -3754,7 +3703,7 @@ interface class AtCollection<T> {
         }
       }
     }
-    for (final k in await _getKeysInternal(id: id, owner: atSign)) {
+    for (final k in await _getKeysInternal(id: item.id, owner: atSign)) {
       try {
         await atClient.delete(k);
         results.add(OpSuccess(k, CollectionOp.delete));
@@ -3764,9 +3713,9 @@ interface class AtCollection<T> {
         // create()/update() probes correctly. Same gate fires the
         // local CEvent emission — see [_put] for the rationale.
         if (k.sharedWith == null) {
-          _seenSelfIds.remove(id);
-          _emit(CItemDeleted(owner: owner, id: id));
-          _emitAncestorSubDeleted(owner, id);
+          _seenSelfIds.remove(item.id);
+          _emit(CItemDeleted(owner: item.owner, id: item.id));
+          _emitAncestorSubDeleted(item);
         }
       } catch (e) {
         if (e is StoppedException) rethrow;
@@ -5615,20 +5564,7 @@ final class CItemReadException implements Exception {
   /// What reading it failed with.
   final Object cause;
 
-  /// True only when the record was read and its stored value is not an item
-  /// envelope: not JSON, not a JSON object, with no `obj`, or with a `type`
-  /// that is not a string, is longer than 128 characters or holds a CR, LF,
-  /// U+2028 or U+2029. False for every other failure to read it: a read the
-  /// atServer refused, a value this device cannot decrypt, or a well-formed
-  /// envelope this collection cannot turn into its own type. Those say
-  /// nothing certain about the stored value, so a caller that removes
-  /// unreadable records, with [AtCollection.deleteById], should remove only
-  /// when this is true. One case reads as true though a key is missing: a
-  /// legacy record flagged unencrypted that this device cannot decrypt is
-  /// returned as stored, so what is read is ciphertext, not an envelope.
-  final bool isUndecodable;
-
-  CItemReadException(this.key, this.cause, {this.isUndecodable = false});
+  CItemReadException(this.key, this.cause);
 
   @override
   String toString() => 'CItemReadException: could not read $key: $cause';

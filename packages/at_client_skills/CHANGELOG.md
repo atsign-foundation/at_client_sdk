@@ -8,9 +8,7 @@
 - Collections (at_client 4.4.0): reopening a cached collection with another
   `defaultExpiration` throws `ArgumentError`; `create` with an `id` asks the
   store on every call and, when the atServer fails that check, throws the
-  lookup's error and writes nothing; `deleteById` removes an own item without
-  a `CItem`, so one whose stored value cannot be decoded can go
-  (`CItemReadException.isUndecodable` says which); a read that fails in transit
+  lookup's error and writes nothing; a read that fails in transit
   surfaces as the transport error, not `CItemReadException`, and
   `isTransportFailure` tells them apart; an item whose stored `type` is over
   128 characters, holds a line break or is not a string is unreadable

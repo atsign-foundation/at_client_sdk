@@ -171,7 +171,6 @@ await todos.updateSharedWith(item, {'@alice'.toAtsign(), '@carol'.toAtsign()});
 // delete
 await todos.delete(item);                    // throws StateError if has sub-items
 await todos.delete(item, cascade: true);     // removes self-owned descendants first
-await todos.deleteById('item-id');           // by id: removes an own item whose stored value cannot be decoded
 ```
 
 A reopen of a collection with another `defaultExpiration` throws
