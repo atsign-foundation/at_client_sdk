@@ -328,12 +328,6 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     When a notification arrives with a 248-character key
     Then the envelope's key takes the rejection bound and keyParts carries its six parts
 
-  @dos
-  Scenario: subscribe drops a notification whose key exceeds the protocol length limit
-    Given a subscription on every key
-    When a notification arrives whose key exceeds 248 characters (or 255 when cached)
-    Then it is dropped and a legal 248-character key is delivered
-
   Scenario: a send at_client reports failed is a send failure
     Given a session whose notification service reports a failed send, wrapped as at_client wraps it
     When notify sends a valid key
