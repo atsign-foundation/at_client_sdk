@@ -161,7 +161,7 @@ class AtClientSession implements Session {
   static final _keySegmentInvalidChars = RegExp(r'[:@\s\x00-\x1f\x7f-\x9f]');
   static final _collectionNameAllowed =
       RegExp('^(?:${Regexes.charsInEntity}|${Regexes.allowedEmoji})+\$');
-  static final _notifInvalidChars = RegExp(r'[\s\x00-\x1f\x7f-\x9f]');
+  static final _whitespace = RegExp(r'\s');
 
   final AtClient _client;
   final String _namespace;
@@ -439,7 +439,14 @@ class AtClientSession implements Session {
       {required String own}) {
     final from = _canonical(n.from);
     if (from == null) return null;
-    if (n.key.isEmpty || _notifInvalidChars.hasMatch(n.key)) return null;
+    // singleLine changes a key only when it holds a control or bidirectional
+    // formatting character, the characters the log text escapes.
+    if (n.key.isEmpty ||
+        _whitespace.hasMatch(n.key) ||
+        singleLine(n.key) != n.key) {
+      return null;
+    }
+    if (!KeyLengthValidation(n.key).doValidate().isValid) return null;
     final colonParts = n.key.split(':');
     if (colonParts.length > 3) return null;
     final String keyBody;

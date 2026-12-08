@@ -3,7 +3,7 @@
 - Requires `at_client` `^4.4.0`, `at_auth` `^4.1.0`, `at_chops` `^3.8.0`, `at_commons` `^5.26.0` and `at_lookup` `^4.3.0`.
 - A collection `type` of `binary`, or one over 128 characters or holding a line break, rejects `COLLECTION_INVALID_ARGUMENT`.
 - An item's `type` reaches JS on one line of at most 128 characters.
-- `subscribe` adds `keyParts` to each notification: the key's `name`, `namespace`, `sharedWith`, `sharedBy`, `isPublic` and `isCached`, with `null` for an absent namespace or recipient.
+- `subscribe` adds `keyParts` to each notification: the key's `name`, `namespace`, `sharedWith`, `sharedBy`, `isPublic` and `isCached`, with `null` for an absent namespace or recipient. A notification whose key holds a whitespace, control or bidirectional formatting character, or is over 248 characters (255 with a `cached:` prefix), is dropped.
 - The bridge session exposes `atSign()`, the session's atSign in canonical form; it answers on a closed session too.
 - `notify` remembers the id it mints before it sends, so an echo that arrives before the send reports is still dropped; an id whose send failed or came back undelivered is forgotten.
 - A session's teardown now runs inside the same per-(atSign, enrollment) open queue as its open, so a `create` issued after an unawaited `close()` of the same atSign waits for the old client to leave the queue instead of racing it and failing.
