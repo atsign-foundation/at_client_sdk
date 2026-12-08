@@ -143,6 +143,8 @@ void main() {
             allOf(
                 contains('holds the mint lock for $atSign:$namespace'),
                 contains('has published no advertisement yet'),
+                contains('retry once the lock is released, at the latest when '
+                    'its ttl elapses'),
                 isNot(contains('does not verify'))))),
         reason: 'Nothing published while another client holds the lock: the '
             'refusal says another client holds the lock and nothing is '
@@ -170,8 +172,8 @@ void main() {
                 contains('holds the mint lock for $atSign:$namespace'),
                 contains('the advertisement published there does not verify'),
                 contains('enrollment $minter was revoked or superseded'),
-                contains('a new one can be minted once the lock\'s ttl '
-                    'elapses'),
+                contains('a new one can be minted once the lock is '
+                    'released, at the latest when its ttl elapses'),
                 isNot(contains('published no advertisement'))))),
         reason: 'A published key that does not verify while another client '
             'holds the lock: the refusal says the key published does not '
