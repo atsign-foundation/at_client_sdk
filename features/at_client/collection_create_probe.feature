@@ -12,13 +12,16 @@ Feature: A collection create with an id checks the store before writing
   # Race: a check that fails is not treated as "absent", so a create whose
   #   existence check failed writes nothing and cannot overwrite a concurrent
   #   writer: "create with an id does not overwrite when the existence check
-  #   fails".
+  #   fails". The check and the write are not atomic: two creates of the same
+  #   id that both pass the check both write, and the last write wins. This
+  #   change adds no reservation; callers that can race on one id serialize
+  #   those creates themselves.
   # Replay: create reads the store each time instead of the seen-id cache, so
   #   an id left in the cache by an earlier create does not replay an
   #   already-exists refusal after the item was deleted elsewhere: "create
   #   with an id succeeds after the item was deleted elsewhere".
   # DoS: one create with an id makes one metadata probe, local then atServer
-  #   at most, and a failed probe stops before any write, so a failing lookup
+  #   at most (atServer only under remoteOnly), and a failed probe stops before any write, so a failing lookup
   #   cannot be retried in a write loop: "create with an id does not
   #   overwrite when the existence check fails".
   # Forgery: the probe reads metadata only and never a value, so a forged or

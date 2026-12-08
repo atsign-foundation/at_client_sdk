@@ -977,8 +977,9 @@ interface class AtCollection<T> {
   /// Creates a brand-new [CItem] and persists it. Throws [StateError] if
   /// [id] is supplied and the self-key `<id>.<namespace>@<self>` is held —
   /// use [update] to modify an existing item. With an [id], every call asks
-  /// the store, local storage first and then the atServer, rather than
-  /// trusting the ids this process has written. A lookup that fails for any
+  /// the store, local storage first and then the atServer (the atServer
+  /// only under [RemoteLocalPref.remoteOnly]), rather than trusting the ids
+  /// this process has written. A lookup that fails for any
   /// reason but the item's absence is not evidence that the id is held or
   /// free: nothing is written, and the lookup's own exception is thrown with
   /// its own stack, a [StateError] from it as an [AtClientException].
