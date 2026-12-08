@@ -3,9 +3,10 @@ Feature: A collection stamps new items with its writeTypeTag
   collection and subCollection take an optional writeTypeTag. When no factory
   is registered for the item's type, the item is stamped with that tag instead
   of n/a; a registered factory's tag wins. The tag is not inherited by a
-  sub-collection. A blank tag, one longer than 128 characters (the longest
-  item type a reader accepts), or one that differs from typeTag, is refused at
-  construction, and registerFactory refuses a blank or over-long typeTag too.
+  sub-collection. A blank tag, one a reader would refuse as an item type
+  (longer than 128 characters, or holding a CR, LF, U+2028 or U+2029), or one
+  that differs from typeTag, is refused at construction, and registerFactory
+  refuses a blank typeTag or one a reader would refuse, too.
   AtClient.collection hands back the collection it already built for the same
   namespace, folded to lower case, and eventSource. While any
   collection of the namespace is open on that client, an open that would stamp
@@ -75,6 +76,21 @@ Feature: A collection stamps new items with its writeTypeTag
     Given a typeTag of exactly the longest type a reader accepts
     When a factory is registered
     Then it is accepted
+
+  Scenario: Given a writeTypeTag holding a line break a reader refuses, when a collection is built, then ArgumentError is thrown and nothing is written
+    Given a writeTypeTag holding a line break a reader refuses
+    When a collection is built
+    Then ArgumentError is thrown and nothing is written
+
+  Scenario: Given a typeTag holding a line break a reader refuses, when a collection is built, then ArgumentError is thrown and nothing is written
+    Given a typeTag holding a line break a reader refuses
+    When a collection is built
+    Then ArgumentError is thrown and nothing is written
+
+  Scenario: Given a typeTag holding a line break a reader refuses, when a factory is registered, then ArgumentError is thrown and nothing is registered
+    Given a typeTag holding a line break a reader refuses
+    When a factory is registered
+    Then ArgumentError is thrown and nothing is registered
 
   Scenario: Given a writeTypeTag that differs from typeTag, when a collection is built, then ArgumentError is thrown
     Given a writeTypeTag that differs from typeTag
@@ -194,6 +210,11 @@ Feature: A collection stamps new items with its writeTypeTag
   Scenario: Given a collection open with x, when it is reopened with a blank or conflicting tag, then ArgumentError is thrown, not a refusal
     Given a collection open with x
     When it is reopened with a blank or conflicting tag
+    Then ArgumentError is thrown, not a refusal
+
+  Scenario: Given a collection open with x, when it is reopened with a tag holding a line break a reader refuses, then ArgumentError is thrown, not a refusal
+    Given a collection open with x
+    When it is reopened with a tag holding a line break a reader refuses
     Then ArgumentError is thrown, not a refusal
 
   Scenario: Given a collection open with x, when it is reopened in mixed case with x, then the same instance is returned

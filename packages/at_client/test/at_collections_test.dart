@@ -204,6 +204,59 @@ void main() {
     });
 
     test(
+        'Given a writeTypeTag holding a line break a reader refuses, when a collection is built, then ArgumentError is thrown and nothing is written',
+        () {
+      for (final lineBreak in ['\r', '\n', '\u2028', '\u2029']) {
+        expect(
+          () => buildCollection<String>(writeTypeTag: 'a${lineBreak}b'),
+          throwsArgumentError,
+          reason: 'U+${lineBreak.codeUnitAt(0).toRadixString(16)}',
+        );
+      }
+      verifyNever(() => atClient.put(any(), any()));
+    });
+
+    test(
+        'Given a typeTag holding a line break a reader refuses, when a collection is built, then ArgumentError is thrown and nothing is written',
+        () {
+      for (final lineBreak in ['\r', '\n', '\u2028', '\u2029']) {
+        expect(
+          () => buildCollection<Widget>(
+            fromJson: (m) => Widget(m['name'] as String),
+            typeTag: 'a${lineBreak}b',
+          ),
+          throwsArgumentError,
+          reason: 'U+${lineBreak.codeUnitAt(0).toRadixString(16)}',
+        );
+      }
+      verifyNever(() => atClient.put(any(), any()));
+    });
+
+    test(
+        'Given a typeTag holding a line break a reader refuses, when a factory is registered, then ArgumentError is thrown and nothing is registered',
+        () {
+      for (final lineBreak in ['\r', '\n', '\u2028', '\u2029']) {
+        expect(
+          () => AtCollection.registerFactory<TagLimitProbe>(
+            TagLimitProbe.fromJson,
+            typeTag: 'a${lineBreak}b',
+          ),
+          throwsArgumentError,
+          reason: 'U+${lineBreak.codeUnitAt(0).toRadixString(16)}',
+        );
+      }
+      // Nothing was registered: the type is free to take any valid tag, which
+      // a leftover entry under a refused tag would reject with StateError.
+      expect(
+        () => AtCollection.registerFactory<TagLimitProbe>(
+          TagLimitProbe.fromJson,
+          typeTag: 'Probe',
+        ),
+        returnsNormally,
+      );
+    });
+
+    test(
         'Given a typeTag of exactly the longest type a reader accepts, when a factory is registered, then it is accepted',
         () {
       expect(

@@ -93,6 +93,27 @@ void main() {
   }
 
   test(
+      'Given a collection open with x, when it is reopened with a tag holding '
+      'a line break a reader refuses, then ArgumentError is thrown, not a '
+      'refusal', () async {
+    final a = await open('x');
+    for (final lineBreak in ['\r', '\n', '\u2028', '\u2029']) {
+      final reason = 'U+${lineBreak.codeUnitAt(0).toRadixString(16)}';
+      await expectLater(
+          client.collection<_Todo>(ns, const Duration(days: 1),
+              writeTypeTag: 'a${lineBreak}b'),
+          throwsA(badArgs()),
+          reason: reason);
+      await expectLater(
+          client.collection<_Todo>(ns, const Duration(days: 1),
+              fromJson: (m) => _Todo(), typeTag: 'a${lineBreak}b'),
+          throwsA(badArgs()),
+          reason: reason);
+    }
+    expect(await open('x'), same(a));
+  });
+
+  test(
       'Given an open that failed to register its factory, when the namespace '
       'is opened again without tags, then a collection is handed out',
       () async {
