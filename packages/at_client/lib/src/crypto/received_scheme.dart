@@ -2,6 +2,7 @@ import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/crypto/crypto.dart' show legacyCryptoProviderId;
 import 'package:at_client/src/crypto/nskey/nskey_records.dart';
 import 'package:at_client/src/crypto/nskey/symmetric_aes_gcm_provider.dart';
+import 'package:at_client/src/crypto/read_as_shared.dart';
 import 'package:at_client/src/response/default_response_parser.dart';
 import 'package:at_client/src/response/json_utils.dart';
 import 'package:at_client/src/secret_sharing/algo_ids.dart';
@@ -63,7 +64,9 @@ extension ReceivedSchemes on AtClient {
   ///
   /// A record of this atSign's own that local storage holds answers from
   /// there, so an expired one still reports its scheme; only one read cold
-  /// from the atServer throws when it is expired or not yet live.
+  /// from the atServer throws when it is expired or not yet live. A value
+  /// another atSign shared is answered from the cached copy this client
+  /// holds, when it holds one, so the answer is as old as that copy.
   ///
   /// Throws [KeyNotFoundException] when [key] has no `appMetadata` and its
   /// record does not exist, or is this atSign's own, not held locally, and
@@ -107,9 +110,37 @@ extension ReceivedSchemes on AtClient {
         _ => null,
       };
 
-  /// [key]'s stored metadata: local storage's, else the atServer's.
+  /// [key]'s stored metadata: local storage's, under [key]'s name and then,
+  /// for a value another atSign shared with this client, under its cached
+  /// copy; else the atServer's.
   Future<Metadata?> _metadataOf(AtKey key) async =>
-      await _localMetadataOf(key) ?? await _remoteMetadataOf(key);
+      await _localMetadataOf(key) ??
+      await _cachedCopyMetadataOf(key) ??
+      await _remoteMetadataOf(key);
+
+  /// The metadata local storage holds for the `cached:` copy addressed to
+  /// this client of a record another atSign shared with it, or null when
+  /// [key] is public, local, already a cached copy, this client's own, or names
+  /// another recipient.
+  Future<Metadata?> _cachedCopyMetadataOf(AtKey key) async {
+    if (key.metadata.isPublic ||
+        key.metadata.isCached ||
+        key.isLocal ||
+        _isMine(key.sharedBy) ||
+        !(key.sharedWith.isNullOrEmpty || _isMine(key.sharedWith))) {
+      return null;
+    }
+    return _localMetadataOf(
+        _cachedCopyOf(key)..sharedWith = getCurrentAtSign());
+  }
+
+  /// The `cached:` copy of [key].
+  static AtKey _cachedCopyOf(AtKey key) => AtKey()
+    ..key = key.key
+    ..namespace = key.namespace
+    ..sharedBy = key.sharedBy
+    ..sharedWith = key.sharedWith
+    ..metadata = (Metadata()..isCached = true);
 
   /// The metadata of [key] as the atServer serves it without the value: under
   /// [key]'s own name for a record of this client's atSign, else as its owner
@@ -118,8 +149,7 @@ extension ReceivedSchemes on AtClient {
   /// Throws [KeyNotFoundException] for a record of this client's atSign that
   /// is absent, expired or not yet live, which the atServer does not serve.
   Future<Metadata?> _remoteMetadataOf(AtKey key) async {
-    final me = getCurrentAtSign();
-    final own = me != null && key.sharedBy == me;
+    final own = _isMine(key.sharedBy);
     final VerbBuilder lookup = own
         ? (LLookupVerbBuilder()
           ..atKey = key
@@ -141,6 +171,10 @@ extension ReceivedSchemes on AtClient {
     }
     return metadata;
   }
+
+  /// Whether [atSign] is this client's atSign; a name that is not an atSign
+  /// is not.
+  bool _isMine(String? atSign) => isSameAtsign(atSign, getCurrentAtSign());
 
   Future<Metadata?> _localMetadataOf(AtKey key) async {
     try {
@@ -165,18 +199,16 @@ extension ReceivedSchemes on AtClient {
     try {
       conveyance = SymmetricAesGcmProvider.openableConveyanceKeyFor(
           value, ckKid, ckNs, getCurrentAtSign());
-    } on AtDecryptionException catch (e) {
+    } on Exception catch (e) {
+      if (e is! AtDecryptionException && e is! InvalidAtSignException) rethrow;
       _logger.info('$value names a content key record no atKey can carry, so '
           'the algorithm its content key was sealed under is unknown: $e');
       return null;
     }
-    final cachedCopy = AtKey()
-      ..key = conveyance.key
-      ..namespace = conveyance.namespace
-      ..sharedBy = conveyance.sharedBy
-      ..sharedWith = conveyance.sharedWith
-      ..metadata = (Metadata()..isCached = true);
-    final ownerAddressed = ownerAddressedCkConveyanceKey(value, ckKid, ckNs);
+    final cachedCopy = _cachedCopyOf(conveyance);
+    final ownerAddressed = _isMine(value.sharedBy)
+        ? ownerAddressedCkConveyanceKey(value, ckKid, ckNs)
+        : null;
     final names = [conveyance, if (ownerAddressed != null) ownerAddressed];
     try {
       for (final candidate in [cachedCopy, ...names]) {
