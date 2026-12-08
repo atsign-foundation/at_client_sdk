@@ -868,6 +868,9 @@ interface class AtCollection<T> {
   /// drift. To rotate a wire format, choose a new tag, deploy
   /// readers that accept both old and new, then retire the old.
   ///
+  /// A blank [typeTag], or one longer than 128 characters (the longest
+  /// item type a reader accepts), throws [ArgumentError].
+  ///
   /// **Process-global scope.** The registry is a single static map per
   /// Dart isolate, shared across every [AtCollection] / [AtClient] in
   /// that isolate. There is intentionally no per-AtClient registry —

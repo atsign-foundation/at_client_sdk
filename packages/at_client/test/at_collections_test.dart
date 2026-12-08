@@ -35,6 +35,13 @@ class Widget {
   int get hashCode => name.hashCode;
 }
 
+/// Type used only by the registerFactory typeTag length tests, so no other
+/// test registers it.
+class TagLimitProbe {
+  TagLimitProbe();
+  factory TagLimitProbe.fromJson(Map<String, dynamic> json) => TagLimitProbe();
+}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(FakeAtKey());
@@ -170,6 +177,39 @@ void main() {
         () => buildCollection<Widget>(
           fromJson: (m) => Widget(m['name'] as String),
           typeTag: tag,
+        ),
+        returnsNormally,
+      );
+    });
+
+    test(
+        'Given a typeTag one longer than a reader accepts, when a factory is registered, then ArgumentError is thrown and nothing is registered',
+        () {
+      expect(
+        () => AtCollection.registerFactory<TagLimitProbe>(
+          TagLimitProbe.fromJson,
+          typeTag: 'T' * 129,
+        ),
+        throwsArgumentError,
+      );
+      // Nothing was registered: the type is free to take any valid tag, which
+      // a leftover entry under the refused tag would reject with StateError.
+      expect(
+        () => AtCollection.registerFactory<TagLimitProbe>(
+          TagLimitProbe.fromJson,
+          typeTag: 'Probe',
+        ),
+        returnsNormally,
+      );
+    });
+
+    test(
+        'Given a typeTag of exactly the longest type a reader accepts, when a factory is registered, then it is accepted',
+        () {
+      expect(
+        () => AtCollection.registerFactory<TagLimitProbe>(
+          TagLimitProbe.fromJson,
+          typeTag: 'T' * 128,
         ),
         returnsNormally,
       );

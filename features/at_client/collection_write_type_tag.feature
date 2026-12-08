@@ -5,8 +5,9 @@ Feature: A collection stamps new items with its writeTypeTag
   of n/a; a registered factory's tag wins. The tag is not inherited by a
   sub-collection. A blank tag, one longer than 128 characters (the longest
   item type a reader accepts), or one that differs from typeTag, is refused at
-  construction. AtClient.collection hands back the collection it already built
-  for the same namespace, folded to lower case, and eventSource. While any
+  construction, and registerFactory refuses a blank or over-long typeTag too.
+  AtClient.collection hands back the collection it already built for the same
+  namespace, folded to lower case, and eventSource. While any
   collection of the namespace is open on that client, an open that would stamp
   a new T with another tag is refused with ArgumentError and caches nothing.
   An open stamps its typeTag, else the factory tag registered for T, else its
@@ -63,6 +64,16 @@ Feature: A collection stamps new items with its writeTypeTag
   Scenario: Given a typeTag of exactly the longest type a reader accepts, when a collection is built, then it is accepted
     Given a typeTag of exactly the longest type a reader accepts
     When a collection is built
+    Then it is accepted
+
+  Scenario: Given a typeTag one longer than a reader accepts, when a factory is registered, then ArgumentError is thrown and nothing is registered
+    Given a typeTag one longer than a reader accepts
+    When a factory is registered
+    Then ArgumentError is thrown and nothing is registered
+
+  Scenario: Given a typeTag of exactly the longest type a reader accepts, when a factory is registered, then it is accepted
+    Given a typeTag of exactly the longest type a reader accepts
+    When a factory is registered
     Then it is accepted
 
   Scenario: Given a writeTypeTag that differs from typeTag, when a collection is built, then ArgumentError is thrown
