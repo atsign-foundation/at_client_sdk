@@ -681,10 +681,7 @@ class AtClientImpl implements AtClient {
       }
     }
     final cacheKey = (folded, eventSource);
-    // The cached collection's defaultExpiration is the lifetime every item
-    // written through it gets, and it is final at construction. Refuse a
-    // reopen that names another one rather than hand it out: live writers
-    // would then expire items at a time this caller did not ask for.
+    // A cached collection's defaultExpiration is final; see the helper.
     final open = _collections[cacheKey];
     if (open != null) {
       _refuseCollectionExpirationChange(open, defaultExpiration);

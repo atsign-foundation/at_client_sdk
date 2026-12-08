@@ -1180,6 +1180,8 @@ interface class AtCollection<T> {
     );
     if (!_newIdPattern.hasMatch(draft.id)) {
       final held = (await _selfKeyHeld(draft.id)).held;
+      // Unlike create, upsert keeps trunk's rule: a failed local lookup
+      // counts as held and skips the new-id check.
       if (held == _Held.no || held == _Held.unchecked) {
         _checkNewId(draft.id, id, atServerChecked: held == _Held.no);
       }
@@ -1694,6 +1696,8 @@ interface class AtCollection<T> {
             continue;
           }
           final decoded = _decodeEnvelope(v.value!, k);
+          // The writer chose this tag; bound it before the factory lookup
+          // and the log see it.
           _checkPeerType(decoded['type']);
           // Parent-owner ancestry filter. Legacy items whose envelope
           // lacks `parents` are accepted lenient-ly as matching this
@@ -3383,6 +3387,8 @@ interface class AtCollection<T> {
       } catch (e, st) {
         if (e is StoppedException) rethrow;
         if (e is AtKeyNotFoundException || e is KeyNotFoundException) continue;
+        // Any other failure ends the probe: a failed local lookup is not
+        // "absent", so it must not fall through to the atServer.
         return (
           held: remote ? _Held.unchecked : _Held.failedLocally,
           cause: e,
