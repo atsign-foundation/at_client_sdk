@@ -110,6 +110,10 @@ class NskeyRotation {
   /// [decidedOn] is the generation the caller decided to rotate; the rotation
   /// stands down if that generation was replaced, added to, or no longer
   /// verifies by the time it holds the lock.
+  ///
+  /// Throws a [StateError] when it stands down, when another client of this
+  /// Atsign holds the mint lock, when nothing is published at [namespace] to
+  /// rotate, or when this enrollment carries no key package.
   Future<NskeyRotationOutcome> rotateNamespaceKey(
     String namespace, {
     Set<String> excludeEnrollmentIds = const {},

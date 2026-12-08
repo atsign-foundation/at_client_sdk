@@ -188,15 +188,17 @@ Atsign's key at exactly that namespace, falls back to legacy as a share
 does when none is advertised there, and is sealed there whether or not this
 client holds that key's private.
 
-An enrollment granted only a namespace beneath the recipient's key, such
-as a device holding `pump.dev.x.atsc:rw` sharing with a service keyed at
-`dev.x.atsc`, files the share's content key at its own grant; a
-recipient on at_client 4.1.0-rc.1 or earlier cannot open such a value. It needs `seedNamespaceKeys`, which `pqReady` and `pqActive`
-set. A share whose name no grant lets the enrollment file is refused the
-same way, with `ContentKeyFilingRefusedException`, and never falls back to legacy
-encryption. The first such share may ask the atServer for the
-enrollment's grants, waiting up to 30 seconds; with no answer it files at
-the recipient's level, with a warning, where the write is refused.
+An enrollment granted only a namespace beneath the key a write is sealed
+to, such as a device holding `pump.dev.x.atsc:rw` sharing with a service
+keyed at `dev.x.atsc`, files the content key at its own grant, for a share
+and for a write to its own Atsign alike; a reader on at_client 4.1.0-rc.1
+or earlier cannot open such a value. It needs `seedNamespaceKeys`, which `pqReady` and `pqActive`
+set. A write whose name no grant lets the enrollment file, a share or a
+write to its own Atsign, is refused with `ContentKeyFilingRefusedException`,
+and never falls back to legacy encryption. The first such write may ask
+the atServer for the enrollment's grants, waiting up to 30 seconds; with
+no answer it files at the level of the key it is sealed to, with a
+warning, where the write is refused.
 
 > **Ownership model:** `AtCollection` is **owner-writes-only** — an atsign can
 > only mutate items it owns. `update` / `updateSharedWith` / `delete` throw

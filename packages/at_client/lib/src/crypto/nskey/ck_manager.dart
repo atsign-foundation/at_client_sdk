@@ -442,13 +442,15 @@ class CkManager {
   /// It is off by default, because retaining that record is what lets a
   /// late-joining enrollment read history. A client that already decapsulated
   /// the old CK keeps reading until it observes the deletion. The delete comes
-  /// first and a failed one throws, so a rotation that did not deliver its
-  /// forward secrecy never reports success. With [deleteSuperseded], a client
+  /// first and a failed one throws. With [deleteSuperseded], a client
   /// with an enrollment id needs its atServer: the rotation throws before
   /// deleting anything when it cannot reach it, or cannot read a pointer it
   /// needs to learn each level's current CK; when retiring one level's
   /// pointer fails, it throws having deleted only the CKs whose pointers it
-  /// retired, and a retry deletes the rest. It also waits
+  /// retired, and a retry deletes those it retired no pointer for. A delete
+  /// that fails once the pointers are retired throws, leaving that CK's
+  /// remaining records and those of every CK after it, and a later rotation
+  /// does not find them, since no pointer names them any more. It also waits
   /// for a write of the old CK's record to the atServer already under way for
   /// another write.
   ///

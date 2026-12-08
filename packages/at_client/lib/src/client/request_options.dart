@@ -56,6 +56,11 @@ class PutRequestOptions extends RequestOptions {
   /// value. It throws an `AtEncryptionException`, also without sending, when
   /// a rotation deleting that content key retired it, or this client no longer
   /// holds it.
+  ///
+  /// A post-quantum put sent to the atServer is sealed under the content key
+  /// chosen when the put began, even if a rotation makes another current
+  /// meanwhile. A rotation deleting that key waits for a write of the key's
+  /// record to the atServer already under way.
   bool get useRemoteAtServer => _useRemoteAtServer ?? false;
 
   set useRemoteAtServer(bool value) => _useRemoteAtServer = value;

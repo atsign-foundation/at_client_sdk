@@ -828,7 +828,9 @@ What each posture switches on:
   key of its own, derived from the content key and a fresh salt. A write to
   the client's own Atsign is sealed to the published namespace key, verified
   as a share's is, whether or not this client holds its private, so programs
-  enrolled for different namespaces on one Atsign can write to each other. A
+  enrolled for different namespaces on one Atsign can write to each other.
+  Own post-quantum data therefore rests, as a share does, on the
+  advertisement the atServer serves. A
   client without that private cannot read back what it wrote after a
   restart (within the same process it still can, from memory, so a read-back
   test there proves nothing), and a program that needs a value back later
@@ -870,13 +872,14 @@ What each posture switches on:
   namespace-key provider, `symmetricAesGcmCryptoProviderId`, wherever the
   client's config registers it, as `pqReady` and above do, and is refused,
   naming the posture or the config, where it does not.
-- **Sharing from a narrower grant.** At `pqActive`, a client that seeds
-  namespace keys but may not write at the level of its recipient's key,
+- **Writing from a narrower grant.** At `pqActive`, a client that seeds
+  namespace keys but may not write at the level of the key it seals to,
   such as one holding `pump.dev.x.atsc:rw` sharing with a service keyed at
-  `dev.x.atsc`, files the content key at its own level instead. A share no
-  grant lets it file throws `ContentKeyFilingRefusedException`, which no
-  legacy fallback takes. Upgrade readers first: a recipient on 4.1.0-rc.1 or
-  earlier cannot open such a value.
+  `dev.x.atsc`, files the content key at its own grant instead, for a share
+  and for a write to its own Atsign alike. A write no grant lets it file
+  throws `ContentKeyFilingRefusedException`, which no legacy fallback takes.
+  Upgrade readers first: a reader on 4.1.0-rc.1 or earlier cannot open such
+  a value.
 - **What a client's own grants cover.** `await client.ownGrants()` gives
   the grants of the credential a client authenticates with: `isPrimary` for
   its Atsign's own keys, which answer `*: rw` and `__manage: rw`, and the

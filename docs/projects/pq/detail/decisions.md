@@ -16416,7 +16416,8 @@ form could not find the key, and a notification it cannot open is dropped.
 1. **An own content key's record has one name**, `<ckKid>.__ck.<ns>@alice`, the form
    `AtKey.self` builds, whatever form of value cut it. Readers look there first, then under the
    `@alice:` name at_client 4.0 to 4.2 used, so a key those releases filed still opens; a rotation
-   deletes both. Rejected: reading the one name only, which loses for good every value those
+   deletes both, once it has retired the enrollment's current-key pointer for the key on the
+   atServer, so it needs the atServer ([172](#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06) item 7). Rejected: reading the one name only, which loses for good every value those
    releases sealed under an `@alice:`-named key; a writer that conveys under every form it writes,
    which needs new state; and folding `@alice:x@alice` into `x@alice` below at_client, which
    belongs in the atServer (atsign-foundation/at_server#2965, filed the same day, proposing the
@@ -16438,7 +16439,7 @@ are in `features/at_client/pq_own_content_key_one_name.feature`.
 **Decided by gkc on 2026-12-06**: the marker ("Let's do that, sounds good to me"), then where and
 what, with the scenarios ("Agree as written (Recommended)"), after an independent second opinion.
 
-at_client 3.4 to 3.11 try a value from another Atsign as legacy when the sender also holds a legacy
+at_client 3.3.1 to 3.11 try a value from another Atsign as legacy when the sender also holds a legacy
 shared key with them, and a post-quantum value then fails in a way their notification loop does not
 catch. Those releases compare a write's `pubKeyHash` with their own encryption public key's hash
 before decrypting, and skip a value whose hash does not match.
@@ -16451,13 +16452,24 @@ before decrypting, and skip a value whose hash does not match.
    older client's log. sha512 is the algorithm every older at_chops accepts. Legacy writes and
    fallbacks to legacy keep their real hash; an unencrypted write carries none.
 
-**What it leaves.** at_client releases before 3.4 do not compare the hash, a notification from the
+**What it leaves.** at_client releases before 3.3.1 do not compare the hash, a notification from the
 client's own Atsign is not checked, and a value from a sender that sets no marker, such as at_client
-4.0 to 4.2, is not covered. The atServer keeps a record's previous hash when an update
-carries none, so a record later rewritten unencrypted keeps the marker.
+4.0 to 4.2, is not covered. An atServer older than 3.1.1 sends no hash in a notification, so the
+marker does nothing for a notification that passes through one; at_server tags `c3.1.1` and
+`p3.1.1` are the first whose notifications carry it. The atServer keeps a record's previous hash
+and provider id when an update carries none, so a record later rewritten unencrypted, or by a
+legacy writer that sets neither, such as at_client 3.3.0 or earlier, keeps the marker: at_client
+3.3.1 to 3.12 then refuse that legacy value as a changed public key, and 3.13 and later read it as
+post-quantum and cannot open it. An older client logs one error per marked value for each of its
+subscriptions that decrypts.
 
 **Built** in at_client. Proven in-process by `pq_legacy_marker_test.dart`, except the old daemon
-keeping its connection, which a live run of an at_client 3.4 to 3.11 NoPorts daemon shows. The
+keeping its connection. A live run on 2026-12-06, on a local virtual environment, shows that for
+at_client 3.8.0 only: a NoPorts v5.13.0 daemon kept its monitor connection while v6 programs on
+another Atsign, built on this change, ran 22 post-quantum sessions with a v6 daemon on its Atsign,
+and logged the refusals instead; a v5.13.0 client completed 10 of 10 sessions meanwhile.
+Post-quantum traffic from the daemon's own Atsign still dropped it, as the feature says. That the
+rest of at_client 3.3.1 to 3.11 behaves the same rests on reading the published packages. The
 scenarios are in `features/at_client/pq_legacy_marker.feature`.
 
 ## 170. A shared value read without naming the reader opens (2026-12-06)
