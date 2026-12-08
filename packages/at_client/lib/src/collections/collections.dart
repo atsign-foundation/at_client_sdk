@@ -958,10 +958,10 @@ interface class AtCollection<T> {
   /// use [update] to modify an existing item. With an [id], every call asks
   /// the store, local storage first and then the atServer (the atServer
   /// only under [RemoteLocalPref.remoteOnly]), rather than trusting the ids
-  /// this process has written. A lookup that fails for any
-  /// reason but the item's absence is not evidence that the id is held or
-  /// free: nothing is written, and the lookup's own exception is thrown with
-  /// its own stack, a [StateError] from it as an [AtClientException].
+  /// this process has written. A lookup that fails for any reason but the
+  /// item's absence is not evidence that the id is held or free: nothing is
+  /// written, and the lookup's own exception is thrown with its own stack, a
+  /// [StateError] from it as an [AtClientException].
   /// This method does not serialize creates of the same explicit [id] issued
   /// concurrently from one client, so a caller that can issue them
   /// concurrently should serialize them itself; the web adapter in
@@ -993,11 +993,8 @@ interface class AtCollection<T> {
     if (id != null) {
       useId = _foldedId(id, forWrite: true);
       _checkNewId(useId, id);
-      // Ask the store every time: the seen-id cache only records ids this
-      // process wrote, and the item may since have been deleted or expired
-      // elsewhere. A check that itself fails is not evidence that the id is
-      // free, so create refuses with the lookup's own cause rather than
-      // overwriting, and a failed lookup is never read as "exists".
+      // The seen-id cache can be stale: the item may have been deleted or
+      // expired elsewhere since this process wrote it.
       final probe = await _selfKeyHeld(useId);
       switch (probe.held) {
         case _Held.yes:
@@ -1010,8 +1007,8 @@ interface class AtCollection<T> {
         case _Held.unchecked:
         case _Held.failedLocally:
           final cause = probe.cause!;
-          // The adapter reads any StateError from create() as "the item
-          // already exists"; a failed lookup did not establish that.
+          // The adapter reads any StateError from create() as "already
+          // exists", which a failed lookup does not establish.
           Error.throwWithStackTrace(
             cause is StateError
                 ? AtClientException.message(
@@ -1159,8 +1156,7 @@ interface class AtCollection<T> {
     );
     if (!_newIdPattern.hasMatch(draft.id)) {
       final held = (await _selfKeyHeld(draft.id)).held;
-      // Unlike create, upsert keeps trunk's rule: a failed local lookup
-      // counts as held and skips the new-id check.
+      // Unlike create, a failed local lookup counts as held: no new-id check.
       if (held == _Held.no || held == _Held.unchecked) {
         _checkNewId(draft.id, id, atServerChecked: held == _Held.no);
       }
@@ -1524,8 +1520,7 @@ interface class AtCollection<T> {
   /// one sealed to a key it does not hold yet, fails the list with a
   /// [CItemReadException] naming it. To list the rest, use
   /// [getItemsAsStream] with an `onError` handler. A read that fails in
-  /// transit — a timeout, or an atServer that cannot be reached — is not a
-  /// decode failure and fails the list with its original exception, unwrapped.
+  /// transit is not a decode failure: see [getItemsAsStream].
   ///
   /// Items with the same `owner+id` across self and shared copies are
   /// deduplicated and their `sharedWith` sets are unioned.
@@ -1729,10 +1724,7 @@ interface class AtCollection<T> {
         continue;
       } catch (e, st) {
         if (e is StoppedException) rethrow;
-        // A read that failed in transit — a timeout, or an atServer that
-        // could not be reached — says nothing about the record, so it is
-        // yielded raw: the listing fails with its original exception instead
-        // of calling a record unreadable that was never read.
+        // Never read, so not "unreadable": surface the original exception.
         if (isTransportFailure(e)) rethrow;
         // Per-key decode failures are yielded as stream errors rather
         // than logged-and-skipped. The stream continues after an error
@@ -3366,8 +3358,6 @@ interface class AtCollection<T> {
       } catch (e, st) {
         if (e is StoppedException) rethrow;
         if (e is AtKeyNotFoundException || e is KeyNotFoundException) continue;
-        // Any other failure ends the probe: a failed local lookup is not
-        // "absent", so it must not fall through to the atServer.
         return (
           held: remote ? _Held.unchecked : _Held.failedLocally,
           cause: e,
@@ -3378,7 +3368,7 @@ interface class AtCollection<T> {
     return (held: _Held.no, cause: null, stack: null);
   }
 
-  /// The longest item `type` tag a record may carry; a peer chooses it.
+  /// The longest item `type` tag a record may carry.
   static const _maxTypeLength = 128;
 
   /// Throws a [FormatException], so the item is reported unreadable, unless
@@ -5549,8 +5539,7 @@ final class CollectionOpException<T> implements Exception {
 /// A record a collection could not read, such as one sealed to a key this
 /// device does not hold yet: yielded as an error by
 /// [AtCollection.getItemsAsStream], with the stack its read failed on. A
-/// read that failed in transit is not one of these: its original exception
-/// is yielded unwrapped, because nothing is known about the record.
+/// read that failed in transit is not one of these.
 final class CItemReadException implements Exception {
   /// The record that could not be read.
   final AtKey key;

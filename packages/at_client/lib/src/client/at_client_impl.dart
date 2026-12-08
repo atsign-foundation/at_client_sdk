@@ -681,7 +681,6 @@ class AtClientImpl implements AtClient {
       }
     }
     final cacheKey = (folded, eventSource);
-    // A cached collection's defaultExpiration is final; see the helper.
     final open = _collections[cacheKey];
     if (open != null) {
       _refuseCollectionExpirationChange(open, defaultExpiration);
@@ -2533,17 +2532,11 @@ class AtClientImpl implements AtClient {
   }
 }
 
-/// Throws [ArgumentError] naming `defaultExpiration` when `open`, a
+/// Throws [ArgumentError] naming `defaultExpiration` when `open`, the
 /// collection [AtClient.collection] already handed out for this namespace and
-/// eventSource, lives for another default expiration than
-/// [defaultExpiration] asks for.
-///
-/// [AtCollection.defaultExpiration] is the lifetime every item written
-/// through the collection gets, and it is final at construction: a live
-/// writer expires items at the first TTL. So a reopen that names another one
-/// is refused rather than handed the cached collection, which would leave
-/// the caller writing items that live for a time it did not ask for. The
-/// same expiration hands the cached collection out as before.
+/// eventSource, was built with another default expiration than
+/// [defaultExpiration]: a live writer expires items at the first one, so it is
+/// final. See [AtClient.collection].
 void _refuseCollectionExpirationChange(
     AtCollection<dynamic> open, Duration defaultExpiration) {
   final held = open.defaultExpiration;

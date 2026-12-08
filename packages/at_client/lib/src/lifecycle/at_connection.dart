@@ -278,9 +278,8 @@ const String _noAtServerCode = 'AT0007';
 const String _unknownCode = 'AT0014';
 
 /// Text a wrapped connectivity failure carries once its type is gone,
-/// including the opening words of the messages at_lookup gives a response that
-/// never came (its overall and its idle wait), which `AtClient.get` rethrows
-/// as a plain `AtClientException`.
+/// including the opening words of at_lookup's overall and idle-wait timeout
+/// messages.
 final List<Pattern> _unreachableText = [
   'SocketException',
   'HandshakeException',
@@ -374,13 +373,6 @@ AtConnectionState? classifyConnectionFailure(Object error) {
 /// with no cause, such as [UnAuthorizedException] read as
 /// [AtConnectionOutcome.online], is not a transport failure, and neither is a
 /// refusal: the atServer answered those.
-///
-/// Also true for the form `AtClient.get` rethrows at_lookup's timeouts and
-/// no-entry-in-atDirectory failures in: a plain `AtClientException` that kept
-/// the message and lost the type.
-///
-/// A record a collection failed to read with a transport failure is not known
-/// to be unreadable, so its original exception is reported rather than wrapped.
 bool isTransportFailure(Object failure) {
   final state = classifyConnectionFailure(failure);
   return state != null &&

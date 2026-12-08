@@ -45,21 +45,18 @@ class _MockOutboundConnection extends Mock implements OutboundConnection {}
 const _never = 1000 * 1000 * 1000;
 
 /// The exceptions at_lookup 4.3.0 gives a response that never came and an
-/// atSign with no atDirectory entry, raised by its own code rather than
-/// worded again here.
-///
-/// The words `classifyConnectionFailure` in at_connection.dart matches are these:
+/// atSign with no atDirectory entry. The words `classifyConnectionFailure`
+/// matches are these:
 /// `outbound_message_listener.dart:356` ('Full response not received after
 /// $maxWait millis from remote atServer'), `outbound_message_listener.dart:366`
 /// ('Waited for $transientWait millis. No response after $_lastReceivedTime ')
 /// and `atdirectory_answer.dart:28` ('No entry in atDirectory for $atSign').
 ///
 /// at_client's pubspec allows at_lookup `^4.3.0`, so a later 4.x may word these
-/// differently. This runs against the at_lookup the package resolves to, and so
-/// is what catches such a change.
+/// differently; running against the resolved version is what catches that.
 ///
-/// Each timeout is made to fire alone: the other budget is set so far out that
-/// no host stall can reach it, so which message comes is not a matter of timing.
+/// Each timeout fires alone: the other budget is set out of reach, so which
+/// message comes is not a matter of timing.
 Future<List<AtException>> realAtLookupFailures(String atSign) async {
   Future<AtException> timeout({int? maxWait, int? transientWait}) async {
     final connection = _MockOutboundConnection();

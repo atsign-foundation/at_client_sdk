@@ -54,8 +54,8 @@ void main() {
     atClient = MockAtClient();
     notifStream = StreamController<AtNotification>.broadcast();
     when(() => atClient.atSign).thenReturn(selfAtSign);
-    // create's explicit-id probe is a metadata lookup. These fixtures
-    // create fresh ids, so no record is held unless a test overrides this.
+    // create probes an explicit id with getMeta; these fixtures use fresh
+    // ids, so nothing is held unless a test overrides this.
     when(() => atClient.getMeta(any(),
             getRequestOptions: any(named: 'getRequestOptions')))
         .thenThrow(KeyNotFoundException('no such key'));
