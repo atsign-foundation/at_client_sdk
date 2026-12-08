@@ -746,6 +746,29 @@ void main() {
       expect(received.map((n) => n.id), ['ok']);
     });
 
+    test(
+        'notification keys with bidirectional control characters are dropped '
+        'like other unsafe keys', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+      final bidi = [
+        0x061c,
+        0x200e,
+        0x200f,
+        for (var c = 0x202a; c <= 0x202e; c++) c,
+        for (var c = 0x2066; c <= 0x2069; c++) c,
+      ];
+
+      for (final c in bidi) {
+        service.events.add(_event('u${c.toRadixString(16)}',
+            key: '@alice:k${String.fromCharCode(c)}x.wavi@bob'));
+      }
+      service.events.add(_event('ok', key: '@alice:k.wavi@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.id), ['ok']);
+    });
+
     test('subscribe with invalid regex rejects naming regex', () {
       expect(
           () => session.subscribe('[', (_) {}, onError: (_) {}),
@@ -789,6 +812,31 @@ void main() {
       expect(received, isEmpty);
       expect(warnings.single, contains('spoofed'));
       expect(warnings.single, isNot(contains('secret-v')));
+    });
+
+    test(
+        'a dropped notification warning names its id and claims no cause, '
+        'for every rejection reason', () async {
+      session.subscribe('.*', (_) {}, onError: (_) {});
+      final cases = {
+        'malformed key': 'sentinel-no-owner',
+        'other atSign': '@carol:sentinel.wavi@bob',
+        'owner not an atSign': '@alice:sentinel.wavi@!!',
+        'wrong sender': '@alice:sentinel.wavi@carol',
+      };
+
+      for (final MapEntry(key: reason, value: key) in cases.entries) {
+        warnings.clear();
+        service.events.add(_event('n-$reason', key: key));
+        await pumpEventQueue();
+
+        expect(
+            warnings,
+            [
+              'Dropped notification "n-$reason": its key failed the sender check'
+            ],
+            reason: reason);
+      }
     });
 
     test('sanitizes control and bidi characters in dropped notification logs',

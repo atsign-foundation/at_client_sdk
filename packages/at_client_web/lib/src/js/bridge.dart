@@ -828,9 +828,12 @@ class BridgeEntry {
       } on FormatException {
         throw InvalidKeyException(KeyRefusal.keysJson);
       }
-    } else {
-      document = _toDart(_object(value, 'keys'), 'keys');
+      if (document is! Map<String, dynamic>) {
+        throw InvalidKeyException(KeyRefusal.keysDocument);
+      }
+      return document;
     }
+    document = _toDart(_object(value, 'keys'), 'keys');
     if (document is! Map<String, dynamic>) {
       throw _invalidArgument('keys', 'an .atKeys JSON object or its text');
     }

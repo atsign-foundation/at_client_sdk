@@ -151,6 +151,11 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     When the warning for the drop is logged
     Then the warning is one line and shows those characters as \u escapes
 
+  Scenario: a dropped notification warning names its id and claims no cause, for every rejection reason
+    Given a subscription that drops a notification for each of a malformed key, another atSign, an owner that is not an atSign and a wrong sender
+    When the warning for each drop is logged
+    Then each warning names the notification id, says its key failed the sender check, and carries neither the key nor the value
+
   Scenario: matches the sender and the key owner by canonical atSign
     Given a subscription on every key
     When notifications arrive whose sender and key owner differ only in case, spacing or a missing @
@@ -161,6 +166,11 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     Given a subscription on every key
     When notifications arrive with multiple @s, a bare @name.ns key, cached: without recipient, wrong sharedWith, or injected text keys
     Then none of them is delivered
+
+  Scenario: notification keys with bidirectional control characters are dropped like other unsafe keys
+    Given a subscription on every key
+    When notifications arrive whose keys hold U+061C, U+200E, U+200F, U+202A to U+202E or U+2066 to U+2069, and one ordinary key
+    Then only the ordinary key's notification is delivered
 
   Scenario: subscribe with invalid regex rejects naming regex
     Given an open session

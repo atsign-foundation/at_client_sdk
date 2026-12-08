@@ -202,6 +202,11 @@ Feature: The JS collections adapter translates onto AtCollection
     Then kind and each failure's kind are "Unknown"
     And the adapter source never reads a runtime type name
 
+  Scenario: Every error kind the adapter can name is in the documented set
+    Given the error kinds the adapter source names
+    When they are compared with the set js-api.md section 6.1 documents
+    Then each is documented, a partial failure's CollectionOpException included
+
   Scenario: A remove deletes the item and a missing item rejects with COLLECTION_ITEM_NOT_FOUND
     Given an item "i1"
     When the adapter removes "i1" twice

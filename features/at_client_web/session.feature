@@ -152,9 +152,15 @@ Feature: create opens a session and close ends it
     And that store is closed when the login throws
 
   Scenario: create with missing or mistyped options rejects with invalid_argument naming the option
-    Given options that are null, a string, an array, a function or a class instance, and options whose atSign, namespace or keys is absent, whose atSign, namespace or rootDomain is not a string, or whose keys is a number or JSON text of something other than an object, and passkey options with passkey: true and no keys whose passkey, rpId or rpName is absent or mistyped
+    Given options that are null, a string, an array, a function or a class instance, and options whose atSign, namespace or keys is absent, whose atSign, namespace or rootDomain is not a string, or whose keys is a number, and passkey options with passkey: true and no keys whose passkey, rpId or rpName is absent or mistyped
     When create is called with each
     Then each rejects with code invalid_argument and a message naming opts or that option
+    And no session is opened
+
+  Scenario: keys given as JSON text of something other than an object reject with bad_key
+    Given create options whose keys is the text "[]", "null", "5" or "\"x\""
+    When create is called with each
+    Then each rejects with code bad_key and the message "keys is not a usable .atKeys document"
     And no session is opened
 
   Scenario: an unusable rootDomain rejects with invalid_argument naming rootDomain
