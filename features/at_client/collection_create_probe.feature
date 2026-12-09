@@ -23,9 +23,10 @@ Feature: A collection create with an id checks the store before writing
   #   already-exists refusal after the item was deleted elsewhere: "create
   #   with an id succeeds after the item was deleted elsewhere".
   # DoS: one create with an id makes one metadata probe, local then atServer
-  #   at most (atServer only under remoteOnly), and a failed probe stops before any write, so a failing lookup
-  #   cannot be retried in a write loop: "create with an id does not
-  #   overwrite when the existence check fails".
+  #   at most, and only the atServer under remoteOnly, and a failed probe
+  #   stops before any write, so a failing lookup cannot be retried in a
+  #   write loop: "create with an id does not overwrite when the existence
+  #   check fails", "a remoteOnly create with an id asks only the atServer".
   # Forgery: the probe reads metadata only and never a value, so a forged or
   #   undecodable record cannot choose whether an id is free: "create with an
   #   id does not overwrite when the existence check fails".
@@ -41,6 +42,12 @@ Feature: A collection create with an id checks the store before writing
     Then the create rejects with that timeout, not a StateError
     And no put is made and the atServer still holds the original item
     And the only key asked about is "i1.todos.demo@alice"
+
+  Scenario: a remoteOnly create with an id asks only the atServer
+    Given a client whose remoteLocalPref is remoteOnly
+    And an item "i1" held on the atServer
+    When create is called with the id "i1"
+    Then only the atServer is asked about "i1", and the create is refused because the id is held there
 
   Scenario: create with an id succeeds after the item was deleted elsewhere
     Given an item "i1" created through the collection

@@ -238,7 +238,8 @@ A stored item's `type` must be a string; one whose stored `type` is not a
 string is unreadable: `CItemReadException`, like any record that does not
 decode. A stored string tag over 128 characters or holding CR, LF, U+2028 or
 U+2029 is not refused: no factory can be registered for it, so the read
-raw-casts it and logs one warning naming it. On the write side, a supplied
+raw-casts it and logs one warning naming it escaped and clipped to 80
+characters. On the write side, a supplied
 `typeTag` or `writeTypeTag` over 128 characters or holding one of those line
 breaks throws `ArgumentError` at create/open and in `registerFactory`.
 

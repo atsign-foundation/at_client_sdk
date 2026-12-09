@@ -144,6 +144,27 @@ void main() {
         reason: 'the probe asks only for this collection\'s own key');
   });
 
+  test('a remoteOnly create with an id asks only the atServer', () async {
+    seed(remote, 'i1', 'first');
+    atClient.getPreferences().remoteLocalPref = RemoteLocalPref.remoteOnly;
+    final todos = await build();
+
+    await expectLater(
+      todos.create(obj: 'second', id: 'i1'),
+      throwsA(isA<StateError>()),
+      reason: 'the id is held at the atServer, so the create is refused',
+    );
+
+    final probe = verify(() => atClient.getMeta(captureAny(),
+        getRequestOptions: captureAny(named: 'getRequestOptions'))).captured;
+    expect(probe, hasLength(2), reason: 'exactly one metadata probe');
+    expect('${probe[0]}', keyFor('i1'));
+    expect((probe[1] as GetRequestOptions).useRemoteAtServer, isTrue,
+        reason: 'the atServer is asked, never local storage');
+    expect(remote[keyFor('i1')], 'first');
+    verifyNever(() => atClient.put(any(), any()));
+  });
+
   test('create with an id succeeds after the item was deleted elsewhere',
       () async {
     final todos = await build();

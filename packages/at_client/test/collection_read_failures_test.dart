@@ -325,7 +325,17 @@ void main() {
       }
     });
 
-    test('over 128 characters is logged clipped', () async {
+    /// The tag as the "No factory registered" warning renders it: JSON quoted,
+    /// escapes included, clipped with `...`.
+    String renderedTag(String warning) =>
+        RegExp(r'No factory registered for envelope type tag (.*?) '
+                r'while rehydrating')
+            .firstMatch(warning)!
+            .group(1)!;
+
+    test(
+        'an over-long stored type is named in one warning clipped to 80 '
+        'characters', () async {
       logs.records.clear();
       clearMissingFactoryWarningsForTest();
       final collection = buildCollection();
@@ -338,10 +348,61 @@ void main() {
       final warning = logs
           .at('WARNING')
           .singleWhere((m) => m.contains('No factory registered'));
-      expect(warning, isNot(contains('t' * 81)),
+      final shown = renderedTag(warning);
+      expect(shown.length, 80,
+          reason: 'the warning never carries more than 80 characters of it');
+      expect(shown, endsWith('...'), reason: 'the tag is marked as clipped');
+      expect(warning, isNot(contains(tag)),
           reason: 'the warning does not carry the stored tag whole');
-      expect(warning, contains('...'),
-          reason: 'the warning marks where the tag was clipped');
+    });
+
+    test(
+        'a stored tag of 78 characters is logged whole, with no clipping '
+        'marker', () async {
+      // _forLog bounds the JSON-quoted rendering: its two quote characters
+      // count toward the 80-character limit, so a plain tag of 78 characters
+      // is the longest that fits whole. This case pins the `<=` comparison.
+      logs.records.clear();
+      clearMissingFactoryWarningsForTest();
+      final collection = buildCollection();
+      final tag = 't' * 78;
+      when(() => atClient.get(any())).thenAnswer((_) async => envelope(tag));
+
+      final items = await collection.getItemsAsStream().toList();
+
+      expect(items.single.type, tag, reason: 'the tag is still read');
+      final warning = logs
+          .at('WARNING')
+          .singleWhere((m) => m.contains('No factory registered'));
+      final shown = renderedTag(warning);
+      expect(shown, '"$tag"', reason: 'the whole tag is shown, quotes and all');
+      expect(shown.length, 80);
+      expect(warning, isNot(contains('...')), reason: 'nothing was left out');
+    });
+
+    test(
+        'a stored tag of 79 characters is clipped to 80 characters ending in '
+        'a clipping marker', () async {
+      // One character past what the 80-character rendering holds: this case
+      // pins the limit itself, so raising it by one would show the tag whole.
+      logs.records.clear();
+      clearMissingFactoryWarningsForTest();
+      final collection = buildCollection();
+      final tag = 't' * 79;
+      when(() => atClient.get(any())).thenAnswer((_) async => envelope(tag));
+
+      final items = await collection.getItemsAsStream().toList();
+
+      expect(items.single.type, tag, reason: 'the tag is still read');
+      final warning = logs
+          .at('WARNING')
+          .singleWhere((m) => m.contains('No factory registered'));
+      final shown = renderedTag(warning);
+      expect(shown.length, 80,
+          reason: 'the clipped rendering stays at 80 characters');
+      expect(shown, endsWith('...'), reason: 'the clip is marked');
+      expect(warning, isNot(contains(tag)),
+          reason: 'the stored tag is not carried whole');
     });
   });
 }

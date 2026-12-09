@@ -16,8 +16,10 @@ Feature: A collection read that fails in transit fails the listing, not the item
   #   however often it is read: "a value that cannot be decoded is still
   #   reported unreadable".
   # DoS: a slow or unreachable atServer cannot turn a whole collection into
-  #   unreadable items for a caller to clean up: "a read that times out fails
-  #   the listing instead of marking the item unreadable".
+  #   unreadable items for a caller to clean up, and a peer-supplied type tag
+  #   cannot bloat a log line: "a read that times out fails the listing
+  #   instead of marking the item unreadable", "an over-long stored type is
+  #   named in one warning clipped to 80 characters".
   # Forgery: a peer cannot make a transient failure look like corrupt data and
   #   trigger cleanup, because only a decode failure is reported per item:
   #   "a read that times out fails the listing instead of marking the item
@@ -67,9 +69,14 @@ Feature: A collection read that fails in transit fails the listing, not the item
   Scenario: a record whose type tag is over-long or holds a line break is read by raw cast, and one that is not a string is unreadable
     Given a collection holding one item whose envelope type is longer than 128 characters or holds a CR, LF, U+2028 or U+2029
     When the collection is listed
-    Then the item is read with that type by raw cast and one warning names it escaped
+    Then the item is read with that type by raw cast and one warning names it escaped and clipped to 80 characters
     And a type of 128 characters or fewer with no such line break is read
     And an item whose envelope type is not a string is reported unreadable with a CItemReadException
+
+  Scenario: an over-long stored type is named in one warning clipped to 80 characters
+    Given a collection holding one item whose stored type tag is far longer than a log line
+    When the collection is listed
+    Then the item is read with that type and one warning names the tag escaped and clipped to 80 characters, marked with ...
 
   Scenario: a peer-supplied type tag is logged escaped when no factory is registered for it
     Given a collection holding one item whose type tag has no registered factory and holds U+0085, a bidirectional control, NUL or DEL
