@@ -476,5 +476,33 @@ void main() {
         }
       }
     });
+
+    test(
+        'a clipped tag keeps only whole two-character escapes, never half an '
+        'escape', () async {
+      // A quote renders as `\"`, two characters an escape. With an odd-length
+      // plain prefix the escapes start on an even index, so clipping one
+      // character at a time would keep a lone backslash and drop its quote.
+      logs.records.clear();
+      clearMissingFactoryWarningsForTest();
+      final collection = buildCollection();
+      final tag = 'x${'"' * 45}';
+      when(() => atClient.get(any())).thenAnswer((_) async => envelope(tag));
+
+      final items = await collection.getItemsAsStream().toList();
+
+      expect(items.single.type, tag, reason: 'the tag is still read');
+      final warning = logs
+          .at('WARNING')
+          .singleWhere((m) => m.contains('No factory registered'));
+      final shown = clippedTag(warning);
+      expect(shown, '"x${'\\"' * 37}...',
+          reason: 'the prefix, then thirty-seven whole escapes, then the '
+              'clipping marker');
+      expect(shown, matches(RegExp(r'^"x(?:\\")*\.\.\.$')),
+          reason: 'every escape kept is complete: none is logged in half');
+      expect(shown, isNot(endsWith('\\...')),
+          reason: 'no lone backslash ends the content before the marker');
+    });
   });
 }
