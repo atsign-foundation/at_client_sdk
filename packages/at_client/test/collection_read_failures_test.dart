@@ -333,6 +333,18 @@ void main() {
             .firstMatch(warning)!
             .group(1)!;
 
+    /// [renderedTag], asserted as a clipped rendering: it keeps the JSON
+    /// opening quote, marks the omission with `...`, and the whole warning
+    /// line still carries a quote for the tag.
+    String clippedTag(String warning) {
+      final shown = renderedTag(warning);
+      expect(shown, startsWith('"'),
+          reason: 'the opening quote is kept when the tag is clipped');
+      expect(shown, endsWith('...'), reason: 'the omitted text is marked');
+      expect(warning, contains('"'), reason: 'the line still quotes the tag');
+      return shown;
+    }
+
     test(
         'an over-long stored type is named in one warning clipped to 80 '
         'characters', () async {
@@ -348,10 +360,9 @@ void main() {
       final warning = logs
           .at('WARNING')
           .singleWhere((m) => m.contains('No factory registered'));
-      final shown = renderedTag(warning);
+      final shown = clippedTag(warning);
       expect(shown.length, 80,
           reason: 'the warning never carries more than 80 characters of it');
-      expect(shown, endsWith('...'), reason: 'the tag is marked as clipped');
       expect(warning, isNot(contains(tag)),
           reason: 'the warning does not carry the stored tag whole');
     });
@@ -397,12 +408,73 @@ void main() {
       final warning = logs
           .at('WARNING')
           .singleWhere((m) => m.contains('No factory registered'));
-      final shown = renderedTag(warning);
+      final shown = clippedTag(warning);
       expect(shown.length, 80,
           reason: 'the clipped rendering stays at 80 characters');
-      expect(shown, endsWith('...'), reason: 'the clip is marked');
       expect(warning, isNot(contains(tag)),
           reason: 'the stored tag is not carried whole');
+    });
+
+    test(
+        'a clipped tag keeps only whole \\uXXXX escapes, never half an '
+        'escape', () async {
+      // Repeated U+0085 (NEL) renders as `\u0085`, six characters an escape,
+      // so clipping one input character at a time would cut through an escape
+      // and log a bare `u` or a lone backslash.
+      logs.records.clear();
+      clearMissingFactoryWarningsForTest();
+      final collection = buildCollection();
+      final tag = '\u0085' * 60;
+      when(() => atClient.get(any())).thenAnswer((_) async => envelope(tag));
+
+      final items = await collection.getItemsAsStream().toList();
+
+      expect(items.single.type, tag, reason: 'the tag is still read');
+      final warning = logs
+          .at('WARNING')
+          .singleWhere((m) => m.contains('No factory registered'));
+      final shown = clippedTag(warning);
+      expect(
+          shown,
+          '"\\u0085\\u0085\\u0085\\u0085\\u0085\\u0085\\u0085\\u0085'
+          '\\u0085\\u0085\\u0085\\u0085...',
+          reason: 'twelve whole escapes, then the clipping marker');
+      expect(shown, matches(RegExp(r'^"(?:\\u[0-9a-f]{4})*\.\.\.$')),
+          reason: 'every escape kept is complete: none is logged in half');
+    });
+
+    test('a clipped tag never splits a surrogate pair', () async {
+      // U+1F600 travels as a surrogate pair; clipping between its halves
+      // would log a lone surrogate, so a pair is kept or left out whole.
+      logs.records.clear();
+      clearMissingFactoryWarningsForTest();
+      final collection = buildCollection();
+      final tag = '${'x' * 18}${'\u{1F600}' * 40}';
+      when(() => atClient.get(any())).thenAnswer((_) async => envelope(tag));
+
+      final items = await collection.getItemsAsStream().toList();
+
+      expect(items.single.type, tag, reason: 'the tag is still read');
+      final warning = logs
+          .at('WARNING')
+          .singleWhere((m) => m.contains('No factory registered'));
+      final shown = clippedTag(warning);
+      expect(shown, '"${'x' * 18}${'\u{1F600}' * 29}...',
+          reason: 'eighteen plain characters, then whole pairs only');
+
+      final units = shown.codeUnits;
+      for (var i = 0; i < units.length; i++) {
+        final unit = units[i];
+        if (unit >= 0xd800 && unit <= 0xdbff) {
+          final pair = i + 1 < units.length ? units[i + 1] : 0;
+          expect(pair, inInclusiveRange(0xdc00, 0xdfff),
+              reason: 'the high surrogate at $i keeps its low half');
+          i++;
+        } else {
+          expect(unit >= 0xdc00 && unit <= 0xdfff, isFalse,
+              reason: 'no lone low surrogate at $i');
+        }
+      }
     });
   });
 }

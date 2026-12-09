@@ -400,7 +400,12 @@ interface class AtCollection<T> {
     if (escaped.length <= _logTextLimit) return escaped;
     // Keep only whole escapes and characters, leaving room for the marker.
     final out = StringBuffer();
-    for (var i = 0; i < escaped.length && out.length < _logTextLimit - 3;) {
+    // `i` advances a whole escape or character at a time, only while `i + step
+    // <= _logTextLimit - 3`; the guard above leaves `escaped.length >
+    // _logTextLimit`, so `i` never reaches the end of `escaped` and no upper
+    // bound against it is needed.
+    var i = 0;
+    while (true) {
       final unit = escaped.codeUnitAt(i);
       final step = unit == 0x5c
           ? (i + 1 < escaped.length && escaped.codeUnitAt(i + 1) == 0x75
@@ -409,7 +414,7 @@ interface class AtCollection<T> {
           : unit >= 0xd800 && unit <= 0xdbff
               ? 2
               : 1;
-      if (out.length + step > _logTextLimit - 3) break;
+      if (i + step > _logTextLimit - 3) break;
       out.write(escaped.substring(i, i + step));
       i += step;
     }
