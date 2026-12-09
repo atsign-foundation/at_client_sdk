@@ -603,9 +603,10 @@ final class JsCollectionsAdapter implements ItemCollection {
             owner: owner,
             causeType: 'InvalidAtSignException');
       case ArgumentError():
-        // `writeTypeTag` is the bound at_client puts on a written tag, refused
-        // when the collection is built; `typeTag` is the per-client reopen
-        // check. They word differently, so they must not share an arm.
+        // `writeTypeTag` names the bound at_client puts on a written tag,
+        // refused when the collection is built; `typeTag` names its refusal
+        // to reopen a collection with another type. They word differently, so
+        // they must not share an arm.
         final (refusal, subject) = switch (error) {
           ArgumentError(name: 'id', message: final String text) => (
               CollectionRefusal.itemId,

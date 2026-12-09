@@ -287,24 +287,13 @@ String? _optionalString(JSAny? value, String name) {
 String _string(JSAny? value, String name) =>
     _optionalString(value, name) ?? (throw _missingArgument(name));
 
-/// Whether [tag] holds a line break a reader refuses in a stored item type:
-/// a CR, LF, U+2028 or U+2029.
-bool _hasTypeLineBreak(String tag) =>
-    tag.contains(String.fromCharCode(0x0D)) ||
-    tag.contains(String.fromCharCode(0x0A)) ||
-    tag.contains(String.fromCharCode(0x2028)) ||
-    tag.contains(String.fromCharCode(0x2029));
-
-/// The `type` option, held to the bound at_client puts on a written type tag:
-/// at most [maxTypeTagLength] characters and no line break, refused here so a
-/// tag at_client would refuse never reaches it.
+/// The `type` option: a non-empty string. The bound at_client puts on a
+/// written type tag is at_client's to enforce; a tag over it or holding a line
+/// break is passed through and refused when the collection opens.
 String _typeTag(JSAny? value) {
   final tag = _string(value, 'type');
-  if (tag.length > maxTypeTagLength || _hasTypeLineBreak(tag)) {
-    throw _invalidArgument(
-        'type',
-        'a non-empty string of at most $maxTypeTagLength characters with no '
-            'line break');
+  if (tag.trim().isEmpty) {
+    throw _invalidArgument('type', 'a non-empty string');
   }
   return tag;
 }

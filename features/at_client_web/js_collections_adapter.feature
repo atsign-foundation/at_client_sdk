@@ -25,9 +25,12 @@ Feature: The JS collections adapter translates onto AtCollection
   # DoS: AtCollection refuses a new item id longer than 64 characters ("A
   #   create with an id of 65 characters rejects with
   #   COLLECTION_INVALID_ARGUMENT"), a written type tag past its bound is
-  #   refused and mapped to the type refusal, not the reopen refusal
+  #   refused and mapped to the type refusal rather than the reopen refusal,
+  #   while a reopen with another type tag maps to the reopen message
   #   ("AtCollection's refusal of a write type tag rejects with
-  #   COLLECTION_INVALID_ARGUMENT, not the reopen refusal"), and an unreadable
+  #   COLLECTION_INVALID_ARGUMENT, not the reopen refusal", "a reopen type-tag
+  #   refusal maps to the reopen message, not the type-bound one"), and an
+  #   unreadable
   #   record is reported beside the readable items instead of failing the
   #   listing ("A list returns readable items and reports unreadable ones"),
   #   while a read that fails in transit fails the listing instead of being
@@ -80,6 +83,12 @@ Feature: The JS collections adapter translates onto AtCollection
     When the adapter opens the collection with that type
     Then the open rejects with COLLECTION_INVALID_ARGUMENT, a type refusal and the type-bound message
     And it does not carry the reopen refusal's message
+
+  Scenario: a reopen type-tag refusal maps to the reopen message, not the type-bound one
+    Given AtCollection refuses a reopen with another type tag by throwing ArgumentError naming "typeTag"
+    When the adapter opens that namespace again with another type
+    Then the open rejects with COLLECTION_INVALID_ARGUMENT, the refusal "typeTag" and the kind "ArgumentError"
+    And the message is 'collection is already open with a different type'
 
   Scenario: A non-positive expirationMs rejects with COLLECTION_INVALID_ARGUMENT
     When the adapter opens a collection with expirationMs 0 or -1

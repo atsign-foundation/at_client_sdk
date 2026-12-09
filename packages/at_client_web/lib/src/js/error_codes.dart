@@ -355,7 +355,7 @@ String _refusalMessage(JsCollectionsError error) {
     CollectionRefusal.collectionName =>
       'collection name must be a valid key name',
     CollectionRefusal.type =>
-      'type must be a non-empty string of at most $maxTypeTagLength characters '
+      'type must be a non-empty string of at most 128 characters '
           'with no line break',
     CollectionRefusal.reservedType =>
       'type "binary" is reserved for byte items',

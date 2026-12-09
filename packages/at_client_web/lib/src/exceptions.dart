@@ -25,11 +25,6 @@ const enrollmentInFlightMessage =
 /// The longest message an `invalid_argument` or collection rejection carries.
 const maxErrorMessageLength = 128;
 
-/// The longest item `type` tag at_client accepts on a write, in UTF-16 code
-/// units. A tag holding a CR, LF, U+2028 or U+2029 is refused too. The bridge
-/// holds the `type` option to the same bound before anything opens.
-const maxTypeTagLength = 128;
-
 /// [id] folded to lower case, as AtCollection folds an item id. Exceptions
 /// and the adapter's per-item lock take their ids through this one fold.
 String foldItemId(String id) => id.toLowerCase();
