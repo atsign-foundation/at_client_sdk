@@ -3,6 +3,9 @@
 Post-quantum only.
 
 - fix: a mint lock refusal says when to retry.
+- fix: a key another enrollment conveys is no longer lost when the key store
+  cannot save it, or when the published signing root cannot be read. The
+  client keeps it and files it at a later start.
 
 ## 4.3.1
 
