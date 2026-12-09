@@ -49,11 +49,16 @@ void main() {
         cleanupOrphansOnCreation: spec.contains('+sweep'));
   }
 
-  Matcher refused(String held, String asked) => isA<ArgumentError>().having(
-      (e) => e.message,
-      'message',
-      allOf(contains(ns),
-          contains('stamping "$held" on a new _Todo, not "$asked"')));
+  Matcher refused(String held, String asked) => isA<ArgumentError>()
+      // The refusal is about the collection's final tag, not the parameter
+      // that supplied it, so it always names `typeTag` — never
+      // `writeTypeTag`, the name the tag bound check uses.
+      .having((e) => e.name, 'name', 'typeTag')
+      .having(
+          (e) => e.message,
+          'message',
+          allOf(contains(ns),
+              contains('stamping "$held" on a new _Todo, not "$asked"')));
 
   Matcher badArgs() => isA<ArgumentError>()
       .having((e) => e.message, 'message', isNot(contains('already open')));
@@ -91,6 +96,24 @@ void main() {
       expect(await open(first), same(a));
     });
   }
+
+  test(
+      'Given a collection open with x, when it is reopened with another tag '
+      'through either parameter, then the refusal names typeTag', () async {
+    await open('x');
+    // Only writeTypeTag supplied: the shape the JS adapter passes.
+    await expectLater(
+      open('y'),
+      throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'typeTag')),
+    );
+    // Only typeTag supplied.
+    await expectLater(
+      open('-+typeTag:y'),
+      throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'typeTag')),
+    );
+    // Nothing was replaced, whichever shape was refused.
+    expect((await open('x')).draft(obj: _Todo(), id: 't1').type, 'x');
+  });
 
   test(
       'Given an open that failed to register its factory, when the namespace '

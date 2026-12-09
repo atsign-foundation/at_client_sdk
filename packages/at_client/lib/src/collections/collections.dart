@@ -5897,11 +5897,15 @@ void refuseCollectionTagChange<T>(
   if (held == asked) return;
   throw ArgumentError.value(
       writeTypeTag ?? typeTag,
-      typeTag != null && writeTypeTag == null ? 'typeTag' : 'writeTypeTag',
+      // The refusal is about the collection's final tag, not whichever
+      // parameter happened to supply it, so it names the tag itself. A
+      // stable name also keeps it distinct from the `writeTypeTag` bound
+      // refusal, which callers map by name.
+      'typeTag',
       'the collection ${open.namespace} is already open on this client '
-      'stamping "$held" on a new $T, not "$asked", and a collection\'s '
-      'tag is final at construction — it cannot adopt this one. Open it with '
-      'the tag it was first opened with, or use another namespace. '
-      'Handing it out would leave this caller writing items under a tag '
-      'it did not ask for');
+          'stamping "$held" on a new $T, not "$asked", and a collection\'s '
+          'tag is final at construction — it cannot adopt this one. Open it with '
+          'the tag it was first opened with, or use another namespace. '
+          'Handing it out would leave this caller writing items under a tag '
+          'it did not ask for');
 }
