@@ -132,7 +132,13 @@ void main() {
     test(
         'Given a writeTypeTag over 128 characters or holding a line break, when a collection is built, then ArgumentError names writeTypeTag',
         () {
-      for (final tag in <String>['t' * 129, 'a\nb', 'a\u2028b', 'a\u2029b']) {
+      for (final tag in <String>[
+        't' * 129,
+        'a\rb',
+        'a\nb',
+        'a\u2028b',
+        'a\u2029b',
+      ]) {
         expect(
           () => buildCollection<String>(writeTypeTag: tag),
           throwsA(isA<ArgumentError>()
@@ -146,7 +152,13 @@ void main() {
     test(
         'Given a typeTag over 128 characters or holding a line break, when a collection is built, then ArgumentError names typeTag',
         () {
-      for (final tag in <String>['t' * 129, 'a\nb', 'a\u2028b', 'a\u2029b']) {
+      for (final tag in <String>[
+        't' * 129,
+        'a\rb',
+        'a\nb',
+        'a\u2028b',
+        'a\u2029b',
+      ]) {
         expect(
           () => buildCollection<Widget>(
             fromJson: Widget.fromJson,
@@ -375,7 +387,13 @@ void main() {
         'Given a registerFactory typeTag over 128 characters or holding a line break, when the factory is registered, then ArgumentError names typeTag',
         () {
       clearFactoriesForTest();
-      for (final tag in <String>['t' * 129, 'a\nb', 'a\u2028b', 'a\u2029b']) {
+      for (final tag in <String>[
+        't' * 129,
+        'a\rb',
+        'a\nb',
+        'a\u2028b',
+        'a\u2029b',
+      ]) {
         expect(
           () => AtCollection.registerFactory<Widget>(
             Widget.fromJson,
