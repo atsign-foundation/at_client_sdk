@@ -17,7 +17,6 @@ const scenarioFiles = <String>[
   'a5_rotation_test.dart',
   'b0_server_prereq_test.dart',
   'b1_retrofit_test.dart',
-  'b2_retirement_test.dart',
   'b3_mixed_intra_test.dart',
   'b4_mixed_cross_test.dart',
   'b5_edge_cases_test.dart',
@@ -90,10 +89,10 @@ const unprovableClauses = <String, String>{
 /// ```bash
 /// dart test test/acceptance/catalogue_test.dart --concurrency=1
 /// ```
-const provenClauseCount = 308;
+const provenClauseCount = 304;
 
 /// See [provenClauseCount].
-const serverProvenClauseCount = 128;
+const serverProvenClauseCount = 124;
 
 /// Rows with no live proof yet, each pointing at what owes it.
 ///
