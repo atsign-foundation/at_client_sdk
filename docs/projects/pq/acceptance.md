@@ -469,8 +469,7 @@ the **existing** immutable write (`Metadata.immutable`) for mint-once, plus —
 - **`EnrollParams.metadata`** — an opaque `Map<String,dynamic>` riding the
   `enroll:request` JSON tail (no grammar change); the server stores and returns
   it. There is **no** `enroll:metadata` verb and no post-enrollment metadata write.
-- **Retirement** — `enroll:revoke`, and the **supersession** a retrofit's successor
-  writes at its first authentication. There is **no** per-APKAM-key delete and no
+- **Retirement** — `enroll:revoke`. There is **no** per-APKAM-key delete and no
   TTL/usage eviction of APKAM keys.
 
 The substrate's `<msgId>.<inReplyTo>.<kpid>.__ssenv.<ns>@owner` delivery
@@ -1381,7 +1380,8 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
     matter — the revoke cascades to it, so it loses `approved` and leaves every
     roster at once. The client's exclusion set stays the one enrollment named;
     a compromised keyfile that has already been replaced is answered by
-    revoking the successor, which is the live principal. See
+    revoking the predecessor, which stays approved, and every successor of it
+    the owner does not hold. See
     [UC-A5.3](#63-uc-a53--enrollment-revocation).
 
 ### 6.3 UC-A5.3 — Enrollment revocation
@@ -1418,24 +1418,21 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
     the walk to the atServer.
   - ⛔ **A self-enrolled successor is NOT in that set, and revoking a replaced
     enrollment does nothing to what replaced it.** The successor copies its
-    predecessor's `parentEnrollmentId`, so the two are siblings, and the
-    replacement is settled in the other direction: at the successor's first
-    authentication the predecessor's approval children move onto the successor,
-    and an approved predecessor that is not fully privileged is revoked as
-    `superseded`. **So a compromised keyfile that has already been replaced is
-    answered by revoking the SUCCESSOR**, which is the live principal; naming
-    the predecessor revokes something the atServer has usually revoked already.
+    predecessor's `parentEnrollmentId`, so the two are siblings, and a
+    retrofit leaves the predecessor approved, keeping the enrollments it
+    approved. **So a compromised keyfile that has already been replaced is
+    answered by revoking the PREDECESSOR and every successor of it the owner
+    does not hold**, each by name: any copy of the keyfile still authenticates
+    as the predecessor, and may retrofit it.
 
     ⛔ **The cascade never follows the replacement edge.**
     `EnrollmentManager.descendantsOf` collects every enrollment that reaches the
     target by following APPROVER links upward, and the revoke path in
     `enroll_verb_handler.dart` cascades over exactly that set. A self-enrolled
     successor copies its predecessor's `parentEnrollmentId` rather than pointing
-    at it, so the two are siblings; and at the successor's first authentication
-    `settlePredecessorOnFirstAuth` moves the predecessor's approval children
-    onto the successor and revokes an approved, not fully privileged
-    predecessor as `superseded`. So revoking E2 reaches neither what E2
-    self-enrolled nor, after that adoption, what E2 had approved.
+    at it, so the two are siblings, and a retrofit moves nothing between
+    them. So revoking E2 reaches what E2 approved, and not what E2
+    self-enrolled.
 
     ⚠️ **Nothing records ancestry beyond an enrollment's immediate approver**,
     so a severed APPROVER link orphans everything behind it.
@@ -1453,8 +1450,7 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
     ⚠️ **No enrollment carrying a `parentEnrollmentId` is ever pending.** The
     APKAM self-enrollment branch sets `approved` as it writes the field,
     `enroll:approve` writes the approver's id as the enrollment leaves
-    `pending`, and a successor's first authentication only moves a value its
-    predecessor's approval children already carry; the ordinary request branch,
+    `pending`; the ordinary request branch,
     which sets `pending`, never writes it. The approve path carries the same
     approver test anyway, making the invariant total.
 
@@ -1725,7 +1721,8 @@ existing enrollment. The authenticated pre-PQ client submits `enroll:request` wi
 enrollment's — omitted, they are inherited verbatim; sent and different, the
 request is refused — **auto-approves**, **copies** the old enrollment's expiry (or `null`) to
 the new one, and leaves the old enrollment **approved**, its own expiry untouched, whether
-it is fully privileged or not. There is **no per-APKAM-key delete**; a legacy enrollment is
+it is fully privileged or not (atServer 3.22.0 and later; from 3.16.4 to 3.21.x an atServer
+revokes a predecessor that is not fully privileged at its successor's first authentication). There is **no per-APKAM-key delete**; a legacy enrollment is
 retired only by `enroll:revoke`. Each cloned pre-PQ keyfile retrofits to
 its **own distinct enrollmentId** — never a second keypair under an existing enrollment.
 ML-DSA APKAM auth is verified after the new keypair is recorded (see `design.md` for the
@@ -3801,11 +3798,9 @@ is where its missing lever lives.
     strands it until the next start re-signs it. The premise holds because a
     posture move **replaces** the enrollment: reaching a
     PQ posture retrofits an rsa2048 credential into a new enrollment owning a
-    signing key from birth. A superseded predecessor that is not fully
-    privileged has its `_apsk` moved to `.r.__e` at its successor's first
-    authentication, so what its authentication key signed stops verifying and
-    is refused as revoked or superseded rather than as a missing key; a fully
-    privileged predecessor keeps its record at `.a.__e`;
+    signing key from birth. The predecessor stays approved and keeps its
+    record at `.a.__e` until it is revoked, when what its authentication key
+    signed is refused as revoked rather than as a missing key;
   - ⚠️ **an nskey entry is never retired in place, and its retirement is
     GENERATIONAL.** A rotation simply does not mint that algorithm again, and
     what opens history is the previous generation's private, still held — not a
