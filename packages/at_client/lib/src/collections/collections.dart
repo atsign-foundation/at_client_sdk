@@ -644,7 +644,10 @@ interface class AtCollection<T> {
 
   /// Throws [ArgumentError] when the tag arguments of a collection cannot be
   /// used together: [typeTag] without a `fromJson` or the reverse, a blank
-  /// [writeTypeTag], or a [writeTypeTag] that differs from [typeTag].
+  /// [writeTypeTag], or a [writeTypeTag] that differs from [typeTag]; and when
+  /// a supplied [typeTag] or [writeTypeTag] is outside
+  /// [_isTypeTagWithinBound] (over [_maxTypeLength] characters, or holding CR,
+  /// LF, U+2028 or U+2029), naming the parameter.
   static void _checkTagArgs<T>({
     required bool hasFromJson,
     required String? typeTag,
@@ -669,6 +672,8 @@ interface class AtCollection<T> {
     if (writeTypeTag != null && writeTypeTag.trim().isEmpty) {
       throw ArgumentError('writeTypeTag must be non-blank when supplied.');
     }
+    if (typeTag != null) _checkTypeTagBound(typeTag, 'typeTag');
+    if (writeTypeTag != null) _checkTypeTagBound(writeTypeTag, 'writeTypeTag');
     if (typeTag != null && writeTypeTag != null && writeTypeTag != typeTag) {
       throw ArgumentError(
         'writeTypeTag "$writeTypeTag" conflicts with typeTag "$typeTag". '
@@ -837,6 +842,10 @@ interface class AtCollection<T> {
   ///     AtCollection.registerFactory<Cat>(Cat.fromJson, typeTag: 'Cat');
   ///     final pets = await atClient.collection<Pet>(ns, defaultExpiration);
   ///
+  /// A blank [typeTag], or one outside the tag bound (over 128 characters, or
+  /// holding CR, LF, U+2028 or U+2029), throws [ArgumentError] naming the
+  /// parameter; the read path tolerates a stored tag outside that bound.
+  ///
   /// **Re-registration rules.** Re-registering the same `(U, typeTag)`
   /// pair replaces the factory body (last write wins; useful for
   /// tests). Re-registering [U] under a *different* tag, or [typeTag]
@@ -862,6 +871,7 @@ interface class AtCollection<T> {
         'typeTag must be non-empty / non-whitespace; got "$typeTag" for $U.',
       );
     }
+    _checkTypeTagBound(typeTag, 'typeTag');
     final existing = _factoriesByType[U];
     if (existing != null && existing.tag != typeTag) {
       throw StateError(
@@ -1670,8 +1680,10 @@ interface class AtCollection<T> {
             continue;
           }
           final decoded = _decodeEnvelope(v.value!, k);
-          // The writer chose this tag; bound it before the factory lookup
-          // and the log see it.
+          // The writer chose this tag. A non-string makes the record
+          // unreadable; a string outside the write bound is tolerated and
+          // reaches _rehydrate's unknown-tag path, which raw-casts and logs
+          // it escaped.
           _checkPeerType(decoded['type']);
           // Parent-owner ancestry filter. Legacy items whose envelope
           // lacks `parents` are accepted lenient-ly as matching this
@@ -3371,16 +3383,36 @@ interface class AtCollection<T> {
   /// The longest item `type` tag a record may carry.
   static const _maxTypeLength = 128;
 
-  /// Throws a [FormatException], so the item is reported unreadable, unless
-  /// [type] is a string of at most [_maxTypeLength] characters with no CR, LF,
-  /// U+2028 or U+2029 in it.
+  /// A line-breaking character this SDK refuses to see in a type tag.
+  static final RegExp _typeTagLineBreak = RegExp(r'[\r\n\u2028\u2029]');
+
+  /// Whether [tag] is within the string bound this SDK applies to a type tag:
+  /// at most [_maxTypeLength] characters with no CR, LF, U+2028 or U+2029.
+  ///
+  /// The write path refuses a tag outside it; the read path tolerates one,
+  /// since a released client may already have stored it.
+  static bool _isTypeTagWithinBound(String tag) =>
+      tag.length <= _maxTypeLength && !tag.contains(_typeTagLineBreak);
+
+  /// Throws an [ArgumentError] naming [name] unless [tag] is within
+  /// [_isTypeTagWithinBound].
+  static void _checkTypeTagBound(String tag, String name) {
+    if (_isTypeTagWithinBound(tag)) return;
+    throw ArgumentError(
+      '$name must be at most $_maxTypeLength characters with no CR, LF, '
+      'U+2028 or U+2029',
+      name,
+    );
+  }
+
+  /// Throws a [FormatException], so the item is reported unreadable, only when
+  /// [type] is not a string. A string outside [_isTypeTagWithinBound] is
+  /// tolerated: [_rehydrate] treats it as an unknown tag, raw-casts it and warns
+  /// once. The write path refuses to stamp or register such a tag, but a
+  /// released client may already have stored one.
   static void _checkPeerType(Object? type) {
-    if (type is! String ||
-        type.length > _maxTypeLength ||
-        type.contains(RegExp(r'[\r\n\u2028\u2029]'))) {
-      throw const FormatException(
-          'item type is not a string of at most $_maxTypeLength characters with no '
-          'line break');
+    if (type is! String) {
+      throw const FormatException('item type is not a string');
     }
   }
 

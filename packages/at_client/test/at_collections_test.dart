@@ -130,6 +130,37 @@ void main() {
     });
 
     test(
+        'Given a writeTypeTag over 128 characters or holding a line break, when a collection is built, then ArgumentError names writeTypeTag',
+        () {
+      for (final tag in <String>['t' * 129, 'a\nb', 'a\u2028b', 'a\u2029b']) {
+        expect(
+          () => buildCollection<String>(writeTypeTag: tag),
+          throwsA(isA<ArgumentError>()
+              .having((e) => e.name, 'name', 'writeTypeTag')
+              .having((e) => e.message, 'message', contains('128'))),
+          reason: 'tag ${jsonEncode(tag)}',
+        );
+      }
+    });
+
+    test(
+        'Given a typeTag over 128 characters or holding a line break, when a collection is built, then ArgumentError names typeTag',
+        () {
+      for (final tag in <String>['t' * 129, 'a\nb', 'a\u2028b', 'a\u2029b']) {
+        expect(
+          () => buildCollection<Widget>(
+            fromJson: Widget.fromJson,
+            typeTag: tag,
+          ),
+          throwsA(isA<ArgumentError>()
+              .having((e) => e.name, 'name', 'typeTag')
+              .having((e) => e.message, 'message', contains('128'))),
+          reason: 'tag ${jsonEncode(tag)}',
+        );
+      }
+    });
+
+    test(
         'Given a writeTypeTag that differs from typeTag, when a collection is built, then ArgumentError is thrown',
         () {
       expect(
@@ -338,6 +369,24 @@ void main() {
         ),
         throwsArgumentError,
       );
+    });
+
+    test(
+        'Given a registerFactory typeTag over 128 characters or holding a line break, when the factory is registered, then ArgumentError names typeTag',
+        () {
+      clearFactoriesForTest();
+      for (final tag in <String>['t' * 129, 'a\nb', 'a\u2028b', 'a\u2029b']) {
+        expect(
+          () => AtCollection.registerFactory<Widget>(
+            Widget.fromJson,
+            typeTag: tag,
+          ),
+          throwsA(isA<ArgumentError>()
+              .having((e) => e.name, 'name', 'typeTag')
+              .having((e) => e.message, 'message', contains('128'))),
+          reason: 'tag ${jsonEncode(tag)}',
+        );
+      }
     });
 
     test('rejects re-registering the same Type under a different typeTag', () {

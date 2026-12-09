@@ -15,9 +15,12 @@
   store on every call and, when that check fails, throws the lookup's own
   exception and writes nothing; a read that fails in transit surfaces as its
   original exception, unwrapped, not `CItemReadException`, and
-  `isTransportFailure` tells them apart; an item whose stored `type` is over
-  128 characters, holds a line break or is not a string is unreadable
-  (`SKILL.md`; `references/02`, `07`).
+  `isTransportFailure` tells them apart; an item whose stored `type` is not a
+  string is unreadable, while one whose stored string tag is over 128
+  characters or holds a line break is read by raw cast with one warning; a
+  supplied `typeTag` or `writeTypeTag` over 128 characters or holding a line
+  break is refused with `ArgumentError` at create/open and in
+  `registerFactory` (`SKILL.md`; `references/02`, `07`).
 - A `notify` stops asking for a final status after 5 minutes and reports it
   not known, without throwing, and `onError` is called once then; a result
   whose `atClientException` is an `AtTimeoutException` is that stop, as

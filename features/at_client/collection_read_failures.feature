@@ -64,11 +64,12 @@ Feature: A collection read that fails in transit fails the listing, not the item
     When the collection is listed
     Then the listing fails with a CItemReadException naming the item
 
-  Scenario: a record whose type tag is over-long, holds a line break or is not a string is reported unreadable
-    Given a collection holding one item whose envelope type is longer than 128 characters, holds a CR, LF, U+2028 or U+2029, or is not a string
+  Scenario: a record whose type tag is over-long or holds a line break is read by raw cast, and one that is not a string is unreadable
+    Given a collection holding one item whose envelope type is longer than 128 characters or holds a CR, LF, U+2028 or U+2029
     When the collection is listed
-    Then the listing fails with a CItemReadException naming the item
+    Then the item is read with that type by raw cast and one warning names it escaped
     And a type of 128 characters or fewer with no such line break is read
+    And an item whose envelope type is not a string is reported unreadable with a CItemReadException
 
   Scenario: a peer-supplied type tag is logged escaped when no factory is registered for it
     Given a collection holding one item whose type tag has no registered factory and holds U+0085, a bidirectional control, NUL or DEL

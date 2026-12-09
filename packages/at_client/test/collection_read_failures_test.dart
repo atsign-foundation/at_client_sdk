@@ -250,20 +250,39 @@ void main() {
       expect(items.single.type, 't' * 128);
     });
 
-    test(
-        'that is too long, holds a line break or is not a string is unreadable',
+    test('that is over-long or holds a line break is read by raw cast',
         () async {
       final collection = buildCollection();
+      clearMissingFactoryWarningsForTest();
 
-      for (final type in <Object?>[
+      for (final type in <String>[
         't' * 129,
         'a\nb',
         'a\rb',
         'a\u2028b',
         'a\u2029b',
-        7,
-        null,
       ]) {
+        logs.records.clear();
+        when(() => atClient.get(any())).thenAnswer((_) async => envelope(type));
+
+        final items = await collection.getItemsAsStream().toList();
+
+        expect(items.single.type, type, reason: 'type ${jsonEncode(type)}');
+        expect(items.single.obj, 'x', reason: 'read by raw cast');
+        final warnings = logs
+            .at('WARNING')
+            .where((m) => m.contains('No factory registered'))
+            .toList();
+        expect(warnings, hasLength(1),
+            reason: 'one warning for type ${jsonEncode(type)}');
+        expect(warnings.single, contains('Falling back to a raw cast'));
+      }
+    });
+
+    test('that is not a string is unreadable', () async {
+      final collection = buildCollection();
+
+      for (final type in <Object?>[7, null, true]) {
         when(() => atClient.get(any())).thenAnswer((_) async => envelope(type));
 
         final errors = await readErrors(collection);
@@ -272,8 +291,8 @@ void main() {
         expect(errors.single, isA<CItemReadException>(), reason: 'type $type');
         expect(
             (errors.single as CItemReadException).cause,
-            isA<FormatException>().having((e) => e.message, 'message',
-                'item type is not a string of at most 128 characters with no line break'),
+            isA<FormatException>().having(
+                (e) => e.message, 'message', 'item type is not a string'),
             reason: 'type $type');
       }
     });

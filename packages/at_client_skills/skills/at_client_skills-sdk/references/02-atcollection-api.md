@@ -37,6 +37,8 @@ namespace. A reopen that would stamp a different type tag is refused with
 - `fromJson` and `typeTag` must be supplied together → throws `ArgumentError`
   if one is given without the other
 - `typeTag` must be non-empty / non-whitespace → throws `ArgumentError`
+- `typeTag` and `writeTypeTag` must be at most 128 characters with no CR, LF,
+  U+2028 or U+2029 → throws `ArgumentError` naming the parameter
 
 ---
 
@@ -216,7 +218,7 @@ Two different failures come out of a read, and they are told apart by type:
 
 | What failed | What you get | What it says |
 |---|---|---|
-| The record this device holds cannot be read: it does not decode, is sealed to a key this device lacks, carries an unusable `type`, or the read is refused | `CItemReadException` (`key`, `cause`) | The record is unreadable |
+| The record this device holds cannot be read: it does not decode, is sealed to a key this device lacks, carries a non-string `type`, or the read is refused | `CItemReadException` (`key`, `cause`) | The record is unreadable |
 | The read itself failed in transit: an `AtTimeoutException`, a `TimeoutException`, or an atServer that cannot be reached | Its original exception (an `AtTimeoutException`, a `TimeoutException` or the like), **not** wrapped | Nothing is known about the record; retry |
 
 This holds for `getItemsAsStream` and for `get`, `getOrNull` and `getItems`
@@ -232,10 +234,13 @@ transport failure, a read that got no answer from an atServer: true for
 carries at_lookup's timeout or no-atServer message; false for a refusal, which
 the atServer answered.
 
-A stored item's `type` must be a string of at most 128 characters with no CR,
-LF, U+2028 or U+2029 in it. Any other item, such as one a peer wrote with a
-longer, line-breaking or non-string `type`, is unreadable:
-`CItemReadException`, like any record that does not decode.
+A stored item's `type` must be a string; one whose stored `type` is not a
+string is unreadable: `CItemReadException`, like any record that does not
+decode. A stored string tag over 128 characters or holding CR, LF, U+2028 or
+U+2029 is not refused: no factory can be registered for it, so the read
+raw-casts it and logs one warning naming it. On the write side, a supplied
+`typeTag` or `writeTypeTag` over 128 characters or holding one of those line
+breaks throws `ArgumentError` at create/open and in `registerFactory`.
 
 ### `Future<bool> exists(String id, Atsign owner)`
 

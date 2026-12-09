@@ -24,9 +24,14 @@
   `CItemReadException`. `isTransportFailure` exposes the distinction, and is
   true for at_lookup's timeout and no-atServer messages when they arrive as a
   plain `AtClientException`.
-- fix: a collection item whose stored `type` is longer than 128 characters,
-  holds a CR, LF, U+2028 or U+2029, or is not a string is reported unreadable
-  (`CItemReadException`) instead of being read.
+- fix: a collection item whose stored `type` is not a string is reported
+  unreadable (`CItemReadException`). A stored tag that is longer than 128
+  characters or holds a CR, LF, U+2028 or U+2029 is read by raw cast, with one
+  warning naming it, instead of being reported unreadable.
+- fix: a `writeTypeTag` or `typeTag` over 128 characters or holding a CR, LF,
+  U+2028 or U+2029 is refused with `ArgumentError` naming the parameter at
+  create/open and in `registerFactory`, so this SDK no longer writes an item it
+  would then refuse to read.
 - fix: a read of a collection that timed out at the atServer, or found no
   atServer for the atSign, is reported as its original exception instead of
   as `CItemReadException` when the client has already rethrown it as an
