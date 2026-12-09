@@ -98,19 +98,13 @@ void main() {
   }
 
   test(
-      'Given a collection open with x, when it is reopened with another tag '
-      'through either parameter, then the refusal names typeTag', () async {
+      'Given a collection open with x, when it is reopened with y, then '
+      'ArgumentError names the namespace and both tags', () async {
     await open('x');
     // Only writeTypeTag supplied: the shape the JS adapter passes.
-    await expectLater(
-      open('y'),
-      throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'typeTag')),
-    );
+    await expectLater(open('y'), throwsA(refused('x', 'y')));
     // Only typeTag supplied.
-    await expectLater(
-      open('-+typeTag:y'),
-      throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'typeTag')),
-    );
+    await expectLater(open('-+typeTag:y'), throwsA(refused('x', 'y')));
     // Nothing was replaced, whichever shape was refused.
     expect((await open('x')).draft(obj: _Todo(), id: 't1').type, 'x');
   });

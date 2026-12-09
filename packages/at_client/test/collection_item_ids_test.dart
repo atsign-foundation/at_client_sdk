@@ -869,6 +869,63 @@ void main() {
     expect(item.id, matches(RegExp(r'^[a-z0-9]{8}$')));
   });
 
+  test(
+      'Given a client whose preference reads from the atServer only, when create is called with an explicit id, then exactly one lookup is made, on the atServer',
+      () async {
+    atClient.getPreferences().remoteLocalPref = RemoteLocalPref.remoteOnly;
+    final c = await todos();
+    var atServerLookups = 0;
+    var localLookups = 0;
+    stubLookups(
+      pref: RemoteLocalPref.remoteOnly,
+      local: (k) {
+        localLookups++;
+        return metaInStore(k);
+      },
+      remote: (_) {
+        atServerLookups++;
+        return Metadata();
+      },
+    );
+
+    await expectLater(
+        c.create(obj: 'v', id: 'todo-1'), throwsA(isA<StateError>()));
+
+    expect(atServerLookups, 1,
+        reason: 'a remoteOnly client makes one lookup, on the atServer');
+    expect(localLookups, 0, reason: 'no lookup reached local storage');
+    expectNothingWritten();
+    expect(store, isEmpty);
+  });
+
+  test(
+      'Given a client whose preference reads from the atServer only and no item under the id on the atServer, when create is called with that id, then the item is created and written',
+      () async {
+    atClient.getPreferences().remoteLocalPref = RemoteLocalPref.remoteOnly;
+    final c = await todos();
+    var atServerLookups = 0;
+    var localLookups = 0;
+    stubLookups(
+      pref: RemoteLocalPref.remoteOnly,
+      local: (k) {
+        localLookups++;
+        return metaInStore(k);
+      },
+      remote: (k) {
+        atServerLookups++;
+        throw asGetThrows(KeyNotFoundException('no record for $k'));
+      },
+    );
+
+    final item = await c.create(obj: 'v', id: 'todo-1');
+
+    expect(item.id, 'todo-1');
+    expect(atServerLookups, 1,
+        reason: 'a remoteOnly client makes one lookup, on the atServer');
+    expect(localLookups, 0, reason: 'no lookup reached local storage');
+    expect(jsonDecode(store['todo-1.$namespace@alice']!.value)['obj'], 'v');
+  });
+
   // Upper case
 
   test(

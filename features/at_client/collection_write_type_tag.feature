@@ -120,7 +120,7 @@ Feature: A collection stamps new items with its writeTypeTag
   Scenario: Given a collection open with x, when it is reopened with y, then ArgumentError names the namespace and both tags
     Given a collection open with x
     When it is reopened with y
-    Then ArgumentError names the namespace and both tags
+    Then ArgumentError names the namespace and both tags, and names typeTag
 
   Scenario: Given a collection open with x, when another eventSource of the namespace is opened with y, then ArgumentError is thrown
     Given a collection open with x

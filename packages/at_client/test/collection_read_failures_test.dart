@@ -324,5 +324,24 @@ void main() {
             reason: 'the suggested registration quotes it too');
       }
     });
+
+    test('over 128 characters is logged clipped', () async {
+      logs.records.clear();
+      clearMissingFactoryWarningsForTest();
+      final collection = buildCollection();
+      final tag = 't' * 1000;
+      when(() => atClient.get(any())).thenAnswer((_) async => envelope(tag));
+
+      final items = await collection.getItemsAsStream().toList();
+
+      expect(items.single.type, tag, reason: 'the tag is still read');
+      final warning = logs
+          .at('WARNING')
+          .singleWhere((m) => m.contains('No factory registered'));
+      expect(warning, isNot(contains('t' * 81)),
+          reason: 'the warning does not carry the stored tag whole');
+      expect(warning, contains('...'),
+          reason: 'the warning marks where the tag was clipped');
+    });
   });
 }

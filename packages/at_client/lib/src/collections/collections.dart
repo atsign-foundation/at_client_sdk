@@ -384,11 +384,37 @@ interface class AtCollection<T> {
   static final RegExp _jsonUnescaped =
       RegExp(r'[\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]');
 
+  /// The most characters of [text] a log line or an error's text keeps, as
+  /// written, escapes included.
+  static const _logTextLimit = 80;
+
   /// [text] quoted and escaped onto one line, for a log message or an
-  /// error's text.
-  static String _forLog(String text) => jsonEncode(text).replaceAllMapped(
-      _jsonUnescaped,
-      (m) => '\\u${m[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, '0')}');
+  /// error's text, keeping at most [_logTextLimit] characters of it as
+  /// written, escapes included, `...` marking what was left out.
+  static String _forLog(String text) {
+    // Bound the input before escaping: a stored tag can be arbitrarily long,
+    // and this work, not just the line, would then follow its length.
+    final bounded = String.fromCharCodes(text.runes.take(_logTextLimit));
+    final escaped = jsonEncode(bounded).replaceAllMapped(_jsonUnescaped,
+        (m) => '\\u${m[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, '0')}');
+    if (escaped.length <= _logTextLimit) return escaped;
+    // Keep only whole escapes and characters, leaving room for the marker.
+    final out = StringBuffer();
+    for (var i = 0; i < escaped.length && out.length < _logTextLimit - 3;) {
+      final unit = escaped.codeUnitAt(i);
+      final step = unit == 0x5c
+          ? (i + 1 < escaped.length && escaped.codeUnitAt(i + 1) == 0x75
+              ? 6
+              : 2)
+          : unit >= 0xd800 && unit <= 0xdbff
+              ? 2
+              : 1;
+      if (out.length + step > _logTextLimit - 3) break;
+      out.write(escaped.substring(i, i + step));
+      i += step;
+    }
+    return '$out...';
+  }
 
   /// A new item's id, after folding to lower case.
   static final RegExp _newIdPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
@@ -966,9 +992,9 @@ interface class AtCollection<T> {
   /// Creates a brand-new [CItem] and persists it. Throws [StateError] if
   /// [id] is supplied and the self-key `<id>.<namespace>@<self>` is held —
   /// use [update] to modify an existing item. With an [id], every call asks
-  /// the store, local storage first and then the atServer (the atServer
-  /// only under [RemoteLocalPref.remoteOnly]), rather than trusting the ids
-  /// this process has written. A lookup that fails for any reason but the
+  /// local storage first, and the atServer only under
+  /// [RemoteLocalPref.remoteOnly], rather than trusting the ids this process
+  /// has written. A lookup that fails for any reason but the
   /// item's absence is not evidence that the id is held or free: nothing is
   /// written, and the lookup's own exception is thrown with its own stack, a
   /// [StateError] from it as an [AtClientException].
