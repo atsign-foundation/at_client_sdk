@@ -1391,8 +1391,9 @@ void main() {
                   value: base64Encode(other.secretKey))),
           isFalse,
           reason: 'a private with no published record has nothing to '
-              'correspond to — the minter publishes before conveying, so an '
-              'arrival in this state is wrong by construction');
+              'correspond to, so it is not filed; a holder that conveyed it '
+              'before publishing pushes it to the fully privileged '
+              'enrollments once it has published');
       expect((await io.read(atSign)).keys, isEmpty);
     });
 
