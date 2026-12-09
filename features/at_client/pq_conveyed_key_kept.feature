@@ -38,3 +38,8 @@ Feature: A conveyed key the key store cannot save is kept for the next start
     Given a pqActive client whose key store saves
     When an envelope arrives conveying a namespace key's private half that does not derive the generation it names, and the client sweeps it
     Then nothing is filed, and the envelope is deleted
+
+  Scenario: A conveyed signing root is kept when the published root cannot be read
+    Given a fully privileged pqActive client whose read of the atSign's published signing root fails
+    When an envelope arrives conveying the signing root's private half, and the client sweeps it
+    Then the envelope is not deleted, and the client logs that it kept it because it could not read the published root
