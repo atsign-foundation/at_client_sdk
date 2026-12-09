@@ -1112,6 +1112,8 @@ void main() {
           'Given conveyed values that are not base64, when the client sweeps '
           'them, then each is refused, its envelope goes, and no log line '
           'carries the value', () async {
+        logs.installOn(level: 'finest');
+        addTearDown(logs.installOn);
         final filing = await nskeyFiling(InMemoryAtKeysIo());
         final root =
             PqSigningRoot(sharerB.atClient, keysIo: InMemoryAtKeysIo());
@@ -1119,8 +1121,16 @@ void main() {
           await filing.fileArrived(secret);
           await root.fileArrived(atSign, secret);
         };
-        const nskeyValue = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8!';
-        const rootValue = 'ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8!';
+        final nskeyValue = '${base64Encode(List<int>.generate(32, (i) => i))}!';
+        final rootValue =
+            '${base64Encode(List<int>.generate(4032, (i) => i % 251))}!';
+        Iterable<String> slices(String value) sync* {
+          for (var i = 0; i + 12 <= value.length - 1; i++) {
+            yield value.substring(i, i + 12);
+          }
+        }
+
+        final valueSlices = {...slices(nskeyValue), ...slices(rootValue)};
         await sharerA.shareSecretWith(
             sharerB.myKeyPackage,
             Secret(
@@ -1143,9 +1153,8 @@ void main() {
             hasLength(2),
             reason: 'the premise: both refusals were logged');
         expect(
-            logs.records.where((r) =>
-                r.message.contains(nskeyValue.substring(0, 20)) ||
-                r.message.contains(rootValue.substring(0, 20))),
+            logs.records
+                .where((r) => valueSlices.any((v) => r.message.contains(v))),
             isEmpty,
             reason: 'a conveyed value is key material, and a log line is not '
                 'a place for it');
