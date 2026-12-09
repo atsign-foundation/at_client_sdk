@@ -239,7 +239,7 @@ class NskeyPrivateFiling {
       seed = NskeySeed(Uint8List.fromList(base64Decode(secret.value)));
     } on FormatException catch (e) {
       _logger.warning('Refusing the nskey private for ${secret.namespace}:'
-          '$nskeyKid: its value is not base64: $e');
+          '$nskeyKid: its value is not base64 (${e.message} at ${e.offset})');
       return false;
     }
     final advertised = await _publishedFor(secret.namespace, nskeyKid);

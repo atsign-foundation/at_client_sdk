@@ -77,12 +77,14 @@ void main() {
   test(
       'Given a value that is not base64, when it arrives as an nskey private, '
       'then it is refused rather than thrown', () async {
-    final (_, filer) = await filing();
+    final (io, filer) = await filing();
 
     await filer.fileArrived(Secret(
         namespace: namespace,
         name: '${NskeyPrivateFiling.secretNamePrefix}0123456789abcdef',
         value: 'not base64!'));
+
+    expect((await io.read(atSign)).keys, isEmpty);
   });
 
   test('a private for a namespace spelt in capitals is filed under it folded',

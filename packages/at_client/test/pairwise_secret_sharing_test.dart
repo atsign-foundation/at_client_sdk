@@ -1093,6 +1093,65 @@ void main() {
       });
 
       test(
+          'Given a key store whose save stops, when the client sweeps a '
+          'conveyed namespace key, then the envelope is kept and the sweep '
+          'goes on', () async {
+        final io = UnsavableAtKeysIo(
+            failure: () => StoppedException('the key store has stopped'));
+        final filing = await nskeyFiling(io);
+        sharerB.fileReceivedSecret = filing.fileArrived;
+        await conveyNskey(await nskeyGeneration());
+
+        expect(await sharerB.sweepOnce(), 0);
+
+        expect(io.updates, 1, reason: 'the premise: the save was tried');
+        expect(envelopes(), hasLength(1));
+      });
+
+      test(
+          'Given conveyed values that are not base64, when the client sweeps '
+          'them, then each is refused, its envelope goes, and no log line '
+          'carries the value', () async {
+        final filing = await nskeyFiling(InMemoryAtKeysIo());
+        final root =
+            PqSigningRoot(sharerB.atClient, keysIo: InMemoryAtKeysIo());
+        sharerB.fileReceivedSecret = (secret) async {
+          await filing.fileArrived(secret);
+          await root.fileArrived(atSign, secret);
+        };
+        const nskeyValue = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8!';
+        const rootValue = 'ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8!';
+        await sharerA.shareSecretWith(
+            sharerB.myKeyPackage,
+            Secret(
+                namespace: 'myapp',
+                name: '${NskeyPrivateFiling.secretNamePrefix}0123456789abcdef',
+                value: nskeyValue),
+            inReplyTo: EnvelopeAddressing.unsolicited);
+        await sharerA.shareSecretWith(
+            sharerB.myKeyPackage,
+            Secret(
+                namespace: 'myapp',
+                name: PqSigningRoot.secretName,
+                value: rootValue),
+            inReplyTo: EnvelopeAddressing.unsolicited);
+
+        expect(await sharerB.sweepOnce(), 2);
+
+        expect(envelopes(), isEmpty);
+        expect(logs.records.where((r) => r.message.contains('not base64')),
+            hasLength(2),
+            reason: 'the premise: both refusals were logged');
+        expect(
+            logs.records.where((r) =>
+                r.message.contains(nskeyValue.substring(0, 20)) ||
+                r.message.contains(rootValue.substring(0, 20))),
+            isEmpty,
+            reason: 'a conveyed value is key material, and a log line is not '
+                'a place for it');
+      });
+
+      test(
           'Given a published root, when an envelope conveys a key that does '
           'not correspond to it, then the root filer refuses it and the '
           'envelope goes', () async {

@@ -723,8 +723,9 @@ class PqSigningRoot {
     final Uint8List private;
     try {
       private = base64Decode(secret.value);
-    } catch (e) {
-      _logger.warning('Discarding a malformed signing root private: $e');
+    } on FormatException catch (e) {
+      _logger.warning('Discarding a malformed signing root private: it is not '
+          'base64 (${e.message} at ${e.offset})');
       return false;
     }
 
