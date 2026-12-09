@@ -31,12 +31,7 @@
   atServer for the atSign, is reported as its original exception instead of
   as `CItemReadException` when the client has already rethrown it as an
   `AtClientException` carrying the same message.
-
-## 4.3.2
-
-Post-quantum only.
-
-- fix: a mint lock refusal says when to retry.
+- fix: post-quantum only. A mint lock refusal says when to retry.
 
 ## 4.3.1
 
