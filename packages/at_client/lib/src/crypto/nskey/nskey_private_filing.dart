@@ -210,6 +210,9 @@ class NskeyPrivateFiling {
   /// Files one arriving [secret] as this atSign's nskey private for its
   /// namespace. Returns whether it was stored, which it is only when its seed
   /// derives the generation its kid names.
+  ///
+  /// False also when the key store cannot save it; [fileArrived] tells the
+  /// two apart.
   Future<bool> file(Secret secret) => _file(secret, throwIfUnsaved: false);
 
   /// Files [secret] as [file] does when it is an nskey private, for the hook
@@ -231,7 +234,14 @@ class NskeyPrivateFiling {
           'it opens');
       return false;
     }
-    final seed = NskeySeed(Uint8List.fromList(base64Decode(secret.value)));
+    final NskeySeed seed;
+    try {
+      seed = NskeySeed(Uint8List.fromList(base64Decode(secret.value)));
+    } on FormatException catch (e) {
+      _logger.warning('Refusing the nskey private for ${secret.namespace}:'
+          '$nskeyKid: its value is not base64: $e');
+      return false;
+    }
     final advertised = await _publishedFor(secret.namespace, nskeyKid);
     // NOTE: an arriving seed carries no algorithm, so the ENTRY under this kid
     // names it — never the document's own `alg`, which answers for whichever
@@ -730,9 +740,8 @@ class NskeyPrivateFiling {
       });
     } catch (e) {
       _logger.severe('Cannot file the nskey private for '
-          '$namespace:$nskeyKid — this atSign has no writable AtKeys: $e');
+          '$namespace:$nskeyKid — the key store could not save it: $e');
       if (!throwIfUnsaved) return false;
-      if (e is StoppedException) rethrow;
       throw AtClientException.message('the key store could not save the '
           'nskey private for $namespace:$nskeyKid: $e');
     }

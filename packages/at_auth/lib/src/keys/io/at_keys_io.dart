@@ -103,10 +103,11 @@ abstract class WrittenAtKeysIo extends AtKeysIo {
   /// tidiness: the file is the credential, deleting it is how a device is
   /// decommissioned, and putting it back defeats the delete.
   ///
-  /// It throws when the store cannot write the result, as a store kept on a
+  /// It throws when the store cannot read or write, as a store kept on a
   /// network can while it cannot be reached. The change may or may not have
-  /// been made, so a caller treats it as not made and makes it again later,
-  /// when [mutate] finds it there and returns false.
+  /// been made, so a caller treats it as not made and makes it again later;
+  /// if the first attempt did land, [mutate] then finds it there and returns
+  /// false.
   Future<void> update(
       Atsign atsign, FutureOr<bool> Function(AtKeys keys) mutate) async {
     final keys = await read(atsign.toString());

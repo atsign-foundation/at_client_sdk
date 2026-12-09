@@ -1,10 +1,5 @@
 import 'dart:async'
-    show
-        Completer,
-        FutureOr,
-        StreamController,
-        TimeoutException,
-        runZonedGuarded;
+    show Completer, StreamController, TimeoutException, runZonedGuarded;
 import 'dart:convert';
 import 'dart:math' show Random;
 import 'dart:typed_data';
@@ -33,6 +28,7 @@ import 'fake_enrollment_directory.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/nskey_generation.dart';
 import 'test_utils/recorded_logs.dart';
+import 'test_utils/unsavable_at_keys_io.dart';
 import 'test_utils/test_keypairs.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
 
@@ -972,6 +968,7 @@ void main() {
           reason: 'and the envelope goes once the filing has worked');
     });
 
+    /// Catalogue: features/at_client/pq_conveyed_key_kept.feature
     group('filing a conveyed key through the filers', () {
       const rootRecordKey = 'public:pq_signing_root$atSign';
 
@@ -1014,7 +1011,7 @@ void main() {
 
       test('A conveyed namespace key the key store cannot save is kept',
           () async {
-        final io = _UnsavableAtKeysIo();
+        final io = UnsavableAtKeysIo();
         final filing = await nskeyFiling(io);
         sharerB.fileReceivedSecret = filing.fileArrived;
         await conveyNskey(await nskeyGeneration());
@@ -1033,7 +1030,7 @@ void main() {
 
       test('A conveyed signing root the key store cannot save is kept',
           () async {
-        final io = _UnsavableAtKeysIo();
+        final io = UnsavableAtKeysIo();
         await io.write(atSign, AtKeys());
         final root = PqSigningRoot(sharerB.atClient, keysIo: io);
         sharerB.fileReceivedSecret =
@@ -1055,7 +1052,7 @@ void main() {
       test('The next start files a kept key without asking another enrollment',
           () async {
         final generation = await nskeyGeneration();
-        final failing = _UnsavableAtKeysIo();
+        final failing = UnsavableAtKeysIo();
         sharerB.fileReceivedSecret = (await nskeyFiling(failing)).fileArrived;
         await conveyNskey(generation);
         expect(await sharerB.sweepOnce(), 0);
@@ -1072,8 +1069,7 @@ void main() {
         expect(await filing.read('myapp', generation.kid), isNotNull,
             reason: 'the key came from the kept envelope');
         expect(envelopes(), isEmpty,
-            reason: 'the kept envelope goes once the key is filed, and no '
-                'request went to another enrollment');
+            reason: 'the kept envelope goes once the key is filed');
       });
 
       test('A conveyed key the client refuses is not kept', () async {
@@ -1091,6 +1087,32 @@ void main() {
             (await io.read(atSign)).atSignKeys.where((m) =>
                 m.role == CryptographicMaterialRole.privateDecapsulation),
             isEmpty);
+        expect(envelopes(), isEmpty,
+            reason: 'a refusal is final, so keeping the envelope would only '
+                'refuse it again at every start');
+      });
+
+      test(
+          'Given a published root, when an envelope conveys a key that does '
+          'not correspond to it, then the root filer refuses it and the '
+          'envelope goes', () async {
+        final io = InMemoryAtKeysIo();
+        await io.write(atSign, AtKeys());
+        final root = PqSigningRoot(sharerB.atClient, keysIo: io);
+        sharerB.fileReceivedSecret =
+            (secret) => root.fileArrived(atSign, secret);
+        await conveyRoot();
+        final other = await MlDsa65PureDartAlgo().generateKeyPair();
+        remoteData[rootRecordKey] = jsonEncode(apskAdvertisement(keys: [
+          ApskSigningKey.forPublicKey(
+              alg: PqSigningRoot.rootKeyAlgo,
+              pub: base64Encode(other.publicKey),
+              status: KeyEntryStatus.active)
+        ]));
+
+        expect(await sharerB.sweepOnce(), 1);
+
+        expect(await root.privateHalf(atSign), isNull);
         expect(envelopes(), isEmpty,
             reason: 'a refusal is final, so keeping the envelope would only '
                 'refuse it again at every start');
@@ -2558,17 +2580,4 @@ void main() {
               'rather than the one it held when it started listening');
     });
   });
-}
-
-/// A key store whose every save fails, as one kept on an unreachable atServer
-/// does.
-class _UnsavableAtKeysIo extends InMemoryAtKeysIo {
-  int updates = 0;
-
-  @override
-  Future<void> update(
-      Atsign atsign, FutureOr<bool> Function(AtKeys keys) mutate) async {
-    updates++;
-    throw AtClientException.message('the key store cannot be reached');
-  }
 }

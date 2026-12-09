@@ -43,6 +43,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/recorded_logs.dart';
+import 'test_utils/unsavable_at_keys_io.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
 import 'test_utils/nskey_generation.dart';
 import 'test_utils/test_keypairs.dart';
@@ -636,7 +637,7 @@ void main() {
         'Given a key store that cannot save, when an envelope delivers a '
         'namespace key private, then the filing hook throws, so the sweep '
         'keeps the envelope', () async {
-      final keysIo = _UnsavableAtKeysIo();
+      final keysIo = UnsavableAtKeysIo();
       await keysIo.write('@bootstrap🛠', AtKeys());
       final bootstrap = PqClientBootstrap(
         client,
@@ -1525,16 +1526,4 @@ class _WriteCountingAtKeysIo extends InMemoryAtKeysIo {
         if (wrote) writes++;
         return wrote;
       });
-}
-
-/// A key store whose every save fails.
-class _UnsavableAtKeysIo extends InMemoryAtKeysIo {
-  int updates = 0;
-
-  @override
-  Future<void> update(
-      Atsign atsign, FutureOr<bool> Function(AtKeys keys) mutate) async {
-    updates++;
-    throw AtClientException.message('the key store cannot be reached');
-  }
 }

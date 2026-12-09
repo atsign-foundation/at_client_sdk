@@ -627,7 +627,6 @@ class PqSigningRoot {
     } catch (e) {
       _logger.severe('Cannot store the signing root private for $atSign: $e');
       if (!throwIfUnsaved) return false;
-      if (e is StoppedException) rethrow;
       throw AtClientException.message('the key store could not save the '
           'signing root private for $atSign: $e');
     }
@@ -702,6 +701,9 @@ class PqSigningRoot {
   /// Ignores anything that is not a root private, so it can be pointed at the
   /// whole arrival stream, and files nothing whose correspondence it cannot
   /// establish.
+  ///
+  /// False also when the published root cannot be read or the key store
+  /// cannot save the private; [fileArrived] tells those apart from a refusal.
   Future<bool> file(String atSign, Secret secret) =>
       _file(atSign, secret, throwIfUnsaved: false);
 
@@ -712,10 +714,8 @@ class PqSigningRoot {
   /// the key store cannot save the private, so the envelope is kept for the
   /// next start; a refused secret returns normally.
   @internal
-  Future<void> fileArrived(String atSign, Secret secret) async {
-    if (secret.name != secretName) return;
-    await _file(atSign, secret, throwIfUnsaved: true);
-  }
+  Future<void> fileArrived(String atSign, Secret secret) =>
+      _file(atSign, secret, throwIfUnsaved: true);
 
   Future<bool> _file(String atSign, Secret secret,
       {required bool throwIfUnsaved}) async {
