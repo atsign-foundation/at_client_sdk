@@ -22,12 +22,14 @@ Feature: Collections store, read and share items through the session
   #   delivers events, including unknown, and unsubscribes (T6.5, T6.8)").
   # DoS: data nesting is capped at 64 levels both inbound and outbound,
   #   unreadable items never fail list/query, non-plain objects are rejected,
-  #   and a watch event's peer-chosen labels take the message bound so none can
-  #   carry control characters or unbounded text into JS ("collection data that
-  #   is an array or too deep rejects naming data", "A list reports an item
-  #   nested 100000 levels deep without overflowing the stack", "non-plain JS
-  #   objects in collection arguments reject naming the parameter", "a
-  #   peer-chosen watch event field is bounded").
+  #   the collection type is held to at_client's write-tag bound, and a watch
+  #   event's peer-chosen labels take the message bound so none can carry
+  #   control characters or unbounded text into JS ("collection data that is an
+  #   array or too deep rejects naming data", "A list reports an item nested
+  #   100000 levels deep without overflowing the stack", "non-plain JS objects
+  #   in collection arguments reject naming the parameter", "a type over 128
+  #   characters or with a line break rejects with invalid_argument naming
+  #   type", "a peer-chosen watch event field is bounded").
   # Forgery: item data crosses to JS as null-prototype objects and bridge reads
   #   inspect only own properties so Object.prototype pollution cannot alter
   #   arguments ("collection item data is a null-prototype object (T6.3)",
@@ -49,6 +51,12 @@ Feature: Collections store, read and share items through the session
     Given an open session
     When collection is called with a name and only a type
     Then the bridge passes no eventSource and no expiration, leaving both to the session's defaults
+
+  Scenario: a type over 128 characters or with a line break rejects with invalid_argument naming type
+    Given an open session
+    When collection is called with a type of 129 characters, or one holding a CR, LF, U+2028 or U+2029
+    Then the call rejects with invalid_argument and a message stating the type bound
+    And no collection opens, while a type of 128 characters with no line break still opens
 
   Scenario: a collection without an expiration keeps items for seven days
     Given an open session

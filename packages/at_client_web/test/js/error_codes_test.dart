@@ -622,7 +622,8 @@ void main() {
                 refusal: CollectionRefusal.collectionName):
             'collection name must be a valid key name',
         JsCollectionsError(CollectionFailure.invalidArgument,
-            refusal: CollectionRefusal.type): 'type must be a non-empty string',
+                refusal: CollectionRefusal.type):
+            'type must be a non-empty string of at most 128 characters with no line break',
         JsCollectionsError(CollectionFailure.invalidArgument,
                 refusal: CollectionRefusal.reservedType):
             'type "binary" is reserved for byte items',

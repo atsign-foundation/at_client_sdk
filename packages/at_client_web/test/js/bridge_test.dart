@@ -1347,6 +1347,41 @@ void main() {
       });
 
       test(
+          'a type over 128 characters or with a line break rejects with invalid_argument naming type',
+          () async {
+        final before = session.collectionArgs.length;
+        final breaks = [
+          String.fromCharCode(0x0D),
+          String.fromCharCode(0x0A),
+          String.fromCharCode(0x2028),
+          String.fromCharCode(0x2029),
+        ];
+        for (final bad in [
+          't' * 129,
+          for (final lineBreak in breaks) 't$lineBreak${'t' * 10}',
+        ]) {
+          final r = await rejected(invoke(s, 'collection', [
+            'c'.toJS,
+            jsObject({'type': bad})
+          ]));
+
+          expect(r.code, 'invalid_argument', reason: bad);
+          expect(r.message,
+              'type must be a non-empty string of at most 128 characters with no line break',
+              reason: bad);
+        }
+        expect(session.collectionArgs, hasLength(before),
+            reason: 'no bad type reaches the session');
+
+        final longest = 't' * 128;
+        await resolved(invoke(s, 'collection', [
+          'c'.toJS,
+          jsObject({'type': longest})
+        ]));
+        expect(session.collectionArgs.last, ('c', longest, null, null));
+      });
+
+      test(
           'a non-finite expiration rejects with invalid_argument naming expiration',
           () async {
         final before = session.collectionArgs.length;

@@ -439,7 +439,7 @@ void main() {
               .having(errorCodeOf, 'code', 'COLLECTION_INVALID_ARGUMENT')
               .having((e) => e.refusal, 'refusal', CollectionRefusal.type)
               .having(atErrorMessage, 'message',
-                  'type must be a non-empty string')),
+                  'type must be a non-empty string of at most 128 characters with no line break')),
         );
       }
       verifyNever(() => alice.mock.collection<Map<String, dynamic>>(
@@ -451,6 +451,35 @@ void main() {
             writeTypeTag: any(named: 'writeTypeTag'),
             cleanupOrphansOnCreation: any(named: 'cleanupOrphansOnCreation'),
           ));
+    });
+
+    test(
+        "AtCollection's refusal of a write type tag rejects with COLLECTION_INVALID_ARGUMENT, not the reopen refusal",
+        () async {
+      for (final tag in [
+        't' * 129,
+        for (final lineBreak in [
+          String.fromCharCode(0x0D),
+          String.fromCharCode(0x0A),
+          String.fromCharCode(0x2028),
+          String.fromCharCode(0x2029),
+        ])
+          't$lineBreak${'t' * 10}',
+      ]) {
+        alice.failNextCollection(ArgumentError.value(tag, 'writeTypeTag'));
+
+        await expectLater(
+          JsCollectionsAdapter.open(alice.mock,
+              namespace: _ns, type: tag, expirationMs: _day.inMilliseconds),
+          throwsA(isA<JsCollectionsError>()
+              .having(errorCodeOf, 'code', 'COLLECTION_INVALID_ARGUMENT')
+              .having((e) => e.refusal, 'refusal', CollectionRefusal.type)
+              .having((e) => e.causeType, 'kind', 'ArgumentError')
+              .having(atErrorMessage, 'message',
+                  'type must be a non-empty string of at most 128 characters with no line break')),
+          reason: tag,
+        );
+      }
     });
 
     test('A non-positive expirationMs rejects with COLLECTION_INVALID_ARGUMENT',

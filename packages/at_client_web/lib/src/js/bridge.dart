@@ -287,6 +287,28 @@ String? _optionalString(JSAny? value, String name) {
 String _string(JSAny? value, String name) =>
     _optionalString(value, name) ?? (throw _missingArgument(name));
 
+/// Whether [tag] holds a line break a reader refuses in a stored item type:
+/// a CR, LF, U+2028 or U+2029.
+bool _hasTypeLineBreak(String tag) =>
+    tag.contains(String.fromCharCode(0x0D)) ||
+    tag.contains(String.fromCharCode(0x0A)) ||
+    tag.contains(String.fromCharCode(0x2028)) ||
+    tag.contains(String.fromCharCode(0x2029));
+
+/// The `type` option, held to the bound at_client puts on a written type tag:
+/// at most [maxTypeTagLength] characters and no line break, refused here so a
+/// tag at_client would refuse never reaches it.
+String _typeTag(JSAny? value) {
+  final tag = _string(value, 'type');
+  if (tag.length > maxTypeTagLength || _hasTypeLineBreak(tag)) {
+    throw _invalidArgument(
+        'type',
+        'a non-empty string of at most $maxTypeTagLength characters with no '
+            'line break');
+  }
+  return tag;
+}
+
 String? _field(JSObject object, String name) =>
     _optionalString(_own(object, name), name);
 
@@ -607,7 +629,7 @@ class BridgeSession {
         final options = _object(opts, 'opts');
         final expiration = _own(options, 'expiration');
         final adapter = await _session.collection(_string(name, 'name'),
-            type: _string(_own(options, 'type'), 'type'),
+            type: _typeTag(_own(options, 'type')),
             eventSource: _field(options, 'eventSource'),
             expirationMs: expiration == null || expiration.isUndefinedOrNull
                 ? null

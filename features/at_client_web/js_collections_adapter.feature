@@ -24,14 +24,17 @@ Feature: The JS collections adapter translates onto AtCollection
   #   "Each upstream event is delivered once and cancel stops delivery".
   # DoS: AtCollection refuses a new item id longer than 64 characters ("A
   #   create with an id of 65 characters rejects with
-  #   COLLECTION_INVALID_ARGUMENT"), and an unreadable record is reported
-  #   beside the readable items instead of failing the listing ("A list
-  #   returns readable items and reports unreadable ones"), while a read that
-  #   fails in transit fails the listing instead of being reported as an
-  #   unreadable record: "a listing whose read fails in transit rejects
-  #   COLLECTION_FAILED". A create with an id probes metadata once, and a
-  #   probe that fails rejects rather than being retried: "create with an id
-  #   whose existence check fails rejects COLLECTION_FAILED, not
+  #   COLLECTION_INVALID_ARGUMENT"), a written type tag past its bound is
+  #   refused and mapped to the type refusal, not the reopen refusal
+  #   ("AtCollection's refusal of a write type tag rejects with
+  #   COLLECTION_INVALID_ARGUMENT, not the reopen refusal"), and an unreadable
+  #   record is reported beside the readable items instead of failing the
+  #   listing ("A list returns readable items and reports unreadable ones"),
+  #   while a read that fails in transit fails the listing instead of being
+  #   reported as an unreadable record: "a listing whose read fails in transit
+  #   rejects COLLECTION_FAILED". A create with an id probes metadata once,
+  #   and a probe that fails rejects rather than being retried: "create with
+  #   an id whose existence check fails rejects COLLECTION_FAILED, not
   #   ALREADY_EXISTS". The refusals added at open and for an equality value
   #   are decided before any key is read or written, so they add no work an
   #   atServer or a peer can be made to do: DoS: n/a.
@@ -69,8 +72,14 @@ Feature: The JS collections adapter translates onto AtCollection
 
   Scenario: An empty type rejects with COLLECTION_INVALID_ARGUMENT
     When the adapter opens a collection with type "" and with a type of only whitespace
-    Then the open rejects with COLLECTION_INVALID_ARGUMENT and a message naming "type"
+    Then the open rejects with COLLECTION_INVALID_ARGUMENT and a message stating the type bound
     And AtClient.collection is never called
+
+  Scenario: AtCollection's refusal of a write type tag rejects with COLLECTION_INVALID_ARGUMENT, not the reopen refusal
+    Given AtCollection refuses a writeTypeTag over 128 characters or holding a CR, LF, U+2028 or U+2029
+    When the adapter opens the collection with that type
+    Then the open rejects with COLLECTION_INVALID_ARGUMENT, a type refusal and the type-bound message
+    And it does not carry the reopen refusal's message
 
   Scenario: A non-positive expirationMs rejects with COLLECTION_INVALID_ARGUMENT
     When the adapter opens a collection with expirationMs 0 or -1
@@ -418,7 +427,7 @@ Feature: The JS collections adapter translates onto AtCollection
     And the adapter's package-local imports reach no dart:js_interop or package:web
 
   Scenario: An argument AtCollection refuses still rejects with COLLECTION_INVALID_ARGUMENT
-    Given AtCollection throws an ArgumentError for an item id, a type tag or a where clause
+    Given AtCollection throws an ArgumentError for an item id, a reopened typeTag or a where clause
     When the adapter operation that reached it rejects
     Then the bridge mapping gives COLLECTION_INVALID_ARGUMENT with kind "ArgumentError"
-    And the message is AtCollection's own bounded text for an item id, 'collection is already open with a different type' for a type tag, 'collection is already open with a different expiration' for a default expiration and 'invalid argument' otherwise
+    And the message is AtCollection's own bounded text for an item id, 'collection is already open with a different type' for a reopened typeTag, 'collection is already open with a different expiration' for a default expiration and 'invalid argument' otherwise
