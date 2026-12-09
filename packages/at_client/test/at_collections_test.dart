@@ -35,6 +35,34 @@ class Widget {
   int get hashCode => name.hashCode;
 }
 
+/// Type tags that must be refused: over 128 characters, or holding a line
+/// break (CR, LF, U+2028, U+2029).
+final _lineBreakTags = <String>[
+  't' * 129,
+  'a\rb',
+  'a\nb',
+  'a\u2028b',
+  'a\u2029b',
+];
+
+/// Asserts that [call] refuses every tag in [_lineBreakTags] with an
+/// [ArgumentError] whose `name` is [name] and whose message names the 128
+/// character limit.
+void _expectTagRefused(
+  void Function(String tag) call, {
+  required String name,
+}) {
+  for (final tag in _lineBreakTags) {
+    expect(
+      () => call(tag),
+      throwsA(isA<ArgumentError>()
+          .having((e) => e.name, 'name', name)
+          .having((e) => e.message, 'message', contains('128'))),
+      reason: 'tag ${jsonEncode(tag)}',
+    );
+  }
+}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(FakeAtKey());
@@ -132,44 +160,22 @@ void main() {
     test(
         'Given a writeTypeTag over 128 characters or holding a line break, when a collection is built, then ArgumentError names writeTypeTag',
         () {
-      for (final tag in <String>[
-        't' * 129,
-        'a\rb',
-        'a\nb',
-        'a\u2028b',
-        'a\u2029b',
-      ]) {
-        expect(
-          () => buildCollection<String>(writeTypeTag: tag),
-          throwsA(isA<ArgumentError>()
-              .having((e) => e.name, 'name', 'writeTypeTag')
-              .having((e) => e.message, 'message', contains('128'))),
-          reason: 'tag ${jsonEncode(tag)}',
-        );
-      }
+      _expectTagRefused(
+        (tag) => buildCollection<String>(writeTypeTag: tag),
+        name: 'writeTypeTag',
+      );
     });
 
     test(
         'Given a typeTag over 128 characters or holding a line break, when a collection is built, then ArgumentError names typeTag',
         () {
-      for (final tag in <String>[
-        't' * 129,
-        'a\rb',
-        'a\nb',
-        'a\u2028b',
-        'a\u2029b',
-      ]) {
-        expect(
-          () => buildCollection<Widget>(
-            fromJson: Widget.fromJson,
-            typeTag: tag,
-          ),
-          throwsA(isA<ArgumentError>()
-              .having((e) => e.name, 'name', 'typeTag')
-              .having((e) => e.message, 'message', contains('128'))),
-          reason: 'tag ${jsonEncode(tag)}',
-        );
-      }
+      _expectTagRefused(
+        (tag) => buildCollection<Widget>(
+          fromJson: Widget.fromJson,
+          typeTag: tag,
+        ),
+        name: 'typeTag',
+      );
     });
 
     test(
@@ -387,24 +393,13 @@ void main() {
         'Given a registerFactory typeTag over 128 characters or holding a line break, when the factory is registered, then ArgumentError names typeTag',
         () {
       clearFactoriesForTest();
-      for (final tag in <String>[
-        't' * 129,
-        'a\rb',
-        'a\nb',
-        'a\u2028b',
-        'a\u2029b',
-      ]) {
-        expect(
-          () => AtCollection.registerFactory<Widget>(
-            Widget.fromJson,
-            typeTag: tag,
-          ),
-          throwsA(isA<ArgumentError>()
-              .having((e) => e.name, 'name', 'typeTag')
-              .having((e) => e.message, 'message', contains('128'))),
-          reason: 'tag ${jsonEncode(tag)}',
-        );
-      }
+      _expectTagRefused(
+        (tag) => AtCollection.registerFactory<Widget>(
+          Widget.fromJson,
+          typeTag: tag,
+        ),
+        name: 'typeTag',
+      );
     });
 
     test('rejects re-registering the same Type under a different typeTag', () {
