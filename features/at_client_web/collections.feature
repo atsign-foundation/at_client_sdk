@@ -101,7 +101,7 @@ Feature: Collections store, read and share items through the session
     Given a collection holding readable and unreadable items
     When list or query is called
     Then each resolves {items, unreadable}
-    And query passes each {path, op, value} clause on, a missing value as null
+    And query passes each {path, op, value} clause on, rejecting a missing value for the comparison operators ==, !=, <, <=, > and >=, while isNull and isNotNull take none and an explicit null passes
 
   Scenario: collection update, share and remove map their arguments
     Given an open collection

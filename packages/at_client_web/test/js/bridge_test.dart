@@ -1689,6 +1689,25 @@ void main() {
             containsPair('id', 'u1'));
         expect(adapter.last,
             [('a.b', PredicateOp.gte, 3), ('c', PredicateOp.isNull, null)]);
+
+        for (final op in ['==', '!=', '<', '<=', '>', '>=']) {
+          final missing = await rejected(invoke(c, 'query', [
+            [
+              jsObject({'path': 'a', 'op': op})
+            ].toJS
+          ]));
+          expect(missing.code, 'invalid_argument', reason: op);
+          expect(missing.message, contains('value'), reason: op);
+        }
+
+        await resolved(invoke(c, 'query', [
+          [
+            jsObject({'path': 'a', 'op': '==', 'value': null}),
+            jsObject({'path': 'b', 'op': 'isNotNull'})
+          ].toJS
+        ]));
+        expect(adapter.last,
+            [('a', PredicateOp.eq, null), ('b', PredicateOp.isNotNull, null)]);
       });
 
       test(
