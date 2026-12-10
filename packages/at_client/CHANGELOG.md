@@ -1,4 +1,20 @@
-## 4.3.2
+## 4.4.0
+
+- fix: `AtClient.collection` throws `ArgumentError` when a cached collection is
+  reopened with a different `defaultExpiration`.
+- fix: `AtCollection.create` with an explicit id checks the store, so an item
+  deleted or expired elsewhere can be created again.
+- fix: `AtCollection.create` writes nothing and rethrows when its existence
+  check fails.
+- fix: a collection read that times out or finds no atServer throws the
+  original exception instead of `CItemReadException`.
+- feat: `isTransportFailure` tells a transport failure from an unreadable
+  record.
+- fix: a stored item `type` that is not a string is reported unreadable; one
+  over 128 characters or holding a line break is read with a warning.
+- fix: a `writeTypeTag` or `typeTag` over 128 characters or holding a line
+  break is refused with `ArgumentError`.
+- fix: post-quantum only. A mint lock refusal says when to retry.
 
 Post-quantum only.
 

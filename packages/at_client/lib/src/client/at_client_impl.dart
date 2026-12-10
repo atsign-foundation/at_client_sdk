@@ -681,6 +681,10 @@ class AtClientImpl implements AtClient {
       }
     }
     final cacheKey = (folded, eventSource);
+    final open = _collections[cacheKey];
+    if (open != null) {
+      _refuseCollectionExpirationChange(open, defaultExpiration);
+    }
     final c = _collections.putIfAbsent(
       cacheKey,
       () => AtCollection<T>(
@@ -2526,4 +2530,21 @@ class AtClientImpl implements AtClient {
   AtClientPreference? getPreferences() {
     return _preference;
   }
+}
+
+/// Throws [ArgumentError] naming `defaultExpiration` when `open`, the
+/// collection [AtClient.collection] already handed out for this namespace and
+/// eventSource, was built with another default expiration than
+/// [defaultExpiration]: a live writer expires items at the first one, so it is
+/// final. See [AtClient.collection].
+void _refuseCollectionExpirationChange(
+    AtCollection<dynamic> open, Duration defaultExpiration) {
+  final held = open.defaultExpiration;
+  if (held == defaultExpiration) return;
+  throw ArgumentError.value(
+      defaultExpiration,
+      'defaultExpiration',
+      'the collection ${open.namespace} is already open on this client and '
+          'its default expiration, $held, is final. Open it with $held or use '
+          'another namespace');
 }

@@ -277,7 +277,9 @@ const String _noAtServerCode = 'AT0007';
 /// to an empty response.
 const String _unknownCode = 'AT0014';
 
-/// Text a wrapped connectivity failure carries once its type is gone.
+/// Text a wrapped connectivity failure carries once its type is gone,
+/// including the opening words of at_lookup's overall and idle-wait timeout
+/// messages.
 final List<Pattern> _unreachableText = [
   'SocketException',
   'HandshakeException',
@@ -291,7 +293,13 @@ final List<Pattern> _unreachableText = [
   'Request timed out',
   'timed out',
   RegExp(r'Connecting to \S+ :'),
+  RegExp(r'^Full response not received after \d+ millis from remote atServer'),
+  RegExp(r'^Waited for \d+ millis\. No response after '),
 ];
+
+/// The opening words of at_lookup's message for an atDirectory with no entry
+/// for an atSign, once its type is gone.
+const String _noAtServerText = 'No entry in atDirectory for ';
 
 /// What [error] says about the connection, or null when it says nothing:
 /// a key that was not found, a value that failed to parse, a privilege the
@@ -309,6 +317,12 @@ final List<Pattern> _unreachableText = [
 /// `AT0401` and read as its cause, whose
 /// [AtAuthErrorReplyException.errorCode] is the atServer's own code.
 /// No code is read out of a message's text.
+///
+/// An [AtException] with no code is read from its message alone for the
+/// connectivity text its type lost in a wrapper, `AtClient.get`'s rethrown
+/// `AtClientException` among them: no answer in time is
+/// [AtConnectionCause.unreachable], and an atDirectory with no entry for the
+/// atSign is [AtConnectionCause.noAtServer].
 AtConnectionState? classifyConnectionFailure(Object error) {
   if (error is AtLookUpException) {
     final cause = error.cause;
@@ -339,11 +353,31 @@ AtConnectionState? classifyConnectionFailure(Object error) {
     return AtConnectionState.offline(AtConnectionCause.unreachable,
         error: error);
   }
+  if (error is AtException && error.message.startsWith(_noAtServerText)) {
+    return AtConnectionState.offline(AtConnectionCause.noAtServer,
+        error: error);
+  }
   if (error is AtException && _readsUnreachable(error.message)) {
     return AtConnectionState.offline(AtConnectionCause.unreachable,
         error: error);
   }
   return null;
+}
+
+/// Whether [failure] says the atServer could not be reached, rather than that
+/// it answered: a timeout, or no answer from anybody.
+///
+/// True for anything [classifyConnectionFailure] reads as a state whose cause
+/// is [AtConnectionCause.unreachable] or [AtConnectionCause.noAtServer]: an
+/// [AtTimeoutException] and a [TimeoutException] among them. A classification
+/// with no cause, such as [UnAuthorizedException] read as
+/// [AtConnectionOutcome.online], is not a transport failure, and neither is a
+/// refusal: the atServer answered those.
+bool isTransportFailure(Object failure) {
+  final state = classifyConnectionFailure(failure);
+  return state != null &&
+      (state.cause == AtConnectionCause.unreachable ||
+          state.cause == AtConnectionCause.noAtServer);
 }
 
 AtConnectionState? _classifyCode(String code, String message, Object error) {

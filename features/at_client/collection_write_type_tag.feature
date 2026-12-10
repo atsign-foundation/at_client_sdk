@@ -3,11 +3,13 @@ Feature: A collection stamps new items with its writeTypeTag
   collection and subCollection take an optional writeTypeTag. When no factory
   is registered for the item's type, the item is stamped with that tag instead
   of n/a; a registered factory's tag wins. The tag is not inherited by a
-  sub-collection. A blank tag, or one that differs from typeTag, is refused at
-  construction. AtClient.collection hands back the collection it already built
-  for the same namespace, folded to lower case, and eventSource. While any
-  collection of the namespace is open on that client, an open that would stamp
-  a new T with another tag is refused with ArgumentError and caches nothing.
+  sub-collection. A blank tag, one over 128 characters or holding a CR, LF,
+  U+2028 or U+2029, or one that differs from typeTag, is refused at
+  construction and in registerFactory, naming the parameter.
+  AtClient.collection hands back the collection it already built for the same
+  namespace, folded to lower case, and eventSource. While any collection of the
+  namespace is open on that client, an open that would stamp a new T with
+  another tag is refused with ArgumentError and caches nothing.
   An open stamps its typeTag, else the factory tag registered for T, else its
   writeTypeTag, else n/a; a byte collection always stamps binary. The check
   holds on that client only. Sub-collections are not cached, so reopening one
@@ -18,8 +20,9 @@ Feature: A collection stamps new items with its writeTypeTag
   lookup, so two callers cannot both win a slot with different tags.
   Replay: none new; no wire message or nonce is added, and the tag is part of
   the existing record format.
-  DoS: one optional string per collection, validated non-blank at
-  construction; a refused reopen allocates nothing and runs no orphan sweep.
+  DoS: one optional string per collection, validated non-blank and within the
+  tag bound at construction; a refused reopen allocates nothing and runs no
+  orphan sweep.
   Forgery and impersonation: the type tag only labels the payload; signatures
   and ownership checks are unchanged, and a peer can already write any tag on
   its own items.
@@ -48,6 +51,21 @@ Feature: A collection stamps new items with its writeTypeTag
     Given a writeTypeTag that differs from typeTag
     When a collection is built
     Then ArgumentError is thrown
+
+  Scenario: Given a writeTypeTag over 128 characters or holding a line break, when a collection is built, then ArgumentError names writeTypeTag
+    Given a writeTypeTag over 128 characters or holding a CR, LF, U+2028 or U+2029
+    When a collection is built
+    Then ArgumentError names writeTypeTag
+
+  Scenario: Given a typeTag over 128 characters or holding a line break, when a collection is built, then ArgumentError names typeTag
+    Given a typeTag over 128 characters or holding a CR, LF, U+2028 or U+2029 alongside fromJson
+    When a collection is built
+    Then ArgumentError names typeTag
+
+  Scenario: Given a registerFactory typeTag over 128 characters or holding a line break, when the factory is registered, then ArgumentError names typeTag
+    Given a registerFactory typeTag over 128 characters or holding a CR, LF, U+2028 or U+2029
+    When the factory is registered
+    Then ArgumentError names typeTag
 
   Scenario: Given a writeTypeTag equal to typeTag, when an item is created, then its type is that tag
     Given a writeTypeTag equal to typeTag
@@ -102,7 +120,7 @@ Feature: A collection stamps new items with its writeTypeTag
   Scenario: Given a collection open with x, when it is reopened with y, then ArgumentError names the namespace and both tags
     Given a collection open with x
     When it is reopened with y
-    Then ArgumentError names the namespace and both tags
+    Then ArgumentError names the namespace and both tags, and names typeTag
 
   Scenario: Given a collection open with x, when another eventSource of the namespace is opened with y, then ArgumentError is thrown
     Given a collection open with x

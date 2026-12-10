@@ -14,6 +14,8 @@ import 'dart:typed_data';
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/data_event.dart';
 import 'package:at_client/src/client/request_options.dart';
+import 'package:at_client/src/lifecycle/at_connection.dart'
+    show isTransportFailure;
 import 'package:at_client/src/preference/at_client_preference.dart'
     show RemoteLocalPref;
 import 'package:at_client/src/response/at_notification.dart';
@@ -382,11 +384,42 @@ interface class AtCollection<T> {
   static final RegExp _jsonUnescaped =
       RegExp(r'[\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]');
 
+  /// The most characters of [text] a log line or an error's text keeps, as
+  /// written, escapes included.
+  static const _logTextLimit = 80;
+
   /// [text] quoted and escaped onto one line, for a log message or an
-  /// error's text.
-  static String _forLog(String text) => jsonEncode(text).replaceAllMapped(
-      _jsonUnescaped,
-      (m) => '\\u${m[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, '0')}');
+  /// error's text, keeping at most [_logTextLimit] characters of it as
+  /// written, escapes included, `...` marking what was left out.
+  static String _forLog(String text) {
+    // Bound the input before escaping: a stored tag can be arbitrarily long,
+    // and this work, not just the line, would then follow its length.
+    final bounded = String.fromCharCodes(text.runes.take(_logTextLimit));
+    final escaped = jsonEncode(bounded).replaceAllMapped(_jsonUnescaped,
+        (m) => '\\u${m[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, '0')}');
+    if (escaped.length <= _logTextLimit) return escaped;
+    // Keep only whole escapes and characters, leaving room for the marker.
+    final out = StringBuffer();
+    // `i` advances a whole escape or character at a time, only while `i + step
+    // <= _logTextLimit - 3`; the guard above leaves `escaped.length >
+    // _logTextLimit`, so `i` never reaches the end of `escaped` and no upper
+    // bound against it is needed.
+    var i = 0;
+    while (true) {
+      final unit = escaped.codeUnitAt(i);
+      final step = unit == 0x5c
+          ? (i + 1 < escaped.length && escaped.codeUnitAt(i + 1) == 0x75
+              ? 6
+              : 2)
+          : unit >= 0xd800 && unit <= 0xdbff
+              ? 2
+              : 1;
+      if (i + step > _logTextLimit - 3) break;
+      out.write(escaped.substring(i, i + step));
+      i += step;
+    }
+    return '$out...';
+  }
 
   /// A new item's id, after folding to lower case.
   static final RegExp _newIdPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
@@ -440,8 +473,8 @@ interface class AtCollection<T> {
   // an item we just persisted — the common bulk-edit path. Cleared
   // on successful self-delete; left alone on failures so a retry
   // path still probes. An entry can outlive its item, when another
-  // client of this atSign deletes it or it expires, so [upsert] reads
-  // past it to decide the new-item rule.
+  // client of this atSign deletes it or it expires, so [upsert] and
+  // [create] read past it to decide the new-item rule.
   final Set<String> _seenSelfIds = <String>{};
 
   // Lazy-init scheduler that fires CItemAvailable into [_events] when
@@ -642,7 +675,10 @@ interface class AtCollection<T> {
 
   /// Throws [ArgumentError] when the tag arguments of a collection cannot be
   /// used together: [typeTag] without a `fromJson` or the reverse, a blank
-  /// [writeTypeTag], or a [writeTypeTag] that differs from [typeTag].
+  /// [writeTypeTag], or a [writeTypeTag] that differs from [typeTag]; and when
+  /// a supplied [typeTag] or [writeTypeTag] is outside
+  /// [_isTypeTagWithinBound] (over [_maxTypeLength] characters, or holding CR,
+  /// LF, U+2028 or U+2029), naming the parameter.
   static void _checkTagArgs<T>({
     required bool hasFromJson,
     required String? typeTag,
@@ -666,6 +702,10 @@ interface class AtCollection<T> {
     }
     if (writeTypeTag != null && writeTypeTag.trim().isEmpty) {
       throw ArgumentError('writeTypeTag must be non-blank when supplied.');
+    }
+    if (typeTag != null) _checkTypeTagBound(typeTag, name: 'typeTag');
+    if (writeTypeTag != null) {
+      _checkTypeTagBound(writeTypeTag, name: 'writeTypeTag');
     }
     if (typeTag != null && writeTypeTag != null && writeTypeTag != typeTag) {
       throw ArgumentError(
@@ -835,6 +875,10 @@ interface class AtCollection<T> {
   ///     AtCollection.registerFactory<Cat>(Cat.fromJson, typeTag: 'Cat');
   ///     final pets = await atClient.collection<Pet>(ns, defaultExpiration);
   ///
+  /// A blank [typeTag], or one outside the tag bound (over 128 characters, or
+  /// holding CR, LF, U+2028 or U+2029), throws [ArgumentError] naming the
+  /// parameter; the read path tolerates a stored tag outside that bound.
+  ///
   /// **Re-registration rules.** Re-registering the same `(U, typeTag)`
   /// pair replaces the factory body (last write wins; useful for
   /// tests). Re-registering [U] under a *different* tag, or [typeTag]
@@ -860,6 +904,7 @@ interface class AtCollection<T> {
         'typeTag must be non-empty / non-whitespace; got "$typeTag" for $U.',
       );
     }
+    _checkTypeTagBound(typeTag, name: 'typeTag');
     final existing = _factoriesByType[U];
     if (existing != null && existing.tag != typeTag) {
       throw StateError(
@@ -952,11 +997,22 @@ interface class AtCollection<T> {
   }
 
   /// Creates a brand-new [CItem] and persists it. Throws [StateError] if
-  /// [id] is supplied and the self-key `<id>.<namespace>@<self>` already
-  /// exists — use [update] to modify an existing item. When [id] is
-  /// omitted, a random 8-character id is generated with an existence
-  /// check; we retry on collision (odds are astronomically low) and give
-  /// up after 10 attempts with a [StateError].
+  /// [id] is supplied and the self-key `<id>.<namespace>@<self>` is held —
+  /// use [update] to modify an existing item. With an [id], every call asks
+  /// local storage first, and the atServer only under
+  /// [RemoteLocalPref.remoteOnly], rather than trusting the ids this process
+  /// has written. A lookup that fails for any reason but the
+  /// item's absence is not evidence that the id is held or free: nothing is
+  /// written, and the lookup's own exception is thrown with its own stack, a
+  /// [StateError] from it as an [AtClientException].
+  /// This method does not serialize creates of the same explicit [id] issued
+  /// concurrently from one client, so a caller that can issue them
+  /// concurrently should serialize them itself; the web adapter in
+  /// `at_client_web` serializes writes per id within a session.
+  ///
+  /// When [id] is omitted, a random 8-character id is generated with an
+  /// existence check; we retry on collision (odds are astronomically low)
+  /// and give up after 10 attempts with a [StateError].
   ///
   /// A supplied [id] is folded to lower case, and must then be 1 to 64
   /// characters of a-z, 0-9, `-` and `_`, starting with a letter or digit;
@@ -980,11 +1036,31 @@ interface class AtCollection<T> {
     if (id != null) {
       useId = _foldedId(id, forWrite: true);
       _checkNewId(useId, id);
-      if (await _selfKeyExists(useId)) {
-        throw StateError(
-          'Cannot create item with id "$useId": already exists in $namespace. '
-          'Use update() to modify an existing item.',
-        );
+      // The seen-id cache can be stale: the item may have been deleted or
+      // expired elsewhere since this process wrote it.
+      final probe = await _selfKeyHeld(useId);
+      switch (probe.held) {
+        case _Held.yes:
+          throw StateError(
+            'Cannot create item with id "$useId": already exists in $namespace. '
+            'Use update() to modify an existing item.',
+          );
+        case _Held.no:
+          break;
+        case _Held.unchecked:
+        case _Held.failedLocally:
+          final cause = probe.cause!;
+          // The adapter reads any StateError from create() as "already
+          // exists", which a failed lookup does not establish.
+          Error.throwWithStackTrace(
+            cause is StateError
+                ? AtClientException.message(
+                    'Could not check whether an item with id "$useId" exists '
+                    'in $namespace: ${cause.message}',
+                  )
+                : cause,
+            probe.stack!,
+          );
       }
     } else {
       useId = await _uniqueItemId();
@@ -996,8 +1072,8 @@ interface class AtCollection<T> {
       expiresAt: expiresAt,
       availableAt: availableAt,
     );
-    // `create` has already established (via the `_selfKeyExists` guard
-    // above) that no self-key exists for `(owner=atSign, id=useId)`.
+    // `create` has already established (via the metadata check above) that
+    // no self-key exists for `(owner=atSign, id=useId)`.
     // Self and recipient copies are written under one metadata in `_put`
     // (same TTL), so absence of the self-key implies absence of any
     // legitimate sibling `cached:<recipient>:<id>.<ns>@<self>` copies —
@@ -1016,7 +1092,7 @@ interface class AtCollection<T> {
     //      written, then a new process calls `create` with the same
     //      manual id and a different `sharedWith`.
     //   3. Two processes on the same atSign race on the same manual id
-    //      (the `_selfKeyExists` check is not atomic with `_put`).
+    //      (the metadata check is not atomic with `_put`).
     // All three require deliberately questionable application
     // implementation choices (bypassing the collection's own delete
     // path, reusing manual ids across process boundaries without
@@ -1122,8 +1198,9 @@ interface class AtCollection<T> {
       availableAt: availableAt,
     );
     if (!_newIdPattern.hasMatch(draft.id)) {
-      final held = await _selfKeyHeld(draft.id);
-      if (held != _Held.yes) {
+      final held = (await _selfKeyHeld(draft.id)).held;
+      // Unlike create, a failed local lookup counts as held: no new-id check.
+      if (held == _Held.no || held == _Held.unchecked) {
         _checkNewId(draft.id, id, atServerChecked: held == _Held.no);
       }
     }
@@ -1485,7 +1562,8 @@ interface class AtCollection<T> {
   /// **Decode-error policy:** one record this device cannot read, such as
   /// one sealed to a key it does not hold yet, fails the list with a
   /// [CItemReadException] naming it. To list the rest, use
-  /// [getItemsAsStream] with an `onError` handler.
+  /// [getItemsAsStream] with an `onError` handler. A read that fails in
+  /// transit is not a decode failure: see [getItemsAsStream].
   ///
   /// Items with the same `owner+id` across self and shared copies are
   /// deduplicated and their `sharedWith` sets are unioned.
@@ -1514,6 +1592,10 @@ interface class AtCollection<T> {
   ///     without stopping.
   ///   - `.handleError(...)` chained before consumption → restore a
   ///     silent-skip posture.
+  ///
+  /// A read that fails in transit — a timeout, or an atServer that cannot
+  /// be reached — says nothing about the record, so it is not wrapped: the
+  /// stream fails with its original exception.
   ///
   /// All higher-level read methods ([get], [getOrNull], [getItems]) are
   /// thin wrappers over this stream.
@@ -1631,6 +1713,11 @@ interface class AtCollection<T> {
             continue;
           }
           final decoded = _decodeEnvelope(v.value!, k);
+          // The writer chose this tag. A non-string makes the record
+          // unreadable; a string outside the write bound is tolerated and
+          // reaches _rehydrate's unknown-tag path, which raw-casts and logs
+          // it escaped.
+          _checkPeerType(decoded['type']);
           // Parent-owner ancestry filter. Legacy items whose envelope
           // lacks `parents` are accepted lenient-ly as matching this
           // sub-collection's expected chain.
@@ -1682,6 +1769,8 @@ interface class AtCollection<T> {
         continue;
       } catch (e, st) {
         if (e is StoppedException) rethrow;
+        // Never read, so not "unreadable": surface the original exception.
+        if (isTransportFailure(e)) rethrow;
         // Per-key decode failures are yielded as stream errors rather
         // than logged-and-skipped. The stream continues after an error
         // — subsequent iterations of this for-loop produce further
@@ -3294,12 +3383,15 @@ interface class AtCollection<T> {
   /// A [StoppedException] from any lookup is rethrown. A client whose
   /// `remoteLocalPref` is [RemoteLocalPref.remoteOnly] asks the atServer
   /// alone. Any other client, or one with no preference, asks local storage
-  /// first, where a lookup that fails for any reason but the item's absence
-  /// counts as held; when local storage holds nothing, it asks the atServer
-  /// too, so an item that sync has not yet brought to this device is still
-  /// held. At the atServer only metadata counts: a lookup that fails for any
-  /// reason but the item's absence leaves the item unchecked.
-  Future<_Held> _selfKeyHeld(String id) async {
+  /// first. A local lookup that fails for any reason but the item's absence
+  /// stops there as [_Held.failedLocally]; when local storage holds nothing,
+  /// it asks the atServer too, so an item that sync has not yet brought to
+  /// this device is still held. At the atServer only metadata counts: a
+  /// lookup that fails for any reason but the item's absence leaves the item
+  /// [_Held.unchecked]. Either failure is carried as the record's `cause`,
+  /// with the `stack` it was thrown on.
+  Future<({_Held held, Object? cause, StackTrace? stack})> _selfKeyHeld(
+      String id) async {
     final key = '$id.$namespace$atSign';
     final atServerOnly = atClient.getPreferences()?.remoteLocalPref ==
         RemoteLocalPref.remoteOnly;
@@ -3307,17 +3399,54 @@ interface class AtCollection<T> {
       try {
         await atClient.getMeta(AtKey.fromString(key),
             getRequestOptions: GetRequestOptions()..useRemoteAtServer = remote);
-        return _Held.yes;
-      } catch (e) {
+        return (held: _Held.yes, cause: null, stack: null);
+      } catch (e, st) {
         if (e is StoppedException) rethrow;
         if (e is AtKeyNotFoundException || e is KeyNotFoundException) continue;
-        if (!remote) return _Held.yes;
-        // NOTE: an atServer lookup that fails for any reason but the item's
-        // absence leaves the item unchecked.
-        return _Held.unchecked;
+        return (
+          held: remote ? _Held.unchecked : _Held.failedLocally,
+          cause: e,
+          stack: st,
+        );
       }
     }
-    return _Held.no;
+    return (held: _Held.no, cause: null, stack: null);
+  }
+
+  /// The longest item `type` tag a record may carry.
+  static const _maxTypeLength = 128;
+
+  /// A line-breaking character this SDK refuses to see in a type tag.
+  static final RegExp _typeTagLineBreak = RegExp(r'[\r\n\u2028\u2029]');
+
+  /// Whether [tag] is within the string bound this SDK applies to a type tag:
+  /// at most [_maxTypeLength] characters with no CR, LF, U+2028 or U+2029.
+  ///
+  /// The write path refuses a tag outside it; the read path tolerates one,
+  /// since a released client may already have stored it.
+  static bool _isTypeTagWithinBound(String tag) =>
+      tag.length <= _maxTypeLength && !tag.contains(_typeTagLineBreak);
+
+  /// Throws an [ArgumentError] naming [name] unless [tag] is within
+  /// [_isTypeTagWithinBound].
+  static void _checkTypeTagBound(String tag, {required String name}) {
+    if (_isTypeTagWithinBound(tag)) return;
+    throw ArgumentError(
+      '$name must be at most $_maxTypeLength characters with no CR, LF, '
+      'U+2028 or U+2029',
+      name,
+    );
+  }
+
+  /// Throws a [FormatException], so the item is reported unreadable, only when
+  /// [type] is not a string. A string outside [_isTypeTagWithinBound] is
+  /// tolerated: [_rehydrate] treats it as an unknown tag, raw-casts it and warns
+  /// once. The write path refuses to stamp or register such a tag, but a
+  /// released client may already have stored one.
+  static void _checkPeerType(Object? type) {
+    if (type is! String) {
+      throw const FormatException('item type is not a string');
+    }
   }
 
   Future<bool> _selfKeyExists(String id) async {
@@ -3428,11 +3557,11 @@ interface class AtCollection<T> {
       // Map<String, dynamic> consumers continue to work).
       if (type != 'n/a' && _warnedMissingFactoryTags.add(type)) {
         _logger.warning(
-          'No factory registered for envelope type tag "$type" while '
+          'No factory registered for envelope type tag ${_forLog(type)} while '
           'rehydrating into $V. Falling back to a raw cast — typed '
           'access will fail. Register the factory with '
           'AtCollection.registerFactory<YourType>(YourType.fromJson, '
-          'typeTag: \'$type\') to close the gap. (Logged once per '
+          'typeTag: ${_forLog(type)}) to close the gap. (Logged once per '
           'unknown tag.)',
         );
       }
@@ -5474,7 +5603,8 @@ final class CollectionOpException<T> implements Exception {
 
 /// A record a collection could not read, such as one sealed to a key this
 /// device does not hold yet: yielded as an error by
-/// [AtCollection.getItemsAsStream], with the stack its read failed on.
+/// [AtCollection.getItemsAsStream], with the stack its read failed on. A
+/// read that failed in transit is not one of these.
 final class CItemReadException implements Exception {
   /// The record that could not be read.
   final AtKey key;
@@ -5723,8 +5853,9 @@ final class CSubItemDeleted extends CEvent {
 }
 
 /// What [AtCollection]'s lookups of its own item's metadata found: the item
-/// is held, it is absent, or the atServer lookup failed for any other reason.
-enum _Held { yes, no, unchecked }
+/// is held, it is absent, or a lookup failed for any other reason, at local
+/// storage or at the atServer.
+enum _Held { yes, no, unchecked, failedLocally }
 
 /// An [ArgumentError] for an item id or subName whose text shows the value
 /// escaped onto one line, as AtCollection's warnings show it.
@@ -5799,11 +5930,15 @@ void refuseCollectionTagChange<T>(
   if (held == asked) return;
   throw ArgumentError.value(
       writeTypeTag ?? typeTag,
-      typeTag != null && writeTypeTag == null ? 'typeTag' : 'writeTypeTag',
+      // The refusal is about the collection's final tag, not whichever
+      // parameter happened to supply it, so it names the tag itself. A
+      // stable name also keeps it distinct from the `writeTypeTag` bound
+      // refusal, which callers map by name.
+      'typeTag',
       'the collection ${open.namespace} is already open on this client '
-      'stamping "$held" on a new $T, not "$asked", and a collection\'s '
-      'tag is final at construction — it cannot adopt this one. Open it with '
-      'the tag it was first opened with, or use another namespace. '
-      'Handing it out would leave this caller writing items under a tag '
-      'it did not ask for');
+          'stamping "$held" on a new $T, not "$asked", and a collection\'s '
+          'tag is final at construction — it cannot adopt this one. Open it with '
+          'the tag it was first opened with, or use another namespace. '
+          'Handing it out would leave this caller writing items under a tag '
+          'it did not ask for');
 }
