@@ -492,12 +492,15 @@ JS bridge calls. No library directly under `lib/` exports it. It is plain Dart w
 interop imports, so it runs under `dart test` on the VM, and `web/at_client_web_entry.dart`
 reaches every operation so both dart2js and dart2wasm compile it.
 
-It **only translates**, across a typed seam: it takes `ItemAddress`
+It **translates**, across a typed seam: it takes `ItemAddress`
 (`({String id, Atsign owner})`), `WhereClause`
 (`({String path, PredicateOp op, Object? value})`) and `Atsign` values, calls
 `AtCollection`, and returns `CItem<Map<String, dynamic>>`, `ItemListing`
-(`({items, unreadable})`) or `CEvent`s, rejecting with a `JsCollectionsError`. It adds no
-behaviour of its own, and it builds no JS object shapes: the bridge
+(`({items, unreadable})`) or `CEvent`s, rejecting with a `JsCollectionsError`. What it
+adds is per-item write ordering (`ItemLocks`, one lock map shared by every adapter of a
+session, so a write to one `(namespace, id, owner)` runs after the writes before it) and
+the checks a write needs (owner, closed state, the type tag on `update`, and
+unreadable-record handling). It builds no JS object shapes or messages: the bridge
 (`lib/src/js/bridge.dart`) turns those typed values into the JS objects and error codes
 callers see. In particular it does **not** do the facade conveniences in §5.3:
 namespace auto-qualification, defaulting `expiration` or `eventSource`, `orderByPath` and

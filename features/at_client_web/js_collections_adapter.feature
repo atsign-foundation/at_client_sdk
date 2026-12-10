@@ -5,8 +5,12 @@ Feature: The JS collections adapter translates onto AtCollection
   Atsign, callbacks) into AtCollection calls and returns typed CItem,
   ItemListing, and CEvent values while raising JsCollectionsError (whose
   CollectionFailure kind the bridge maps to JS codes in js-api.md §6). It
-  adds no behaviour of its own: no namespace qualification, no defaults, no
-  sorting, no caching, no type filter. Items are addressed by id and owner.
+  adds per-item write ordering (ItemLocks, one lock map shared by every
+  adapter of a session) and the checks a write needs (owner, closed state,
+  the type tag on update, unreadable-record handling), and builds no JS
+  object shapes or messages. It adds no namespace qualification, no
+  defaults, no sorting, no caching, no type filter. Items are addressed by
+  id and owner.
 
   # Threats. Each answer names the scenario that holds it.
   #
