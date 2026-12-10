@@ -1,6 +1,7 @@
 ## Unreleased
 
 - Requires `at_client` `^4.4.0`, which reports a read that fails in transit as its own exception, as the collection reads here rely on.
+- Requires `at_auth` `^4.1.0`, `at_chops` `^3.8.0`, `at_commons` `^5.26.0` and `at_lookup` `^4.3.0`.
 - A collection's `type` option takes at_client 4.4.0's bound on a written item type tag (128 characters, no CR, LF, U+2028 or U+2029), enforced where it belongs: the bridge passes any non-empty `type` string through and refuses only a non-string or blank one as `invalid_argument` naming `type`, and the adapter words at_client's `ArgumentError` naming `writeTypeTag` as the type-bound message and one naming `typeTag` as the reopen refusal ("collection is already open with a different type").
 - An item's `type` from a collection `list`, `query` or `get` reaches JS clipped to one line of at most 128 characters, as an event's `id` and `owner` do; a tag already on one line within the bound is unchanged, and `id`, `owner` and `sharedWith` are unchanged.
 - A session's teardown now runs inside the same per-(atSign, enrollment) open queue as its open, so a `create` issued after an unawaited `close()` of the same atSign waits for the old client to leave the queue instead of racing it and failing.
