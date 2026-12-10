@@ -414,8 +414,19 @@ class AtClientSession implements Session {
         _ => null,
       };
 
-  /// Remembers [id] until the send's outcome is known: an echo can arrive
-  /// before [notify] resolves, and only a delivered send is bounded.
+  /// Remembers [id], minted for the send, before the send starts, so an
+  /// echo arriving before [notify] resolves is recognised; an empty id is
+  /// not remembered. The id stays in the set, which [sentIdLimit] bounds,
+  /// after a delivered result, which [notify] reports as true, and after a
+  /// final-status poll that threw once `onSentToSecondary` had reported the
+  /// notification reached the atServer, where [notify] throws a
+  /// [NotifyFailedException] for a [SecondaryConnectException] or
+  /// [AtTimeoutException], and rethrows any other error. It is forgotten
+  /// when the result reports the send undelivered ([notify] returns false,
+  /// or throws a [NotifyFailedException] for the result's exception) and
+  /// when the send failed before reaching the atServer, where [notify]
+  /// throws too. An undelivered send may still be queued and delivered
+  /// later, and its echo then reaches subscribers.
   void _remember(String id) {
     if (id.isEmpty) return;
     _sent.add(id);
