@@ -55,7 +55,7 @@ concrete at-keys, the protocol **Steps**, and the **impl/verify** harness.
 
 There is no "in progress" state, because nothing in the tree can express one: a
 scenario either runs or is skipped against a named blocker. Today that is
-**119 PROVEN · 0 BLOCKED · 2 WITHDRAWN** across 121 use cases and 130 scenarios —
+**117 PROVEN · 0 BLOCKED · 4 WITHDRAWN** across 121 use cases and 128 scenarios —
 several rows carry more than one.
 
 ⚠️ **This table is an index. The `###` headings below are the definitions** —
@@ -109,8 +109,8 @@ cd packages/at_client && dart test test/acceptance --concurrency=1
 | UC-B1.5  | ...reads and writes inside its authorised namespace                                 | PROVEN    | `b1_retrofit_test.dart`      |
 | UC-B1.6  | ...is refused outside it                                                            | PROVEN    | `b1_retrofit_test.dart`      |
 | UC-B1.7  | ...holds the parent enrollment's grants, verbatim                                   | PROVEN    | `b1_retrofit_test.dart`      |
-| UC-B2.1  | Un-upgraded copy is locked out after retirement                                     | PROVEN    | `b2_retirement_test.dart`    |
-| UC-B2.2  | No grace: the window closes at the successor's first authentication                | PROVEN    | `b2_retirement_test.dart`    |
+| UC-B2.1  | WITHDRAWN — a retrofit leaves its predecessor approved                              | WITHDRAWN | —                            |
+| UC-B2.2  | WITHDRAWN — a retrofit leaves its predecessor approved                              | WITHDRAWN | —                            |
 | UC-B3.1  | A capability-stage enrollment reads PQ but writes with the legacy provider                      | PROVEN    | `b3_mixed_intra_test.dart`   |
 | UC-B3.2  | The app's active release flips self data to the nskey path                          | PROVEN    | `b3_mixed_intra_test.dart`   |
 | UC-B4.1  | Active-PQ `alice` shares toward a `bob` with no namespace key                       | PROVEN    | `b4_mixed_cross_test.dart`   |
@@ -469,8 +469,7 @@ the **existing** immutable write (`Metadata.immutable`) for mint-once, plus —
 - **`EnrollParams.metadata`** — an opaque `Map<String,dynamic>` riding the
   `enroll:request` JSON tail (no grammar change); the server stores and returns
   it. There is **no** `enroll:metadata` verb and no post-enrollment metadata write.
-- **Retirement** — `enroll:revoke`, and the **supersession** a retrofit's successor
-  writes at its first authentication. There is **no** per-APKAM-key delete and no
+- **Retirement** — `enroll:revoke`. There is **no** per-APKAM-key delete and no
   TTL/usage eviction of APKAM keys.
 
 The substrate's `<msgId>.<inReplyTo>.<kpid>.__ssenv.<ns>@owner` delivery
@@ -1381,7 +1380,8 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
     matter — the revoke cascades to it, so it loses `approved` and leaves every
     roster at once. The client's exclusion set stays the one enrollment named;
     a compromised keyfile that has already been replaced is answered by
-    revoking the successor, which is the live principal. See
+    revoking the predecessor, which stays approved, and every successor of it
+    the owner does not hold. See
     [UC-A5.3](#63-uc-a53--enrollment-revocation).
 
 ### 6.3 UC-A5.3 — Enrollment revocation
@@ -1418,24 +1418,21 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
     the walk to the atServer.
   - ⛔ **A self-enrolled successor is NOT in that set, and revoking a replaced
     enrollment does nothing to what replaced it.** The successor copies its
-    predecessor's `parentEnrollmentId`, so the two are siblings, and the
-    replacement is settled in the other direction: at the successor's first
-    authentication the predecessor's approval children move onto the successor,
-    and an approved predecessor that is not fully privileged is revoked as
-    `superseded`. **So a compromised keyfile that has already been replaced is
-    answered by revoking the SUCCESSOR**, which is the live principal; naming
-    the predecessor revokes something the atServer has usually revoked already.
+    predecessor's `parentEnrollmentId`, so the two are siblings, and a
+    retrofit leaves the predecessor approved, keeping the enrollments it
+    approved. **So a compromised keyfile that has already been replaced is
+    answered by revoking the PREDECESSOR and every successor of it the owner
+    does not hold**, each by name: any copy of the keyfile still authenticates
+    as the predecessor, and may retrofit it.
 
     ⛔ **The cascade never follows the replacement edge.**
     `EnrollmentManager.descendantsOf` collects every enrollment that reaches the
     target by following APPROVER links upward, and the revoke path in
     `enroll_verb_handler.dart` cascades over exactly that set. A self-enrolled
     successor copies its predecessor's `parentEnrollmentId` rather than pointing
-    at it, so the two are siblings; and at the successor's first authentication
-    `settlePredecessorOnFirstAuth` moves the predecessor's approval children
-    onto the successor and revokes an approved, not fully privileged
-    predecessor as `superseded`. So revoking E2 reaches neither what E2
-    self-enrolled nor, after that adoption, what E2 had approved.
+    at it, so the two are siblings, and a retrofit moves nothing between
+    them. So revoking E2 reaches what E2 approved, and not what E2
+    self-enrolled.
 
     ⚠️ **Nothing records ancestry beyond an enrollment's immediate approver**,
     so a severed APPROVER link orphans everything behind it.
@@ -1453,8 +1450,7 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
     ⚠️ **No enrollment carrying a `parentEnrollmentId` is ever pending.** The
     APKAM self-enrollment branch sets `approved` as it writes the field,
     `enroll:approve` writes the approver's id as the enrollment leaves
-    `pending`, and a successor's first authentication only moves a value its
-    predecessor's approval children already carry; the ordinary request branch,
+    `pending`; the ordinary request branch,
     which sets `pending`, never writes it. The approve path carries the same
     approver test anyway, making the invariant total.
 
@@ -1724,14 +1720,13 @@ existing enrollment. The authenticated pre-PQ client submits `enroll:request` wi
 (RF-SRV) requires the requested namespaces to **equal** the authenticating
 enrollment's — omitted, they are inherited verbatim; sent and different, the
 request is refused — **auto-approves**, **copies** the old enrollment's expiry (or `null`) to
-the new one, and **settles** the old enrollment at the new one's first authentication on
-its own connection, not at the submission: a predecessor that is not fully privileged is
-**revoked as superseded**, its own expiry untouched; a fully privileged one keeps its life.
-There is **no per-APKAM-key delete** and no grace; legacy retirement is that revocation +
-`enroll:revoke`. Each cloned pre-PQ keyfile retrofits to
+the new one, and leaves the old enrollment **approved**, its own expiry untouched, whether
+it is fully privileged or not (atServer 3.22.0 and later; from 3.16.4 to 3.21.x an atServer
+revokes a predecessor that is not fully privileged at its successor's first authentication). There is **no per-APKAM-key delete**; a legacy enrollment is
+retired only by `enroll:revoke`. Each cloned pre-PQ keyfile retrofits to
 its **own distinct enrollmentId** — never a second keypair under an existing enrollment.
 ML-DSA APKAM auth is verified after the new keypair is recorded (see `design.md` for the
-authenticated self-retrofit flow + settlement and the `enroll:request` metadata tail).
+authenticated self-retrofit flow and the `enroll:request` metadata tail).
 
 ### 8.1 UC-B1.1 — First client retrofit (`alice1`)
 
@@ -1746,8 +1741,8 @@ authenticated self-retrofit flow + settlement and the `enroll:request` metadata 
      `apkamPublicKey` + `signingAlgo = mldsa65` + key package + `EnrollParams.metadata`,
      on the authenticated connection. The server requires the namespaces to
      equal the predecessor's, or to be omitted and inherited,
-     **auto-approves** and copies the old expiry. The old (legacy) enrollment is
-     settled when the new one first authenticates, not here.
+     **auto-approves** and copies the old expiry. The old (legacy) enrollment stays
+     approved.
   4. **Verify** PQ APKAM auth succeeds (record-authoritative `signingAlgo`).
   5. If this enrollment is **fully privileged** (`rw` on `*` and `__manage`), take
      `_rootlock@alice`, generate the ML-DSA-65 root keypair and publish
@@ -1759,18 +1754,8 @@ authenticated self-retrofit flow + settlement and the `enroll:request` metadata 
 - **Then:**
   - `alice1.APKAM = pq` on the fresh auto-approved enrollment; PQ auth works.
   - `public:pq_signing_root@alice` created; `alice1.root⁻¹ = ✓`; `alice1` serves the private to other fully privileged enrollments on request.
-  - The legacy enrollment is **revoked as superseded** at the successor's first
-    authentication, its own expiry untouched — **not** deleted-by-key — unless it is a root
-    enrollment (`rw` on `*` and `__manage`), which keeps its life.
-  - ⛔ **The settlement runs at the successor enrollment's first authentication on a
-    connection it opened itself**, never at the retrofit submission — a retrofit whose
-    successor never authenticates settles nothing — and it runs once: the successor is
-    stamped `predecessorSettledAt`, and a later sibling's first authentication settles only
-    its own predecessor. **No enrollment is exempt from settling, the atSign's first
-    included**; only a root predecessor is exempt from the revocation.
-
-    The pin for both clauses is `retrofit_settlement_e2e_test.dart`, which proves the
-    revocation, the stamp and the untouched expiry.
+  - The legacy enrollment stays **approved**, its own expiry untouched, whether or not it
+    is a root enrollment (`rw` on `*` and `__manage`); only `enroll:revoke` retires it.
   - Legacy *encryption* key retained (history still readable). No re-onboarding.
 
 ### 8.2 UC-B1.2 — Second install on a copied keyfile (`alice1c`)
@@ -1882,50 +1867,24 @@ map and be refused rather than obeyed.
   drives the signing-root step in-flow (privileged mint, clone request+verify,
   scoped skip) and the two clones reaching distinct enrollment ids; the submit
   half is `tests/at_functional_test/test/self_enrollment_retrofit_live_test.dart`.
+  `tests/at_client_cli_functional_tests/test/pq_retrofit_save_refused_test.dart` proves
+  that a retrofit whose keyfile refuses its save after approval revokes the new enrollment
+  where the predecessor may revoke it, reports the refused revoke where it may not, and
+  retrofits again at the next start.
 
 ## 9. B2 · Legacy retirement & lockout
 
-### 9.1 UC-B2.1 — Un-upgraded copy is locked out after retirement
+### 9.1 UC-B2.1 — WITHDRAWN: a retrofit leaves its predecessor approved
 
-- **Given:** E1's pre-PQ keyfile was copied to a second host `alice1b` (against advice) —
-  the **same** RSA APKAM keypair on two hosts; `alice1` retrofitted, and its successor's
-  first authentication **revoked** E1, the predecessor enrollment, as superseded; `alice1b` has not
-  retrofitted.
-- **When:** `alice1b` tries to authenticate with that RSA APKAM keypair afterwards.
-- **Then:** auth **fails** with `AT0027` — the predecessor enrollment was revoked as superseded
-  (or explicitly `enroll:revoke`d), and `alice1b` never minted its own PQ keypair; `alice1b`
-  must re-enroll. The lockout is the **supersession**, **not** an explicit per-pubkey
-  delete.
+**Withdrawn.** Do not write this test. A retrofit leaves its predecessor approved, so a
+copy of a pre-PQ keyfile that has not retrofitted keeps authenticating and retrofits in its
+own time ([UC-B1.2](#82-uc-b12--second-install-on-a-copied-keyfile-alice1c)); a legacy
+enrollment is retired only by `enroll:revoke`.
 
-### 9.2 UC-B2.2 — No grace: the window closes at the successor's first authentication
+### 9.2 UC-B2.2 — WITHDRAWN: a retrofit leaves its predecessor approved
 
-- **Given:** `alice1` retrofitted; a sibling clone of the same pre-PQ keyfile has not.
-- **When:** `alice1`'s successor first authenticates on a connection it opened itself, and
-  the clone tries to authenticate or retrofit afterwards.
-- **Then:** authentication as the predecessor survives exactly until that first one and no longer —
-  there is no grace window and nothing re-arms; the clone is refused with `AT0027` and
-  must re-enroll ([UC-B2.1](#91-uc-b21--un-upgraded-copy-is-locked-out-after-retirement)).
-  A root predecessor is the one exception: supersession never revokes it, so clones of the
-  atSign's first enrollment's keyfile may each retrofit in their own time
-  ([UC-B1.2](#82-uc-b12--second-install-on-a-copied-keyfile-alice1c)).
-
-- **Cross-ref:** `design.md` (settlement).
-- **Impl/verify:** `tests/at_end2end_test/test/pq/retrofit_retirement_e2e_test.dart`. The
-  successor's first authentication revokes its predecessor as superseded, so
-  the un-upgraded copy is refused with `AT0027 … is revoked`. Both legacy
-  enrollments authenticate before the retrofit, which is what makes that
-  refusal mean something rather than an atServer that refuses everything; a
-  second legacy enrollment minted at the same moment, which no retrofit ever
-  parented, still authenticates afterwards, as do a freshly minted one and the
-  PQ enrollment the retrofit created.
-  `tests/at_client_cli_functional_tests/test/pq_retrofit_save_refused_test.dart`
-  proves the same settlement for a scoped predecessor enrolled over an OTP: once
-  its replacement has logged in, a copy of its keyfile is refused at open with
-  `AT0027`, a session left open as it is closed at its next command, and an
-  un-revoked predecessor's second retrofit is refused as already replaced. The
-  same file proves that a retrofit whose keyfile refuses its save after approval
-  revokes the new enrollment where the predecessor may revoke it, reports the
-  refused revoke where it may not, and retrofits again at the next start.
+**Withdrawn.** Do not write this test, for the reason in
+[UC-B2.1](#91-uc-b21--withdrawn-a-retrofit-leaves-its-predecessor-approved).
 
 ## 10. B3 · Mixed-PQ within one atSign
 
@@ -2876,13 +2835,10 @@ functional pack.
 
 ### What the harness cannot reach
 
-Four limits this catalogue states rather than hides:
+Three limits this catalogue states rather than hides:
 
 - **UC-B0.1** belongs to the `legacy_server_tests` job and cannot be a cell,
   since there is no server-version arm.
-- **UC-B2.2** is proven only in the e2e pack
-  (`retrofit_retirement_e2e_test.dart`); no atServer setting ties it there, and
-  moving it to the functional pack has not been tried.
 - **UC-C1.4**'s Given is unprovable live.
 - **The 3 vacuous-at-legacy rows** — UC-A4.3, UC-B5.4 and UC-B1.3 — have an
   invariant Then and a Given that legacy cannot satisfy: a posture configuring
@@ -3842,11 +3798,9 @@ is where its missing lever lives.
     strands it until the next start re-signs it. The premise holds because a
     posture move **replaces** the enrollment: reaching a
     PQ posture retrofits an rsa2048 credential into a new enrollment owning a
-    signing key from birth. A superseded predecessor that is not fully
-    privileged has its `_apsk` moved to `.r.__e` at its successor's first
-    authentication, so what its authentication key signed stops verifying and
-    is refused as revoked or superseded rather than as a missing key; a fully
-    privileged predecessor keeps its record at `.a.__e`;
+    signing key from birth. The predecessor stays approved and keeps its
+    record at `.a.__e` until it is revoked, when what its authentication key
+    signed is refused as revoked rather than as a missing key;
   - ⚠️ **an nskey entry is never retired in place, and its retirement is
     GENERATIONAL.** A rotation simply does not mint that algorithm again, and
     what opens history is the previous generation's private, still held — not a

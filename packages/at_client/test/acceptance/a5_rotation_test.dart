@@ -266,7 +266,8 @@ void main() {
       //       suite pins each in both tiers, so unprovableClauses carries it
       //       rather than a fixture here. The atServer never follows the
       //       replacement edge: a successor is its predecessor's sibling,
-      //       settled at its own first authentication. And the exclusion set is
+      //       and a retrofit leaves the predecessor approved. And the
+      //       exclusion set is
       //       the ONE revoked id, never a client-walked subtree — an exclusion
       //       set binds only the client that computes it, while approval state
       //       is consulted by every roster query on every client.
