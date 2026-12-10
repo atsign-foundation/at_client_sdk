@@ -22,10 +22,11 @@ import 'package:at_client/src/secret_sharing/key_package.dart' show PackageKey;
 import 'package:at_client/src/secret_sharing/pairwise_secret_sharing.dart'
     show PairwiseSecretSharing;
 import 'package:at_client/src/secret_sharing/secret_store.dart' show Secret;
-import 'package:at_commons/at_commons.dart' show AtBytes, StoppedException;
+import 'package:at_commons/at_commons.dart'
+    show AtBytes, AtClientException, StoppedException;
 import 'package:at_commons/atsign.dart' show AtsignString;
 import 'package:at_utils/at_logger.dart' show AtSignLogger;
-import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:meta/meta.dart' show internal, visibleForTesting;
 
 final _logger = AtSignLogger('NskeyPrivateFiling');
 
@@ -209,7 +210,23 @@ class NskeyPrivateFiling {
   /// Files one arriving [secret] as this atSign's nskey private for its
   /// namespace. Returns whether it was stored, which it is only when its seed
   /// derives the generation its kid names.
-  Future<bool> file(Secret secret) async {
+  ///
+  /// False also when the key store cannot save it; [fileArrived] tells the
+  /// two apart.
+  Future<bool> file(Secret secret) => _file(secret, throwIfUnsaved: false);
+
+  /// Files [secret] as [file] does when it is an nskey private, for the hook
+  /// a sweep runs before it deletes the envelope the secret arrived in.
+  ///
+  /// Throws an [AtClientException] when the key store cannot save it, so the
+  /// envelope is kept for the next start; a refused secret returns normally.
+  @internal
+  Future<void> fileArrived(Secret secret) async {
+    if (!secret.name.startsWith(secretNamePrefix)) return;
+    await _file(secret, throwIfUnsaved: true);
+  }
+
+  Future<bool> _file(Secret secret, {required bool throwIfUnsaved}) async {
     final nskeyKid = secret.name.substring(secretNamePrefix.length);
     if (nskeyKid.isEmpty) {
       _logger.warning('Ignoring an nskey private with no kid in its name '
@@ -217,7 +234,14 @@ class NskeyPrivateFiling {
           'it opens');
       return false;
     }
-    final seed = NskeySeed(Uint8List.fromList(base64Decode(secret.value)));
+    final NskeySeed seed;
+    try {
+      seed = NskeySeed(Uint8List.fromList(base64Decode(secret.value)));
+    } on FormatException catch (e) {
+      _logger.warning('Refusing the nskey private for ${secret.namespace}:'
+          '$nskeyKid: its value is not base64 (${e.message} at ${e.offset})');
+      return false;
+    }
     final advertised = await _publishedFor(secret.namespace, nskeyKid);
     // NOTE: an arriving seed carries no algorithm, so the ENTRY under this kid
     // names it — never the document's own `alg`, which answers for whichever
@@ -242,12 +266,13 @@ class NskeyPrivateFiling {
       return false;
     }
 
-    return store(
+    return _store(
       namespace: secret.namespace,
       nskeyKid: nskeyKid,
       seed: seed,
       keyAlgo: keyAlgo,
       createdAt: secret.createdAt,
+      throwIfUnsaved: throwIfUnsaved,
     );
   }
 
@@ -648,6 +673,22 @@ class NskeyPrivateFiling {
     required NskeySeed seed,
     String keyAlgo = SecretSharingAlgos.xWing,
     DateTime? createdAt,
+  }) =>
+      _store(
+          namespace: namespace,
+          nskeyKid: nskeyKid,
+          seed: seed,
+          keyAlgo: keyAlgo,
+          createdAt: createdAt,
+          throwIfUnsaved: false);
+
+  Future<bool> _store({
+    required String namespace,
+    required String nskeyKid,
+    required NskeySeed seed,
+    required String keyAlgo,
+    required DateTime? createdAt,
+    required bool throwIfUnsaved,
   }) async {
     final hold = holdBeforeStore;
     if (hold != null) await hold();
@@ -698,8 +739,12 @@ class NskeyPrivateFiling {
         return true;
       });
     } catch (e) {
+      if (throwIfUnsaved) {
+        throw AtClientException.message('the key store could not save the '
+            'nskey private for $namespace:$nskeyKid: $e');
+      }
       _logger.severe('Cannot file the nskey private for '
-          '$namespace:$nskeyKid — this atSign has no writable AtKeys: $e');
+          '$namespace:$nskeyKid — the key store could not save it: $e');
       return false;
     }
     if (filed) _announceFiled(namespace, nskeyKid);

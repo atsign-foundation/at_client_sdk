@@ -48,6 +48,7 @@ import 'package:at_commons/at_builders.dart' show UpdateVerbBuilder;
 import 'package:at_commons/at_commons.dart'
     show
         AtBytes,
+        AtClientException,
         AtKey,
         EnrollmentConstants,
         EnrollmentStatus,
@@ -57,6 +58,7 @@ import 'package:at_commons/at_commons.dart'
         StoppedException;
 import 'package:at_commons/atsign.dart' show AtsignString;
 import 'package:at_utils/at_logger.dart' show AtSignLogger;
+import 'package:meta/meta.dart' show internal;
 
 final _logger = AtSignLogger('PqSigningRoot');
 
@@ -556,6 +558,18 @@ class PqSigningRoot {
     Uint8List private, {
     Uint8List? public,
     Map<String, ApskSigningKey>? heldCorrespondence,
+  }) =>
+      _store(atSign, private,
+          public: public,
+          heldCorrespondence: heldCorrespondence,
+          throwIfUnsaved: false);
+
+  Future<bool> _store(
+    String atSign,
+    Uint8List private, {
+    required Uint8List? public,
+    required Map<String, ApskSigningKey>? heldCorrespondence,
+    required bool throwIfUnsaved,
   }) async {
     final io = keysIo;
     if (io == null) return false;
@@ -611,6 +625,10 @@ class PqSigningRoot {
         return true;
       });
     } catch (e) {
+      if (throwIfUnsaved) {
+        throw AtClientException.message('the key store could not save the '
+            'signing root private for $atSign: $e');
+      }
       _logger.severe('Cannot store the signing root private for $atSign: $e');
       return false;
     }
@@ -685,13 +703,31 @@ class PqSigningRoot {
   /// Ignores anything that is not a root private, so it can be pointed at the
   /// whole arrival stream, and files nothing whose correspondence it cannot
   /// establish.
-  Future<bool> file(String atSign, Secret secret) async {
+  ///
+  /// False also when the published root cannot be read or the key store
+  /// cannot save the private; [fileArrived] tells those apart from a refusal.
+  Future<bool> file(String atSign, Secret secret) =>
+      _file(atSign, secret, throwIfNotFiled: false);
+
+  /// Files [secret] as [file] does when it is a root private, for the hook a
+  /// sweep runs before it deletes the envelope the secret arrived in.
+  ///
+  /// Throws an [AtClientException] when the published root cannot be read or
+  /// the key store cannot save the private, so the envelope is kept for the
+  /// next start; a refused secret returns normally.
+  @internal
+  Future<void> fileArrived(String atSign, Secret secret) =>
+      _file(atSign, secret, throwIfNotFiled: true);
+
+  Future<bool> _file(String atSign, Secret secret,
+      {required bool throwIfNotFiled}) async {
     if (secret.name != secretName) return false;
     final Uint8List private;
     try {
       private = base64Decode(secret.value);
-    } catch (e) {
-      _logger.warning('Discarding a malformed signing root private: $e');
+    } on FormatException catch (e) {
+      _logger.warning('Discarding a malformed signing root private: it is not '
+          'base64 (${e.message} at ${e.offset})');
       return false;
     }
 
@@ -700,6 +736,10 @@ class PqSigningRoot {
       roots = await publishedRoots(atClient, atSign);
     } catch (e) {
       if (e is StoppedException) rethrow;
+      if (throwIfNotFiled) {
+        throw AtClientException.message('could not read the published signing '
+            'root for $atSign, so the conveyed private was not filed: $e');
+      }
       _logger.info('Cannot read the published signing root for $atSign right '
           'now, so the arriving private is not filed; it is re-requested at '
           'a later start: $e');
@@ -730,9 +770,10 @@ class PqSigningRoot {
       return false;
     }
 
-    final stored = await store(atSign, private,
+    final stored = await _store(atSign, private,
         public: base64Decode(matched.pub),
-        heldCorrespondence: await _correspondenceByKeyId(atSign, roots));
+        heldCorrespondence: await _correspondenceByKeyId(atSign, roots),
+        throwIfUnsaved: throwIfNotFiled);
     if (stored) {
       _logger.info('Filed the signing root private for $atSign');
     }

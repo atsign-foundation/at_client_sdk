@@ -14,6 +14,7 @@ import 'package:test/test.dart';
 
 import 'test_utils/nskey_generation.dart';
 import 'test_utils/rerunning_at_keys_io.dart';
+import 'test_utils/unsavable_at_keys_io.dart';
 
 /// Moving an arriving nskey private out of the transit buffer and into AtKeys.
 void main() {
@@ -53,6 +54,37 @@ void main() {
             'store is in-memory by design');
     expect(material!.bytes.bytes, generation.seed);
     expect(material.algorithm, CryptographicMaterialAlgorithm.xWing);
+  });
+
+  test(
+      'Given a key store that cannot save, when a private is filed through '
+      'the public file and store, then both return false', () async {
+    final io = UnsavableAtKeysIo();
+    await io.write(atSign, AtKeys());
+    final filer = NskeyPrivateFiling(keysIo: io, atSign: atSign);
+    final generation = await nskeyGeneration();
+
+    expect(await filer.file(nskeySecret(generation)), isFalse);
+    expect(
+        await filer.store(
+            namespace: namespace,
+            nskeyKid: generation.kid,
+            seed: NskeySeed(generation.seed)),
+        isFalse);
+    expect(io.updates, 2, reason: 'the premise: both reached the save');
+  });
+
+  test(
+      'Given a value that is not base64, when it arrives as an nskey private, '
+      'then it is refused rather than thrown', () async {
+    final (io, filer) = await filing();
+
+    await filer.fileArrived(Secret(
+        namespace: namespace,
+        name: '${NskeyPrivateFiling.secretNamePrefix}0123456789abcdef',
+        value: 'not base64!'));
+
+    expect((await io.read(atSign)).keys, isEmpty);
   });
 
   test('a private for a namespace spelt in capitals is filed under it folded',
