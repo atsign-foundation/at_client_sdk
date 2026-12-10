@@ -14,9 +14,9 @@ Feature: A conveyed key the key store cannot save is kept for the next start
   any other, before its key is filed, and filing a key the key store already
   holds changes nothing. DoS: a key store that never saves keeps an envelope
   until its ttl ends, seven days, and the save is tried again at each start
-  and, while reads need a namespace key, at most every few seconds, for a
-  kept signing root as well; only the atSign's own enrollments can address
-  an envelope to this one, and they already hold more. Forgery and
+  and, when a read misses an advertised namespace key, at most every few
+  seconds, for a kept signing root as well; only the atSign's own enrollments
+  can address an envelope to this one, and they already hold more. Forgery and
   impersonation: keeping an envelope accepts nothing new; the checks on its
   signer and on the key it carries are the same as before.
 
