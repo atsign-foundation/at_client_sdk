@@ -625,10 +625,12 @@ class PqSigningRoot {
         return true;
       });
     } catch (e) {
+      if (throwIfUnsaved) {
+        throw AtClientException.message('the key store could not save the '
+            'signing root private for $atSign: $e');
+      }
       _logger.severe('Cannot store the signing root private for $atSign: $e');
-      if (!throwIfUnsaved) return false;
-      throw AtClientException.message('the key store could not save the '
-          'signing root private for $atSign: $e');
+      return false;
     }
     for (final entry in superseded) {
       final because = entry.advertisedAs != null
@@ -705,7 +707,7 @@ class PqSigningRoot {
   /// False also when the published root cannot be read or the key store
   /// cannot save the private; [fileArrived] tells those apart from a refusal.
   Future<bool> file(String atSign, Secret secret) =>
-      _file(atSign, secret, throwIfUnsaved: false);
+      _file(atSign, secret, throwIfNotFiled: false);
 
   /// Files [secret] as [file] does when it is a root private, for the hook a
   /// sweep runs before it deletes the envelope the secret arrived in.
@@ -715,10 +717,10 @@ class PqSigningRoot {
   /// next start; a refused secret returns normally.
   @internal
   Future<void> fileArrived(String atSign, Secret secret) =>
-      _file(atSign, secret, throwIfUnsaved: true);
+      _file(atSign, secret, throwIfNotFiled: true);
 
   Future<bool> _file(String atSign, Secret secret,
-      {required bool throwIfUnsaved}) async {
+      {required bool throwIfNotFiled}) async {
     if (secret.name != secretName) return false;
     final Uint8List private;
     try {
@@ -734,7 +736,7 @@ class PqSigningRoot {
       roots = await publishedRoots(atClient, atSign);
     } catch (e) {
       if (e is StoppedException) rethrow;
-      if (throwIfUnsaved) {
+      if (throwIfNotFiled) {
         throw AtClientException.message('could not read the published signing '
             'root for $atSign, so the conveyed private was not filed: $e');
       }
@@ -771,7 +773,7 @@ class PqSigningRoot {
     final stored = await _store(atSign, private,
         public: base64Decode(matched.pub),
         heldCorrespondence: await _correspondenceByKeyId(atSign, roots),
-        throwIfUnsaved: throwIfUnsaved);
+        throwIfUnsaved: throwIfNotFiled);
     if (stored) {
       _logger.info('Filed the signing root private for $atSign');
     }

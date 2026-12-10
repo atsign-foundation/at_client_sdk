@@ -739,11 +739,13 @@ class NskeyPrivateFiling {
         return true;
       });
     } catch (e) {
+      if (throwIfUnsaved) {
+        throw AtClientException.message('the key store could not save the '
+            'nskey private for $namespace:$nskeyKid: $e');
+      }
       _logger.severe('Cannot file the nskey private for '
           '$namespace:$nskeyKid — the key store could not save it: $e');
-      if (!throwIfUnsaved) return false;
-      throw AtClientException.message('the key store could not save the '
-          'nskey private for $namespace:$nskeyKid: $e');
+      return false;
     }
     if (filed) _announceFiled(namespace, nskeyKid);
     if (alreadyFiled) _namespacesFiledSince.add(namespace);

@@ -1026,6 +1026,13 @@ void main() {
             warningsAbout('.__ssenv.'),
             contains(allOf(contains('kept for a retry at the next start'),
                 contains('the key store could not save the nskey private'))));
+
+        await filing.filePending(sharerB.secretStore.listSecrets());
+        expect(logs.at('SEVERE').where((m) => m.contains('nskey private')),
+            hasLength(1),
+            reason: 'the start files the held key again after the sweep; the '
+                'failed save is severe once, from that filing, not also from '
+                'the sweep, which warns that the envelope is kept');
       });
 
       test('A conveyed signing root the key store cannot save is kept',
@@ -1047,6 +1054,15 @@ void main() {
             warningsAbout('.__ssenv.'),
             contains(allOf(contains('kept for a retry at the next start'),
                 contains('the key store could not save the signing root'))));
+
+        await root.filePendingPrivate(
+            atSign, sharerB.secretStore.listSecrets());
+        expect(
+            logs.at('SEVERE').where((m) => m.contains('signing root private')),
+            hasLength(1),
+            reason: 'the start files the held root again after the sweep; the '
+                'failed save is severe once, from that filing, not also from '
+                'the sweep, which warns that the envelope is kept');
       });
 
       test('The next start files a kept key without asking another enrollment',
