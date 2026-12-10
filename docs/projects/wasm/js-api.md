@@ -488,12 +488,18 @@ paragraph as the code above, not buried in §10:**
 ### 5.5 The Dart-side collections adapter
 
 `packages/at_client_web/lib/src/collections/js_collections_adapter.dart` is the layer the
-`@JSExport` facade calls. No library directly under `lib/` exports it. It is plain Dart with no
+JS bridge calls. No library directly under `lib/` exports it. It is plain Dart with no
 interop imports, so it runs under `dart test` on the VM, and `web/at_client_web_entry.dart`
 reaches every operation so both dart2js and dart2wasm compile it.
 
-It **only translates**: plain values in, `AtCollection` calls, plain values out. It adds no
-behaviour of its own. In particular it does **not** do the facade conveniences in §5.3:
+It **only translates**, across a typed seam: it takes `ItemAddress`
+(`({String id, Atsign owner})`), `WhereClause`
+(`({String path, PredicateOp op, Object? value})`) and `Atsign` values, calls
+`AtCollection`, and returns `CItem<Map<String, dynamic>>`, `ItemListing`
+(`({items, unreadable})`) or `CEvent`s, rejecting with a `JsCollectionsError`. It adds no
+behaviour of its own, and it builds no JS object shapes: the bridge
+(`lib/src/js/bridge.dart`) turns those typed values into the JS objects and error codes
+callers see. In particular it does **not** do the facade conveniences in §5.3:
 namespace auto-qualification, defaulting `expiration` or `eventSource`, `orderByPath` and
 `limit`, a type filter, or a `(name, type)` registry. Where §5.3 shows them, that layer
 does not exist yet.
@@ -516,7 +522,7 @@ rejects with `COLLECTION_INVALID_ARGUMENT` before any write when the id is empty
 starting with `_`, and a new item's id must match `^[a-z0-9][a-z0-9_-]{0,63}$`. When
 `create` is given no id, `AtCollection` generates one.
 
-**Item data.** `data` for `create` and `update` must be a plain object (no arrays or non-plain built-in objects such as `Date`, `Map`, `Set`, `RegExp`, or typed arrays), at most 64 levels deep and free of cycles; otherwise the call rejects with code `invalid_argument`, naming `data`. Arrays nested inside `data` are valid. Optional object parameters such as `opts` also require plain objects, and bridge reads inspect own properties only. JsItem data returned to JS nests at most 64 levels, the data object being the first. An item nested deeper (another client can write one) is reported as unreadable with `COLLECTION_ITEM_TOO_DEEP`: `list` and `query` add an `unreadable` entry and return every other item; `get` and `share` of it reject with that code (carrying `id` and `owner`), and `share` writes nothing; `update` replaces its data and resolves; `remove` deletes it and resolves.
+**Item data.** `data` for `create` and `update` must be a plain object (no arrays or non-plain built-in objects such as `Date`, `Map`, `Set`, `RegExp`, or typed arrays), at most 64 levels deep and free of cycles; otherwise the call rejects with code `invalid_argument`, naming `data`. Arrays nested inside `data` are valid. Optional object parameters such as `opts` also require plain objects, and bridge reads inspect own properties only. `CItem` data returned to JS nests at most 64 levels, the data object being the first. An item nested deeper (another client can write one) is reported as unreadable with `COLLECTION_ITEM_TOO_DEEP`: `list` and `query` add an `unreadable` entry and return every other item; `get` and `share` of it reject with that code (carrying `id` and `owner`), and `share` writes nothing; `update` replaces its data and resolves; `remove` deletes it and resolves.
 
 **List and query results.** `list()` and `query()` resolve to
 `{items, unreadable}`. `items` holds every readable item, in upstream order.
@@ -544,11 +550,15 @@ reads as null. `==`/`!=` map to `eq`/`neq`, `isNull`/`isNotNull` to the nullable
 `<`/`<=`/`>`/`>=` to `isNotNull.and(lt|lte|gt|gte)` with a number or string value. The five
 reserved `PredicateOp`s are not accepted.
 
-Events map to `{type, id, owner, ...}` with `type` one of `updated`, `deleted`
-(`wasExpired`), `available` (`availableAt`), `expiringSoon` (`expiresAt`, `leadTimeMs`),
-`readReceipt` (`from`, `readAt`), `subItemUpdated`/`subItemDeleted` (`ancestry`), and
-`unknown` for a subtype the adapter does not know (T6.8). The adapter reads no item for an
-event, so an unreadable item's event still arrives with its id and owner. The `id`,
+The adapter yields at_client's `CEvent` subclasses: `CItemUpdated`, `CItemDeleted`
+(`wasExpired`), `CItemAvailable` (`availableAt`), `CItemExpiringSoon` (`expiresAt`,
+`leadTime`), `CReadReceipt` (`from`, `readAt`), `CSubItemUpdated`/`CSubItemDeleted`
+(`ancestry`), and any other subclass it does not know. The bridge maps each to
+`{type, id, owner, ...}`, with `type` one of `updated`, `deleted` (`wasExpired`),
+`available` (`availableAt`), `expiringSoon` (`expiresAt`, `leadTimeMs`), `readReceipt`
+(`from`, `readAt`), `subItemUpdated`/`subItemDeleted` (`ancestry`), and `unknown` for a
+subtype the bridge does not know (T6.8). Neither the adapter nor the bridge reads an item
+for an event, so an unreadable item's event still arrives with its id and owner. The `id`,
 `owner` and `from` of an event, and the `id`, `subName` and `owner` of each ancestry
 entry, are peer-chosen: each arrives on one line, at most the 128-character message
 bound long (an ancestry entry without an owner keeps a `null` owner). Times are
