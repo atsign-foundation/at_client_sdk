@@ -717,14 +717,17 @@ class BridgeCollection {
 
   /// The item as an object whose `data` is converted from depth 0, so the
   /// cap counts the data's own levels and not the envelope around it. Every
-  /// identifier field — `id`, `owner`, `type` and each `sharedWith` entry —
-  /// passes as the adapter gives it.
+  /// identifier field — `id`, `owner` and each `sharedWith` entry — passes as
+  /// the adapter gives it, because a caller addresses the item by them. The
+  /// `type` is a peer-chosen tag: it reaches JS as one line of at most 128
+  /// characters, clipped with `...` when longer, as an event's or an unreadable
+  /// entry's text does ([boundedRejectionText]).
   JSObject _item(CItem<Map<String, dynamic>> item) {
     try {
       return _envelope({
         'id': item.id,
         'owner': item.owner.toString(),
-        'type': item.type,
+        'type': boundedRejectionText(item.type),
         'data': item.obj,
         'sharedWith': [for (final owner in item.sharedWith) owner.toString()],
         'createdAt': item.createdAt.millisecondsSinceEpoch,

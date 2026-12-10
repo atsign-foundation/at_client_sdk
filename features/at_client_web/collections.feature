@@ -25,12 +25,14 @@ Feature: Collections store, read and share items through the session
   #   the collection type's bound is at_client's (the bridge rejects only a
   #   non-string or empty type), and a watch event's peer-chosen labels take
   #   the message bound so none can carry control characters or unbounded text
-  #   into JS ("collection data that is an array or too deep rejects naming
-  #   data", "A list reports an item nested 100000 levels deep without
-  #   overflowing the stack", "non-plain JS objects in collection arguments
+  #   into JS, as does an item's type tag past at_client's write bound
+  #   ("collection data that is an array or too deep rejects naming data", "A
+  #   list reports an item nested 100000 levels deep without overflowing the
+  #   stack", "non-plain JS objects in collection arguments
   #   reject naming the parameter", "a string type is passed to the session and
   #   a non-string or empty type rejects", "a peer-chosen watch event field is
-  #   bounded").
+  #   bounded", "an item's type tag past at_client's bound reaches JS bounded in
+  #   a listing and a get").
   # Forgery: item data crosses to JS as null-prototype objects and bridge reads
   #   inspect only own properties so Object.prototype pollution cannot alter
   #   arguments ("collection item data is a null-prototype object (T6.3)",
@@ -102,6 +104,12 @@ Feature: Collections store, read and share items through the session
     When list or query is called
     Then each resolves {items, unreadable}
     And query passes each {path, op, value} clause on, rejecting a missing value for the comparison operators ==, !=, <, <=, > and >=, while isNull and isNotNull take none and an explicit null passes
+
+  Scenario: an item's type tag reaches JS on one line of at most 128 characters in a listing and a get
+    Given a collection holding an item whose stored type tag is over 128 characters or holds a line break
+    When list and get return that item
+    Then its type is on one line and at most 128 characters long, cut with `...` when it was longer
+    And a type tag of one line and at most 128 characters arrives unchanged
 
   Scenario: collection update, share and remove map their arguments
     Given an open collection

@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
@@ -48,6 +49,8 @@ import 'package:test/fake.dart';
 import 'package:test/test.dart';
 import 'package:web/web.dart' as web;
 
+import '../collections/adapter_test_utils.dart'
+    show FakeAtServer, rawCollection, registerAdapterFallbacks;
 import 'bridge_test_helpers.dart';
 
 /// A [ItemCollection] that records each call and answers what it is
@@ -146,6 +149,23 @@ CItem<Map<String, dynamic>> _item(
   item.createdAt = DateTime.fromMillisecondsSinceEpoch(1);
   item.expiresAt = DateTime.fromMillisecondsSinceEpoch(2);
   return item;
+}
+
+/// The item at_client reads from a record another device stored with [type]:
+/// at_client tolerates a stored tag past its write bound with a warning, and
+/// no write path can mint one.
+Future<CItem<Map<String, dynamic>>> _itemStoredWithType(String type) async {
+  registerAdapterFallbacks();
+  final server = FakeAtServer();
+  server.putRaw(
+      'i1.bridge.test@alice',
+      jsonEncode({
+        'type': type,
+        'obj': {'n': 1}
+      }));
+  final item = await rawCollection(server.client('@alice'), 'bridge.test')
+      .getOrNull('i1', Atsign('@alice'));
+  return item!;
 }
 
 /// The where-clause operators a caller spells, and the ops they name.
@@ -1977,6 +1997,35 @@ void main() {
         for (final field in [id, owner]) {
           expect(singleLine(field), field, reason: 'one line');
           expect(field.length, lessThanOrEqualTo(maxErrorMessageLength));
+        }
+      });
+
+      test(
+          "an item's type tag reaches JS on one line of at most 128 characters in a listing and a get",
+          () async {
+        final inBound = 'T' * maxErrorMessageLength;
+        for (final (stored, expected) in [
+          ('T' * 600, '${'T' * (maxErrorMessageLength - 3)}...'),
+          ('Todo\nsecond line', 'Todo second line'),
+          ('Todo\r\u2028\u2029tail', 'Todo   tail'),
+          (inBound, inBound),
+        ]) {
+          final item = await _itemStoredWithType(stored);
+          expect(item.type, stored, reason: 'the item carries the stored tag');
+          adapter.item = item;
+          adapter.listing = (items: [item], unreadable: const []);
+
+          final listing = (await resolved(invoke(c, 'list')))! as JSObject;
+          final listed =
+              (listing['items']! as JSArray).toDart.single! as JSObject;
+          final fetched = (await resolved(invoke(c, 'get', [
+            jsObject({'id': 'i1'})
+          ])))! as JSObject;
+
+          for (final bridged in [listed, fetched]) {
+            expect(bridged['type'].dartify(), expected);
+            expect(bridged['id'].dartify(), 'i1');
+          }
         }
       });
 
