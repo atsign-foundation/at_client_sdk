@@ -703,8 +703,10 @@ interface class AtCollection<T> {
     if (writeTypeTag != null && writeTypeTag.trim().isEmpty) {
       throw ArgumentError('writeTypeTag must be non-blank when supplied.');
     }
-    if (typeTag != null) _checkTypeTagBound(typeTag, 'typeTag');
-    if (writeTypeTag != null) _checkTypeTagBound(writeTypeTag, 'writeTypeTag');
+    if (typeTag != null) _checkTypeTagBound(typeTag, name: 'typeTag');
+    if (writeTypeTag != null) {
+      _checkTypeTagBound(writeTypeTag, name: 'writeTypeTag');
+    }
     if (typeTag != null && writeTypeTag != null && writeTypeTag != typeTag) {
       throw ArgumentError(
         'writeTypeTag "$writeTypeTag" conflicts with typeTag "$typeTag". '
@@ -902,7 +904,7 @@ interface class AtCollection<T> {
         'typeTag must be non-empty / non-whitespace; got "$typeTag" for $U.',
       );
     }
-    _checkTypeTagBound(typeTag, 'typeTag');
+    _checkTypeTagBound(typeTag, name: 'typeTag');
     final existing = _factoriesByType[U];
     if (existing != null && existing.tag != typeTag) {
       throw StateError(
@@ -3427,7 +3429,7 @@ interface class AtCollection<T> {
 
   /// Throws an [ArgumentError] naming [name] unless [tag] is within
   /// [_isTypeTagWithinBound].
-  static void _checkTypeTagBound(String tag, String name) {
+  static void _checkTypeTagBound(String tag, {required String name}) {
     if (_isTypeTagWithinBound(tag)) return;
     throw ArgumentError(
       '$name must be at most $_maxTypeLength characters with no CR, LF, '
