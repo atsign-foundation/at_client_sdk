@@ -22,7 +22,13 @@ import 'package:at_client/src/response/at_notification.dart'
 import 'package:at_client/src/service/notification_service.dart'
     show NotificationParams, NotificationResult;
 import 'package:at_commons/at_commons.dart'
-    show AtException, AtKey, AtKeyNotFoundException, Atsign, StoppedException;
+    show
+        AtClientException,
+        AtException,
+        AtKey,
+        AtKeyNotFoundException,
+        Atsign,
+        StoppedException;
 import 'package:at_commons/atsign.dart' show AtsignString;
 import 'package:at_utils/at_utils.dart' show AtSignLogger;
 import 'package:at_client/src/crypto/crypto.dart';
@@ -37,6 +43,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/recorded_logs.dart';
+import 'test_utils/unsavable_at_keys_io.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
 import 'test_utils/nskey_generation.dart';
 import 'test_utils/test_keypairs.dart';
@@ -624,6 +631,62 @@ void main() {
       expect(await bootstrap.filing!.read('wavi', generation.kid), isNotNull,
           reason: 'a sweep deletes the envelope once handled, so what it '
               'carried has to be on disk by then');
+    });
+
+    test(
+        'Given a key store that cannot save, when an envelope delivers a '
+        'namespace key private, then the filing hook throws, so the sweep '
+        'keeps the envelope', () async {
+      final keysIo = UnsavableAtKeysIo();
+      await keysIo.write('@bootstrap🛠', AtKeys());
+      final bootstrap = PqClientBootstrap(
+        client,
+        keysIo: keysIo,
+        privilege: _FakePrivilege(true),
+        sweepUnanchoredEnrollments: () async => 0,
+      );
+      final generation = await nskeyGeneration();
+
+      await expectLater(
+          bootstrap.sharing.fileReceivedSecret!(Secret(
+              namespace: 'wavi',
+              name: '${NskeyPrivateFiling.secretNamePrefix}${generation.kid}',
+              value: base64Encode(generation.seed))),
+          throwsA(isA<AtClientException>().having((e) => e.message, 'message',
+              contains('the key store could not save the nskey private'))));
+      expect(keysIo.updates, 1,
+          reason: 'the premise: the hook reached the save');
+    });
+
+    test(
+        'Given a published root that cannot be read, when an envelope '
+        'delivers the root private, then the filing hook throws, so the '
+        'sweep keeps the envelope', () async {
+      final reads = <String>[];
+      final keysIo = InMemoryAtKeysIo();
+      await keysIo.write('@bootstrap🛠', AtKeys());
+      when(() => client.get(any(),
+              getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((inv) async {
+        reads.add('${inv.positionalArguments[0]}');
+        throw Exception('connection reset');
+      });
+      final bootstrap = PqClientBootstrap(
+        client,
+        keysIo: keysIo,
+        privilege: _FakePrivilege(true),
+        sweepUnanchoredEnrollments: () async => 0,
+      );
+
+      await expectLater(
+          bootstrap.sharing.fileReceivedSecret!(Secret(
+              namespace: 'wavi',
+              name: PqSigningRoot.secretName,
+              value: base64Encode(List<int>.filled(32, 7)))),
+          throwsA(isA<AtClientException>().having((e) => e.message, 'message',
+              contains('could not read the published signing root'))));
+      expect(reads, ['public:pq_signing_root@bootstrap🛠'],
+          reason: 'the premise: the hook reached the read of the root');
     });
 
     test('a signer answers while a startup step is still parked', () async {

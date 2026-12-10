@@ -20,9 +20,15 @@ import 'package:at_persistence_secondary_server/at_persistence_secondary_server.
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'package:at_auth/at_auth.dart'
+    show ApskSigningKey, CryptographicMaterialRole, apskAdvertisement;
+import 'package:at_lookup/at_lookup.dart' show AtLookUpException;
+
 import 'fake_enrollment_directory.dart';
 import 'test_utils/mocks.dart';
+import 'test_utils/nskey_generation.dart';
 import 'test_utils/recorded_logs.dart';
+import 'test_utils/unsavable_at_keys_io.dart';
 import 'test_utils/test_keypairs.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
 
@@ -960,6 +966,288 @@ void main() {
               'past the store already holding what it carries');
       expect(remoteData.keys.where((k) => k.contains('.__ssenv.')), isEmpty,
           reason: 'and the envelope goes once the filing has worked');
+    });
+
+    /// Catalogue: features/at_client/pq_conveyed_key_kept.feature
+    group('filing a conveyed key through the filers', () {
+      const rootRecordKey = 'public:pq_signing_root$atSign';
+
+      Iterable<String> envelopes() =>
+          remoteData.keys.where((k) => k.contains('.__ssenv.'));
+
+      Future<NskeyPrivateFiling> nskeyFiling(WrittenAtKeysIo io) async {
+        await io.write(atSign, AtKeys());
+        return NskeyPrivateFiling(keysIo: io, atSign: atSign);
+      }
+
+      Future<Secret> conveyNskey(({String kid, Uint8List seed}) generation,
+          {Uint8List? value}) async {
+        final secret = Secret(
+            namespace: 'myapp',
+            name: '${NskeyPrivateFiling.secretNamePrefix}${generation.kid}',
+            value: base64Encode(value ?? generation.seed));
+        await sharerA.shareSecretWith(sharerB.myKeyPackage, secret,
+            inReplyTo: EnvelopeAddressing.unsolicited);
+        return secret;
+      }
+
+      Future<Uint8List> conveyRoot() async {
+        final root = await MlDsa65PureDartAlgo().generateKeyPair();
+        remoteData[rootRecordKey] = jsonEncode(apskAdvertisement(keys: [
+          ApskSigningKey.forPublicKey(
+              alg: PqSigningRoot.rootKeyAlgo,
+              pub: base64Encode(root.publicKey),
+              status: KeyEntryStatus.active)
+        ]));
+        await sharerA.shareSecretWith(
+            sharerB.myKeyPackage,
+            Secret(
+                namespace: 'myapp',
+                name: PqSigningRoot.secretName,
+                value: base64Encode(root.secretKey)),
+            inReplyTo: EnvelopeAddressing.unsolicited);
+        return root.secretKey;
+      }
+
+      test('A conveyed namespace key the key store cannot save is kept',
+          () async {
+        final io = UnsavableAtKeysIo();
+        final filing = await nskeyFiling(io);
+        sharerB.fileReceivedSecret = filing.fileArrived;
+        await conveyNskey(await nskeyGeneration());
+
+        expect(await sharerB.sweepOnce(), 0);
+
+        expect(io.updates, 1,
+            reason: 'the premise: the filing tried to save the key');
+        expect(envelopes(), hasLength(1),
+            reason: 'the envelope is the only copy of the key outside memory');
+        expect(
+            warningsAbout('.__ssenv.'),
+            contains(allOf(contains('kept for a retry at the next start'),
+                contains('the key store could not save the nskey private'))));
+
+        Iterable<String> unsaved() => logs
+            .at('SEVERE')
+            .where((m) => m.contains('Cannot file the nskey private'));
+        expect(unsaved(), isEmpty,
+            reason: 'the sweep warns that the envelope is kept, with the '
+                'cause; the hook does not also log the failed save');
+
+        await filing.filePending(sharerB.secretStore.listSecrets());
+        expect(io.updates, 2,
+            reason: 'the premise: the start\'s second filing tried the save');
+        expect(unsaved(), hasLength(1),
+            reason: 'the failed save is severe once, from the filing that '
+                'returns false');
+      });
+
+      test('A conveyed signing root the key store cannot save is kept',
+          () async {
+        final io = UnsavableAtKeysIo();
+        await io.write(atSign, AtKeys());
+        final root = PqSigningRoot(sharerB.atClient, keysIo: io);
+        sharerB.fileReceivedSecret =
+            (secret) => root.fileArrived(atSign, secret);
+        await conveyRoot();
+
+        expect(await sharerB.sweepOnce(), 0);
+
+        expect(io.updates, 1,
+            reason: 'the premise: the root corresponded and the filing tried '
+                'to save it');
+        expect(envelopes(), hasLength(1));
+        expect(
+            warningsAbout('.__ssenv.'),
+            contains(allOf(contains('kept for a retry at the next start'),
+                contains('the key store could not save the signing root'))));
+
+        Iterable<String> unsaved() => logs
+            .at('SEVERE')
+            .where((m) => m.contains('Cannot store the signing root private'));
+        expect(unsaved(), isEmpty,
+            reason: 'the sweep warns that the envelope is kept, with the '
+                'cause; the hook does not also log the failed save');
+
+        await root.filePendingPrivate(
+            atSign, sharerB.secretStore.listSecrets());
+        expect(io.updates, 2,
+            reason: 'the premise: the start\'s second filing tried the save');
+        expect(unsaved(), hasLength(1),
+            reason: 'the failed save is severe once, from the filing that '
+                'returns false');
+      });
+
+      test('The next start files a kept key without asking another enrollment',
+          () async {
+        final generation = await nskeyGeneration();
+        final failing = UnsavableAtKeysIo();
+        sharerB.fileReceivedSecret = (await nskeyFiling(failing)).fileArrived;
+        await conveyNskey(generation);
+        expect(await sharerB.sweepOnce(), 0);
+        expect(envelopes(), hasLength(1), reason: 'the premise: it was kept');
+
+        sharerA.stopListening();
+        final restarted = buildSharer('enroll-b', seedB);
+        await restarted.register();
+        final filing = await nskeyFiling(InMemoryAtKeysIo());
+        restarted.fileReceivedSecret = filing.fileArrived;
+
+        expect(await restarted.sweepOnce(), 1);
+
+        expect(await filing.read('myapp', generation.kid), isNotNull,
+            reason: 'the key came from the kept envelope');
+        expect(envelopes(), isEmpty,
+            reason: 'the kept envelope goes once the key is filed');
+      });
+
+      test('A conveyed key the client refuses is not kept', () async {
+        final io = InMemoryAtKeysIo();
+        final filing = await nskeyFiling(io);
+        sharerB.fileReceivedSecret = filing.fileArrived;
+        final named = await nskeyGeneration();
+        final other = await nskeyGeneration();
+        await conveyNskey(named, value: other.seed);
+
+        expect(await sharerB.sweepOnce(), 1);
+
+        expect(await filing.read('myapp', named.kid), isNull);
+        expect(
+            (await io.read(atSign)).atSignKeys.where((m) =>
+                m.role == CryptographicMaterialRole.privateDecapsulation),
+            isEmpty);
+        expect(envelopes(), isEmpty,
+            reason: 'a refusal is final, so keeping the envelope would only '
+                'refuse it again at every start');
+      });
+
+      test(
+          'Given a key store whose save stops, when the client sweeps a '
+          'conveyed namespace key, then the envelope is kept and the sweep '
+          'goes on', () async {
+        final io = UnsavableAtKeysIo(
+            failure: () => StoppedException('the key store has stopped'));
+        final filing = await nskeyFiling(io);
+        sharerB.fileReceivedSecret = filing.fileArrived;
+        await conveyNskey(await nskeyGeneration());
+
+        expect(await sharerB.sweepOnce(), 0);
+
+        expect(io.updates, 1, reason: 'the premise: the save was tried');
+        expect(envelopes(), hasLength(1));
+      });
+
+      test(
+          'Given conveyed values that are not base64, when the client sweeps '
+          'them, then each is refused, its envelope goes, and no log line '
+          'carries the value', () async {
+        logs.installOn(level: 'finest');
+        addTearDown(logs.installOn);
+        final filing = await nskeyFiling(InMemoryAtKeysIo());
+        final root =
+            PqSigningRoot(sharerB.atClient, keysIo: InMemoryAtKeysIo());
+        sharerB.fileReceivedSecret = (secret) async {
+          await filing.fileArrived(secret);
+          await root.fileArrived(atSign, secret);
+        };
+        final nskeyValue = '${base64Encode(List<int>.generate(32, (i) => i))}!';
+        final rootValue =
+            '${base64Encode(List<int>.generate(4032, (i) => i % 251))}!';
+        Iterable<String> slices(String value) sync* {
+          for (var i = 0; i + 12 <= value.length - 1; i++) {
+            yield value.substring(i, i + 12);
+          }
+        }
+
+        final valueSlices = {...slices(nskeyValue), ...slices(rootValue)};
+        await sharerA.shareSecretWith(
+            sharerB.myKeyPackage,
+            Secret(
+                namespace: 'myapp',
+                name: '${NskeyPrivateFiling.secretNamePrefix}0123456789abcdef',
+                value: nskeyValue),
+            inReplyTo: EnvelopeAddressing.unsolicited);
+        await sharerA.shareSecretWith(
+            sharerB.myKeyPackage,
+            Secret(
+                namespace: 'myapp',
+                name: PqSigningRoot.secretName,
+                value: rootValue),
+            inReplyTo: EnvelopeAddressing.unsolicited);
+
+        expect(await sharerB.sweepOnce(), 2);
+
+        expect(envelopes(), isEmpty);
+        expect(logs.records.where((r) => r.message.contains('not base64')),
+            hasLength(2),
+            reason: 'the premise: both refusals were logged');
+        expect(
+            logs.records
+                .where((r) => valueSlices.any((v) => r.message.contains(v))),
+            isEmpty,
+            reason: 'a conveyed value is key material, and a log line is not '
+                'a place for it');
+      });
+
+      test(
+          'Given a published root, when an envelope conveys a key that does '
+          'not correspond to it, then the root filer refuses it and the '
+          'envelope goes', () async {
+        final io = InMemoryAtKeysIo();
+        await io.write(atSign, AtKeys());
+        final root = PqSigningRoot(sharerB.atClient, keysIo: io);
+        sharerB.fileReceivedSecret =
+            (secret) => root.fileArrived(atSign, secret);
+        await conveyRoot();
+        final other = await MlDsa65PureDartAlgo().generateKeyPair();
+        remoteData[rootRecordKey] = jsonEncode(apskAdvertisement(keys: [
+          ApskSigningKey.forPublicKey(
+              alg: PqSigningRoot.rootKeyAlgo,
+              pub: base64Encode(other.publicKey),
+              status: KeyEntryStatus.active)
+        ]));
+
+        expect(await sharerB.sweepOnce(), 1);
+
+        expect(await root.privateHalf(atSign), isNull);
+        expect(envelopes(), isEmpty,
+            reason: 'a refusal is final, so keeping the envelope would only '
+                'refuse it again at every start');
+      });
+
+      test(
+          'A conveyed signing root is kept when the published root cannot be '
+          'read', () async {
+        final io = InMemoryAtKeysIo();
+        await io.write(atSign, AtKeys());
+        final root = PqSigningRoot(sharerB.atClient, keysIo: io);
+        sharerB.fileReceivedSecret =
+            (secret) => root.fileArrived(atSign, secret);
+        await conveyRoot();
+        final client = sharerB.atClient as MockAtClient;
+        when(() => client.get(any(),
+                getRequestOptions: any(named: 'getRequestOptions')))
+            .thenAnswer((inv) async {
+          final keyString = inv.positionalArguments[0].toString();
+          if (keyString == rootRecordKey) {
+            throw AtLookUpException('AT0011', 'connection reset');
+          }
+          final value = remoteData[keyString];
+          if (value == null) {
+            throw AtKeyNotFoundException('$keyString not found');
+          }
+          return AtValue()..value = value;
+        });
+
+        expect(await sharerB.sweepOnce(), 0);
+
+        expect(await root.privateHalf(atSign), isNull);
+        expect(envelopes(), hasLength(1));
+        expect(
+            warningsAbout('.__ssenv.'),
+            contains(allOf(contains('kept for a retry at the next start'),
+                contains('could not read the published signing root'))));
+      });
     });
 
     test('a stale copy of a secret we hold is not filed', () async {

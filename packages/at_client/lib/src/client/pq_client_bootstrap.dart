@@ -256,8 +256,8 @@ class PqClientBootstrap {
     // NOTE: every sweep deletes the envelopes it handles, not only the one at
     // start, so the key material they carry is filed as each arrives.
     sharing.fileReceivedSecret = (secret) async {
-      await filing?.filePending([secret]);
-      await root.filePendingPrivate(_atSign, [secret]);
+      await filing?.fileArrived(secret);
+      await root.fileArrived(_atSign, secret);
     };
     chain = PqSigningChain(_atClient);
     minting = SigningKeyMinting(_atClient);
