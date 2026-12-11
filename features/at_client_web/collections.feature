@@ -129,6 +129,12 @@ Feature: Collections store, read and share items through the session
     Then subsequent collection calls reject with closed and watch returns {code: closed}
     And any active watch is cancelled
 
+  Scenario: on a closed session a refused argument rejects with the refusal and a valid call rejects with closed
+    Given a collection handle whose session is closed
+    When query is called with an unknown where operator, get with an invalid owner, share with an invalid recipient atSign, or watch with a non-function
+    Then each rejects with its argument refusal, invalid_argument or COLLECTION_INVALID_ARGUMENT, and not closed
+    And a query, get or share with valid arguments rejects with closed
+
   Scenario: collection item data is a null-prototype object (T6.3)
     Given an item whose data has keys named __proto__ and toString, a nested object and an object inside an array
     When get is called

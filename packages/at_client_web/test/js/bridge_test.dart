@@ -2444,6 +2444,82 @@ void main() {
       });
 
       test(
+          'on a closed session a refused argument rejects with the refusal and a valid call rejects with closed',
+          () async {
+        await resolved(invoke(s, 'close'));
+        final collectionRefusal =
+            collectionErrorCode(CollectionFailure.invalidArgument);
+
+        for (final (method, args, code) in [
+          (
+            'query',
+            <JSAny?>[
+              [
+                {'path': 'a', 'op': 'no-such-operator', 'value': 1},
+              ].jsify()
+            ],
+            collectionRefusal,
+          ),
+          (
+            'query',
+            <JSAny?>[5.toJS],
+            'invalid_argument',
+          ),
+          (
+            'get',
+            <JSAny?>[
+              jsObject({'id': 'i1', 'owner': '@a@b-sentinel'})
+            ],
+            'invalid_argument',
+          ),
+          (
+            'share',
+            <JSAny?>[
+              jsObject({'id': 'i1'}),
+              ['@a@b'].jsify()
+            ],
+            collectionRefusal,
+          ),
+        ]) {
+          final r = await rejected(invoke(c, method, args));
+          expect(r.code, code, reason: method);
+          expect(r.code, isNot('closed'), reason: method);
+        }
+        expect(adapter.calls, isEmpty,
+            reason: 'no refused call reaches the collection');
+
+        final watchRes = invoke(c, 'watch', [5.toJS])! as JSObject;
+        expect(watchRes['code'].dartify(), 'invalid_argument');
+
+        for (final (method, args) in [
+          (
+            'query',
+            <JSAny?>[
+              [
+                {'path': 'a', 'op': '==', 'value': 1},
+              ].jsify()
+            ]
+          ),
+          (
+            'get',
+            <JSAny?>[
+              jsObject({'id': 'i1', 'owner': '@bob'})
+            ]
+          ),
+          (
+            'share',
+            <JSAny?>[
+              jsObject({'id': 'i1'}),
+              ['@bob'].jsify()
+            ]
+          ),
+        ]) {
+          expect((await rejected(invoke(c, method, args))).code, 'closed',
+              reason: method);
+        }
+      });
+
+      test(
           'non-plain JS objects in collection arguments reject naming the parameter',
           () async {
         final nonPlain = <JSAny>[
