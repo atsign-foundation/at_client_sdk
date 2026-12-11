@@ -34,15 +34,18 @@ class _FakeNotifications extends Fake implements NotificationService {
 
   /// When set, `notify` throws it after the send, as the real service's
   /// awaited poll rethrows what reading the final status throws.
-  AtException? pollFailure;
+  Object? pollFailure;
   String? lastRegex;
   bool? lastShouldDecrypt;
   var starts = 0;
-  var nextId = 0;
 
   /// Whether `notify` reports the id through `onSentToSecondary`, as the real
   /// service does before it waits for a final status.
   var reportsSent = true;
+
+  /// When set, `notify` emits the echo of the notification and lets the
+  /// subscription deliver it before it reports the send.
+  var echoBeforeSent = false;
 
   /// When set, `notify` waits for it after reporting the send.
   Completer<void>? hold;
@@ -64,11 +67,15 @@ class _FakeNotifications extends Fake implements NotificationService {
     params.add(notificationParams);
     final failure = exception;
     final result = NotificationResult()
-      ..notificationID = 'n${nextId++}'
+      ..notificationID = notificationParams.id
       ..notificationStatusEnum = status
       ..atClientException =
           failure == null ? null : AtExceptionManager.createException(failure)
       ..thrown = keepsThrown ? failure : null;
+    if (echoBeforeSent) {
+      events.add(_echo(notificationParams.id));
+      await pumpEventQueue();
+    }
     if (reportsSent) onSentToSecondary?.call(result);
     await hold?.future;
     if (pollFailure case final thrown?) throw thrown;
@@ -525,6 +532,74 @@ void main() {
       await expectLater(future, throwsA(isA<SessionClosedException>()));
     });
 
+    test(
+        'a notify whose final-status poll throws after its send keeps its id '
+        'within the bound', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+      final broken = StateError('not an at_client failure');
+
+      for (final (cause, outcome) in [
+        (
+          AtTimeoutException('no answer'),
+          isA<NotifyFailedException>()
+              .having((e) => e.kind, 'kind', NotifyFailure.timeout)
+        ),
+        (broken, same(broken)),
+      ]) {
+        received.clear();
+        service.pollFailure = cause;
+        final ids = <String>[];
+        for (var i = 0; i < 1100; i++) {
+          await expectLater(
+              session.notify('@alice:k.wavi@alice', 'v'), throwsA(outcome),
+              reason: '${cause.runtimeType}');
+          ids.add(service.params.last.id);
+        }
+
+        service.events
+          ..add(_echo(ids.first))
+          ..add(_echo(ids.last))
+          ..add(_event('fresh${ids.first}',
+              key: '@alice:attalk.wavi@bob', from: '@bob'));
+        await pumpEventQueue();
+
+        expect(received.map((n) => n.id), [ids.first, 'fresh${ids.first}'],
+            reason: '${cause.runtimeType}: the latest send is still '
+                'remembered, the oldest was pruned');
+      }
+    });
+
+    test(
+        'a notify that never reached the atServer forgets its id when its '
+        'poll throws', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      final unauthorized = UnAuthorizedException('not authorized');
+      final broken = StateError('not an at_client failure');
+      for (final (cause, outcome) in [
+        (AtTimeoutException('no answer'), isA<NotifyFailedException>()),
+        (unauthorized, same(unauthorized)),
+        (broken, same(broken)),
+      ]) {
+        service
+          ..reportsSent = false
+          ..status = NotificationStatusEnum.undelivered
+          ..exception = AtClientException('AT0001', 'failed')
+          ..pollFailure = cause;
+
+        await expectLater(
+            session.notify('@alice:k.wavi@alice', 'v'), throwsA(outcome),
+            reason: '${cause.runtimeType}');
+
+        service.events.add(_echo(service.params.last.id));
+        await pumpEventQueue();
+      }
+
+      expect(received.map((n) => n.id), [for (final p in service.params) p.id]);
+    });
+
     test('failed notify does not evict sent echo ids', () async {
       final received = <ReceivedNotification>[];
       session.subscribe('.*', received.add, onError: (_) {});
@@ -550,7 +625,7 @@ void main() {
             throwsA(isA<NotifyFailedException>()));
       }
 
-      service.events.add(_echo('n0'));
+      service.events.add(_echo(service.params.first.id));
       await pumpEventQueue();
       expect(received, isEmpty);
     });
@@ -574,11 +649,11 @@ void main() {
           throwsA(isA<NotifyFailedException>()));
 
       service.events
-        ..add(_echo('n1024'))
-        ..add(_echo('n0'));
+        ..add(_echo(service.params.last.id))
+        ..add(_echo(service.params.first.id));
       await pumpEventQueue();
 
-      expect(received.map((n) => n.id), ['n1024']);
+      expect(received.map((n) => n.id), [service.params.last.id]);
     });
   });
 
@@ -602,7 +677,91 @@ void main() {
         value: 'yo',
         epochMillis: 42,
         operation: 'update',
+        keyParts: (
+          name: 'attalk',
+          namespace: 'wavi',
+          sharedWith: '@alice',
+          sharedBy: '@bob',
+          isPublic: false,
+          isCached: false,
+        ),
       ));
+    });
+
+    test('a delivered notification carries its parsed key parts', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events.add(_event('p1', key: '@alice:note.wavi@bob'));
+      service.events.add(_event('p2', key: 'public:note.wavi@bob'));
+      service.events
+          .add(_event('p3', key: 'cached:@alice:note.wavi@bob', from: '@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.keyParts), [
+        (
+          name: 'note',
+          namespace: 'wavi',
+          sharedWith: '@alice',
+          sharedBy: '@bob',
+          isPublic: false,
+          isCached: false,
+        ),
+        (
+          name: 'note',
+          namespace: 'wavi',
+          sharedWith: null,
+          sharedBy: '@bob',
+          isPublic: true,
+          isCached: false,
+        ),
+        (
+          name: 'note',
+          namespace: 'wavi',
+          sharedWith: '@alice',
+          sharedBy: '@bob',
+          isPublic: false,
+          isCached: true,
+        ),
+      ]);
+    });
+
+    test('key parts name the canonical owner for a dotted owner spelling',
+        () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events.add(_event('dotted',
+          key: '@alice:note.wavi@bob.smith', from: '@bobsmith'));
+      await pumpEventQueue();
+
+      expect(received.single.keyParts.sharedBy, '@bobsmith');
+      expect(received.single.keyParts.sharedBy, received.single.from);
+    });
+
+    test(
+        'key parts name the canonical recipient for a non-canonical recipient '
+        'spelling', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events
+          .add(_event('recipient', key: '@A.lice:note.wavi@bob', from: '@bob'));
+      await pumpEventQueue();
+
+      expect(received.single.keyParts.sharedWith, '@alice');
+      expect(received.single.keyParts.sharedBy, '@bob');
+    });
+
+    test('a key without a namespace has a null namespace in its parts',
+        () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events.add(_event('ns', key: '@alice:attalk@bob'));
+      await pumpEventQueue();
+
+      expect(received.single.keyParts.namespace, isNull);
     });
 
     test('names a delete notification a delete, anything else an update',
@@ -663,7 +822,7 @@ void main() {
 
       await session.notify('@alice:k.wavi@alice', 'v');
       service.events
-        ..add(_echo('n0'))
+        ..add(_echo(service.params.single.id))
         ..add(_event('other'));
       await pumpEventQueue();
 
@@ -682,12 +841,12 @@ void main() {
       expect(await session.notify('@alice:k.wavi@alice', 'v'), isTrue,
           reason: 'the control: the notification was delivered');
       service.events
-        ..add(_echo('n0'))
+        ..add(_echo(service.params.single.id))
         ..add(_event('other'));
       await pumpEventQueue();
 
       expect(received.map((n) => n.id), ['other'],
-          reason: 'the id is remembered from the result, so its echo is '
+          reason: 'the id is remembered before the send, so its echo is '
               'dropped');
     });
 
@@ -697,12 +856,13 @@ void main() {
       session.subscribe('.*', received.add, onError: (_) {});
 
       await session.notify('@alice:k.wavi@alice', 'v');
+      final id = service.params.single.id;
       service.events
-        ..add(_event('n0', key: '@alice:attalk.wavi@bob', from: '@bob'))
-        ..add(_echo('n0'));
+        ..add(_event(id, key: '@alice:attalk.wavi@bob', from: '@bob'))
+        ..add(_echo(id));
       await pumpEventQueue();
 
-      expect(received.map((n) => (n.id, n.from)), [('n0', '@bob')]);
+      expect(received.map((n) => (n.id, n.from)), [(id, '@bob')]);
     });
 
     test('drops an echo that arrives before notify resolves', () async {
@@ -711,12 +871,49 @@ void main() {
       service.hold = Completer<void>();
       final pending = session.notify('@alice:k.wavi@alice', 'v');
       await pumpEventQueue();
-      service.events.add(_echo('n0'));
+      service.events.add(_echo(service.params.single.id));
       await pumpEventQueue();
       service.hold!.complete();
       await pending;
 
       expect(received, isEmpty);
+    });
+
+    test('an echo that arrives before the send completes is not delivered',
+        () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+      service.echoBeforeSent = true;
+
+      expect(await session.notify('@alice:k.wavi@alice', 'v'), isTrue);
+
+      expect(service.params, hasLength(1));
+      expect(received, isEmpty);
+    });
+
+    test('an undelivered notify forgets the id remembered before the send',
+        () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+      service
+        ..reportsSent = false
+        ..status = NotificationStatusEnum.undelivered
+        ..hold = Completer<void>();
+
+      final pending = session.notify('@alice:k.wavi@alice', 'v');
+      await pumpEventQueue();
+      final id = service.params.single.id;
+      service.events.add(_echo(id));
+      await pumpEventQueue();
+      expect(received, isEmpty, reason: 'dropped while the send is running');
+
+      service.hold!.complete();
+      expect(await pending, isFalse);
+
+      service.events.add(_echo(id));
+      await pumpEventQueue();
+      expect(received.map((n) => n.id), [id],
+          reason: 'delivered once the result says it was never delivered');
     });
 
     test('remembers only the last 1024 sent ids', () async {
@@ -726,13 +923,14 @@ void main() {
       for (var i = 0; i < 1025; i++) {
         await session.notify('@alice:k.wavi@alice', 'v');
       }
+      final ids = [for (final params in service.params) params.id];
       service.events
-        ..add(_echo('n0'))
-        ..add(_echo('n1'))
-        ..add(_echo('n1024'));
+        ..add(_echo(ids[0]))
+        ..add(_echo(ids[1]))
+        ..add(_echo(ids[1024]));
       await pumpEventQueue();
 
-      expect(received.map((n) => n.id), ['n0']);
+      expect(received.map((n) => n.id), [ids[0]]);
     });
 
     test(
@@ -756,6 +954,67 @@ void main() {
       await pumpEventQueue();
 
       expect(received.map((n) => n.id), ['ok']);
+    });
+
+    test(
+        'subscribe drops a notification whose key exceeds the protocol length limit',
+        () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      final legal = '@alice:${'k' * 232}.wavi@bob';
+      final tooLong = '@alice:${'k' * 233}.wavi@bob';
+      final cachedLegal = 'cached:$legal';
+      final cachedTooLong = 'cached:$tooLong';
+      expect(legal.length, 248);
+      expect(tooLong.length, 249);
+      expect(cachedLegal.length, 255);
+      expect(cachedTooLong.length, 256);
+
+      service.events
+        ..add(_event('too-long', key: tooLong, from: '@bob'))
+        ..add(_event('cached-too-long', key: cachedTooLong, from: '@bob'))
+        ..add(_event('ok', key: legal, from: '@bob'))
+        ..add(_event('cached-ok', key: cachedLegal, from: '@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.id), ['ok', 'cached-ok']);
+    });
+
+    test(
+        'subscribe drops a notification whose key holds a control or '
+        'formatting character', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events
+        ..add(_event('bidi', key: '@alice:doc\u202efdp.wavi@bob'))
+        ..add(_event('mark', key: '@alice:doc\u200ef.wavi@bob'))
+        ..add(_event('isolate', key: '@alice:doc\u2066f.wavi@bob'))
+        ..add(_event('letter-mark', key: '@alice:doc\u061cf.wavi@bob'))
+        ..add(_event('control', key: '@alice:doc\u0007f.wavi@bob'))
+        ..add(_event('ok', key: '@alice:docfdp.wavi@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.id), ['ok']);
+      expect(warnings, hasLength(5));
+    });
+
+    test('subscribe drops a notification whose key holds whitespace', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events
+        ..add(_event('space', key: '@alice:do c.wavi@bob'))
+        ..add(_event('tab', key: '@alice:do\tc.wavi@bob'))
+        ..add(_event('newline', key: '@alice:do\nc.wavi@bob'))
+        ..add(_event('no-break-space', key: '@alice:do\u00a0c.wavi@bob'))
+        ..add(_event('empty', key: ''))
+        ..add(_event('ok', key: '@alice:doc.wavi@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.id), ['ok']);
+      expect(warnings, hasLength(5));
     });
 
     test('subscribe with invalid regex rejects naming regex', () {
@@ -821,7 +1080,7 @@ void main() {
       session.subscribe('.*', (_) {}, onError: (_) {});
 
       await session.notify('@alice:k.wavi@alice', 'v');
-      service.events.add(_echo('n0'));
+      service.events.add(_echo(service.params.single.id));
       await pumpEventQueue();
 
       expect(warnings, isEmpty);
