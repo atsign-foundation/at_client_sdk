@@ -1311,12 +1311,14 @@ as removing the need to trust the atServers.
   monitor and sweeps the atServer. This applies to requests and shares alike.
   - The wake-up's key is the stored envelope's own name, whatever namespace the
     sender's client names, so it ends in the namespace the recipient is
-    granted for the envelope. With the SDK's own
-    client the put and the wake-up go to the atServer as **one `batch:`
-    request**, the put first. The atServer answers each entry on its own: a
-    refused put fails the send, and a refused wake-up is logged and the send
-    succeeds. Any other `AtClient` sends the put and then the wake-up as two
-    requests.
+    granted for the envelope. A client hands the `forClient` instance put's
+    prepare step (`prepareRemotePut`), as it hands it the gate and
+    `fileReceivedSecret`, and an instance holding it sends the put and the
+    wake-up to the atServer as **one `batch:` request**, the put first. The
+    atServer answers each entry on its own: a refused put fails the send, and
+    a refused wake-up is logged and the send succeeds. An instance without the
+    hook, or whose client has a notification service other than the SDK's,
+    sends the put and then the wake-up as two requests.
   - The envelope put is **remote-first** (`useRemoteAtServer = true`). The
     wake-up goes to the atServer at once and is one-shot, so a local-first
     envelope could still be waiting on a sync cycle when a sync-less recipient
