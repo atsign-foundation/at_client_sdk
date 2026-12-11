@@ -3,6 +3,9 @@
 - Requires `at_client` `^4.4.0`, `at_auth` `^4.1.0`, `at_chops` `^3.8.0`, `at_commons` `^5.26.0` and `at_lookup` `^4.3.0`.
 - A collection `type` of `binary`, or one over 128 characters or holding a line break, rejects `COLLECTION_INVALID_ARGUMENT`.
 - An item's `type` reaches JS on one line of at most 128 characters.
+- `subscribe` adds `keyParts` to each notification: the key's `name`, `namespace`, `sharedWith`, `sharedBy`, `isPublic` and `isCached`, with `null` for an absent namespace or recipient. A notification whose key holds a whitespace, control or bidirectional formatting character, or is over 248 characters (255 with a `cached:` prefix), is dropped.
+- The bridge session exposes `atSign()`, the session's atSign in canonical form; it answers on a closed session too.
+- `notify` remembers the id it mints before it sends, so an echo that arrives before the send reports is still dropped; an id whose send failed or came back undelivered is forgotten.
 - A session's teardown now runs inside the same per-(atSign, enrollment) open queue as its open, so a `create` issued after an unawaited `close()` of the same atSign waits for the old client to leave the queue instead of racing it and failing.
 - A collection item data member whose JS value is `undefined` is dropped when the data crosses to Dart, as `JSON.stringify` drops it, while an `undefined` array element stays null.
 - A `where` comparison clause with no `value`, or an `undefined` one, rejects `invalid_argument`.
@@ -11,6 +14,7 @@
 - A `where` `==` or `!=` on an object or array value rejects `COLLECTION_INVALID_ARGUMENT`.
 - `create` with an id writes nothing and rejects `COLLECTION_FAILED` when its existence check fails.
 - A collection read that times out or finds no atServer rejects `COLLECTION_FAILED` instead of `COLLECTION_ITEM_UNREADABLE`.
+- Docs: a test checks that the `docs/projects/wasm/js-api.md` error tables list the codes in `bridge-manifest.json`, and the `COLLECTION_TYPE_MISMATCH` row states when the bridge raises it.
 - `tool/build.sh` builds `dart2js` (default) or `dart2wasm` for one target and accepts an optional bridge entry (proposed decision D-38, pending review).
 - The release workflow builds one target per dispatch, resolves the workspace's dependencies at dispatch time (no lock is committed), records the Dart SDK version and the resolved `pubspec.lock`'s sha256 in the release notes, and publishes its files under a target-specific tag with build provenance and an SLSA provenance file.
 - `bridge-manifest.json` publishes the exported bridge surface and error codes, generated from the Dart constants.
