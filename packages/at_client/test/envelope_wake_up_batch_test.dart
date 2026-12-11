@@ -144,7 +144,9 @@ void main() {
   setUp(() => logs.records.clear());
 
   Future<_Rig> rigWith(
-      {String? clientNamespace, Object? atDirectoryFailure}) async {
+      {String? clientNamespace,
+      Object? atDirectoryFailure,
+      bool batching = true}) async {
     // NOTE: a distinct atSign per rig: a client is cached per atSign, and a
     // second rig on one would be handed the first client and its server.
     final atSign = '@wakeup${counter++}';
@@ -177,7 +179,7 @@ void main() {
         secondaryAddressFinder: finder);
 
     final sender = _Sharer(atClient)
-      ..prepareRemotePut = atClient.prepareRemoteTextPut
+      ..prepareRemotePut = batching ? atClient.prepareRemoteTextPut : null
       ..requestAnswerJitter = Duration.zero
       ..loadApkamKeys = () async =>
           PersistedApkamKeys.single(encSeed: base64Encode(List.filled(32, 1)));
@@ -345,6 +347,44 @@ void main() {
       expect(rig.server.commands, hasLength(1));
       expect((entries[0]['command'] as String), startsWith('update:'));
       expect((entries[1]['command'] as String), startsWith('notify:'));
+    });
+  });
+
+  group('Given a sender whose store and wake-up cannot be batched', () {
+    test(
+        'when the atServer refuses the wake-up, then the send succeeds and '
+        'one warning names the envelope and the refusal', () async {
+      final rig =
+          await rigWith(clientNamespace: 'at_activate', batching: false);
+      rig.server.notifyAnswer = 'error:AT0009-not authorized to notify';
+
+      await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+
+      final commands = rig.server.commands;
+      expect(commands.map((c) => c.split(':').first), ['update', 'notify'],
+          reason: 'the store and the wake-up are two requests');
+      final name = storedName(commands.first);
+      final warned = logs
+          .at('WARNING')
+          .where((m) => m.contains(name) && m.contains('Wake-up'))
+          .toList();
+      expect(warned, hasLength(1),
+          reason: 'the one warning names the envelope key and the refusal');
+      expect(warned.single, contains('not authorized to notify'));
+    });
+  });
+
+  group('Given a sender whose store and wake-up cannot be batched, and an '
+      'atServer that accepts both', () {
+    test('when it sends an envelope, then no warning is logged', () async {
+      final rig =
+          await rigWith(clientNamespace: 'at_activate', batching: false);
+
+      await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+
+      expect(rig.server.commands.map((c) => c.split(':').first),
+          ['update', 'notify']);
+      expect(logs.at('WARNING').where((m) => m.contains('Wake-up')), isEmpty);
     });
   });
 
