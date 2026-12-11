@@ -11,7 +11,7 @@ import 'package:at_client/src/client/request_options.dart'
 import 'package:at_client/src/response/at_notification.dart'
     show AtNotification;
 import 'package:at_client/src/service/notification_service.dart'
-    show NotificationParams;
+    show AtNotifyErrorReplyException, NotificationParams;
 import 'package:at_client/src/service/notification_service_impl.dart'
     show NotificationServiceImpl;
 import 'package:at_client/src/service/sync_service.dart'
@@ -499,21 +499,31 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       : AtExceptionUtils.get(
           answer.errorCode!, answer.errorMessage ?? answer.errorCode!);
 
+  String _describeFailure(AtException failure) => failure
+          is AtNotifyErrorReplyException
+      ? '${failure.errorCode} ${failure.message}'
+      : failure.message;
+
   String _describe(Response answer) => answer.errorCode == null
       ? '${answer.errorMessage}'
       : '${answer.errorCode} ${answer.errorMessage}';
 
   /// Sends the wake-up for [envelopeKey] as a notification of its own, for a
-  /// client whose store and notify cannot be batched. A failure here is logged
-  /// and swallowed: the envelope is already stored.
+  /// client whose store and notify cannot be batched. A failure here, whether
+  /// `notify` reports it in its result or throws, is logged and swallowed: the
+  /// envelope is already stored.
   Future<void> _sendWakeUp(AtKey envelopeKey, String appNamespace) async {
     try {
-      await atClient.notificationService.notify(
+      final result = await atClient.notificationService.notify(
         _wakeUpFor(envelopeKey, appNamespace),
         waitForFinalDeliveryStatus: false,
         checkForFinalDeliveryStatus: false,
         encryptValue: false,
       );
+      final failure = result.atClientException;
+      if (failure != null) {
+        _logWakeUpFailure(envelopeKey, _describeFailure(failure));
+      }
     } catch (e) {
       if (e is StoppedException) rethrow;
       _throwIfStopped();
