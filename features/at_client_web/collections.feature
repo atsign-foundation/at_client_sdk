@@ -154,6 +154,12 @@ Feature: Collections store, read and share items through the session
     Then it rejects with the code and message of an undefined value
     And the collection is not called
 
+  Scenario: a where clause whose op, path and value are not enumerable is read like an enumerable one
+    Given query clauses whose op, path and value members were added with Object.defineProperty as non-enumerable
+    When query is called
+    Then each clause reaches the collection as if its members were enumerable
+    And a non-enumerable value that is JS undefined is refused like an enumerable one
+
   Scenario: an explicit null value passes and the null checks need no value
     Given a comparison clause whose value is null, and isNull and isNotNull clauses with no value
     When query is called

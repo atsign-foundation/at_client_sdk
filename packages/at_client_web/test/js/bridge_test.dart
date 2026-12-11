@@ -1588,6 +1588,50 @@ void main() {
             reason: 'a refused clause never reaches the collection');
       });
 
+      test(
+          'a where clause whose op, path and value are not enumerable is read like an enumerable one',
+          () async {
+        final object = globalContext['Object']! as JSObject;
+        void hide(JSObject clause, String name) => object.callMethod(
+            'defineProperty'.toJS,
+            clause,
+            name.toJS,
+            jsObject({'enumerable': false}));
+        JSObject hidden(Map<String, Object?> members) {
+          final clause = jsObject({});
+          members.forEach((name, value) {
+            object.callMethod('defineProperty'.toJS, clause, name.toJS,
+                jsObject({'enumerable': false, 'value': value}));
+          });
+          return clause;
+        }
+
+        await resolved(invoke(c, 'query', [
+          [
+            hidden({'path': 'a', 'op': '==', 'value': 1}),
+            hidden({'path': 'b', 'op': 'isNull'}),
+            hidden({'path': 'c', 'op': '!=', 'value': null}),
+          ].toJS
+        ]));
+        expect(adapter.last, [
+          ('a', PredicateOp.eq, 1),
+          ('b', PredicateOp.isNull, null),
+          ('c', PredicateOp.neq, null),
+        ]);
+
+        adapter.calls.clear();
+        final undefinedValue =
+            withUndefinedMembers({'path': 'a', 'op': '=='}, ['value']);
+        hide(undefinedValue, 'value');
+        final r = await rejected(invoke(c, 'query', [
+          [undefinedValue].toJS
+        ]));
+        expect(r.code, 'invalid_argument');
+        expect(r.message, contains('value'));
+        expect(adapter.calls, isEmpty,
+            reason: 'a refused clause never reaches the collection');
+      });
+
       test('an explicit null value passes and the null checks need no value',
           () async {
         for (final op in ['==', '!=', '<', '<=', '>', '>=']) {

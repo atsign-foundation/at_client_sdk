@@ -266,6 +266,30 @@ bool _hasOwn(JSObject object, String name) =>
 JSAny? _own(JSObject object, String name) =>
     _hasOwn(object, name) ? object[name] : null;
 
+/// The JS `Reflect.get`, for [_ownMember] to bind to one member.
+final JSFunction _reflectGet = _reflect['get']! as JSFunction;
+
+/// The own member [name] of [object] (enumerable or not), read once, and
+/// whether it holds JS `undefined`; null when [object] has no such own member.
+/// As in [_isUndefinedMember], a value that reached Dart as null cannot be told
+/// from `undefined` there, so the member is read JS-side into a one-element
+/// array, which `Object.is(value)` then asks.
+({JSAny? value, bool isUndefined})? _ownMember(JSObject object, String name) {
+  if (!_hasOwn(object, name)) return null;
+  final read = _reflectGet
+      .callMethodVarArgs('bind'.toJS, [null, object, name.toJS]) as JSFunction;
+  final box =
+      <JSAny?>[object].toJS.callMethod('map'.toJS, read)! as JSArray<JSAny?>;
+  final value = box.toDart[0];
+  return (
+    value: value,
+    isUndefined: value.isUndefinedOrNull &&
+        (_reflect.callMethodVarArgs('apply'.toJS, [_objectIs, null, box])!
+                as JSBoolean)
+            .toDart,
+  );
+}
+
 bool _isArray(JSAny value) =>
     (_arrayClass.callMethod('isArray'.toJS, value)! as JSBoolean).toDart;
 
@@ -798,26 +822,11 @@ class BridgeCollection {
           for (final raw in (where as JSArray<JSAny?>).toDart)
             () {
               final clause = _object(raw, 'where');
-              final entries = (_objectClass.callMethod('entries'.toJS, clause)!
-                      as JSArray<JSArray<JSAny?>>)
-                  .toDart;
-              var hasValue = false;
-              JSAny? rawOp, rawPath, rawValue;
-              for (final entry in entries) {
-                if (entry.toDart case [final k, final v]) {
-                  switch ((k! as JSString).toDart) {
-                    case 'op':
-                      rawOp = v;
-                    case 'path':
-                      rawPath = v;
-                    case 'value':
-                      if (!_isUndefinedMember(entry, v)) {
-                        hasValue = true;
-                        rawValue = v;
-                      }
-                  }
-                }
-              }
+              final rawOp = _own(clause, 'op');
+              final rawPath = _own(clause, 'path');
+              final member = _ownMember(clause, 'value');
+              final hasValue = member != null && !member.isUndefined;
+              final rawValue = hasValue ? member.value : null;
               final rawOpStr = _string(rawOp, 'op');
               final op = whereOps[rawOpStr];
               if (op == null) {
