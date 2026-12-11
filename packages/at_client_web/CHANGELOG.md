@@ -1,16 +1,16 @@
 ## Unreleased
 
-- Requires `at_client` `^4.4.0`, which reports a read that fails in transit as its own exception, as the collection reads here rely on.
-- Requires `at_auth` `^4.1.0`, `at_chops` `^3.8.0`, `at_commons` `^5.26.0` and `at_lookup` `^4.3.0`.
-- A collection's `type` option takes at_client 4.4.0's bound on a written item type tag (128 characters, no CR, LF, U+2028 or U+2029), enforced where it belongs: the bridge passes any non-empty `type` string through and refuses only a non-string or blank one as `invalid_argument` naming `type`, and the adapter words at_client's `ArgumentError` naming `writeTypeTag` as the type-bound message and one naming `typeTag` as the reopen refusal ("collection is already open with a different type").
-- An item's `type` from a collection `list`, `query` or `get` reaches JS clipped to one line of at most 128 characters, as an event's `id` and `owner` do; a tag already on one line within the bound is unchanged, and `id`, `owner` and `sharedWith` are unchanged.
+- Requires `at_client` `^4.4.0`, `at_auth` `^4.1.0`, `at_chops` `^3.8.0`, `at_commons` `^5.26.0` and `at_lookup` `^4.3.0`.
+- A collection `type` of `binary`, or one over 128 characters or holding a line break, rejects `COLLECTION_INVALID_ARGUMENT`.
+- An item's `type` reaches JS on one line of at most 128 characters.
 - A session's teardown now runs inside the same per-(atSign, enrollment) open queue as its open, so a `create` issued after an unawaited `close()` of the same atSign waits for the old client to leave the queue instead of racing it and failing.
 - A collection item data member whose JS value is `undefined` is dropped when the data crosses to Dart, as `JSON.stringify` drops it, while an `undefined` array element stays null.
-- A collection `where` clause of `==`, `!=`, `<`, `<=`, `>`, `>=` that has no `value` member, or whose `value` is JS `undefined`, rejects `invalid_argument` naming `value` instead of matching the null it used to arrive as (an explicit `null` still passes), and `isNull`/`isNotNull` still ignore `value`.
+- A `where` comparison clause with no `value`, or an `undefined` one, rejects `invalid_argument`.
 - A subscribe callback or a collection watch callback, an `onError` of either included, that throws is logged and delivery continues, as a status listener's already is, so one bad callback no longer turns every later notification on the stream into an uncaught error; the bridge reads options and payloads with `Object.prototype.hasOwnProperty`, so an engine without `Object.hasOwn` still rejects a bad option as `invalid_argument` instead of reporting `internal`.
-- A collection open refuses the type `binary`, at_client's reserved tag for byte items, rejecting `COLLECTION_INVALID_ARGUMENT` with the refusal `reservedType` (message `type "binary" is reserved for byte items`); a reopen of an open collection with another `expirationMs` rejects `COLLECTION_INVALID_ARGUMENT` with the refusal `reopenExpiration` (message "collection is already open with a different expiration") instead of being passed through, and an `==` or `!=` where clause whose value is an object or an array rejects `COLLECTION_INVALID_ARGUMENT` with the refusal `whereStructuredValue` (message `where "==" does not compare an object or array value`) instead of matching nothing.
-- A collection `create` with an id whose existence check fails, against the atServer or in local storage, rejects `COLLECTION_FAILED` with the lookup's cause instead of `COLLECTION_ITEM_ALREADY_EXISTS`, and writes nothing, so a failed probe never overwrites the item.
-- A collection listing or get whose read fails in transit, as a timeout or an unreachable atServer does, rejects `COLLECTION_FAILED` instead of reporting the record unreadable, so those never become a `COLLECTION_ITEM_UNREADABLE` entry; a record this device cannot decode, and a read the atServer refuses, are still reported unreadable.
+- Reopening a collection with another `expirationMs` rejects `COLLECTION_INVALID_ARGUMENT`.
+- A `where` `==` or `!=` on an object or array value rejects `COLLECTION_INVALID_ARGUMENT`.
+- `create` with an id writes nothing and rejects `COLLECTION_FAILED` when its existence check fails.
+- A collection read that times out or finds no atServer rejects `COLLECTION_FAILED` instead of `COLLECTION_ITEM_UNREADABLE`.
 - `tool/build.sh` builds `dart2js` (default) or `dart2wasm` for one target and accepts an optional bridge entry (proposed decision D-38, pending review).
 - The release workflow builds one target per dispatch, resolves the workspace's dependencies at dispatch time (no lock is committed), records the Dart SDK version and the resolved `pubspec.lock`'s sha256 in the release notes, and publishes its files under a target-specific tag with build provenance and an SLSA provenance file.
 - `bridge-manifest.json` publishes the exported bridge surface and error codes, generated from the Dart constants.
