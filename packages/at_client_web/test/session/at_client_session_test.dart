@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:at_client/at_client.dart';
 import 'package:at_client_web/src/collections/item_locks.dart';
@@ -6,8 +7,10 @@ import 'package:at_client_web/src/collections/js_collections_adapter.dart';
 import 'package:at_client_web/src/exceptions.dart';
 import 'package:at_client_web/src/session/at_client_session.dart';
 import 'package:at_client_web/src/session/session_queue.dart';
-import 'package:test/fake.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+
+import '../collections/adapter_test_utils.dart';
 
 /// What notify's result holds when it stops asking for a final status: one
 /// exception that is both an AtClientException and a timeout.
@@ -173,17 +176,26 @@ class _CancelFailingConnection extends Fake implements AtConnection {
 /// A collection whose [watch] hands each event of [events] to the listener it
 /// was given, so a test can drive watch callbacks as the real stream does.
 class _EventStreamCollection extends Fake implements ItemCollection {
-  final events = StreamController<JsEvent>.broadcast();
+  final events = StreamController<CEvent>.broadcast();
 
   @override
   Future<void> Function() watch(
-    void Function(JsEvent event) onEvent, {
+    void Function(CEvent event) onEvent, {
     required void Function(JsCollectionsError error) onError,
   }) =>
       events.stream
           .listen(onEvent,
               onError: (Object error) => onError(error as JsCollectionsError))
           .cancel;
+}
+
+/// A collection that records the `cascade` flag each [remove] receives.
+class _RemoveRecordingCollection extends Fake implements ItemCollection {
+  final cascades = <bool>[];
+
+  @override
+  Future<void> remove(ItemAddress address, {bool cascade = false}) async =>
+      cascades.add(cascade);
 }
 
 class _FakeClient extends Fake implements AtClient {
@@ -856,24 +868,37 @@ void main() {
       await runZonedGuarded(() async {
         collection.watch(
           (event) {
-            attempted.add(event['id']! as String);
+            attempted.add(event.runtimeType.toString());
             throw StateError('boom');
           },
           onError: (_) {},
         );
         inner.events
-          ..add({'id': 'i1'})
-          ..add({'id': 'i2'});
+          ..add(CItemUpdated(owner: Atsign('@alice'), id: 'i1'))
+          ..add(CItemDeleted(owner: Atsign('@alice'), id: 'i2'));
         await pumpEventQueue();
       }, (error, stack) => escaped.add(error));
 
-      expect(attempted, ['i1', 'i2']);
+      expect(attempted, ['CItemUpdated', 'CItemDeleted']);
       expect(warnings, [
         'Collection watch listener threw an error',
         'Collection watch listener threw an error',
       ]);
       expect(escaped, isEmpty);
 
+      await session.close();
+    });
+
+    test('remove without cascade never cascades, and forwards one that is set',
+        () async {
+      final inner = _RemoveRecordingCollection();
+      final collection = SessionBoundCollection(session, inner);
+      final address = (id: 'i1', owner: Atsign('@alice'));
+
+      await collection.remove(address);
+      await collection.remove(address, cascade: true);
+
+      expect(inner.cascades, [false, true]);
       await session.close();
     });
   });
@@ -916,13 +941,13 @@ void main() {
 
       await runZonedGuarded(() async {
         collection.watch(
-          (event) => received.add(event['id']! as String),
+          (event) => received.add((event as CItemUpdated).id),
           onError: (_) => throw StateError('boom'),
         );
         inner.events
           ..addError(JsCollectionsError(CollectionFailure.failed))
           ..addError(JsCollectionsError(CollectionFailure.failed))
-          ..add({'id': 'i1'});
+          ..add(CItemUpdated(owner: Atsign('@alice'), id: 'i1'));
         await pumpEventQueue();
       }, (error, stack) => escaped.add(error));
 
@@ -1128,7 +1153,7 @@ void main() {
         ('list', () => todos.list()),
         ('query', () => todos.query(const [])),
         ('update', () => todos.update(address, {'a': 2})),
-        ('share', () => todos.share(address, ['@bob'])),
+        ('share', () => todos.share(address, ['@bob'.toAtsign()])),
         ('remove', () => todos.remove(address)),
       ]) {
         await expectLater(call(), throwsA(isA<SessionClosedException>()),
@@ -1291,6 +1316,97 @@ void main() {
           throwsA(isA<InvalidArgumentException>()));
       expect(() => AtClientSession(client, namespace: 'a.b'),
           throwsA(isA<InvalidArgumentException>()));
+    });
+  });
+
+  group('two sessions on one store', () {
+    const ns = 'todos.demo';
+    final address = (id: 'i1', owner: '@alice'.toAtsign());
+    late FakeAtServer server;
+    late FakeAtClient alice;
+
+    setUp(() {
+      registerAdapterFallbacks();
+      server = FakeAtServer();
+      alice = server.client('@alice');
+      when(() => alice.mock.connection).thenReturn(AtConnection(
+          atSign: '@alice', attempt: (_) async => AtConnectionState.online()));
+    });
+
+    tearDown(() => alice.dispose());
+
+    test('two sessions do not queue behind each other', () async {
+      final first =
+          AtClientSession(alice.mock, namespace: 'demo', stop: () async {});
+      final second =
+          AtClientSession(alice.mock, namespace: 'demo', stop: () async {});
+      addTearDown(() async {
+        await first.close();
+        await second.close();
+      });
+      final a =
+          await first.collection('todos', type: 'Todo', eventSource: 'data');
+      final b =
+          await second.collection('todos', type: 'Todo', eventSource: 'data');
+      await rawCollection(alice, ns, writeTypeTag: 'Todo')
+          .create(obj: {'title': 'v1'}, id: 'i1');
+
+      final firstPutStarted = Completer<void>();
+      final releaseFirstPut = Completer<void>();
+      final secondPutStarted = Completer<void>();
+      final written = <String>[];
+      var puts = 0;
+      when(() => alice.mock.put(any(), any())).thenAnswer((inv) async {
+        final key = inv.positionalArguments[0] as AtKey;
+        final value = inv.positionalArguments[1] as String;
+        if (key.toString() == 'i1.$ns@alice') {
+          if (puts++ == 0) {
+            written.add('the first session began writing');
+            firstPutStarted.complete();
+            await releaseFirstPut.future;
+            written.add('the first session wrote');
+          } else {
+            written.add('the second session began writing');
+            secondPutStarted.complete();
+            written.add('the second session wrote');
+          }
+        }
+        server.putRaw(key.toString(), value);
+        return true;
+      });
+
+      // Start the first session's write and hold it at its key write.
+      final firstWrite = a.update(address, {'title': 'first'});
+      await firstPutStarted.future;
+
+      // The second session's write runs to completion while the first is
+      // still in flight: neither waits on the other's item lock.
+      final secondWrite = b.update(address, {'title': 'second'});
+      await secondPutStarted.future;
+      final secondResult = await secondWrite;
+
+      expect(written, [
+        'the first session began writing',
+        'the second session began writing',
+        'the second session wrote',
+      ]);
+      expect(secondResult.obj, {'title': 'second'});
+      expect(jsonDecode(server.storedValue('i1.$ns@alice')!)['obj'],
+          {'title': 'second'});
+
+      // Last writer wins: the first session's write lands last and stands.
+      releaseFirstPut.complete();
+      final firstResult = await firstWrite;
+
+      expect(written, [
+        'the first session began writing',
+        'the second session began writing',
+        'the second session wrote',
+        'the first session wrote',
+      ]);
+      expect(firstResult.obj, {'title': 'first'});
+      expect(jsonDecode(server.storedValue('i1.$ns@alice')!)['obj'],
+          {'title': 'first'});
     });
   });
 

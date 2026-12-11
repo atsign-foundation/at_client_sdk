@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
@@ -9,13 +10,27 @@ import 'dart:typed_data';
 import 'package:at_client/at_client.dart'
     show
         AtClient,
+        AtCollection,
         AtConnection,
         AtConnectionCause,
         AtConnectionState,
         AtEnrollmentException,
         AtNoCredentialException,
         AtOpenRefusedException,
-        Atsign;
+        Atsign,
+        CAncestor,
+        CEvent,
+        CItem,
+        CItemAvailable,
+        CItemDeleted,
+        CItemExpiringSoon,
+        CItemUpdated,
+        CReadReceipt,
+        CSubItemDeleted,
+        CSubItemUpdated,
+        DataEvent,
+        EventSource,
+        PredicateOp;
 import 'package:at_client_web/src/collections/js_collections_adapter.dart';
 import 'package:at_client_web/src/exceptions.dart';
 import 'package:at_client_web/src/js/error_codes.dart';
@@ -34,6 +49,8 @@ import 'package:test/fake.dart';
 import 'package:test/test.dart';
 import 'package:web/web.dart' as web;
 
+import '../collections/adapter_test_utils.dart'
+    show FakeAtServer, rawCollection, registerAdapterFallbacks;
 import 'bridge_test_helpers.dart';
 
 /// A [ItemCollection] that records each call and answers what it is
@@ -48,18 +65,9 @@ class _FakeAdapter implements ItemCollection {
   final calls = <String>[];
   Object? failure;
   var missing = false;
-  JsItem item = {
-    'id': 'i1',
-    'owner': '@alice',
-    'type': 'note',
-    'data': <String, Object?>{'n': 1},
-    'sharedWith': <String>[],
-    'createdAt': 1,
-    'expiresAt': 2,
-    'availableAt': null,
-  };
-  JsListing listing = (items: const [], unreadable: const []);
-  void Function(JsEvent)? onEvent;
+  CItem<Map<String, dynamic>> item = _item();
+  ItemListing listing = (items: const [], unreadable: const []);
+  void Function(CEvent)? onEvent;
   void Function(JsCollectionsError)? onError;
   Object? last;
   Object? cancelFailure;
@@ -74,35 +82,38 @@ class _FakeAdapter implements ItemCollection {
   }
 
   @override
-  Future<JsItem> create(Map<String, dynamic> data,
-          {String? id, List<String> sharedWith = const []}) =>
+  Future<CItem<Map<String, dynamic>>> create(Map<String, dynamic> data,
+          {String? id, List<Atsign> sharedWith = const []}) =>
       _run('create', () => item, (data, id, sharedWith));
 
   @override
-  Future<JsItem?> get(JsItemAddress address) => _run('get',
+  Future<CItem<Map<String, dynamic>>?> get(ItemAddress address) => _run('get',
       () => missing ? null : item, (address.id, address.owner.toString()));
 
   @override
-  Future<JsListing> list() => _run('list', () => listing);
+  Future<ItemListing> list() => _run('list', () => listing);
 
   @override
-  Future<JsListing> query(List<JsWhereClause> clauses) => _run('query',
+  Future<ItemListing> query(List<WhereClause> clauses) => _run('query',
       () => listing, [for (final c in clauses) (c.path, c.op, c.value)]);
 
   @override
-  Future<JsItem> update(JsItemAddress address, Map<String, dynamic> data) =>
+  Future<CItem<Map<String, dynamic>>> update(
+          ItemAddress address, Map<String, dynamic> data) =>
       _run('update', () => item, (address.id, address.owner.toString(), data));
 
   @override
-  Future<JsItem> share(JsItemAddress address, List<String> atSigns) => _run(
-      'share', () => item, (address.id, address.owner.toString(), atSigns));
+  Future<CItem<Map<String, dynamic>>> share(
+          ItemAddress address, List<Atsign> atSigns) =>
+      _run(
+          'share', () => item, (address.id, address.owner.toString(), atSigns));
 
   @override
-  Future<void> remove(JsItemAddress address, {bool cascade = false}) =>
+  Future<void> remove(ItemAddress address, {bool cascade = false}) =>
       _run('remove', () {}, (address.id, address.owner.toString(), cascade));
 
   @override
-  Future<void> Function() watch(void Function(JsEvent event) onEvent,
+  Future<void> Function() watch(void Function(CEvent event) onEvent,
       {required void Function(JsCollectionsError error) onError}) {
     if (_isClosed()) throw SessionClosedException();
     if (failure case final error?) throw error;
@@ -113,6 +124,63 @@ class _FakeAdapter implements ItemCollection {
       cancelled++;
     };
   }
+}
+
+/// A client that only supplies what [AtCollection.draft] needs, so the fake
+/// adapter can hand the bridge real [CItem]s.
+class _DraftingClient extends Fake implements AtClient {
+  @override
+  final Atsign atSign = Atsign('@alice');
+
+  @override
+  final Stream<DataEvent> dataEvents = const Stream.empty();
+}
+
+final _drafting = AtCollection<Map<String, dynamic>>(
+    _DraftingClient(), 'bridge.test', const Duration(days: 1),
+    eventSource: EventSource.data, writeTypeTag: 'note');
+
+/// A [CItem] the fake adapter hands the bridge, with [data] and otherwise
+/// the fields the bridge's item conversions assert on.
+CItem<Map<String, dynamic>> _item(
+    {Map<String, dynamic>? data, Set<Atsign>? sharedWith}) {
+  final item = _drafting.draft(
+      obj: data ?? <String, dynamic>{'n': 1}, id: 'i1', sharedWith: sharedWith);
+  item.createdAt = DateTime.fromMillisecondsSinceEpoch(1);
+  item.expiresAt = DateTime.fromMillisecondsSinceEpoch(2);
+  return item;
+}
+
+/// The item at_client reads from a record another device stored with [type]:
+/// at_client tolerates a stored tag past its write bound with a warning, and
+/// no write path can mint one.
+Future<CItem<Map<String, dynamic>>> _itemStoredWithType(String type) async {
+  registerAdapterFallbacks();
+  final server = FakeAtServer();
+  server.putRaw(
+      'i1.bridge.test@alice',
+      jsonEncode({
+        'type': type,
+        'obj': {'n': 1}
+      }));
+  final item = await rawCollection(server.client('@alice'), 'bridge.test')
+      .getOrNull('i1', Atsign('@alice'));
+  return item!;
+}
+
+/// The where-clause operators a caller spells, and the ops they name.
+const _ops = {
+  '==': PredicateOp.eq,
+  '!=': PredicateOp.neq,
+  '<': PredicateOp.lt,
+  '<=': PredicateOp.lte,
+  '>': PredicateOp.gt,
+  '>=': PredicateOp.gte,
+};
+
+/// A [CEvent] subtype the bridge does not know, arriving as `unknown`.
+final class _LaterEvent extends CEvent {
+  _LaterEvent({required super.owner, required super.id});
 }
 
 /// Collects the lines the bridge's logger writes, as the other tests do. The
@@ -1299,6 +1367,35 @@ void main() {
       });
 
       test(
+          'a string type is passed to the session and a non-string or empty type rejects',
+          () async {
+        final before = session.collectionArgs.length;
+        for (final bad in <Object?>[5, true, '', ' ']) {
+          final r = await rejected(invoke(s, 'collection', [
+            'c'.toJS,
+            jsObject({'type': bad})
+          ]));
+
+          expect(r.code, 'invalid_argument', reason: '$bad');
+          expect(r.message, contains('type'), reason: '$bad');
+        }
+        expect(session.collectionArgs, hasLength(before),
+            reason: 'a refused type reaches no session');
+
+        // The bound at_client puts on a written tag is at_client's, so a tag
+        // over it or holding a line break is passed through unchanged.
+        for (final accepted in ['t' * 129, 't\n${'t' * 10}', 'task']) {
+          await resolved(invoke(s, 'collection', [
+            'c'.toJS,
+            jsObject({'type': accepted})
+          ]));
+
+          expect(session.collectionArgs.last, ('c', accepted, null, null),
+              reason: accepted);
+        }
+      });
+
+      test(
           'a non-finite expiration rejects with invalid_argument naming expiration',
           () async {
         final before = session.collectionArgs.length;
@@ -1320,6 +1417,7 @@ void main() {
       });
 
       test('collection create maps data, id and sharedWith', () async {
+        adapter.item = _item(sharedWith: {Atsign('@bob')});
         final item = (await resolved(invoke(c, 'create', [
           jsObject({
             'title': 'a',
@@ -1333,7 +1431,7 @@ void main() {
         ])))! as JSObject;
 
         final (data, id, shared) =
-            adapter.last! as (Map<String, dynamic>, String?, List<String>);
+            adapter.last! as (Map<String, dynamic>, String?, List<Object?>);
         expect(data, {
           'title': 'a',
           'n': 2,
@@ -1342,22 +1440,24 @@ void main() {
         expect(id, 'i9');
         expect(shared, ['@bob']);
         expect(item['id'].dartify(), 'i1');
+        expect(item['owner'].dartify(), '@alice');
+        expect(item['type'].dartify(), 'note');
+        expect(item['sharedWith'].dartify(), ['@bob']);
+        expect(item['createdAt'].dartify(), 1);
+        expect(item['expiresAt'].dartify(), 2);
         expect(item['availableAt'].dartify(), isNull);
         expect((item['data']! as JSObject)['n'].dartify(), 1);
       });
 
       test('collection item data is a null-prototype object (T6.3)', () async {
-        adapter.item = {
-          ...adapter.item,
-          'data': <String, Object?>{
-            '__proto__': 'p',
-            'toString': 'ts',
-            'inner': {'__proto__': 1},
-            'list': [
-              {'__proto__': 1}
-            ]
-          }
-        };
+        adapter.item = _item(data: <String, dynamic>{
+          '__proto__': 'p',
+          'toString': 'ts',
+          'inner': {'__proto__': 1},
+          'list': [
+            {'__proto__': 1}
+          ]
+        });
 
         final item = (await resolved(invoke(c, 'get', [
           jsObject({'id': 'i1'})
@@ -1387,7 +1487,9 @@ void main() {
         expect(data.keys, containsAll(['__proto__', 'a']));
       });
 
-      test('an undefined data member is dropped', () async {
+      test(
+          'an undefined data member is dropped and an undefined query value is refused',
+          () async {
         final data = withUndefinedMembers({
           'a': 1,
           'kept': null,
@@ -1414,6 +1516,29 @@ void main() {
             adapter.last! as (String, String, Map<String, dynamic>);
         expect((id, owner), ('i1', '@alice'));
         expect(updated, expected);
+
+        adapter.calls.clear();
+        for (final op in ['==', '!=', '<', '<=', '>', '>=']) {
+          final r = await rejected(invoke(c, 'query', [
+            [
+              withUndefinedMembers({'path': 'a', 'op': op}, ['value'])
+            ].toJS
+          ]));
+
+          expect(r.code, 'invalid_argument', reason: op);
+          expect(r.message, contains('value'), reason: op);
+        }
+        expect(adapter.calls, isEmpty,
+            reason: 'a refused clause never reaches the collection');
+
+        await resolved(invoke(c, 'query', [
+          [
+            jsObject({'path': 'a', 'op': 'isNull'}),
+            jsObject({'path': 'a', 'op': '==', 'value': null})
+          ].toJS
+        ]));
+        expect(adapter.last,
+            [('a', PredicateOp.isNull, null), ('a', PredicateOp.eq, null)]);
       });
 
       test('each member is read once, in key order', () async {
@@ -1439,7 +1564,99 @@ void main() {
         expect(reads, 1);
       });
 
-      test('an undefined array element stays null', () async {
+      test(
+          'a comparison clause with no value member is refused like an undefined one',
+          () async {
+        adapter.calls.clear();
+        for (final op in ['==', '!=', '<', '<=', '>', '>=']) {
+          final undefinedValue = await rejected(invoke(c, 'query', [
+            [
+              withUndefinedMembers({'path': 'a', 'op': op}, ['value'])
+            ].toJS
+          ]));
+          final absent = await rejected(invoke(c, 'query', [
+            [
+              jsObject({'path': 'a', 'op': op})
+            ].toJS
+          ]));
+
+          expect(absent.code, 'invalid_argument', reason: op);
+          expect(absent.message, contains('value'), reason: op);
+          expect(absent.message, undefinedValue.message, reason: op);
+        }
+        expect(adapter.calls, isEmpty,
+            reason: 'a refused clause never reaches the collection');
+      });
+
+      test(
+          'a where clause whose op, path and value are not enumerable is read like an enumerable one',
+          () async {
+        final object = globalContext['Object']! as JSObject;
+        void hide(JSObject clause, String name) => object.callMethod(
+            'defineProperty'.toJS,
+            clause,
+            name.toJS,
+            jsObject({'enumerable': false}));
+        JSObject hidden(Map<String, Object?> members) {
+          final clause = jsObject({});
+          members.forEach((name, value) {
+            object.callMethod('defineProperty'.toJS, clause, name.toJS,
+                jsObject({'enumerable': false, 'value': value}));
+          });
+          return clause;
+        }
+
+        await resolved(invoke(c, 'query', [
+          [
+            hidden({'path': 'a', 'op': '==', 'value': 1}),
+            hidden({'path': 'b', 'op': 'isNull'}),
+            hidden({'path': 'c', 'op': '!=', 'value': null}),
+          ].toJS
+        ]));
+        expect(adapter.last, [
+          ('a', PredicateOp.eq, 1),
+          ('b', PredicateOp.isNull, null),
+          ('c', PredicateOp.neq, null),
+        ]);
+
+        adapter.calls.clear();
+        final undefinedValue =
+            withUndefinedMembers({'path': 'a', 'op': '=='}, ['value']);
+        hide(undefinedValue, 'value');
+        final r = await rejected(invoke(c, 'query', [
+          [undefinedValue].toJS
+        ]));
+        expect(r.code, 'invalid_argument');
+        expect(r.message, contains('value'));
+        expect(adapter.calls, isEmpty,
+            reason: 'a refused clause never reaches the collection');
+      });
+
+      test('an explicit null value passes and the null checks need no value',
+          () async {
+        for (final op in ['==', '!=', '<', '<=', '>', '>=']) {
+          await resolved(invoke(c, 'query', [
+            [
+              jsObject({'path': 'a', 'op': op, 'value': null})
+            ].toJS
+          ]));
+          expect(adapter.last, [('a', _ops[op], null)], reason: op);
+        }
+
+        await resolved(invoke(c, 'query', [
+          [
+            jsObject({'path': 'a', 'op': 'isNull'}),
+            jsObject({'path': 'b', 'op': 'isNotNull'})
+          ].toJS
+        ]));
+        expect(adapter.last, [
+          ('a', PredicateOp.isNull, null),
+          ('b', PredicateOp.isNotNull, null)
+        ]);
+      });
+
+      test('an undefined array element or top-level value stays null',
+          () async {
         await resolved(invoke(c, 'create', [
           jsObject({
             'list': arrayWithUndefined(2, {0: 1})
@@ -1450,6 +1667,41 @@ void main() {
         expect(data, {
           'list': [1, null]
         });
+
+        await resolved(invoke(c, 'query', [
+          [
+            withUndefinedMembers({'path': 'a', 'op': 'isNull'}, ['value'])
+          ].toJS
+        ]));
+        expect(adapter.last, [('a', PredicateOp.isNull, null)]);
+      });
+
+      test(
+          'collection query maps every comparison operator and the null checks',
+          () async {
+        await resolved(invoke(c, 'query', [
+          [
+            {'path': 'a', 'op': '==', 'value': 1},
+            {'path': 'b', 'op': '!=', 'value': 'x'},
+            {'path': 'c', 'op': '<', 'value': 2},
+            {'path': 'd', 'op': '<=', 'value': 3},
+            {'path': 'e', 'op': '>', 'value': 4.5},
+            {'path': 'f', 'op': '>=', 'value': 5},
+            {'path': 'g', 'op': 'isNull'},
+            {'path': 'h', 'op': 'isNotNull'},
+          ].jsify()
+        ]));
+
+        expect(adapter.last, [
+          ('a', PredicateOp.eq, 1),
+          ('b', PredicateOp.neq, 'x'),
+          ('c', PredicateOp.lt, 2),
+          ('d', PredicateOp.lte, 3),
+          ('e', PredicateOp.gt, 4.5),
+          ('f', PredicateOp.gte, 5),
+          ('g', PredicateOp.isNull, null),
+          ('h', PredicateOp.isNotNull, null),
+        ]);
       });
 
       test('collection get defaults the owner to the session and resolves null',
@@ -1499,13 +1751,33 @@ void main() {
         expect((queried['items']! as JSArray).length, 1);
         expect((queried['unreadable'].dartify() as List).single,
             containsPair('id', 'u1'));
-        expect(adapter.last, [('a.b', '>=', 3), ('c', 'isNull', null)]);
+        expect(adapter.last,
+            [('a.b', PredicateOp.gte, 3), ('c', PredicateOp.isNull, null)]);
+
+        for (final op in ['==', '!=', '<', '<=', '>', '>=']) {
+          final missing = await rejected(invoke(c, 'query', [
+            [
+              jsObject({'path': 'a', 'op': op})
+            ].toJS
+          ]));
+          expect(missing.code, 'invalid_argument', reason: op);
+          expect(missing.message, contains('value'), reason: op);
+        }
+
+        await resolved(invoke(c, 'query', [
+          [
+            jsObject({'path': 'a', 'op': '==', 'value': null}),
+            jsObject({'path': 'b', 'op': 'isNotNull'})
+          ].toJS
+        ]));
+        expect(adapter.last,
+            [('a', PredicateOp.eq, null), ('b', PredicateOp.isNotNull, null)]);
       });
 
       test(
           'collection item data nested deeper than 64 levels rejects with COLLECTION_ITEM_TOO_DEEP',
           () async {
-        adapter.item = {...adapter.item, 'data': _nested(65)};
+        adapter.item = _item(data: _nested(65));
 
         final r = await rejected(invoke(c, 'get', [
           jsObject({'id': 'i1'})
@@ -1516,7 +1788,7 @@ void main() {
       });
 
       test('tooDeep from collection item preserves id and owner', () async {
-        adapter.item = {...adapter.item, 'data': _nested(65)};
+        adapter.item = _item(data: _nested(65));
 
         final r = await rejected(invoke(c, 'get', [
           jsObject({'id': 'i1'})
@@ -1529,7 +1801,7 @@ void main() {
 
       test('collection item data nested exactly 64 levels deep resolves',
           () async {
-        adapter.item = {...adapter.item, 'data': _nested(64)};
+        adapter.item = _item(data: _nested(64));
         adapter.listing = (items: [adapter.item], unreadable: const []);
 
         final got = (await resolved(invoke(c, 'get', [
@@ -1550,7 +1822,7 @@ void main() {
       test(
           'collection item data nested 100000 levels deep rejects without overflowing the stack',
           () async {
-        adapter.item = {...adapter.item, 'data': _nested(100000)};
+        adapter.item = _item(data: _nested(100000));
 
         final r = await rejected(invoke(c, 'get', [
           jsObject({'id': 'i1'})
@@ -1772,6 +2044,35 @@ void main() {
         }
       });
 
+      test(
+          "an item's type tag reaches JS on one line of at most 128 characters in a listing and a get",
+          () async {
+        final inBound = 'T' * maxErrorMessageLength;
+        for (final (stored, expected) in [
+          ('T' * 600, '${'T' * (maxErrorMessageLength - 3)}...'),
+          ('Todo\nsecond line', 'Todo second line'),
+          ('Todo\r\u2028\u2029tail', 'Todo   tail'),
+          (inBound, inBound),
+        ]) {
+          final item = await _itemStoredWithType(stored);
+          expect(item.type, stored, reason: 'the item carries the stored tag');
+          adapter.item = item;
+          adapter.listing = (items: [item], unreadable: const []);
+
+          final listing = (await resolved(invoke(c, 'list')))! as JSObject;
+          final listed =
+              (listing['items']! as JSArray).toDart.single! as JSObject;
+          final fetched = (await resolved(invoke(c, 'get', [
+            jsObject({'id': 'i1'})
+          ])))! as JSObject;
+
+          for (final bridged in [listed, fetched]) {
+            expect(bridged['type'].dartify(), expected);
+            expect(bridged['id'].dartify(), 'i1');
+          }
+        }
+      });
+
       test('every collection code reaches JS unchanged', () async {
         for (final kind in [
           CollectionFailure.notFound,
@@ -1805,6 +2106,58 @@ void main() {
           expect(r.code, 'invalid_argument');
           expect(r.message, contains(name));
         }
+      });
+
+      test('a recipient that is not an atSign rejects a collection refusal',
+          () async {
+        for (final call in <JSAny?>[
+          invoke(c, 'create', [
+            jsObject({'a': 1}),
+            jsObject({
+              'id': 'i1',
+              'sharedWith': ['@a@b']
+            })
+          ]),
+          invoke(c, 'share', [
+            jsObject({'id': 'i1'}),
+            ['@a@b'].jsify()
+          ]),
+        ]) {
+          final r = await rejected(call);
+          expect(
+              r.code, collectionErrorCode(CollectionFailure.invalidArgument));
+          expect(r.message, contains('invalid atSign'));
+          expect(r.field('id'), 'i1');
+          expect(r.field('owner'), '@alice');
+        }
+        expect(adapter.calls, isEmpty,
+            reason: 'a refused recipient never reaches the collection');
+      });
+
+      test('an unknown where operator rejects a collection refusal', () async {
+        for (final op in ['like', '~', '=<']) {
+          final r = await rejected(invoke(c, 'query', [
+            [
+              {'path': 'x', 'op': op, 'value': 1},
+            ].jsify()
+          ]));
+          expect(r.code, collectionErrorCode(CollectionFailure.invalidArgument),
+              reason: op);
+          expect(r.message, contains(op), reason: op);
+        }
+      });
+
+      test('an unknown operator message is bounded', () async {
+        final longToken = 'x' * 200;
+        final r = await rejected(invoke(c, 'query', [
+          [
+            {'path': 'x', 'op': longToken, 'value': 1},
+          ].jsify()
+        ]));
+
+        expect(r.code, collectionErrorCode(CollectionFailure.invalidArgument));
+        expect(r.message.length, lessThanOrEqualTo(maxErrorMessageLength));
+        expect(r.message, contains('...'));
       });
 
       test('collection data that is an array or too deep rejects naming data',
@@ -1862,8 +2215,8 @@ void main() {
           ((JSAny? e) => errors.add(e.dartify())).toJS
         ])! as JSFunction;
 
-        adapter.onEvent!({'type': 'updated', 'id': 'i1', 'owner': '@alice'});
-        adapter.onEvent!({'type': 'unknown', 'id': 'i2', 'owner': '@bob'});
+        adapter.onEvent!(CItemUpdated(id: 'i1', owner: Atsign('@alice')));
+        adapter.onEvent!(_LaterEvent(id: 'i2', owner: Atsign('@bob')));
         adapter.onError!(JsCollectionsError(CollectionFailure.failed));
         off.callAsFunction();
 
@@ -1880,6 +2233,87 @@ void main() {
         expect(adapter.cancelled, 1);
       });
 
+      test('every event type reaches JS through the bridge with its own fields',
+          () {
+        final seen = <Object?>[];
+        invoke(c, 'watch', [
+          ((JSAny? event) => seen.add(event.dartify())).toJS,
+        ]);
+        final bob = Atsign('@bob');
+        final alice = Atsign('@alice');
+        final ancestry = [CAncestor(id: 'p', subName: 'sub', owner: bob)];
+
+        for (final event in <CEvent>[
+          CItemUpdated(id: 'e1', owner: alice),
+          CItemDeleted(id: 'e2', owner: alice, wasExpired: true),
+          CItemDeleted(id: 'e3', owner: alice),
+          CItemAvailable(
+              id: 'e4',
+              owner: bob,
+              availableAt: DateTime.fromMillisecondsSinceEpoch(40)),
+          CItemExpiringSoon(
+              id: 'e5',
+              owner: bob,
+              expiresAt: DateTime.fromMillisecondsSinceEpoch(50),
+              leadTime: const Duration(milliseconds: 7)),
+          CReadReceipt(
+              id: 'e6',
+              owner: alice,
+              from: bob,
+              readAt: DateTime.fromMillisecondsSinceEpoch(60)),
+          CSubItemUpdated(id: 'e7', owner: alice, ancestry: ancestry),
+          CSubItemDeleted(id: 'e8', owner: alice, ancestry: ancestry),
+        ]) {
+          adapter.onEvent!(event);
+        }
+
+        final subAncestry = [
+          {'id': 'p', 'subName': 'sub', 'owner': '@bob'}
+        ];
+        expect(seen, [
+          {'type': 'updated', 'id': 'e1', 'owner': '@alice'},
+          {
+            'type': 'deleted',
+            'id': 'e2',
+            'owner': '@alice',
+            'wasExpired': true
+          },
+          {
+            'type': 'deleted',
+            'id': 'e3',
+            'owner': '@alice',
+            'wasExpired': false
+          },
+          {'type': 'available', 'id': 'e4', 'owner': '@bob', 'availableAt': 40},
+          {
+            'type': 'expiringSoon',
+            'id': 'e5',
+            'owner': '@bob',
+            'expiresAt': 50,
+            'leadTimeMs': 7
+          },
+          {
+            'type': 'readReceipt',
+            'id': 'e6',
+            'owner': '@alice',
+            'from': '@bob',
+            'readAt': 60
+          },
+          {
+            'type': 'subItemUpdated',
+            'id': 'e7',
+            'owner': '@alice',
+            'ancestry': subAncestry
+          },
+          {
+            'type': 'subItemDeleted',
+            'id': 'e8',
+            'owner': '@alice',
+            'ancestry': subAncestry
+          },
+        ]);
+      });
+
       test('a peer-chosen watch event field is bounded', () async {
         final seen = <Object?>[];
         invoke(c, 'watch', [
@@ -1887,39 +2321,59 @@ void main() {
         ]);
         final direction = String.fromCharCode(0x202e);
         final hostile = '${'n' * 600}\n$direction';
+        final hostileAtSign = Atsign('@bob$direction');
 
-        adapter.onEvent!({
-          'type': 'subItemUpdated',
-          'id': hostile,
-          'owner': hostile,
-          'from': hostile,
-          'ancestry': [
-            {'id': 'a1', 'subName': hostile, 'owner': '@alice'},
+        adapter.onEvent!(CReadReceipt(
+          id: hostile,
+          owner: hostileAtSign,
+          from: hostileAtSign,
+          readAt: DateTime.fromMillisecondsSinceEpoch(7),
+        ));
+        adapter.onEvent!(CSubItemUpdated(
+          id: hostile,
+          owner: hostileAtSign,
+          ancestry: [
+            CAncestor(id: hostile, subName: hostile, owner: hostileAtSign),
+            CAncestor(id: 'a2', subName: 'plain'),
           ],
-          'data': {'n': 1},
-        });
+        ));
 
-        final event = seen.single! as Map;
+        final receipt = seen[0]! as Map;
         for (final field in ['id', 'owner', 'from']) {
-          final text = event[field]! as String;
+          final text = receipt[field]! as String;
           expect(text, isNot(contains('\n')),
               reason: '$field holds no newline');
           expect(text, isNot(contains(direction)),
-              reason: '$field holds a direction character');
+              reason: '$field holds no direction character');
           expect(singleLine(text), text, reason: '$field is one line');
           expect(text.length, lessThanOrEqualTo(maxErrorMessageLength),
               reason: '$field takes the rejection bound');
         }
-        final subName =
-            ((event['ancestry']! as List).single as Map)['subName']! as String;
-        expect(subName, isNot(contains('\n')),
-            reason: 'subName holds no newline');
-        expect(subName, isNot(contains(direction)),
-            reason: 'subName holds a direction character');
-        expect(singleLine(subName), subName, reason: 'subName is one line');
-        expect(subName.length, lessThanOrEqualTo(maxErrorMessageLength),
-            reason: 'subName takes the rejection bound');
-        expect(event['data'], {'n': 1}, reason: 'the data is unchanged');
+        final event = seen[1]! as Map;
+        for (final field in ['id', 'owner']) {
+          final text = event[field]! as String;
+          expect(text, isNot(contains('\n')),
+              reason: '$field holds no newline');
+          expect(text, isNot(contains(direction)),
+              reason: '$field holds no direction character');
+          expect(singleLine(text), text, reason: '$field is one line');
+          expect(text.length, lessThanOrEqualTo(maxErrorMessageLength),
+              reason: '$field takes the rejection bound');
+        }
+        final ancestry = (event['ancestry']! as List).cast<Map>();
+        expect(ancestry, hasLength(2));
+        for (final field in ['id', 'subName', 'owner']) {
+          final text = ancestry.first[field]! as String;
+          expect(text, isNot(contains('\n')),
+              reason: 'ancestry $field holds no newline');
+          expect(text, isNot(contains(direction)),
+              reason: 'ancestry $field holds no direction character');
+          expect(singleLine(text), text, reason: 'ancestry $field is one line');
+          expect(text.length, lessThanOrEqualTo(maxErrorMessageLength),
+              reason: 'ancestry $field takes the rejection bound');
+        }
+        expect(ancestry.last['owner'], isNull,
+            reason: 'an absent ancestry owner stays null, not the text "null"');
       });
 
       test('collection watch needs a function and never throws', () {
@@ -2030,6 +2484,82 @@ void main() {
           expect(r.message, contains('owner'));
           expect(r.message, isNot(contains('sentinel')));
           expect(r.field('id'), 'i1');
+        }
+      });
+
+      test(
+          'on a closed session a refused argument rejects with the refusal and a valid call rejects with closed',
+          () async {
+        await resolved(invoke(s, 'close'));
+        final collectionRefusal =
+            collectionErrorCode(CollectionFailure.invalidArgument);
+
+        for (final (method, args, code) in [
+          (
+            'query',
+            <JSAny?>[
+              [
+                {'path': 'a', 'op': 'no-such-operator', 'value': 1},
+              ].jsify()
+            ],
+            collectionRefusal,
+          ),
+          (
+            'query',
+            <JSAny?>[5.toJS],
+            'invalid_argument',
+          ),
+          (
+            'get',
+            <JSAny?>[
+              jsObject({'id': 'i1', 'owner': '@a@b-sentinel'})
+            ],
+            'invalid_argument',
+          ),
+          (
+            'share',
+            <JSAny?>[
+              jsObject({'id': 'i1'}),
+              ['@a@b'].jsify()
+            ],
+            collectionRefusal,
+          ),
+        ]) {
+          final r = await rejected(invoke(c, method, args));
+          expect(r.code, code, reason: method);
+          expect(r.code, isNot('closed'), reason: method);
+        }
+        expect(adapter.calls, isEmpty,
+            reason: 'no refused call reaches the collection');
+
+        final watchRes = invoke(c, 'watch', [5.toJS])! as JSObject;
+        expect(watchRes['code'].dartify(), 'invalid_argument');
+
+        for (final (method, args) in [
+          (
+            'query',
+            <JSAny?>[
+              [
+                {'path': 'a', 'op': '==', 'value': 1},
+              ].jsify()
+            ]
+          ),
+          (
+            'get',
+            <JSAny?>[
+              jsObject({'id': 'i1', 'owner': '@bob'})
+            ]
+          ),
+          (
+            'share',
+            <JSAny?>[
+              jsObject({'id': 'i1'}),
+              ['@bob'].jsify()
+            ]
+          ),
+        ]) {
+          expect((await rejected(invoke(c, method, args))).code, 'closed',
+              reason: method);
         }
       });
 

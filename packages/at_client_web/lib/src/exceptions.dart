@@ -318,11 +318,18 @@ enum CollectionRefusal {
   /// The collection name is not a valid key name.
   collectionName,
 
-  /// The collection type is blank.
+  /// The collection type is blank, over-long or holds a line break.
   type,
+
+  /// The collection type is `binary`, at_client's tag for byte items.
+  reservedType,
 
   /// `expirationMs` is not positive.
   expiration,
+
+  /// The collection is already open on this client with another default
+  /// expiration.
+  reopenExpiration,
 
   /// The eventSource is not `data`, `notifs` or `both`; the subject is it.
   eventSource,
@@ -330,12 +337,18 @@ enum CollectionRefusal {
   /// A `where` path has an empty segment; the subject is the path.
   wherePath,
 
-  /// A `where` operator is unknown; the subject is it.
+  /// A `where` operator is unknown, or has no path form here; the subject is
+  /// the operator as the caller wrote it, or the [PredicateOp] name.
   whereOperator,
 
-  /// A `where` ordering operator met a value that is neither a number nor a
-  /// string; the subject is the operator.
+  /// A `where` ordering operator (`<`, `<=`, `>`, `>=`) met a value that is
+  /// neither a number nor a string; the subject is the operator's
+  /// [PredicateOp] name.
   whereValue,
+
+  /// A `where` `==` or `!=` met a value that is an object or an array; the
+  /// subject is the operator's [PredicateOp] name.
+  whereStructuredValue,
 
   /// An atSign AtCollection refused.
   atSign,

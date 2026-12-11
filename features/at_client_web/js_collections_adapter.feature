@@ -1,11 +1,16 @@
 Feature: The JS collections adapter translates onto AtCollection
 
-  at_client_web carries an unexported Dart-side adapter that the JS facade
-  will call. It turns plain values (strings, numbers, maps, lists, callbacks)
-  into AtCollection calls and turns results, events and failures back into
-  plain values. It adds no behaviour of its own: no namespace qualification,
-  no defaults, no sorting, no caching, no type filter. Items are addressed by
-  id and owner. A failure rejects with a collection error code (js-api.md §6).
+  at_client_web carries an unexported Dart-side adapter that the JS bridge
+  calls. It translates typed Dart inputs (maps, ItemAddress, WhereClause,
+  Atsign, callbacks) into AtCollection calls and returns typed CItem,
+  ItemListing, and CEvent values while raising JsCollectionsError (whose
+  CollectionFailure kind the bridge maps to JS codes in js-api.md §6). It
+  adds per-item write ordering (ItemLocks, one lock map shared by every
+  adapter of a session) and the checks a write needs (owner, closed state,
+  the type tag on update, unreadable-record handling), and builds no JS
+  object shapes or messages. It adds no namespace qualification, no
+  defaults, no sorting, no caching, no type filter. Items are addressed by
+  id and owner.
 
   # Threats. Each answer names the scenario that holds it.
   #
@@ -23,14 +28,44 @@ Feature: The JS collections adapter translates onto AtCollection
   #   "Each upstream event is delivered once and cancel stops delivery".
   # DoS: AtCollection refuses a new item id longer than 64 characters ("A
   #   create with an id of 65 characters rejects with
-  #   COLLECTION_INVALID_ARGUMENT"), and an unreadable record is reported
-  #   beside the readable items instead of failing the listing ("A list
-  #   returns readable items and reports unreadable ones").
+  #   COLLECTION_INVALID_ARGUMENT"), a written type tag past its bound is
+  #   refused and mapped to the type refusal rather than the reopen refusal,
+  #   while a reopen with another type tag maps to the reopen message
+  #   ("AtCollection's refusal of a write type tag rejects with
+  #   COLLECTION_INVALID_ARGUMENT, not the reopen refusal", "a reopen type-tag
+  #   refusal maps to the reopen message, not the type-bound one"), and an
+  #   unreadable
+  #   record is reported beside the readable items instead of failing the
+  #   listing ("A list returns readable items and reports unreadable ones"),
+  #   while a read that fails in transit fails the listing instead of being
+  #   reported as an unreadable record: "a listing whose read fails in transit
+  #   rejects COLLECTION_FAILED". A create with an id probes metadata once,
+  #   and a probe that fails rejects rather than being retried: "create with
+  #   an id whose existence check fails rejects COLLECTION_FAILED, not
+  #   ALREADY_EXISTS". The refusals added at open and for an equality value
+  #   are decided before any key is read or written, so they add no work an
+  #   atServer or a peer can be made to do: DoS: n/a.
   # Forgery: an item's owner is the sharedBy of its key and never a field of its
   #   data or envelope: "An item's owner comes from the key's sharedBy, never from its data".
+  #   A peer cannot make a transient failure look like corrupt data, because a
+  #   transport failure fails the listing: "a listing whose read fails in transit rejects
+  #   COLLECTION_FAILED". A remove deletes only an item it could read, so
+  #   a value a peer corrupts cannot make it delete: "an own item whose stored
+  #   value cannot be decoded is not removed", "an own item whose read the
+  #   atServer refuses is not removed". A failed existence check against the atServer
+  #   is not dressed up as another writer's record, so it rejects
+  #   COLLECTION_FAILED rather than COLLECTION_ITEM_ALREADY_EXISTS: "create
+  #   with an id whose existence check fails with a StateError cause rejects
+  #   COLLECTION_FAILED". A failed lookup in local storage is no more an
+  #   existing item and writes nothing: "create with an id whose local
+  #   metadata lookup fails rejects COLLECTION_FAILED". A
+  #   `where` value that is an object or an array is refused instead of being
+  #   compared, so no clause can suggest structural equality it never had:
+  #   "equality on an object or array value is refused".
   # Impersonation: a write to an item another atSign owns is refused before any
   #   key is written: "An update, share or remove of another owner's item rejects
-  #   with COLLECTION_ITEM_NOT_OWNER".
+  #   with COLLECTION_ITEM_NOT_OWNER". An unreadable item is no exception: "an
+  #   unreadable item owned by another atSign cannot be removed".
 
   Scenario: An open passes namespace, expiration, type and eventSource through unchanged
     Given a client
@@ -44,12 +79,35 @@ Feature: The JS collections adapter translates onto AtCollection
 
   Scenario: An empty type rejects with COLLECTION_INVALID_ARGUMENT
     When the adapter opens a collection with type "" and with a type of only whitespace
-    Then the open rejects with COLLECTION_INVALID_ARGUMENT and a message naming "type"
+    Then the open rejects with COLLECTION_INVALID_ARGUMENT and a message stating the type bound
     And AtClient.collection is never called
+
+  Scenario: AtCollection's refusal of a write type tag rejects with COLLECTION_INVALID_ARGUMENT, not the reopen refusal
+    Given AtCollection refuses a writeTypeTag over 128 characters or holding a CR, LF, U+2028 or U+2029
+    When the adapter opens the collection with that type
+    Then the open rejects with COLLECTION_INVALID_ARGUMENT, a type refusal and the type-bound message
+    And it does not carry the reopen refusal's message
+
+  Scenario: a reopen type-tag refusal maps to the reopen message, not the type-bound one
+    Given AtCollection refuses a reopen with another type tag by throwing ArgumentError naming "typeTag"
+    When the adapter opens that namespace again with another type
+    Then the open rejects with COLLECTION_INVALID_ARGUMENT, the refusal "typeTag" and the kind "ArgumentError"
+    And the message is 'collection is already open with a different type'
 
   Scenario: A non-positive expirationMs rejects with COLLECTION_INVALID_ARGUMENT
     When the adapter opens a collection with expirationMs 0 or -1
     Then the open rejects with COLLECTION_INVALID_ARGUMENT
+    And AtClient.collection is never called
+
+  Scenario: an AtClient refusal of a reopen with another expiration maps to COLLECTION_INVALID_ARGUMENT naming reopenExpiration
+    Given AtClient.collection refuses a reopen of the open collection with another default expiration by throwing an ArgumentError
+    When the adapter opens that namespace again with another expirationMs
+    Then the open rejects with COLLECTION_INVALID_ARGUMENT, the refusal "reopenExpiration" and the kind "ArgumentError"
+    And the message is 'collection is already open with a different expiration'
+
+  Scenario: a collection of type binary is refused at open
+    When the adapter opens a collection with type "binary"
+    Then the open rejects with COLLECTION_INVALID_ARGUMENT, the refusal "reservedType" and the message 'type "binary" is reserved for byte items'
     And AtClient.collection is never called
 
   Scenario: A failed open rejects with COLLECTION_FAILED naming the error kind
@@ -83,6 +141,21 @@ Feature: The JS collections adapter translates onto AtCollection
     When the adapter creates another item "i1"
     Then the create rejects with COLLECTION_ITEM_ALREADY_EXISTS
 
+  Scenario: create with an id whose existence check fails rejects COLLECTION_FAILED, not ALREADY_EXISTS
+    Given a metadata lookup of "i1" sent to the atServer times out
+    When the adapter creates an item with the id "i1"
+    Then the create rejects with COLLECTION_FAILED and not COLLECTION_ITEM_ALREADY_EXISTS
+
+  Scenario: create with an id whose existence check fails with a StateError cause rejects COLLECTION_FAILED
+    Given a metadata lookup of "i1" sent to the atServer throws a StateError
+    When the adapter creates an item with the id "i1"
+    Then the create rejects with COLLECTION_FAILED and the kind "AtClientException"
+
+  Scenario: create with an id whose local metadata lookup fails rejects COLLECTION_FAILED
+    Given a metadata lookup of "i1" in local storage fails for a reason other than absence
+    When the adapter creates an item with the id "i1"
+    Then the create rejects with COLLECTION_FAILED and not COLLECTION_ITEM_ALREADY_EXISTS, and writes nothing
+
   Scenario: Two creates with one id at once are serialised by the adapter
     Given an adapter
     When two creates with the id "i1" are started without awaiting the first
@@ -111,6 +184,17 @@ Feature: The JS collections adapter translates onto AtCollection
     When the adapter lists the collection
     Then the list resolves with the readable item in items
     And unreadable holds one entry with id "b1", owner "@bob" and code COLLECTION_ITEM_UNREADABLE
+
+  Scenario: a listing whose read fails in transit rejects COLLECTION_FAILED
+    Given @bob shares an item with @alice and @alice's read of it times out
+    When @alice lists the collection
+    Then the list rejects with COLLECTION_FAILED and returns no unreadable entry
+    And a get of that item rejects with COLLECTION_FAILED
+
+  Scenario: a listing whose read the atServer refuses reports the record unreadable
+    Given @bob shares an item with @alice and the atServer refuses @alice's read of it
+    When @alice lists the collection
+    Then the listing holds an unreadable entry for the item and does not reject
 
   Scenario: A list leaves out a stored record whose key names no Atsign, and logs a warning naming the key
     Given a readable item and a stored record in the collection whose key names no Atsign
@@ -180,10 +264,11 @@ Feature: The JS collections adapter translates onto AtCollection
     When the adapter shares an id that does not exist
     Then the share rejects with COLLECTION_ITEM_NOT_FOUND
 
-  Scenario: A share with an invalid atSign rejects with COLLECTION_INVALID_ARGUMENT
-    Given an item
-    When the adapter shares it with "@a@b"
-    Then the share rejects with COLLECTION_INVALID_ARGUMENT and sharedWith is unchanged
+  Scenario: a recipient that is not an atSign rejects a collection refusal
+    Given a collection
+    When a caller shares an item with "@a@b" or creates one shared with it
+    Then the bridge rejects with COLLECTION_INVALID_ARGUMENT naming the invalid atSign
+    And the adapter never sees the call
 
   Scenario: A partial write failure rejects with COLLECTION_PARTIAL_FAILURE naming the recipient
     Given writes of @bob's recipient copy fail
@@ -212,6 +297,26 @@ Feature: The JS collections adapter translates onto AtCollection
     When the adapter removes it without cascade, then with cascade
     Then the first rejects with COLLECTION_ITEM_HAS_SUB_ITEMS and the second removes both
 
+  Scenario: an own item whose stored value cannot be decoded is not removed
+    Given @alice's own item "u1" stored as "not json"
+    When the adapter removes "u1" owned by @alice, with and without cascade
+    Then each remove rejects with COLLECTION_ITEM_UNREADABLE and the stored key is kept
+
+  Scenario: an own item whose read the atServer refuses is not removed
+    Given @alice's own item "u1" and an atServer that refuses to read it
+    When the adapter removes "u1" owned by @alice
+    Then the remove rejects with COLLECTION_ITEM_UNREADABLE and the stored key is kept
+
+  Scenario: a remove whose own read fails in transit rejects COLLECTION_FAILED
+    Given @alice's own item "u1" and an atServer read that times out
+    When the adapter removes "u1" owned by @alice
+    Then the remove rejects with COLLECTION_FAILED and the stored key is kept
+
+  Scenario: an unreadable item owned by another atSign cannot be removed
+    Given @bob shares an unreadable "b1" with @alice
+    When @alice's adapter removes "b1" owned by @bob
+    Then the remove rejects with COLLECTION_ITEM_NOT_OWNER and the record is kept
+
   Scenario: Each where operator maps onto wherePath over nested and missing paths
     Given items with flat, nested, null and missing values
     When the adapter queries each operator
@@ -226,9 +331,23 @@ Feature: The JS collections adapter translates onto AtCollection
     When the adapter queries that path with "<"
     Then the query rejects with COLLECTION_TYPE_MISMATCH
 
-  Scenario: An unknown or reserved operator or a bad path or value rejects with COLLECTION_INVALID_ARGUMENT
-    When the adapter queries with "like", "~", "=<" with a map value, an empty path segment or a map value for "<"
+  Scenario: an unknown where operator rejects a collection refusal
+    When a caller queries with "like", "~" or "=<"
+    Then each rejects with COLLECTION_INVALID_ARGUMENT naming the operator
+
+  Scenario: A bad path or value rejects with COLLECTION_INVALID_ARGUMENT
+    When the adapter queries with an empty path segment or a map value for "<"
     Then each rejects with COLLECTION_INVALID_ARGUMENT naming the problem
+
+  Scenario: equality on an object or array value is refused
+    When the adapter queries with "==" and "!=" over an object value and over an array value
+    Then each rejects with COLLECTION_INVALID_ARGUMENT, the refusal "whereStructuredValue" and the operator's name as its subject
+    And the message is 'where "<operator>" does not compare an object or array value'
+    And a scalar value still matches
+
+  Scenario: a where operator the adapter has no path form for is refused
+    When the adapter queries with "like", "inSet", "between", "contains" or "startsWith"
+    Then each rejects with COLLECTION_INVALID_ARGUMENT, the refusal "whereOperator" and the operator's name as its subject
 
   Scenario: A query returns matching readable items and reports unreadable ones
     Given a readable item and an unreadable shared item "b1" owned by @bob
@@ -305,10 +424,10 @@ Feature: The JS collections adapter translates onto AtCollection
     When it is updated, deleted on expiry, and an update for a missing id arrives
     Then all three events arrive, the delete with wasExpired true
 
-  Scenario: Every CEvent subtype maps to its JS event and an unknown one to unknown
+  Scenario: Every CEvent subtype and an unknown one reach watch unchanged
     Given a watch on a collection whose events are controlled by the test
     When each CEvent subtype and an unknown subtype are emitted
-    Then each arrives as its JS type with its fields and the unknown one as "unknown"
+    Then each arrives unchanged with its fields, including the unknown subtype
 
   Scenario: A stream error reaches onError as a collection error and later events still arrive
     Given a watch on a collection whose events are controlled by the test
@@ -321,7 +440,7 @@ Feature: The JS collections adapter translates onto AtCollection
     And the adapter's package-local imports reach no dart:js_interop or package:web
 
   Scenario: An argument AtCollection refuses still rejects with COLLECTION_INVALID_ARGUMENT
-    Given AtCollection throws an ArgumentError for an item id, a type tag or a where clause
+    Given AtCollection throws an ArgumentError for an item id, a reopened typeTag or a where clause
     When the adapter operation that reached it rejects
     Then the bridge mapping gives COLLECTION_INVALID_ARGUMENT with kind "ArgumentError"
-    And the message is AtCollection's own bounded text for an item id, 'collection is already open with a different type' for a type tag and 'invalid argument' otherwise
+    And the message is AtCollection's own bounded text for an item id, 'collection is already open with a different type' for a reopened typeTag, 'collection is already open with a different expiration' for a default expiration and 'invalid argument' otherwise

@@ -4,7 +4,22 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:at_client/at_client.dart'
-    show AtClient, AtSignLogger, Atsign, InvalidAtSignException;
+    show
+        AtClient,
+        AtSignLogger,
+        Atsign,
+        CAncestor,
+        CEvent,
+        CItem,
+        CItemAvailable,
+        CItemDeleted,
+        CItemExpiringSoon,
+        CItemUpdated,
+        CReadReceipt,
+        CSubItemDeleted,
+        CSubItemUpdated,
+        InvalidAtSignException,
+        PredicateOp;
 import 'package:at_client/passkey.dart' show PasskeySession;
 import 'package:web/web.dart' as web;
 
@@ -251,6 +266,30 @@ bool _hasOwn(JSObject object, String name) =>
 JSAny? _own(JSObject object, String name) =>
     _hasOwn(object, name) ? object[name] : null;
 
+/// The JS `Reflect.get`, for [_ownMember] to bind to one member.
+final JSFunction _reflectGet = _reflect['get']! as JSFunction;
+
+/// The own member [name] of [object] (enumerable or not), read once, and
+/// whether it holds JS `undefined`; null when [object] has no such own member.
+/// As in [_isUndefinedMember], a value that reached Dart as null cannot be told
+/// from `undefined` there, so the member is read JS-side into a one-element
+/// array, which `Object.is(value)` then asks.
+({JSAny? value, bool isUndefined})? _ownMember(JSObject object, String name) {
+  if (!_hasOwn(object, name)) return null;
+  final read = _reflectGet
+      .callMethodVarArgs('bind'.toJS, [null, object, name.toJS]) as JSFunction;
+  final box =
+      <JSAny?>[object].toJS.callMethod('map'.toJS, read)! as JSArray<JSAny?>;
+  final value = box.toDart[0];
+  return (
+    value: value,
+    isUndefined: value.isUndefinedOrNull &&
+        (_reflect.callMethodVarArgs('apply'.toJS, [_objectIs, null, box])!
+                as JSBoolean)
+            .toDart,
+  );
+}
+
 bool _isArray(JSAny value) =>
     (_arrayClass.callMethod('isArray'.toJS, value)! as JSBoolean).toDart;
 
@@ -271,6 +310,17 @@ String? _optionalString(JSAny? value, String name) {
 
 String _string(JSAny? value, String name) =>
     _optionalString(value, name) ?? (throw _missingArgument(name));
+
+/// The `type` option: a non-empty string. The bound at_client puts on a
+/// written type tag is at_client's to enforce; a tag over it or holding a line
+/// break is passed through and refused when the collection opens.
+String _typeTag(JSAny? value) {
+  final tag = _string(value, 'type');
+  if (tag.trim().isEmpty) {
+    throw _invalidArgument('type', 'a non-empty string');
+  }
+  return tag;
+}
 
 String? _field(JSObject object, String name) =>
     _optionalString(_own(object, name), name);
@@ -314,6 +364,20 @@ List<String> _strings(JSAny? value, String name) {
   return [
     for (final item in (value as JSArray<JSAny?>).toDart) _string(item, name)
   ];
+}
+
+/// The atSigns [value] names. A string that is not an atSign is refused as
+/// the collection refusal it was before the adapter took typed atSigns,
+/// carrying [id] and [owner] when the caller knows the item.
+List<Atsign> _recipients(JSAny? value, String name,
+    {String? id, String? owner}) {
+  final raw = _strings(value, name);
+  try {
+    return [for (final atSign in raw) Atsign(atSign)];
+  } on InvalidAtSignException {
+    throw JsCollectionsError(CollectionFailure.invalidArgument,
+        refusal: CollectionRefusal.atSign, id: id, owner: owner);
+  }
 }
 
 /// The deepest nesting [_toDart] accepts and [_toJs] returns. A cyclic
@@ -404,30 +468,75 @@ JSObject _envelope(Map<String, Object?> map) {
   return object;
 }
 
-/// [event] with its peer-chosen label fields bounded like the subscribe
-/// envelope's: `id`, `owner` and `from`, and each ancestry entry's
-/// `subName`, are one line and at most [maxErrorMessageLength] long. Every
-/// other field, the payload included, is delivered as received.
-JsEvent _boundedEvent(JsEvent event) => {
-      for (final MapEntry(:key, :value) in event.entries)
-        key: switch (key) {
-          'id' || 'owner' || 'from' => _boundedText(value),
-          'ancestry' when value is List => [
-              for (final ancestor in value)
-                ancestor is Map<String, Object?>
-                    ? {
-                        for (final MapEntry(:key, :value) in ancestor.entries)
-                          key: key == 'subName' ? _boundedText(value) : value,
-                      }
-                    : ancestor,
-            ],
-          _ => value,
-        },
-    };
+/// [event] as the JS object the caller sees. Its `id`, `owner` and `from`
+/// are peer-chosen, and so are each ancestry entry's `id`, `subName` and
+/// `owner` (see [_ancestry]), so all take the rejection bound: one line, at
+/// most [maxErrorMessageLength] long. Every other field, the payload
+/// included, is delivered as received. A [CEvent] subclass this bridge does
+/// not know arrives as `unknown`.
+JSObject _eventObject(CEvent event) {
+  final id = boundedRejectionText(event.id);
+  final owner = boundedRejectionText(event.owner.toString());
+  return _envelope(switch (event) {
+    CItemUpdated() => {
+        'type': 'updated',
+        'id': id,
+        'owner': owner,
+      },
+    CItemDeleted(:final wasExpired) => {
+        'type': 'deleted',
+        'id': id,
+        'owner': owner,
+        'wasExpired': wasExpired,
+      },
+    CItemAvailable(:final availableAt) => {
+        'type': 'available',
+        'id': id,
+        'owner': owner,
+        'availableAt': availableAt.millisecondsSinceEpoch,
+      },
+    CItemExpiringSoon(:final expiresAt, :final leadTime) => {
+        'type': 'expiringSoon',
+        'id': id,
+        'owner': owner,
+        'expiresAt': expiresAt.millisecondsSinceEpoch,
+        'leadTimeMs': leadTime.inMilliseconds,
+      },
+    CReadReceipt(:final from, :final readAt) => {
+        'type': 'readReceipt',
+        'id': id,
+        'owner': owner,
+        'from': boundedRejectionText(from.toString()),
+        'readAt': readAt.millisecondsSinceEpoch,
+      },
+    CSubItemUpdated(:final ancestry) || CSubItemDeleted(:final ancestry) => {
+        'type': event is CSubItemUpdated ? 'subItemUpdated' : 'subItemDeleted',
+        'id': id,
+        'owner': owner,
+        'ancestry': _ancestry(ancestry),
+      },
+    _ => {
+        'type': 'unknown',
+        'id': id,
+        'owner': owner,
+      },
+  });
+}
 
-/// [value] as the text [boundedRejectionText] bounds, so a peer-chosen field
-/// that reaches the event as an `Atsign` is bounded too.
-String _boundedText(Object? value) => boundedRejectionText('$value');
+/// [ancestry] as JS objects. Each entry's `id`, `subName` and `owner` are
+/// peer-chosen and bounded like the event's own fields: one line, at most
+/// [maxErrorMessageLength] long. An absent `owner` stays `null`.
+List<Map<String, Object?>> _ancestry(List<CAncestor> ancestry) => [
+      for (final ancestor in ancestry)
+        {
+          'id': boundedRejectionText(ancestor.id),
+          'subName': boundedRejectionText(ancestor.subName),
+          'owner': switch (ancestor.owner) {
+            final owner? => boundedRejectionText(owner.toString()),
+            null => null,
+          },
+        }
+    ];
 
 void _reportStreamError(JSFunction? report, Object error, String source) {
   if (report != null) {
@@ -533,7 +642,7 @@ class BridgeSession {
         final options = _object(opts, 'opts');
         final expiration = _own(options, 'expiration');
         final adapter = await _session.collection(_string(name, 'name'),
-            type: _string(_own(options, 'type'), 'type'),
+            type: _typeTag(_own(options, 'type')),
             eventSource: _field(options, 'eventSource'),
             expirationMs: expiration == null || expiration.isUndefinedOrNull
                 ? null
@@ -592,6 +701,17 @@ int _wholeNumber(JSAny? value, String name) {
   return n;
 }
 
+/// The where-clause ops that compare against their `value`; `isNull` and
+/// `isNotNull` read none.
+const _comparisonOps = {
+  PredicateOp.eq,
+  PredicateOp.neq,
+  PredicateOp.lt,
+  PredicateOp.lte,
+  PredicateOp.gt,
+  PredicateOp.gte,
+};
+
 /// The JS surface of one collection: the adapter's eight operations on JS
 /// values. Items are addressed `{id, owner}`, `owner` being this session's
 /// atSign when left out. Only the members carrying a member-level `@JSExport`
@@ -602,7 +722,7 @@ class BridgeCollection {
   final ItemCollection _adapter;
   final String _self;
 
-  JsItemAddress _address(JSAny? value) {
+  ItemAddress _address(JSAny? value) {
     final object = _object(value, 'address');
     final id = _string(_own(object, 'id'), 'id');
     final rawOwner = _field(object, 'owner');
@@ -620,16 +740,30 @@ class BridgeCollection {
   }
 
   /// The item as an object whose `data` is converted from depth 0, so the
-  /// cap counts the data's own levels and not the envelope around it.
-  JSObject _item(JsItem item) {
+  /// cap counts the data's own levels and not the envelope around it. Every
+  /// identifier field — `id`, `owner` and each `sharedWith` entry — passes as
+  /// the adapter gives it, because a caller addresses the item by them. The
+  /// `type` is a peer-chosen tag: it reaches JS as one line of at most 128
+  /// characters, clipped with `...` when longer, as an event's or an unreadable
+  /// entry's text does ([boundedRejectionText]).
+  JSObject _item(CItem<Map<String, dynamic>> item) {
     try {
-      return _envelope(item);
+      return _envelope({
+        'id': item.id,
+        'owner': item.owner.toString(),
+        'type': boundedRejectionText(item.type),
+        'data': item.obj,
+        'sharedWith': [for (final owner in item.sharedWith) owner.toString()],
+        'createdAt': item.createdAt.millisecondsSinceEpoch,
+        'expiresAt': item.expiresAt.millisecondsSinceEpoch,
+        'availableAt': item.availableAt?.millisecondsSinceEpoch,
+      });
     } on JsCollectionsError catch (e) {
       if (e.kind == CollectionFailure.tooDeep &&
           (e.id == null || e.owner == null)) {
         throw itemTooDeep(
-          id: e.id ?? item['id'] as String?,
-          owner: e.owner ?? item['owner']?.toString(),
+          id: e.id ?? item.id,
+          owner: e.owner ?? item.owner.toString(),
         );
       }
       rethrow;
@@ -639,7 +773,7 @@ class BridgeCollection {
   /// `{items, unreadable}`: the unreadable records carry a peer-chosen id and
   /// owner, so both take the rejection bound: one line, at most
   /// [maxErrorMessageLength] long.
-  JSObject _listing(JsListing listing) => JSObject()
+  JSObject _listing(ItemListing listing) => JSObject()
     ..['items'] = [for (final item in listing.items) _item(item)].toJS
     ..['unreadable'] = _toJs([
       for (final u in listing.unreadable)
@@ -655,11 +789,13 @@ class BridgeCollection {
   @JSExport()
   JSPromise<JSObject> create(JSAny? data, [JSAny? opts]) => _promise(() async {
         final options = _optionalObject(opts, 'opts');
+        final id = options == null ? null : _field(options, 'id');
         return _item(await _adapter.create(_data(data),
-            id: options == null ? null : _field(options, 'id'),
+            id: id,
             sharedWith: options == null
                 ? const []
-                : _strings(_own(options, 'sharedWith'), 'sharedWith')));
+                : _recipients(_own(options, 'sharedWith'), 'sharedWith',
+                    id: id, owner: _self)));
       });
 
   /// The item at `address`, or null.
@@ -686,10 +822,26 @@ class BridgeCollection {
           for (final raw in (where as JSArray<JSAny?>).toDart)
             () {
               final clause = _object(raw, 'where');
+              final rawOp = _own(clause, 'op');
+              final rawPath = _own(clause, 'path');
+              final member = _ownMember(clause, 'value');
+              final hasValue = member != null && !member.isUndefined;
+              final rawValue = hasValue ? member.value : null;
+              final rawOpStr = _string(rawOp, 'op');
+              final op = whereOps[rawOpStr];
+              if (op == null) {
+                throw JsCollectionsError(CollectionFailure.invalidArgument,
+                    refusal: CollectionRefusal.whereOperator,
+                    subject: rawOpStr);
+              }
+              if (_comparisonOps.contains(op) && !hasValue) {
+                throw _invalidArgument(
+                    'value', 'a value; use isNull to match a missing field');
+              }
               return (
-                path: _string(_own(clause, 'path'), 'path'),
-                op: _string(_own(clause, 'op'), 'op'),
-                value: _toDart(_own(clause, 'value'), 'value'),
+                path: _string(rawPath, 'path'),
+                op: op,
+                value: _toDart(rawValue, 'value'),
               );
             }()
         ];
@@ -706,8 +858,11 @@ class BridgeCollection {
   @JSExport()
   JSPromise<JSObject> share(JSAny? address, JSAny? atSigns) =>
       _promise(() async {
+        final item = _address(address);
         return _item(await _adapter.share(
-            _address(address), _strings(atSigns, 'atSigns')));
+            item,
+            _recipients(atSigns, 'atSigns',
+                id: item.id, owner: item.owner.toString())));
       });
 
   /// Deletes the item at `address`; `opts.cascade` removes its sub-items too.
@@ -722,10 +877,10 @@ class BridgeCollection {
   /// Calls `onEvent` with each event of the collection and `onError`, when
   /// given, with the `{code, message}` of each error on the stream; returns
   /// the function that stops watching, or the rejection object when it
-  /// cannot start. `id`, `owner` and `from` are peer-chosen, and so is each
-  /// ancestry entry's `subName`, so all take the rejection bound: one line,
-  /// at most [maxErrorMessageLength] long. Every other field, the payload
-  /// included, is delivered as received.
+  /// cannot start. `id`, `owner` and `from` are peer-chosen, and so are each
+  /// ancestry entry's `id`, `subName` and `owner`, so all take the rejection
+  /// bound: one line, at most [maxErrorMessageLength] long. Every other field,
+  /// the payload included, is delivered as received.
   @JSExport()
   JSAny watch(JSAny? onEvent, [JSAny? onError]) {
     try {
@@ -733,7 +888,7 @@ class BridgeCollection {
       final report = _optionalFunction(onError, 'onError');
       final cancel = _adapter.watch(
         (event) {
-          deliver.callAsFunction(null, _envelope(_boundedEvent(event)));
+          deliver.callAsFunction(null, _eventObject(event));
         },
         onError: (error) {
           _reportStreamError(report, error, 'watch');

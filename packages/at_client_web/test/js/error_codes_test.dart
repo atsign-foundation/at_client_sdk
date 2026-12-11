@@ -622,9 +622,16 @@ void main() {
                 refusal: CollectionRefusal.collectionName):
             'collection name must be a valid key name',
         JsCollectionsError(CollectionFailure.invalidArgument,
-            refusal: CollectionRefusal.type): 'type must be a non-empty string',
+                refusal: CollectionRefusal.type):
+            'type must be a non-empty string of at most 128 characters with no line break',
+        JsCollectionsError(CollectionFailure.invalidArgument,
+                refusal: CollectionRefusal.reservedType):
+            'type "binary" is reserved for byte items',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.expiration): 'expirationMs must be > 0',
+        JsCollectionsError(CollectionFailure.invalidArgument,
+                refusal: CollectionRefusal.reopenExpiration):
+            'collection is already open with a different expiration',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.eventSource,
             subject: 'x'): 'unknown eventSource "x"',
@@ -636,7 +643,11 @@ void main() {
             subject: '=<'): 'unknown where operator "=<"',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.whereValue,
-            subject: '<'): 'where "<" needs a number or string value',
+            subject: 'lt'): 'where "<" needs a number or string value',
+        JsCollectionsError(CollectionFailure.invalidArgument,
+                refusal: CollectionRefusal.whereStructuredValue,
+                subject: 'neq'):
+            'where "!=" does not compare an object or array value',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.atSign): 'invalid atSign',
         JsCollectionsError(CollectionFailure.invalidArgument,

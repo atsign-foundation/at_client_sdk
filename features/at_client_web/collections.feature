@@ -22,12 +22,17 @@ Feature: Collections store, read and share items through the session
   #   delivers events, including unknown, and unsubscribes (T6.5, T6.8)").
   # DoS: data nesting is capped at 64 levels both inbound and outbound,
   #   unreadable items never fail list/query, non-plain objects are rejected,
-  #   and a watch event's peer-chosen labels take the message bound so none can
-  #   carry control characters or unbounded text into JS ("collection data that
-  #   is an array or too deep rejects naming data", "A list reports an item
-  #   nested 100000 levels deep without overflowing the stack", "non-plain JS
-  #   objects in collection arguments reject naming the parameter", "a
-  #   peer-chosen watch event field is bounded").
+  #   the collection type's bound is at_client's (the bridge rejects only a
+  #   non-string or empty type), and a watch event's peer-chosen labels take
+  #   the message bound so none can carry control characters or unbounded text
+  #   into JS, as does an item's type tag past at_client's write bound
+  #   ("collection data that is an array or too deep rejects naming data", "A
+  #   list reports an item nested 100000 levels deep without overflowing the
+  #   stack", "non-plain JS objects in collection arguments
+  #   reject naming the parameter", "a string type is passed to the session and
+  #   a non-string or empty type rejects", "a peer-chosen watch event field is
+  #   bounded", "an item's type tag past at_client's bound reaches JS bounded in
+  #   a listing and a get").
   # Forgery: item data crosses to JS as null-prototype objects and bridge reads
   #   inspect only own properties so Object.prototype pollution cannot alter
   #   arguments ("collection item data is a null-prototype object (T6.3)",
@@ -49,6 +54,13 @@ Feature: Collections store, read and share items through the session
     Given an open session
     When collection is called with a name and only a type
     Then the bridge passes no eventSource and no expiration, leaving both to the session's defaults
+
+  Scenario: a string type is passed to the session and a non-string or empty type rejects
+    Given an open session
+    When collection is called with an over-long type, one holding a CR, LF, U+2028 or U+2029, and an ordinary type
+    Then each string is passed to the session unchanged, the type-tag bound being at_client's
+    And a non-string or empty type rejects with invalid_argument naming type
+    And no collection opens for a refused type
 
   Scenario: a collection without an expiration keeps items for seven days
     Given an open session
@@ -91,7 +103,13 @@ Feature: Collections store, read and share items through the session
     Given a collection holding readable and unreadable items
     When list or query is called
     Then each resolves {items, unreadable}
-    And query passes each {path, op, value} clause on, a missing value as null
+    And query passes each {path, op, value} clause on, rejecting a missing value for the comparison operators ==, !=, <, <=, > and >=, while isNull and isNotNull take none and an explicit null passes
+
+  Scenario: an item's type tag reaches JS on one line of at most 128 characters in a listing and a get
+    Given a collection holding an item whose stored type tag is over 128 characters or holds a line break
+    When list and get return that item
+    Then its type is on one line and at most 128 characters long, cut with `...` when it was longer
+    And a type tag of one line and at most 128 characters arrives unchanged
 
   Scenario: collection update, share and remove map their arguments
     Given an open collection
@@ -111,21 +129,46 @@ Feature: Collections store, read and share items through the session
     Then subsequent collection calls reject with closed and watch returns {code: closed}
     And any active watch is cancelled
 
+  Scenario: on a closed session a refused argument rejects with the refusal and a valid call rejects with closed
+    Given a collection handle whose session is closed
+    When query is called with an unknown where operator, get with an invalid owner, share with an invalid recipient atSign, or watch with a non-function
+    Then each rejects with its argument refusal, invalid_argument or COLLECTION_INVALID_ARGUMENT, and not closed
+    And a query, get or share with valid arguments rejects with closed
+
   Scenario: collection item data is a null-prototype object (T6.3)
     Given an item whose data has keys named __proto__ and toString, a nested object and an object inside an array
     When get is called
     Then the data and each object inside it have no prototype
     And all of its keys are present
 
-  Scenario: an undefined data member is dropped
+  Scenario: an undefined data member is dropped and an undefined query value is refused
     Given an item whose data has a member whose JS value is undefined
-    When create and update are called
+    When create and update are called and a query clause compares a value that is JS undefined
     Then the undefined data member is dropped and the rest of the data arrives as written
+    And each comparison clause rejects with code invalid_argument naming value
+    And an isNull clause and a comparison with a null value still pass through
 
-  Scenario: an undefined array element stays null
+  Scenario: a comparison clause with no value member is refused like an undefined one
+    Given a query clause with the operator ==, !=, <, <=, > or >= and no value member
+    When query is called
+    Then it rejects with the code and message of an undefined value
+    And the collection is not called
+
+  Scenario: a where clause whose op, path and value are not enumerable is read like an enumerable one
+    Given query clauses whose op, path and value members were added with Object.defineProperty as non-enumerable
+    When query is called
+    Then each clause reaches the collection as if its members were enumerable
+    And a non-enumerable value that is JS undefined is refused like an enumerable one
+
+  Scenario: an explicit null value passes and the null checks need no value
+    Given a comparison clause whose value is null, and isNull and isNotNull clauses with no value
+    When query is called
+    Then each clause reaches the collection with a null value
+
+  Scenario: an undefined array element or top-level value stays null
     Given an array holding JS undefined elements
-    When create is called with that array in its data
-    Then the undefined array element arrives as null
+    When create is called with that array in its data, and a query clause carries an undefined value to ignore
+    Then the undefined array element arrives as null and the ignored value passes as null
 
   Scenario: a data key named __proto__ arrives as data, not a prototype
     Given item data from JSON with a key named __proto__
@@ -246,9 +289,9 @@ Feature: Collections store, read and share items through the session
   @dos @forgery
   Scenario: a peer-chosen watch event field is bounded
     Given a collection watch with an event callback
-    When a watch event arrives whose id, owner, from and ancestry subName carry a newline, a direction character and 600 characters
-    Then all four come back on one line, at most the rejection bound long
-    And its data is unchanged
+    When a watch event arrives whose id, ancestry id and ancestry subName carry a newline, a direction character and 600 characters and whose owner, ancestry owner and from carry a direction character
+    Then all six come back on one line, at most the rejection bound long
+    And an ancestry entry without an owner still arrives with a null owner
 
   Scenario: a collection rejection keeps code, message, id, owner, kind and failures
     Given a collection whose calls fail as a missing item, another owner's item, a failed open with a StateError and a partial write failure
@@ -279,6 +322,12 @@ Feature: Collections store, read and share items through the session
     Given two handles on one collection opened with different eventSource and expiration
     When each removes the same item, the id differing only in case
     Then the second starts after the first finishes, and an operation on another id does not wait
+
+  Scenario: two sessions do not queue behind each other
+    Given two open sessions over the same store
+    When each session starts an explicit-id write to the same item
+    Then both writes begin before either ends
+    And the write that lands last wins
 
   Scenario: warns, never swallows silently, when a watch fails to cancel
     Given a session with two active collection watches whose cancel throws

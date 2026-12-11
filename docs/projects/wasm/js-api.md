@@ -383,6 +383,15 @@ adapter; until then the gap above holds for them.
 **Status, 2026-11-24.** The §5.5 adapter passes `writeTypeTag` and `BridgeCollection`
 exposes the adapter to JS, so JS writes carry the declared tag.
 
+**Status, 2026-12-09.** at_client 4.4.0 owns the bound on a written item type tag: it
+refuses a `typeTag` or `writeTypeTag` over 128 characters or holding a CR, LF, U+2028 or
+U+2029, with an `ArgumentError` when the collection is built. The bridge does not repeat
+that bound: it checks only that `type` is a non-empty string and passes it through,
+rejecting `invalid_argument` naming `type` for a non-string or blank one. The adapter
+words at_client's `ArgumentError` naming `writeTypeTag` as the type-bound message and one
+naming `typeTag` (the reopen refusal) as "collection is already open with a different
+type".
+
 ### 5.3 The surface
 
 Facade method names below are the ergonomic (Layer B) names, not upstream's — see the
@@ -401,7 +410,7 @@ const at = await AtClient.create({
 
 // the sole data plane
 const todos = await at.collection<Todo>('todos', {
-  type: 'Todo',                // the wire typeTag — mandatory (TS erases T)
+  type: 'Todo',                // the wire typeTag — mandatory (TS erases T); at_client bounds it to 128 chars, no line break
   expiration: 7 * 24 * 3600_000,  // ms; defaulted if omitted
   eventSource: 'data',         // 'data' | 'notifs' | 'both', default 'data'
 });
@@ -479,26 +488,35 @@ paragraph as the code above, not buried in §10:**
 ### 5.5 The Dart-side collections adapter
 
 `packages/at_client_web/lib/src/collections/js_collections_adapter.dart` is the layer the
-`@JSExport` facade calls. No library directly under `lib/` exports it. It is plain Dart with no
+JS bridge calls. No library directly under `lib/` exports it. It is plain Dart with no
 interop imports, so it runs under `dart test` on the VM, and `web/at_client_web_entry.dart`
 reaches every operation so both dart2js and dart2wasm compile it.
 
-It **only translates**: plain values in, `AtCollection` calls, plain values out. It adds no
-behaviour of its own. In particular it does **not** do the facade conveniences in §5.3:
+It **translates**, across a typed seam: it takes `ItemAddress`
+(`({String id, Atsign owner})`), `WhereClause`
+(`({String path, PredicateOp op, Object? value})`) and `Atsign` values, calls
+`AtCollection`, and returns `CItem<Map<String, dynamic>>`, `ItemListing`
+(`({items, unreadable})`) or `CEvent`s, rejecting with a `JsCollectionsError`. What it
+adds is per-item write ordering (`ItemLocks`, one lock map shared by every adapter of a
+session, so a write to one `(namespace, id, owner)` runs after the writes before it) and
+the checks a write needs (owner, closed state, the type tag on `update`, and
+unreadable-record handling). It builds no JS object shapes or messages: the bridge
+(`lib/src/js/bridge.dart`) turns those typed values into the JS objects and error codes
+callers see. In particular it does **not** do the facade conveniences in §5.3:
 namespace auto-qualification, defaulting `expiration` or `eventSource`, `orderByPath` and
 `limit`, a type filter, or a `(name, type)` registry. Where §5.3 shows them, that layer
 does not exist yet.
 
 | Operation | `AtCollection` call | Rule |
 | --- | --- | --- |
-| `open(client, namespace, type, expirationMs, eventSource?)` | `AtClient.collection(namespace, Duration(ms), eventSource, writeTypeTag: type)` | namespace verbatim; an omitted `eventSource` leaves upstream's default; `type` must be non-blank and `expirationMs` must be positive, else `COLLECTION_INVALID_ARGUMENT` |
-| `create(data, {id, sharedWith})` | `create` | a given `id` must match the item-id rule below |
+| `open(client, namespace, type, expirationMs, eventSource?)` | `AtClient.collection(namespace, Duration(ms), eventSource, writeTypeTag: type)` | namespace verbatim; an omitted `eventSource` leaves upstream's default; a non-string or blank `type` is `invalid_argument` naming `type`, raised by the bridge before the adapter runs. These are `COLLECTION_INVALID_ARGUMENT`: the `type` `binary` (at_client's tag for byte items, which no JS value is), a `type` past at_client's 128-character, no-line-break bound (the type message; at_client owns that bound), a non-positive `expirationMs`, and a reopen of an open collection with another `type` or `expirationMs` than it was opened with |
+| `create(data, {id, sharedWith})` | `create` | a given `id` must match the item-id rule below; a given `id` is looked up first, and a lookup that fails, at the atServer or in local storage, rejects `COLLECTION_FAILED` and writes nothing |
 | `get({id, owner})` | `getOrNull(id, owner)` | items are addressed by id **and** owner; null when absent; an unreadable item rejects `COLLECTION_ITEM_UNREADABLE` |
 | `list()` | `getItemsAsStream()` with a per-item error handler | resolves `{items, unreadable}` (below); upstream order; never re-sorted |
 | `query([{path, op, value}])` | `getItemsAsStream()` with a per-item error handler, then each clause's `Predicate` applied to the readable items | clauses AND together; resolves `{items, unreadable}`; upstream order |
 | `update({id, owner}, data)` | re-read `get`, then `update(draft, unshareWithOthers: false)` | the draft keeps the re-read `sharedWith`, `expiresAt`, `availableAt` |
 | `share({id, owner}, atSigns)` | re-read `get`, then `updateSharedWith(item, reread ∪ atSigns, unshareWithOthers: false)` | add-only; never `update` with a stale `sharedWith` |
-| `remove({id, owner}, {cascade})` | re-read `get`, then `delete` | |
+| `remove({id, owner}, {cascade})` | re-read `get`, then `delete`; an own item that cannot be read is kept and rejects `COLLECTION_ITEM_UNREADABLE` (a stored value that cannot be decoded, a read the atServer refuses), and a read that fails in transit rejects `COLLECTION_FAILED` | an unreadable item of another atSign rejects `COLLECTION_ITEM_NOT_OWNER` |
 | `watch(onEvent, {onError}) → cancel` | `watch().listen` | callbacks (D-9); `cancel()` returns a Future that completes once the subscription is cancelled |
 
 **Item ids.** AtCollection checks every id. It folds the id to lower case, and the call
@@ -507,14 +525,14 @@ rejects with `COLLECTION_INVALID_ARGUMENT` before any write when the id is empty
 starting with `_`, and a new item's id must match `^[a-z0-9][a-z0-9_-]{0,63}$`. When
 `create` is given no id, `AtCollection` generates one.
 
-**Item data.** `data` for `create` and `update` must be a plain object (no arrays or non-plain built-in objects such as `Date`, `Map`, `Set`, `RegExp`, or typed arrays), at most 64 levels deep and free of cycles; otherwise the call rejects with code `invalid_argument`, naming `data`. Arrays nested inside `data` are valid. Optional object parameters such as `opts` also require plain objects, and bridge reads inspect own properties only. JsItem data returned to JS nests at most 64 levels, the data object being the first. An item nested deeper (another client can write one) is reported as unreadable with `COLLECTION_ITEM_TOO_DEEP`: `list` and `query` add an `unreadable` entry and return every other item; `get` and `share` of it reject with that code (carrying `id` and `owner`), and `share` writes nothing; `update` replaces its data and resolves; `remove` deletes it and resolves.
+**Item data.** `data` for `create` and `update` must be a plain object (no arrays or non-plain built-in objects such as `Date`, `Map`, `Set`, `RegExp`, or typed arrays), at most 64 levels deep and free of cycles; otherwise the call rejects with code `invalid_argument`, naming `data`. Arrays nested inside `data` are valid. Optional object parameters such as `opts` also require plain objects, and bridge reads inspect own properties only. `CItem` data returned to JS nests at most 64 levels, the data object being the first. An item nested deeper (another client can write one) is reported as unreadable with `COLLECTION_ITEM_TOO_DEEP`: `list` and `query` add an `unreadable` entry and return every other item; `get` and `share` of it reject with that code (carrying `id` and `owner`), and `share` writes nothing; `update` replaces its data and resolves; `remove` deletes it and resolves.
 
 **List and query results.** `list()` and `query()` resolve to
 `{items, unreadable}`. `items` holds every readable item, in upstream order.
 `unreadable` holds one `{id, owner, code}` per record this device cannot read, where `code`
 is `COLLECTION_ITEM_UNREADABLE` or `COLLECTION_ITEM_TOO_DEEP`; an unreadable record does not fail the call. A record whose key
 names no Atsign is left out of both, and a warning names its key. `get()` of an unreadable item
-still rejects with `COLLECTION_ITEM_UNREADABLE`, and `get()` of an over-deep item rejects with `COLLECTION_ITEM_TOO_DEEP`.
+still rejects with `COLLECTION_ITEM_UNREADABLE`, and `get()` of an over-deep item rejects with `COLLECTION_ITEM_TOO_DEEP`. A read that fails in transit, as a timeout or an unreachable atServer does, rejects the call with `COLLECTION_FAILED` and is not reported as unreadable.
 
 **Concurrency and limits.**
 
@@ -525,7 +543,9 @@ still rejects with `COLLECTION_ITEM_UNREADABLE`, and `get()` of an over-deep ite
 - Opening a collection whose `eventSource` is `'notifs'` or `'both'` (default) starts
   notification listening on the session's `notificationService`.
 - Closing the session cancels active collection watches and rejects subsequent collection
-  calls or `watch` registrations with `closed`.
+  calls or `watch` registrations with `closed`. A call whose arguments the bridge refuses is
+  answered with that refusal, also on a closed session; the `closed` error is reported for a
+  call that reaches the session.
 
 A write to an item whose owner is not the client's atSign rejects with `COLLECTION_ITEM_NOT_OWNER` before
 any `AtCollection` call.
@@ -535,11 +555,18 @@ reads as null. `==`/`!=` map to `eq`/`neq`, `isNull`/`isNotNull` to the nullable
 `<`/`<=`/`>`/`>=` to `isNotNull.and(lt|lte|gt|gte)` with a number or string value. The five
 reserved `PredicateOp`s are not accepted.
 
-Events map to `{type, id, owner, ...}` with `type` one of `updated`, `deleted`
-(`wasExpired`), `available` (`availableAt`), `expiringSoon` (`expiresAt`, `leadTimeMs`),
-`readReceipt` (`from`, `readAt`), `subItemUpdated`/`subItemDeleted` (`ancestry`), and
-`unknown` for a subtype the adapter does not know (T6.8). The adapter reads no item for an
-event, so an unreadable item's event still arrives with its id and owner. Times are
+The adapter yields at_client's `CEvent` subclasses: `CItemUpdated`, `CItemDeleted`
+(`wasExpired`), `CItemAvailable` (`availableAt`), `CItemExpiringSoon` (`expiresAt`,
+`leadTime`), `CReadReceipt` (`from`, `readAt`), `CSubItemUpdated`/`CSubItemDeleted`
+(`ancestry`), and any other subclass it does not know. The bridge maps each to
+`{type, id, owner, ...}`, with `type` one of `updated`, `deleted` (`wasExpired`),
+`available` (`availableAt`), `expiringSoon` (`expiresAt`, `leadTimeMs`), `readReceipt`
+(`from`, `readAt`), `subItemUpdated`/`subItemDeleted` (`ancestry`), and `unknown` for a
+subtype the bridge does not know (T6.8). Neither the adapter nor the bridge reads an item
+for an event, so an unreadable item's event still arrives with its id and owner. The `id`,
+`owner` and `from` of an event, and the `id`, `subName` and `owner` of each ancestry
+entry, are peer-chosen: each arrives on one line, at most the 128-character message
+bound long (an ancestry entry without an owner keeps a `null` owner). Times are
 milliseconds since the epoch.
 
 ---
@@ -675,17 +702,17 @@ collection, which is why the item codes carry `ITEM`. On the Dart side `JsCollec
 
 | Code | Raised for | Upstream source |
 | --- | --- | --- |
-| `COLLECTION_INVALID_ARGUMENT` | unknown `eventSource` or operator, non-positive `expirationMs`, blank `type` (empty or whitespace-only) or path segment, an ordering operator without a number or string value, an invalid collection `name`, or an item id AtCollection refuses | `JsCollectionsError` of kind `invalidArgument`, raised by the adapter (malformed JS shapes such as non-object `data`, non-array `where`/`atSigns`, non-integer `expiration`, or non-plain `opts`, and an invalid `address.owner`, reject at the bridge boundary with `invalid_argument` naming the parameter) |
+| `COLLECTION_INVALID_ARGUMENT` | unknown `eventSource` or operator, non-positive `expirationMs`, a type at_client refuses past its bound (over 128 characters or holding a CR, LF, U+2028 or U+2029; the type message), the `type` `binary`, a reopen of an open collection with another `type` (the reopen message) or another `expirationMs`, a blank path segment, an ordering operator without a number or string value, an `==` or `!=` whose value is an object or an array, an invalid recipient atSign, an invalid collection `name`, or an item id AtCollection refuses | `JsCollectionsError` of kind `invalidArgument`, raised by the bridge (an unknown operator, an invalid recipient atSign) or the adapter (the rest) (malformed JS shapes such as non-object `data`, non-array `where`/`atSigns`, non-integer `expiration`, or non-plain `opts`, a blank `type`, a `where` comparison clause whose `value` is missing or `undefined`, and an invalid `address.owner`, reject at the bridge boundary as `invalid_argument` naming the parameter) |
 | `COLLECTION_ITEM_NOT_FOUND` | no item at `{id, owner}` for update, share or remove | `AtKeyNotFoundException`; `StateError` from `update`/`updateSharedWith` |
 | `COLLECTION_ITEM_NOT_OWNER` | update, share or remove of an item another atSign owns | adapter check, mirroring upstream's `ArgumentError` |
 | `COLLECTION_ITEM_ALREADY_EXISTS` | create with an id that exists | `StateError` from `create` with an id |
 | `COLLECTION_ITEM_HAS_SUB_ITEMS` | remove without cascade of an item with self-owned sub-items | `StateError` from `delete` |
-| `COLLECTION_ITEM_UNREADABLE` | a record this device cannot read: rejects `get` and arrives on the watch stream; `list` and `query` report it as an `unreadable` entry instead of failing, or leave it out with a warning naming its key when the key names no Atsign | `CItemReadException`. The message names the id and, when the key names one, the owner, not the cause |
+| `COLLECTION_ITEM_UNREADABLE` | a record this device cannot decode, or a read the atServer refuses: rejects `get` and arrives on the watch stream; `list` and `query` report it as an `unreadable` entry instead of failing, or leave it out with a warning naming its key when the key names no Atsign | `CItemReadException`. The message names the id and, when the key names one, the owner, not the cause |
 | `COLLECTION_ITEM_TOO_DEEP` | an item whose data nests deeper than 64 levels: rejects `get` and `share` of it (`share` writes nothing); `update` replaces its data and `remove` deletes it, both resolving; `list` and `query` report it as an `unreadable` entry with this code instead of failing | The message names no data; id and owner are set where known |
 | `COLLECTION_ITEM_WRONG_TYPE` | update of an item whose stored type tag is another type's. An untagged (`n/a`) item is adopted. Share and remove work on an item of any type | adapter check on the item as just re-read |
 | `COLLECTION_TYPE_MISMATCH` | an ordering `where` met a value of another type at its path | `TypeError` (VM, dart2wasm) or `ArgumentError` from `compareTo` (dart2js) during the query |
 | `COLLECTION_PARTIAL_FAILURE` | some key-level writes failed; `failures` holds `{op, recipient, kind}` for each | `CollectionOpException` |
-| `COLLECTION_FAILED` | anything else; `kind` names it | |
+| `COLLECTION_FAILED` | anything else, including a read, or the existence check of a `create` with an id, at the atServer or in local storage, that fails; `kind` names it | |
 
 Schema errors get a `COLLECTION_*` code from §6.1 when the persisted collection record and its schema validation
 land. Until then no adapter operation validates data against a schema.
@@ -707,7 +734,7 @@ land. Until then no adapter operation validates data against a schema.
 | `enrollment_denied` | `AtEnrollmentException` or `AtInvalidEnrollmentException`: `approve` or `deny` names an enrollment id that is not pending, the atServer refuses the verb, or the enrolment failed locally (an approval that landed and then lost its record, a missing key package, remaining approved enrollments). The code means the enrolment did not complete, not only that the atServer said no |
 | `enrollment_in_flight` | `EnrollmentInFlightException`: `approve` or `deny` names an enrollment id that already has a decision in flight; nothing is sent for the second call |
 | `closed` | `SessionClosedException`, or at_client's `StoppedException` from a call already in flight when the session closed: a call on a session or its collection after `close`; the message is `the session is closed` |
-| `invalid_argument` | `InvalidArgumentException`: a caller mistake, such as a malformed argument shape, an invalid namespace or regex, an invalid `address.owner`, or a missing or mistyped `create` option such as `passkey`, `rpId` or `rpName`; the message names the parameter and never its value, at most 128 characters on one line |
+| `invalid_argument` | `InvalidArgumentException`: a caller mistake, such as a malformed argument shape, an invalid namespace or regex, an invalid `address.owner`, a non-string or blank collection `type`, a `where` comparison clause (`==`, `!=`, `<`, `<=`, `>`, `>=`) whose `value` is missing or `undefined` (naming `value`; a `value` that is neither a number nor a string for an ordering operator is `COLLECTION_INVALID_ARGUMENT`), or a missing or mistyped `create` option such as `passkey`, `rpId` or `rpName`; the message names the parameter and never its value, at most 128 characters on one line |
 | `unsupported` | `UnsupportedKeyMaterialException` (keys with ML-DSA-65 signing or namespace key material); `ManageAccessRequiredException` (a pairing call on a session without `__manage`); `UnsupportedOperationException` (`create` on a page that is not a secure context); `PrfUnavailableException` (this browser or authenticator has no passkey PRF); `UnsupportedPasskeyRecordException`; or an `UnsupportedError`, mapped by its type alone: its text is never read or shown, and the message is always `the operation is not supported here` (the passkey setup lock raises one on a browser without `navigator.locks`) |
 | `bad_key` | `InvalidKeyException` (a key cannot do what was asked, such as notify key text with `public:`, `cached:`, no recipient or one not written with `@`, a mismatched owner, or text the parsers refuse, or a non-JSON `keys` document), `AtNoCredentialException` (the message is `keys hold no usable credential`) or another `AtKeysUnusableException` (the keys cannot be used), `AtKeys*` validation, parse, format, source or overwrite failures, an atKey/signing/encryption failure, a passkey that cannot be used (`PasskeyRecordAuthenticationException`, `PublicKeyMismatchException`, `PasskeyCeremonyException`), `AtAuthenticationException` or `InvalidAtSignException` |
 | `notify_failed` | `NotifyFailedException` on `notify`: sending the notification failed; no at_client text reaches JS |

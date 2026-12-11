@@ -755,52 +755,53 @@ class SessionBoundCollection implements ItemCollection {
   final ItemCollection _inner;
 
   @override
-  Future<JsItem> create(Map<String, dynamic> data,
-      {String? id, List<String> sharedWith = const []}) async {
+  Future<CItem<Map<String, dynamic>>> create(Map<String, dynamic> data,
+      {String? id, List<Atsign> sharedWith = const []}) async {
     _session._open();
     return _inner.create(data, id: id, sharedWith: sharedWith);
   }
 
   @override
-  Future<JsItem?> get(JsItemAddress address) async {
+  Future<CItem<Map<String, dynamic>>?> get(ItemAddress address) async {
     _session._open();
     return _inner.get(address);
   }
 
   @override
-  Future<JsListing> list() async {
+  Future<ItemListing> list() async {
     _session._open();
     return _inner.list();
   }
 
   @override
-  Future<JsListing> query(List<JsWhereClause> clauses) async {
+  Future<ItemListing> query(List<WhereClause> clauses) async {
     _session._open();
     return _inner.query(clauses);
   }
 
   @override
-  Future<JsItem> update(
-      JsItemAddress address, Map<String, dynamic> data) async {
+  Future<CItem<Map<String, dynamic>>> update(
+      ItemAddress address, Map<String, dynamic> data) async {
     _session._open();
     return _inner.update(address, data);
   }
 
   @override
-  Future<JsItem> share(JsItemAddress address, List<String> atSigns) async {
+  Future<CItem<Map<String, dynamic>>> share(
+      ItemAddress address, List<Atsign> atSigns) async {
     _session._open();
     return _inner.share(address, atSigns);
   }
 
   @override
-  Future<void> remove(JsItemAddress address, {bool cascade = false}) async {
+  Future<void> remove(ItemAddress address, {bool cascade = false}) async {
     _session._open();
     return _inner.remove(address, cascade: cascade);
   }
 
   @override
   Future<void> Function() watch(
-    void Function(JsEvent event) onEvent, {
+    void Function(CEvent event) onEvent, {
     required void Function(JsCollectionsError error) onError,
   }) {
     _session._open();
