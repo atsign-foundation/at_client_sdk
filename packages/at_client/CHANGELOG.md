@@ -15,6 +15,8 @@
 - fix: a `writeTypeTag` or `typeTag` over 128 characters or holding a line
   break is refused with `ArgumentError`.
 - fix: post-quantum only. A mint lock refusal says when to retry.
+- fix: a key-sharing envelope now reaches a recipient that runs no sync even
+  when the sender's client namespace is one the recipient is not granted.
 
 Post-quantum only.
 

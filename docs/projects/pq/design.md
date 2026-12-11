@@ -1305,14 +1305,22 @@ as removing the need to trust the atServers.
   grants `rw` on both `*` and `__manage`".
 - **Transport.** `atClient.put` of the `__ssenv` key, plus a **sync** delivery
   path: a sync-progress listener, and a sweep every `sweepInterval` (1 minute),
-  feeding `receivedSecrets`. Each put is followed by an optional, value-less
+  feeding `receivedSecrets`. Each put is accompanied by an optional, value-less
   **wake-up `notify`** (`sendWakeUpNotification`, default on) addressed to the
   Atsign itself, so a client that does not run sync wakes on its notification
   monitor and sweeps the atServer. This applies to requests and shares alike.
+  - The wake-up's key is the stored envelope's own name, whatever namespace the
+    sender's client names, so it ends in the namespace the recipient is
+    granted for the envelope. With the SDK's own
+    client the put and the wake-up go to the atServer as **one `batch:`
+    request**, the put first. The atServer answers each entry on its own: a
+    refused put fails the send, and a refused wake-up is logged and the send
+    succeeds. Any other `AtClient` sends the put and then the wake-up as two
+    requests.
   - The envelope put is **remote-first** (`useRemoteAtServer = true`). The
-    wake-up is a direct remote call and is one-shot, so a local-first envelope
-    could still be waiting on a sync cycle when a sync-less recipient swept the
-    atServer, and that client would then fall back to the pull path.
+    wake-up goes to the atServer at once and is one-shot, so a local-first
+    envelope could still be waiting on a sync cycle when a sync-less recipient
+    swept the atServer, and that client would then fall back to the pull path.
   - Remote-first costs the *sender's* offline tolerance on this write: an offline
     sender fails rather than queueing. Delivery stays offline-tolerant for the
     **recipient**, which is what the property is for, and `requestSecret` remains
@@ -1380,7 +1388,7 @@ can answer the pulls its start-up sweep picks up.
 
 **`pushSecretToNamespaceMembers(secret, {excludeEnrollmentIds})` (push).** List
 the namespace's members through the verb, seal once per key package, `put` the
-envelope, then send the wake-up. This is the steady-state convergence that keeps
+envelope with its wake-up. This is the steady-state convergence that keeps
 reads fast, because the secret is on-device before a client needs it. Minting and
 rotating an nskey both use it, through `PrePublishConveyance`, and both push
 **before** the new generation is published, so publishing is the commit point. A
