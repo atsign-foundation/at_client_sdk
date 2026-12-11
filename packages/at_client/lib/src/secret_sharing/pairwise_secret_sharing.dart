@@ -6,7 +6,6 @@ import 'dart:typed_data' show BytesBuilder, Uint8List;
 import 'package:at_chops/at_chops.dart' show AtKemAlgorithm, PqOpenException;
 import 'package:at_client/src/secret_sharing/pq_envelope.dart'
     show pqOpenFromBase64, pqSealToBase64;
-import 'package:at_client/src/client/at_client_impl.dart' show AtClientImpl;
 import 'package:at_client/src/client/request_options.dart'
     show DeleteRequestOptions, GetRequestOptions, PutRequestOptions;
 import 'package:at_client/src/response/at_notification.dart'
@@ -17,7 +16,8 @@ import 'package:at_client/src/service/notification_service_impl.dart'
     show NotificationServiceImpl;
 import 'package:at_client/src/service/sync_service.dart'
     show SyncDirection, SyncProgress, SyncProgressListener, SyncService;
-import 'package:at_commons/at_builders.dart' show NotifyVerbBuilder;
+import 'package:at_commons/at_builders.dart'
+    show NotifyVerbBuilder, UpdateVerbBuilder;
 import 'package:at_commons/at_commons.dart'
     show
         AtException,
@@ -41,7 +41,7 @@ import 'package:at_client/src/util/at_key_grammar.dart'
     show isAtKeyNamespace, isIdShaped;
 import 'package:at_client/src/util/swallowed_error.dart';
 import 'package:uuid/uuid.dart' show Uuid;
-import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:meta/meta.dart' show internal, visibleForTesting;
 
 /// A decrypted, signature-verified payload received from another APKAM
 /// keypair of the same atSign.
@@ -184,12 +184,14 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// monitors for it and does a remote sweep).
   ///
   /// The wake-up carries the stored envelope's own key name and no value.
-  /// When the client is the SDK's own, the envelope's store and the wake-up go
-  /// to the atServer as one `batch:` request, the store first, so the wake-up
+  /// When [prepareRemotePut] is set, which the client does for the instance
+  /// `AtClientSecretSharing.forClient` returns, and the client's notification
+  /// service is the SDK's, the envelope's store and the wake-up go to the
+  /// atServer as one `batch:` request, the store first, so the wake-up
   /// never points at a value that has not landed and the two cannot be parted
   /// by a failure between them. The atServer answers each entry on its own: a
   /// refused wake-up is logged as a warning and the send succeeds, a refused
-  /// store fails the send. Any other client sends the store, then the wake-up
+  /// store fails the send. Any other instance sends the store, then the wake-up
   /// as a separate notification whose failure is logged and swallowed.
   ///
   /// A future atServer enhancement will emit this notification itself on a
@@ -236,6 +238,16 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// it is deleted; a throw keeps the envelope, which is handled again at the
   /// next start.
   Future<void> Function(Secret secret)? fileReceivedSecret;
+
+  /// Builds the `update:` for storing a text value on the atServer as `put`
+  /// does, validation and size checks included, and sends nothing.
+  ///
+  /// Set by the client that owns this instance. While it is null [sendEnvelope]
+  /// stores with `put` and sends the wake-up as a separate notification.
+  @internal
+  Future<UpdateVerbBuilder> Function(
+          AtKey atKey, String value, PutRequestOptions options)?
+      prepareRemotePut;
 
   /// Anti-storm floor: the same (requester, secret-name) is answered at most
   /// once per this interval. A burst of duplicate requests collapses to one
@@ -387,15 +399,15 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     final putOptions = PutRequestOptions()
       ..shouldEncrypt = false
       ..useRemoteAtServer = true;
-    final client = atClient;
-    final notifications = client is AtClientImpl
-        ? _serviceIfSet(() => client.notificationService)
-        : null;
+    final prepareStore = prepareRemotePut;
+    final notifications = prepareStore == null
+        ? null
+        : _serviceIfSet(() => atClient.notificationService);
     if (sendWakeUpNotification &&
-        client is AtClientImpl &&
+        prepareStore != null &&
         notifications is NotificationServiceImpl) {
-      await _storeWithWakeUp(
-          client, notifications, atKey, signedJson, putOptions, namespace);
+      await _storeWithWakeUp(prepareStore, notifications, atKey, signedJson,
+          putOptions, namespace);
     } else {
       await atClient.put(atKey, signedJson, putRequestOptions: putOptions);
       if (sendWakeUpNotification) {
@@ -434,19 +446,19 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// built or is refused is logged and the send succeeds, as the envelope is
   /// stored. Nothing is sent when the store cannot be built.
   Future<void> _storeWithWakeUp(
-      AtClientImpl client,
+      Future<UpdateVerbBuilder> Function(AtKey, String, PutRequestOptions)
+          prepareStore,
       NotificationServiceImpl notifications,
       AtKey envelopeKey,
       String signedJson,
       PutRequestOptions putOptions,
       String appNamespace) async {
-    final store =
-        await client.prepareRemoteTextPut(envelopeKey, signedJson, putOptions);
+    final store = await prepareStore(envelopeKey, signedJson, putOptions);
     final wakeUp =
         await _prepareWakeUp(notifications, envelopeKey, appNamespace);
     final List<Response> answers;
     try {
-      answers = await client
+      answers = await atClient
           .getRemoteSecondary()!
           .executeBatch([store, if (wakeUp != null) wakeUp]);
     } on AtException catch (e) {

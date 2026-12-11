@@ -1078,6 +1078,8 @@ class AtClientImpl implements AtClient {
           .sweepUnanchoredEnrollments(),
     );
 
+    _pqBootstrap!.sharing.prepareRemotePut = prepareRemoteTextPut;
+
     _adoptEraCryptoDefault();
 
     _announceLegacyEncryptionPosture();
