@@ -68,6 +68,9 @@ class _AtServer {
               }
           ]);
 
+  /// What a lookup of the published signing key is answered with while set.
+  String? signingKeyAnswer;
+
   /// Thrown instead of answering a `batch:` while set.
   Object? batchFailure;
 
@@ -89,6 +92,9 @@ class _AtServer {
     }
     if (command.startsWith('notify:')) return notifyAnswer;
     if (command.contains('lookup:')) {
+      if (command.contains('_apsk') && signingKeyAnswer != null) {
+        return signingKeyAnswer;
+      }
       return 'error:AT0015-key not found';
     }
     return 'data:ok';
@@ -116,9 +122,10 @@ String batchReply(List<Map<String, dynamic>> entries) =>
 /// A sender on a real client whose atServer connection ends at [server], and
 /// the recipient key package it addresses.
 class _Rig {
-  _Rig(this.server, this.sender, this.recipient, this.directory);
+  _Rig(this.server, this.sender, this.recipient, this.directory, this.client);
 
   final _AtServer server;
+  final AtClientImpl client;
   final _Sharer sender;
   final KeyPackage recipient;
   final FakeEnrollmentDirectory directory;
@@ -170,6 +177,7 @@ void main() {
         secondaryAddressFinder: finder);
 
     final sender = _Sharer(atClient)
+      ..prepareRemotePut = atClient.prepareRemoteTextPut
       ..requestAnswerJitter = Duration.zero
       ..loadApkamKeys = () async =>
           PersistedApkamKeys.single(encSeed: base64Encode(List.filled(32, 1)));
@@ -189,7 +197,7 @@ void main() {
     sender.directory = directory;
 
     server.received.clear();
-    return _Rig(server, sender, recipient, directory);
+    return _Rig(server, sender, recipient, directory, atClient);
   }
 
   /// The key name an `update:` command stores, after the metadata fragments.
@@ -309,6 +317,34 @@ void main() {
       expect(warned, hasLength(1),
           reason: 'the one warning names the envelope key and the refusal');
       expect(warned.single, contains('not authorized to notify'));
+    });
+  });
+
+  group('Given a real client\'s own secret-sharing instance', () {
+    test(
+        'when it sends an envelope, then one batch: request goes to the '
+        'atServer, the record first and its wake-up second', () async {
+      final rig = await rigWith(clientNamespace: 'at_activate');
+      final sharing = rig.client.pqBootstrap!.sharing
+        ..requestAnswerJitter = Duration.zero
+        ..loadApkamKeys = () async => PersistedApkamKeys.single(
+            encSeed: base64Encode(List.filled(32, 3)));
+      // NOTE: answering the lookup of the published signing key with what
+      // this instance would publish makes its registration write nothing.
+      rig.server.signingKeyAnswer = 'data:${jsonEncode({
+            'key': 'public:${sharing.publicSigningKeyUri}',
+            'data': await sharing.publicSigningKeyValue,
+            'metaData': <String, dynamic>{}
+          })}';
+      await sharing.register();
+      rig.server.received.clear();
+
+      await sharing.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+
+      final entries = entriesOf(rig.server.batch);
+      expect(rig.server.commands, hasLength(1));
+      expect((entries[0]['command'] as String), startsWith('update:'));
+      expect((entries[1]['command'] as String), startsWith('notify:'));
     });
   });
 
