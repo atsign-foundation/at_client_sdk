@@ -1364,12 +1364,15 @@ void main() {
         () async {
       await bobSharesUnreadable('b1');
       final todos = await open();
+      // @alice's copy of what @bob shared, the key a remove would delete.
+      const sharedCopy = '@alice:b1.$_ns@bob';
+      expect(server.hasKey(sharedCopy), isTrue);
 
       await expectLater(
         todos.remove(bobs('b1')),
         _rejectsWith(CollectionFailure.notOwner, id: 'b1', owner: '@bob'),
       );
-      expect(server.hasKey('b1.$_ns@bob'), isTrue);
+      expect(server.hasKey(sharedCopy), isTrue);
     });
 
     test(
