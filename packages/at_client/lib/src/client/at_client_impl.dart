@@ -1912,6 +1912,42 @@ class AtClientImpl implements AtClient {
     dynamic value,
     PutRequestOptions? putRequestOptions,
   ) async {
+    final prepared = await _preparePut(atKey, value, putRequestOptions);
+    var putResponse =
+        await executeUpdateOrDelete(prepared.builder, prepared.routing);
+
+    // If putResponse is null or empty, return AtResponse with isError set to true
+    if (putResponse == null || putResponse.isEmpty) {
+      return AtResponse()..isError = true;
+    }
+    return await PutResponseTransformer().transform(putResponse);
+  }
+
+  /// The `update:` that storing [text] under [atKey] at the atServer sends,
+  /// built exactly as [putText] builds it, with nothing sent.
+  ///
+  /// Throws what [putText] throws before it sends.
+  @internal
+  Future<UpdateVerbBuilder> prepareRemoteTextPut(
+    AtKey atKey,
+    String text,
+    PutRequestOptions options,
+  ) async {
+    try {
+      atKey.metadata.isBinary = false;
+      return (await _preparePut(atKey, text, options)).builder;
+    } on AtException catch (e) {
+      throw AtExceptionManager.createException(e);
+    }
+  }
+
+  /// Everything a put does before it sends: validation, the crypto provider's
+  /// preparation, the transformers and the size check.
+  Future<({UpdateVerbBuilder builder, RemoteLocalPref routing})> _preparePut(
+    AtKey atKey,
+    dynamic value,
+    PutRequestOptions? putRequestOptions,
+  ) async {
     final routing =
         _routingFor(atKey, useRemoteAtServerIfSet(putRequestOptions));
     _refuseNoCommitWithoutRemote(putRequestOptions?.noCommit ?? false, routing);
@@ -2011,13 +2047,7 @@ class AtClientImpl implements AtClient {
       );
     }
 
-    var putResponse = await executeUpdateOrDelete(putBuilder, routing);
-
-    // If putResponse is null or empty, return AtResponse with isError set to true
-    if (putResponse == null || putResponse.isEmpty) {
-      return AtResponse()..isError = true;
-    }
-    return await PutResponseTransformer().transform(putResponse);
+    return (builder: putBuilder, routing: routing);
   }
 
   @override
