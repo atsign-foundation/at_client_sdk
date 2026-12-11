@@ -223,7 +223,7 @@ void main() {
     await awaitMonitorListening(
         client.notificationService as NotificationServiceImpl);
 
-    final sender = AtClientSecretSharing(atClient);
+    final sender = AtClientSecretSharing.forClient(atClient);
     await sender.register();
     await sender.sendEnvelope(recipient.myKeyPackage, delivered, {'wake': 1});
 
