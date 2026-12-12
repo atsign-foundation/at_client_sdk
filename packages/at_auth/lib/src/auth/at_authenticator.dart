@@ -264,21 +264,11 @@ String signPkamChallenge(
 /// refuses every other size.
 String _signRsaPkamChallenge(String challenge, String privateKey) {
   final data = Uint8List.fromList(utf8.encode(challenge));
-  final algo = _rsaModulusBitsOrNull(privateKey) == 1024
+  final secretKey = base64Decode(privateKey);
+  final algo = RsaSignatureAlgo.modulusBitsOf(secretKey) == 1024
       ? RsaSignatureAlgo.legacyAnySize()
       : RsaSignatureAlgo.rsa2048();
-  return base64Encode(
-      algo.signBytesSync(data, secretKey: base64Decode(privateKey)));
-}
-
-/// Null when [base64Key] is not a readable RSA private key, which
-/// [RsaSignatureAlgo] then reports.
-int? _rsaModulusBitsOrNull(String base64Key) {
-  try {
-    return RsaSignatureAlgo.modulusBitsOf(base64Decode(base64Key));
-  } catch (_) {
-    return null;
-  }
+  return base64Encode(algo.signBytesSync(data, secretKey: secretKey));
 }
 
 /// [base64Key] as an ML-DSA-65 secret key, refused with what went wrong.
