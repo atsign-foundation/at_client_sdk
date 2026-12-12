@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import '../test_utils/mocks.dart';
+import '../test_utils/recorded_logs.dart';
 
 class _MockNotificationService extends Mock implements NotificationService {}
 
@@ -25,9 +26,10 @@ class _Callbacks implements AtRpcCallbacks {
 /// A responder with the request mutex on handles a request only when it is
 /// the one responder of its atSign to take that request's lock.
 void main() {
-  AtSignLogger.root_level = 'shout';
+  final logs = RecordedLogs();
 
   setUpAll(() {
+    logs.installOn();
     registerFallbackValue(NotificationParams());
     registerFallbackValue(FakeUpdateVerbBuilder());
   });
@@ -123,5 +125,27 @@ void main() {
 
     expect(commands, isEmpty);
     expect(callbacks.handled, 1);
+  });
+
+  group('Given a responder with the request mutex on', () {
+    test(
+        'when it takes a request\'s mutex and handles it, then it says so at '
+        'info and logs nothing at warning or above', () async {
+      logs.records.clear();
+
+      await responder().handleRequestNotification(requestFromBob(46));
+
+      expect(callbacks.handled, 1);
+      expect(
+          logs.at('INFO'),
+          contains(endsWith(
+              'acquired mutex 46.session_mutexes.mutex.__rpcs.testing@alice')));
+      expect(
+          logs.records
+              .where(
+                  (r) => const {'WARNING', 'SEVERE', 'SHOUT'}.contains(r.level))
+              .map((r) => r.message),
+          isEmpty);
+    });
   });
 }

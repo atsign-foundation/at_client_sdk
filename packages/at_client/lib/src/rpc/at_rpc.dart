@@ -1074,7 +1074,7 @@ class AtRpc {
             '; could not acquire mutex $mutexKey');
         return false;
       }
-      logger.shout(
+      logger.info(
           '😎 Will handle request from $atsign; acquired mutex $mutexKey');
       return true;
     } catch (err) {
