@@ -17,15 +17,15 @@ dependencies:
   collection: ^1.18.0
   at_commons: ^5.8.0
   at_utils: ^4.0.0
-  at_chops: ^3.0.0
+  at_chops: ^3.9.0
   at_lookup: ^4.0.0
   # WrittenAtKeysIo.update, which the keychain store's flush makes reachable
   # here, needs 4.0.0-rc1; 4.0.0-rc3 also releases a keyfile lock a stopped
   # process left behind, and 4.0.0-rc4 ends ApkamActivationDialog's wait at
   # once for an enrollment that has expired. Resolution in this workspace is by
   # path, so only a consumer resolving from pub.dev feels a floor set too low.
-  at_auth: ^4.1.0
-  at_client: ^4.1.0
+  at_auth: ^4.2.0
+  at_client: ^4.5.0
   intl: ^0.20.2
   file_picker: ^11.0.2
   path: ^1.9.1

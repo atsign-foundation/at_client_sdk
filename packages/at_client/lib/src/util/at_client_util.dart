@@ -20,9 +20,11 @@ class AtClientUtil {
 
   /// Signs [challenge], trimmed, with the base64 PKCS#8 RSA [privateKey],
   /// SHA-256 PKCS#1 v1.5, and returns the signature as base64.
-  @Deprecated('Nothing in the SDK calls this. Sign with at_chops\' '
-      'RsaSignatureAlgo instead. This will be removed in the next major '
-      'release.')
+  @Deprecated('Nothing in the SDK calls this. To sign a challenge, pass its '
+      'trimmed UTF-8 bytes to at_chops\' '
+      'RsaSignatureAlgo.legacyAnySize().signBytesSync with '
+      'secretKey: base64Decode(privateKey), and base64-encode the result. '
+      'Removed in 5.0.0.')
   static String signChallenge(String challenge, String privateKey) {
     // NOTE: RsaSigningAlgo signs a key of any size and throws the types this
     // method has always thrown; neither may change before a major release.
