@@ -7,7 +7,7 @@
   next major release.
 - build: requires `asn1lib` 1.6.9 or later.
 - feat: `RsaSignatureAlgo.legacyAnySize` signs and verifies with an RSA key
-  of any size from 1024 bits, reporting `rsa2048`;
+  from 1024 to 4096 bits, reporting `rsa2048`;
   `RsaSignatureAlgo.modulusBitsOf` reads a private key's size.
 - refactor: `AtChopsUtil.generateRSAKeyPair` and `generateECKeyPair` are
   removed; `RsaKeyPair.generate` makes an RSA key pair.

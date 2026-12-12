@@ -2,10 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:asn1lib/asn1lib.dart';
 import 'package:at_chops/at_chops.dart';
 import 'package:at_chops/src/algorithm/rsa_core.dart';
 import 'package:at_chops/src/key/impl/ed25519_key.dart';
 import 'package:at_commons/at_commons.dart';
+import 'package:pointycastle/asymmetric/api.dart' as pc;
 import 'package:test/test.dart';
 
 const _fixtureDir = 'test/data/released/at_chops-3.8.0';
@@ -275,6 +277,87 @@ void main() {
           isFalse);
     });
 
+    test('takes a 4096-bit key and refuses one of 4104 bits', () async {
+      final message = Uint8List.fromList(utf8.encode('one bit size too big'));
+      final algo = RsaSignatureAlgo.legacyAnySize();
+      final key4096 = keys.singleWhere((k) => k['bits'] == 4096);
+      final signature = await algo.signBytes(message,
+          secretKey: base64Decode(key4096['privateKey'] as String));
+      expect(
+          await algo.verifyBytes(message,
+              signature: signature,
+              publicKey: base64Decode(key4096['publicKey'] as String)),
+          isTrue,
+          reason: 'a 4096-bit key signs and verifies');
+
+      final pair = generateRsaKeyPair(4104);
+      final secretKey = rsaPrivateKeyToDer(pair.privateKey);
+      final publicKey = rsaPublicKeyToDer(pair.publicKey);
+      final oversize = rsaSign(pair.privateKey, message, RsaDigest.sha256);
+      expect(rsaVerify(pair.publicKey, message, oversize, RsaDigest.sha256),
+          isTrue,
+          reason: 'the signature is a valid one, so only the size refuses it');
+      expect(RsaSignatureAlgo.modulusBitsOf(secretKey), 4104);
+
+      await expectLater(
+          algo.signBytes(message, secretKey: secretKey),
+          throwsA(isA<AtSigningException>().having((e) => e.message, 'message',
+              allOf(contains('4104-bit'), contains('1024 to 4096')))));
+      expect(
+          () => algo.signBytesSync(message, secretKey: secretKey),
+          throwsA(isA<AtSigningException>().having((e) => e.message, 'message',
+              allOf(contains('4104-bit'), contains('1024 to 4096')))));
+      expect(
+          await algo.verifyBytes(message,
+              signature: oversize, publicKey: publicKey),
+          isFalse);
+    });
+
+    test('a 32768-bit public key does not verify, and is refused quickly',
+        () async {
+      final message = Uint8List.fromList(utf8.encode('a huge modulus'));
+      final algo = RsaSignatureAlgo.legacyAnySize();
+      final fixture = keys.singleWhere((k) => k['id'] == 'rsa2048-a');
+      final small = rsaPublicKeyFromBase64(fixture['publicKey'] as String);
+      final smallSignature = rsaSign(
+          rsaPrivateKeyFromBase64(fixture['privateKey'] as String),
+          message,
+          RsaDigest.sha256);
+      final smallBlock = _bigIntBytes(
+          _bytesBigInt(smallSignature).modPow(small.exponent!, small.modulus!),
+          256);
+      final digestInfo = smallBlock.sublist(smallBlock.indexOf(0, 2) + 1);
+      const modulusBytes = 4096;
+      final block = Uint8List(modulusBytes)
+        ..[1] = 1
+        ..fillRange(2, modulusBytes - digestInfo.length - 1, 0xff)
+        ..setRange(modulusBytes - digestInfo.length, modulusBytes, digestInfo);
+      final root = (BigInt.one << 10922) + (BigInt.one << 10921) + BigInt.two;
+      final modulus = root * root * root - _bytesBigInt(block);
+      expect(modulus.bitLength, 32768);
+      final exponent = BigInt.from(3);
+      final signature = _bigIntBytes(root, modulusBytes);
+      expect(
+          rsaVerify(pc.RSAPublicKey(modulus, exponent), message, signature,
+              RsaDigest.sha256),
+          isTrue,
+          reason: 'the signature is a valid one, so only the size refuses it');
+
+      expect(
+          await algo.verifyBytes(message,
+              signature: signature, publicKey: _spki(modulus, exponent)),
+          isFalse);
+
+      final costly = _spki(modulus, modulus - BigInt.two);
+      final watch = Stopwatch()..start();
+      final verified = await algo.verifyBytes(message,
+          signature: Uint8List(modulusBytes)..[1] = 1, publicKey: costly);
+      watch.stop();
+      expect(verified, isFalse);
+      expect(watch.elapsedMilliseconds, lessThan(1000),
+          reason: 'a key over 4096 bits is refused before any arithmetic');
+    });
+
     test('refuses a digest other than sha256 or sha512', () {
       expect(() => RsaSignatureAlgo.legacyAnySize(hashing: HashingAlgoType.md5),
           throwsA(isA<AtSigningException>()));
@@ -308,3 +391,29 @@ void main() {
 Map<String, dynamic> _fixture(String name) =>
     jsonDecode(File('$_fixtureDir/$name').readAsStringSync())
         as Map<String, dynamic>;
+
+Uint8List _spki(BigInt modulus, BigInt exponent) {
+  final rsaKey = ASN1Sequence()
+    ..add(ASN1Integer(modulus))
+    ..add(ASN1Integer(exponent));
+  final algorithm = ASN1Sequence()
+    ..add(ASN1ObjectIdentifier.fromComponentString('1.2.840.113549.1.1.1'))
+    ..add(ASN1Null());
+  return (ASN1Sequence()
+        ..add(algorithm)
+        ..add(ASN1BitString(rsaKey.encodedBytes)))
+      .encodedBytes;
+}
+
+BigInt _bytesBigInt(List<int> bytes) =>
+    bytes.fold(BigInt.zero, (a, b) => (a << 8) | BigInt.from(b));
+
+Uint8List _bigIntBytes(BigInt value, int length) {
+  final out = Uint8List(length);
+  var rest = value;
+  for (var i = length - 1; i >= 0; i--) {
+    out[i] = (rest & BigInt.from(0xff)).toInt();
+    rest >>= 8;
+  }
+  return out;
+}
