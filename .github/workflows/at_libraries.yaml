@@ -101,6 +101,29 @@ jobs:
           path: packages/*/acceptance-report.json
           if-no-files-found: warn
 
+  # The workspace resolves the newest pointycastle at_chops allows; this runs
+  # at_chops on the oldest.
+  at_chops_pointycastle_3:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./actions/setup-flutter-and-dart
+
+      - name: Resolve the workspace with pointycastle 3.9.1
+        run: |
+          printf 'dependency_overrides:\n  pointycastle: 3.9.1\n' > pubspec_overrides.yaml
+          dart pub get
+          awk '/^  pointycastle:/{f=1;next} /^  [^ ]/{f=0} f' pubspec.lock > pointycastle.lock
+          cat pointycastle.lock
+          grep -q 'version: "3.9.1"' pointycastle.lock
+
+      - name: Analyze and test at_chops on pointycastle 3.9.1
+        working-directory: packages/at_chops
+        run: |
+          dart analyze
+          dart test --concurrency=1 --exclude-tags ffi
+
   # test/web is @TestOn('browser'), so only `-p chrome` runs it.
   at_lookup_browser:
     runs-on: ubuntu-latest
