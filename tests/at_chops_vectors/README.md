@@ -7,7 +7,7 @@ fixtures live in `packages/at_chops/test/data/released/at_chops-<version>/`.
 
 | Arm                | Resolves              | Writes                                                                                         |
 | ------------------ | --------------------- | ---------------------------------------------------------------------------------------------- |
-| `released/3.8.0/`  | hosted at_chops 3.8.0 | `keys.json`, `signatures.json`, `rsa_ciphertexts.json`, `aes.json`, `refusals.json`, `provenance.json` |
+| `released/3.8.0/`  | hosted at_chops 3.8.0 | `bin/capture.dart`: `keys.json`, `signatures.json`, `rsa_ciphertexts.json`, `aes.json`, `refusals.json`, `provenance.json`; `bin/capture_edges.dart`: `edges.json` |
 
 `bin/capture.dart` uses only at_chops's public API. It generates four RSA key
 pairs (1024, 2048, 2048 and 4096 bits) and two AES-256 keys, signs three fixed
@@ -15,11 +15,27 @@ messages with SHA-256 and SHA-512 through every signing entry point that
 accepts the key's size, encrypts two plaintexts per RSA key, encrypts seven
 strings (the empty one included) with each AES key and initialisation vector
 through `StringAESEncryptor` and `AESEncryptionAlgo`, and records what each
-entry point that parses a key does with six malformed key shapes. A refusal
+entry point that parses a key does with five malformed key shapes. A refusal
 is recorded as the runtime type name of what was thrown, or as the value
 returned. `provenance.json` records the release, its archive checksum (from
 the lockfile, matching pub.dev's), the lockfile's checksum, the Dart version,
 the command and the time.
+
+`bin/capture_edges.dart` runs second, over the `keys.json` and `aes.json` the
+first program wrote, and never makes keys of its own. It records, with the
+same outcome format as `refusals.json`, what at_chops 3.8.0 does with RSA
+encryption of an empty plaintext and of one byte more than fits a block; RSA
+decryption of an empty, cut, extended, multi-block and another key's
+ciphertext; AES encryption of a true 17-byte string; AES decryption of a block
+with a bad pad, of a valid pad around malformed UTF-8, and under a key and an
+initialisation vector of 15 bytes; and each entry point's reading of a key
+whose DER parses but has the wrong structure. An encryption is random, so one
+that returns is recorded by its length and by what a decryption of it gives.
+The string labelled `17-bytes` in `aes.json` is 18 bytes long; the 17-byte
+one is in `edges.json`.
+It adds `edges.json` and a second command to `provenance.json` and changes no
+other field. `packages/at_chops/test/released_3_8_0_edges_test.dart` replays
+the outcomes.
 
 **The arm is not a workspace member.** Anything inside the workspace resolves
 at_chops by path, and the arm has to run what pub.dev ships. Its
@@ -39,6 +55,13 @@ The program refuses a directory that is not empty. A new capture has new key
 pairs, so every signature, encoding and ciphertext changes with them, and RSA
 ciphertexts change on every run because PKCS#1 v1.5 encryption padding is
 random. Replacing a fixture replaces the whole set.
+
+```bash
+cd tests/at_chops_vectors/released/3.8.0
+dart run bin/capture_edges.dart <fixture directory holding keys.json and aes.json>
+```
+
+The second program refuses a directory that already has an `edges.json`.
 
 ## Checking the deterministic vectors without at_chops
 

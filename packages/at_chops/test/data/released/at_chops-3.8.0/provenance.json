@@ -31,6 +31,14 @@
     {
       "name": "refusals.json",
       "sha256": "37892f794a9f515c0e30776328beff730271ddf0fd98d06da330aa3432764f18"
+    },
+    {
+      "name": "edges.json",
+      "sha256": "116534d5367907d9dd37c38d699251aa56bcfafb30a4b4a49e25e54db2cdfeda"
     }
-  ]
+  ],
+  "edges": {
+    "command": "cd tests/at_chops_vectors/released/3.8.0 && dart pub get --enforce-lockfile && dart run bin/capture_edges.dart <fixture directory>",
+    "capturedAt": "2026-12-12T20:39:10.458279Z"
+  }
 }
