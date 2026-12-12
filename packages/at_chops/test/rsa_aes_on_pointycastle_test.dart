@@ -194,6 +194,23 @@ void main() {
     }
   });
 
+  group('RSA encryption pads each ciphertext differently', () {
+    for (final key in keys) {
+      test('${key['id']}', () {
+        final algo = RsaEncryptionAlgo.fromKeyPair(RsaKeyPair.create(
+            key['publicKey'] as String, key['privateKey'] as String));
+        final plaintext = Uint8List.fromList(utf8.encode('the same plaintext'));
+
+        final first = algo.encrypt(plaintext);
+        final second = algo.encrypt(plaintext);
+
+        expect(first, isNot(second));
+        expect(algo.decrypt(first), plaintext);
+        expect(algo.decrypt(second), plaintext);
+      });
+    }
+  });
+
   group('RsaSignatureAlgo.legacyAnySize', () {
     final hashes = {
       'sha256': HashingAlgoType.sha256,
