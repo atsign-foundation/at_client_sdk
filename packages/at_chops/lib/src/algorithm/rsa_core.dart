@@ -116,10 +116,7 @@ ASN1Sequence _algorithmId() => ASN1Sequence()
 /// Signs [message] with [key], RSASSA-PKCS1-v1_5 over [digest].
 Uint8List rsaSign(pc.RSAPrivateKey key, Uint8List message, RsaDigest digest) {
   final signer = _signer(digest)
-    ..init(
-        true,
-        pc.ParametersWithRandom(
-            pc.PrivateKeyParameter<pc.RSAPrivateKey>(key), seededRandom()));
+    ..init(true, pc.PrivateKeyParameter<pc.RSAPrivateKey>(key));
   return signer.generateSignature(message).bytes;
 }
 
@@ -128,10 +125,7 @@ Uint8List rsaSign(pc.RSAPrivateKey key, Uint8List message, RsaDigest digest) {
 bool rsaVerify(pc.RSAPublicKey key, Uint8List message, Uint8List signature,
     RsaDigest digest) {
   final signer = _signer(digest)
-    ..init(
-        false,
-        pc.ParametersWithRandom(
-            pc.PublicKeyParameter<pc.RSAPublicKey>(key), seededRandom()));
+    ..init(false, pc.PublicKeyParameter<pc.RSAPublicKey>(key));
   return signer.verifySignature(message, pc.RSASignature(signature));
 }
 
