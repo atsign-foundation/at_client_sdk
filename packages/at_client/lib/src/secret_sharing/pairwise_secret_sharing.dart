@@ -188,8 +188,11 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// wake-up it accepts after refusing the store still reaches recipients,
   /// whose sweep then finds nothing; a refused wake-up, or one that cannot be
   /// built and so is not sent, is logged as a warning and the send succeeds.
-  /// Otherwise the store is sent, then the wake-up as a separate notification
-  /// whose failure is logged and swallowed.
+  /// When the client cannot send the two together (its notification service
+  /// is not the SDK's, or the batch is too long for the client's or the
+  /// atServer's limit), or on any other instance, the store is sent, then the
+  /// wake-up as a separate notification whose failure is logged and
+  /// swallowed.
   ///
   /// A future atServer enhancement will emit this notification itself on a
   /// put to an `__ssenv` key, at which point senders can leave it off.
@@ -240,8 +243,8 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// it, and the notification `wakeUp` to the atServer as one request, the
   /// store first, whatever routing `options` names. Returns the atServer's
   /// answer to each, the store's first. A wake-up that cannot be built is not
-  /// sent, and its answer is an error saying why. Returns null, having sent
-  /// nothing, when the client cannot send the two together.
+  /// sent, and its answer is an error saying why. Returns null, with nothing
+  /// stored, when the client cannot send the two together.
   ///
   /// Set by the client that owns this instance. While it is null, or when it
   /// returns null, [sendEnvelope] stores with `put` and sends the wake-up as a
@@ -436,7 +439,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   }
 
   /// Sends the envelope's store and its wake-up together through [together],
-  /// and returns false, having sent nothing, when it cannot.
+  /// and returns false, with nothing stored, when it cannot.
   ///
   /// A refused store throws as a refused put does; a wake-up that is refused
   /// or could not be built is logged once the store is answered, and the send

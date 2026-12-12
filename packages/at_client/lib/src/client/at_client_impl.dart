@@ -1928,9 +1928,10 @@ class AtClientImpl implements AtClient {
   /// This client's `PairwiseSecretSharing.storeWithWakeUp`: the `update:`
   /// that putting [text] under [atKey] with [options] builds, and the
   /// `notify:` for [wakeUp], sent to the atServer in one batch whatever
-  /// routing [options] names. Returns null, sending nothing, when this
-  /// client's notification service is not the SDK's, or when the batch is
-  /// longer than the client's or the atServer's limit allows.
+  /// routing [options] names. Returns null, with nothing stored, when this
+  /// client's notification service is not the SDK's, when the batch is longer
+  /// than the client's limit allows, or when the atServer refuses it as too
+  /// long; a batch whose refusal never arrives fails as a lost connection does.
   Future<List<Response>?> _storeWithWakeUp(AtKey atKey, String text,
       PutRequestOptions options, NotificationParams wakeUp) async {
     final notifications = _notificationService;
