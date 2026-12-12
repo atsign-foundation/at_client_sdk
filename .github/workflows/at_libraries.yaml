@@ -101,8 +101,9 @@ jobs:
           path: packages/*/acceptance-report.json
           if-no-files-found: warn
 
-  # The workspace resolves the newest pointycastle at_chops allows; this runs
-  # at_chops on the oldest.
+  # The workspace resolves the newest pointycastle at_chops allows, with
+  # neither crypton nor encrypt; this checks that, then runs at_chops on the
+  # oldest.
   at_chops_pointycastle_3:
     runs-on: ubuntu-latest
     steps:
@@ -110,13 +111,24 @@ jobs:
 
       - uses: ./actions/setup-flutter-and-dart
 
+      - name: Check the workspace resolves pointycastle 4 without crypton or encrypt
+        run: |
+          dart pub get
+          awk '/^  pointycastle:/{f=1;next} /^  [^ ]/{f=0} f' pubspec.lock > pointycastle.lock
+          cat pointycastle.lock
+          grep -q 'version: "4\.' pointycastle.lock || { echo '::error::the workspace lock does not hold pointycastle 4.x'; exit 1; }
+          if grep -nE '^  (crypton|encrypt):' pubspec.lock; then
+            echo '::error::crypton or encrypt is in the workspace lock'
+            exit 1
+          fi
+
       - name: Resolve the workspace with pointycastle 3.9.1
         run: |
           printf 'dependency_overrides:\n  pointycastle: 3.9.1\n' > pubspec_overrides.yaml
           dart pub get
           awk '/^  pointycastle:/{f=1;next} /^  [^ ]/{f=0} f' pubspec.lock > pointycastle.lock
           cat pointycastle.lock
-          grep -q 'version: "3.9.1"' pointycastle.lock
+          grep -q 'version: "3.9.1"' pointycastle.lock || { echo '::error::the workspace lock does not hold pointycastle 3.9.1'; exit 1; }
 
       - name: Analyze and test at_chops on pointycastle 3.9.1
         working-directory: packages/at_chops
