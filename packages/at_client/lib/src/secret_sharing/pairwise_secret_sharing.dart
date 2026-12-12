@@ -246,8 +246,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// stores with `put` and sends the wake-up as a separate notification.
   @internal
   Future<UpdateVerbBuilder> Function(
-          AtKey atKey, String value, PutRequestOptions options)?
-      prepareRemotePut;
+      AtKey atKey, String value, PutRequestOptions options)? prepareRemotePut;
 
   /// Anti-storm floor: the same (requester, secret-name) is answered at most
   /// once per this interval. A burst of duplicate requests collapses to one
@@ -499,10 +498,10 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       : AtExceptionUtils.get(
           answer.errorCode!, answer.errorMessage ?? answer.errorCode!);
 
-  String _describeFailure(AtException failure) => failure
-          is AtNotifyErrorReplyException
-      ? '${failure.errorCode} ${failure.message}'
-      : failure.message;
+  String _describeFailure(AtException failure) =>
+      failure is AtNotifyErrorReplyException
+          ? '${failure.errorCode} ${failure.message}'
+          : failure.message;
 
   String _describe(Response answer) => answer.errorCode == null
       ? '${answer.errorMessage}'

@@ -81,9 +81,9 @@ class _AtServer {
     received.add(command);
     if (command.startsWith('batch:')) {
       if (batchFailure != null) throw batchFailure!;
-      final entries = (jsonDecode(command.substring('batch:'.length).trim())
-              as List)
-          .cast<Map<String, dynamic>>();
+      final entries =
+          (jsonDecode(command.substring('batch:'.length).trim()) as List)
+              .cast<Map<String, dynamic>>();
       return batchAnswer(entries);
     }
     if (command.startsWith('update:')) {
@@ -103,8 +103,7 @@ class _AtServer {
   /// The commands sent to the atServer after the sender was set up, bar the
   /// `info` probe of its features, which a connection with no identity of its
   /// own asks again before every notify.
-  List<String> get commands =>
-      received.where((c) => c != 'info\n').toList();
+  List<String> get commands => received.where((c) => c != 'info\n').toList();
 
   /// The one `batch:` command sent, which the test requires to be one.
   String get batch {
@@ -155,14 +154,16 @@ void main() {
     final preference = loopbackPreference();
     final remote = RemoteSecondary(atSign, preference,
         atLookUp: lookUp, lookUps: loopbackLookUps());
-    final atClient = await AtClientImpl.create(atSign, clientNamespace, preference,
-        lookUps: loopbackLookUps(),
-        secondaryAddressFinder: defaultAtDirectory,
-        atKeysIo: keysHoldingApkam(
-            atSign, 'enroll-a', pkamKeyPairFor(atSign, 'enroll-a')),
-        remoteSecondary: remote,
-        storage: InMemoryAtClientStorage(atSign: atSign, closedByClient: true))
-      as AtClientImpl;
+    final atClient = await AtClientImpl.create(
+            atSign, clientNamespace, preference,
+            lookUps: loopbackLookUps(),
+            secondaryAddressFinder: defaultAtDirectory,
+            atKeysIo: keysHoldingApkam(
+                atSign, 'enroll-a', pkamKeyPairFor(atSign, 'enroll-a')),
+            remoteSecondary: remote,
+            storage:
+                InMemoryAtClientStorage(atSign: atSign, closedByClient: true))
+        as AtClientImpl;
     addTearDown(atClient.stop);
     final SecondaryAddressFinder finder;
     if (atDirectoryFailure == null) {
@@ -222,14 +223,15 @@ void main() {
 
       final entries = entriesOf(rig.server.batch);
       final name = storedName(entries[0]['command'] as String);
-      expect(name,
-          endsWith('.${rig.recipient.kpid}.__ssenv.sshrvd@${rig.sender.atClient.getCurrentAtSign()!.substring(1)}'),
+      expect(
+          name,
+          endsWith(
+              '.${rig.recipient.kpid}.__ssenv.sshrvd@${rig.sender.atClient.getCurrentAtSign()!.substring(1)}'),
           reason: 'the record is stored under its own name');
       final wakeUp = entries[1]['command'] as String;
       expect(wakeUp, startsWith('notify:'));
       expect(
-          wakeUp,
-          endsWith(':${rig.sender.atClient.getCurrentAtSign()}:$name'),
+          wakeUp, endsWith(':${rig.sender.atClient.getCurrentAtSign()}:$name'),
           reason: 'the wake-up is addressed to the sender\'s own Atsign and '
               'names the record exactly, whatever the sender\'s namespace');
       expect(wakeUp, isNot(contains('at_activate')));
@@ -243,8 +245,7 @@ void main() {
       final rig = await rigWith();
       await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
 
-      final entries = entriesOf(
-          rig.server.batch);
+      final entries = entriesOf(rig.server.batch);
       final name = storedName(entries[0]['command'] as String);
       expect(entries[1]['command'] as String,
           endsWith(':${rig.sender.atClient.getCurrentAtSign()}:$name'));
@@ -259,11 +260,10 @@ void main() {
       final asked = await rig.sender.requestSecretsFromNamespace('sshrvd');
       expect(asked, 1);
 
-      final entries = entriesOf(
-          rig.server.batch);
+      final entries = entriesOf(rig.server.batch);
       final atSign = rig.sender.atClient.getCurrentAtSign()!;
-      expect(entries[1]['command'] as String,
-          endsWith('.__ssenv.sshrvd$atSign'));
+      expect(
+          entries[1]['command'] as String, endsWith('.__ssenv.sshrvd$atSign'));
       expect(entries[1]['command'] as String, isNot(contains('sshnp')));
     });
   });
@@ -272,8 +272,7 @@ void main() {
     test(
         'when it sends an envelope, then one batch: request goes to the '
         'atServer carrying the record\'s update: first and its wake-up '
-        'notify: second, and nothing else is sent for that envelope',
-        () async {
+        'notify: second, and nothing else is sent for that envelope', () async {
       final rig = await rigWith(clientNamespace: 'at_activate');
       await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
 
@@ -310,8 +309,8 @@ void main() {
 
       await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
 
-      final name = storedName(
-          entriesOf(rig.server.batch)[0]['command'] as String);
+      final name =
+          storedName(entriesOf(rig.server.batch)[0]['command'] as String);
       final warned = logs
           .at('WARNING')
           .where((m) => m.contains(name) && m.contains('AT0009'))
@@ -374,7 +373,8 @@ void main() {
     });
   });
 
-  group('Given a sender whose store and wake-up cannot be batched, and an '
+  group(
+      'Given a sender whose store and wake-up cannot be batched, and an '
       'atServer that accepts both', () {
     test('when it sends an envelope, then no warning is logged', () async {
       final rig =
@@ -403,8 +403,7 @@ void main() {
       expect(entries, hasLength(1));
       expect(entries.single['command'] as String, startsWith('update:'));
       final name = storedName(entries.single['command'] as String);
-      final warned =
-          logs.at('WARNING').where((m) => m.contains(name)).toList();
+      final warned = logs.at('WARNING').where((m) => m.contains(name)).toList();
       expect(warned, hasLength(1));
       expect(warned.single, contains('no atServer for the atSign'));
     });
@@ -440,10 +439,7 @@ void main() {
       rig.server.batchAnswer = (entries) => batchReply([
             {
               'id': 1,
-              'response': {
-                'error_code': 'AT0009',
-                'error_message': refusal
-              }
+              'response': {'error_code': 'AT0009', 'error_message': refusal}
             },
             {
               'id': 2,

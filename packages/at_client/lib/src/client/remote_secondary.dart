@@ -207,8 +207,8 @@ class RemoteSecondary implements Secondary {
     ];
     final reply =
         await executeCommand('batch:${jsonEncode(requests)}\n', auth: true);
-    final entries = jsonDecode(
-        (reply ?? '').replaceFirst(RegExp('^data:'), '')) as List;
+    final entries =
+        jsonDecode((reply ?? '').replaceFirst(RegExp('^data:'), '')) as List;
     final answers = List.generate(
         builders.length,
         (_) => Response()
