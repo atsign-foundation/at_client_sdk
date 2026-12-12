@@ -784,7 +784,7 @@ class AtRpc {
           ? 'Request notification $key value: ${notification.value}'
           : 'Request notification $key: $notification';
       if (allowAll) {
-        logger.warning('Will handle request from atSign $from'
+        logger.info('Will handle request from atSign $from'
             ' which is not on allowList (but allowAll is true)'
             ' : $key');
         logger.finest(detail);
@@ -878,7 +878,10 @@ class AtRpc {
             arrival == null
                 ? '$requestId'
                 : _askerDigest(notification.from, arrival, requestId),
-            notification.to);
+            notification.to,
+            asker: serveAskersBeneath
+                ? _quoted(notification.from)
+                : notification.from);
     if (enableRequestMutex && !mutexAcquired) {
       return;
     }
@@ -1063,23 +1066,26 @@ class AtRpc {
       '$label.session_mutexes.$domainNameSpace.$rpcsNameSpace.$baseNameSpace'
       '$atsign';
 
-  Future<bool> _tryAcquireSessionMutex(String label, String atsign) async {
+  /// Takes the mutex labelled [label] on [atsign] for a request from
+  /// [asker], as shown in a log line.
+  Future<bool> _tryAcquireSessionMutex(String label, String atsign,
+      {required String asker}) async {
     var mutexKey = AtKey.fromString(_mutexKeyName(label, atsign));
 
     try {
       final lease =
           await atClient.tryAcquireServerMutex(mutexKey, ttl: _requestMutexTtl);
       if (lease == null) {
-        logger.shout('Will not handle request from $atsign'
+        logger.info('Will not handle request from $asker'
             '; could not acquire mutex $mutexKey');
         return false;
       }
-      logger.info(
-          '😎 Will handle request from $atsign; acquired mutex $mutexKey');
+      logger
+          .info('😎 Will handle request from $asker; acquired mutex $mutexKey');
       return true;
     } catch (err) {
       if (err is StoppedException || atClient.isStopped) {
-        logger.warning('Not handling request from $atsign: the client stopped');
+        logger.warning('Not handling request from $asker: the client stopped');
         return false;
       }
       logger.shout(

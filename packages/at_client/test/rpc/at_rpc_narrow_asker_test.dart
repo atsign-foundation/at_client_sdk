@@ -1719,8 +1719,13 @@ void main() {
         isClient: false,
         isServer: true,
         serveAskersBeneath: true);
-    await open.handleRequestNotification(
-        requestTo(18, from: '@dave', under: 'pu\u0007mp.$_role'));
+    AtRpc.logger.level = 'info';
+    try {
+      await open.handleRequestNotification(
+          requestTo(18, from: '@dave', under: 'pu\u0007mp.$_role'));
+    } finally {
+      AtRpc.logger.level = 'warning';
+    }
     expect(
         warningsNaming(r'Will handle request from atSign "@dave" which is not '
             r'on allowList (but allowAll is true) : '

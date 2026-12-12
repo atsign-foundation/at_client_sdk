@@ -17,6 +17,8 @@
 - fix: post-quantum only. A mint lock refusal says when to retry.
 - fix: a key-sharing envelope now reaches a recipient that runs no sync even
   when the sender's client namespace is one the recipient is not granted.
+- fix: `AtRpc` logs routine request handling at info, and its request mutex
+  log lines name the Atsign that sent the request.
 
 Post-quantum only.
 
