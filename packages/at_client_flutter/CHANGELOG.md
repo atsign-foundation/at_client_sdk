@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 2.2.0
+
+- chore: no longer depends on `encrypt`.
+
 ## 2.1.0
 
 What changes for an app upgrading from 2.0.0. The 2.1.0-rc.1 section below

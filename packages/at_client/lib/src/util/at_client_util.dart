@@ -1,12 +1,11 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:at_chops/at_chops.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/converters/encoder/at_encoder.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart';
 import 'package:at_utils/at_utils.dart';
-import 'package:crypton/crypton.dart';
 
 class AtClientUtil {
   static List<String> getSecondaryInfo(String? url) {
@@ -20,11 +19,9 @@ class AtClientUtil {
   }
 
   static String signChallenge(String challenge, String privateKey) {
-    var key = RSAPrivateKey.fromString(privateKey);
-    challenge = challenge.trim();
-    var signature =
-        // ignore: unnecessary_cast
-        key.createSHA256Signature(utf8.encode(challenge) as Uint8List);
+    final signature = RsaSignatureAlgo.legacyAnySize().signBytesSync(
+        utf8.encode(challenge.trim()),
+        secretKey: base64Decode(privateKey));
     return base64Encode(signature);
   }
 

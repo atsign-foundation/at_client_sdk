@@ -1,3 +1,7 @@
+## 4.5.0
+
+- chore: no longer depends on `crypton` or `encrypt`. Needs `at_chops` 3.9.0.
+
 ## 4.4.0
 
 - fix: `AtClient.collection` throws `ArgumentError` when an open collection is
