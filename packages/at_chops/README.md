@@ -76,12 +76,20 @@ final decrypted = await aes.decrypt(encrypted, iv: iv);
 
 ```dart
 final keyPair = RsaKeyPair.generate();
-final signing = RsaSigningAlgo(keyPair, HashingAlgoType.sha256);
+final signing = RsaSignatureAlgo.rsa2048();
 final message = Uint8List.fromList(utf8.encode('data to sign'));
 
-final signature = signing.sign(message);
-final valid = signing.verify(message, signature);
+final signature = await signing.signBytes(message,
+    secretKey: base64Decode(keyPair.atPrivateKey.privateKey));
+final valid = await signing.verifyBytes(message,
+    signature: signature,
+    publicKey: base64Decode(keyPair.atPublicKey.publicKey));
 ```
+
+`RsaSignatureAlgo.rsa2048` and `RsaSignatureAlgo.rsa4096` each take only keys
+of their own size. `RsaSignatureAlgo.legacyAnySize` takes a key of any size
+from 1024 bits, such as an older 1024-bit PKAM key, and reports `rsa2048`;
+`RsaSignatureAlgo.modulusBitsOf` reads the size of a private key.
 
 ### ML-DSA-65 (post-quantum signing, pure-Dart)
 

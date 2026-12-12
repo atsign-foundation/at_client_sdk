@@ -1,0 +1,310 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:at_chops/at_chops.dart';
+import 'package:at_chops/src/algorithm/rsa_core.dart';
+import 'package:at_chops/src/key/impl/ed25519_key.dart';
+import 'package:at_commons/at_commons.dart';
+import 'package:test/test.dart';
+
+const _fixtureDir = 'test/data/released/at_chops-3.8.0';
+
+/// Catalogue: features/at_chops/rsa_aes_on_pointycastle.feature
+///
+/// What the 3.8.0 vectors cannot show by themselves: the encoder against the
+/// fixture keys, generated keys, generated key and initialisation vector
+/// lengths, and the any-size RSA signer.
+void main() {
+  final keys = [
+    for (final key in _fixture('keys.json')['keys'] as List)
+      (key as Map).cast<String, Object?>(),
+  ];
+  final signatures = _fixture('signatures.json');
+  final messages = {
+    for (final message in signatures['messages'] as List)
+      (message as Map)['id'] as String:
+          base64Decode(message['base64'] as String),
+  };
+  final signatureVectors =
+      (signatures['signatures'] as List).cast<Map<String, dynamic>>();
+
+  test('the fixtures hold the keys and signatures these tests run over', () {
+    expect(keys.map((k) => k['bits']), [1024, 2048, 2048, 4096]);
+    expect(messages, hasLength(3));
+    expect(signatureVectors, hasLength(84));
+  });
+
+  group('A key pair at_chops writes is encoded as at_chops 3.8.0 encoded it',
+      () {
+    for (final key in keys) {
+      final publicKey = key['publicKey'] as String;
+      final privateKey = key['privateKey'] as String;
+
+      test('${key['id']} public key', () {
+        final read = rsaPublicKeyFromBase64(publicKey);
+
+        expect(rsaPublicKeyToBase64(read), publicKey,
+            reason: 'the SPKI string 3.8.0 wrote for ${key['id']}');
+        final again = rsaPublicKeyFromBase64(rsaPublicKeyToBase64(read));
+        expect(again.modulus, read.modulus);
+        expect(again.exponent, BigInt.from(65537));
+        expect(read.modulus!.bitLength, key['bits']);
+      });
+
+      test('${key['id']} private key', () {
+        final read = rsaPrivateKeyFromBase64(privateKey);
+
+        expect(rsaPrivateKeyToBase64(read), privateKey,
+            reason: 'the PKCS#8 string 3.8.0 wrote for ${key['id']}');
+        final again = rsaPrivateKeyFromBase64(rsaPrivateKeyToBase64(read));
+        expect(again.modulus, read.modulus);
+        expect(again.privateExponent, read.privateExponent);
+        expect(again.p, read.p);
+        expect(again.q, read.q);
+        expect(again.modulus, rsaPublicKeyFromBase64(publicKey).modulus,
+            reason: 'the private key is the public key\'s pair');
+      });
+    }
+  });
+
+  group('A generated RSA key pair has the requested size and works', () {
+    final message = Uint8List.fromList(utf8.encode('a generated key works'));
+
+    for (final bits in [2048, 4096]) {
+      test('$bits bits, through RsaKeyPair.generate', () async {
+        final pair = RsaKeyPair.generate(keySize: bits);
+        final publicKey = rsaPublicKeyFromBase64(pair.atPublicKey.publicKey);
+        final privateKey =
+            rsaPrivateKeyFromBase64(pair.atPrivateKey.privateKey);
+
+        expect(publicKey.modulus!.bitLength, bits);
+        expect(publicKey.exponent, BigInt.from(65537));
+        expect(privateKey.modulus, publicKey.modulus);
+        expect(privateKey.publicExponent, BigInt.from(65537),
+            reason: 'the private exponent inverts 65537');
+        expect(
+            RsaSignatureAlgo.modulusBitsOf(
+                base64Decode(pair.atPrivateKey.privateKey)),
+            bits);
+
+        final algo = bits == 2048
+            ? RsaSignatureAlgo.rsa2048()
+            : RsaSignatureAlgo.rsa4096();
+        final signature = await algo.signBytes(message,
+            secretKey: base64Decode(pair.atPrivateKey.privateKey));
+        expect(
+            await algo.verifyBytes(message,
+                signature: signature,
+                publicKey: base64Decode(pair.atPublicKey.publicKey)),
+            isTrue);
+
+        final rsa = RsaEncryptionAlgo.fromKeyPair(pair);
+        final ciphertext = rsa.encrypt(message);
+        expect(ciphertext, hasLength(bits ~/ 8));
+        expect(rsa.decrypt(ciphertext), message);
+      });
+
+      test('$bits bits, through RsaSignatureAlgo.generateKeyPair', () async {
+        final algo = bits == 2048
+            ? RsaSignatureAlgo.rsa2048()
+            : RsaSignatureAlgo.rsa4096();
+        final pair = await algo.generateKeyPair();
+        final publicKey = rsaPublicKeyFromDer(pair.publicKey);
+
+        expect(publicKey.modulus!.bitLength, bits);
+        expect(publicKey.exponent, BigInt.from(65537));
+        expect(RsaSignatureAlgo.modulusBitsOf(pair.secretKey), bits);
+        final signature =
+            await algo.signBytes(message, secretKey: pair.secretKey);
+        expect(
+            await algo.verifyBytes(message,
+                signature: signature, publicKey: pair.publicKey),
+            isTrue);
+      });
+    }
+
+    test('two generated key pairs differ', () {
+      final a = RsaKeyPair.generate();
+      final b = RsaKeyPair.generate();
+
+      expect(a.atPublicKey.publicKey, isNot(b.atPublicKey.publicKey));
+      expect(a.atPrivateKey.privateKey, isNot(b.atPrivateKey.privateKey));
+    });
+  });
+
+  group('Generated keys and initialisation vectors have the requested length',
+      () {
+    for (final length in [16, 24, 32]) {
+      test('AESKey.generate($length)', () {
+        final key = AESKey.generate(length);
+        final bytes = base64Decode(key.key);
+
+        expect(bytes, hasLength(length));
+        expect(key.getLength(), length);
+        expect(base64Encode(bytes), key.key);
+        expect(AESKey.generate(length).key, isNot(key.key));
+      });
+    }
+
+    for (final (type, length) in [
+      (EncryptionKeyType.aes128, 16),
+      (EncryptionKeyType.aes192, 24),
+      (EncryptionKeyType.aes256, 32),
+    ]) {
+      test('AtChopsUtil.generateSymmetricKey($type)', () {
+        final key = AtChopsUtil.generateSymmetricKey(type);
+
+        expect(base64Decode(key.key), hasLength(length));
+        expect(base64Encode(base64Decode(key.key)), key.key);
+      });
+    }
+
+    test('Ed25519Key.generate(32)', () {
+      final key = Ed25519Key.generate(32);
+
+      expect(base64Decode(key.key), hasLength(32));
+      expect(base64Encode(base64Decode(key.key)), key.key);
+      expect(Ed25519Key.generate(32).key, isNot(key.key));
+    });
+
+    for (final length in [12, 16]) {
+      test('InitialisationVector.random($length)', () {
+        final iv = InitialisationVector.random(length);
+
+        expect(iv.ivBytes, hasLength(length));
+        expect(
+            InitialisationVector.fromBase64(base64Encode(iv.ivBytes)).ivBytes,
+            iv.ivBytes);
+        expect(InitialisationVector.random(length).ivBytes, isNot(iv.ivBytes));
+      });
+
+      test('AtChopsUtil.generateRandomIV($length)', () {
+        final iv = AtChopsUtil.generateRandomIV(length);
+
+        expect(iv.ivBytes, hasLength(length));
+        expect(
+            AtChopsUtil.generateIVFromBase64String(base64Encode(iv.ivBytes))
+                .ivBytes,
+            iv.ivBytes);
+        expect(AtChopsUtil.generateRandomIV(length).ivBytes, isNot(iv.ivBytes));
+      });
+    }
+  });
+
+  group('RsaSignatureAlgo.legacyAnySize', () {
+    final hashes = {
+      'sha256': HashingAlgoType.sha256,
+      'sha512': HashingAlgoType.sha512,
+    };
+
+    test('reports rsa2048 and generates a 2048-bit key pair', () async {
+      final algo = RsaSignatureAlgo.legacyAnySize();
+
+      expect(algo.signingAlgoType, SigningAlgoType.rsa2048);
+      expect(algo.name, 'rsa2048');
+      final pair = await algo.generateKeyPair();
+      expect(RsaSignatureAlgo.modulusBitsOf(pair.secretKey), 2048);
+    });
+
+    for (final key in keys) {
+      for (final messageId in messages.keys) {
+        for (final hash in hashes.keys) {
+          final recorded = signatureVectors
+              .where((v) =>
+                  v['key'] == key['id'] &&
+                  v['message'] == messageId &&
+                  v['hash'] == hash)
+              .map((v) => v['signature'] as String)
+              .toSet();
+
+          test('${key['id']} $messageId $hash', () async {
+            expect(recorded, hasLength(1),
+                reason: 'every 3.8.0 entry point made the same signature');
+            final algo = RsaSignatureAlgo.legacyAnySize(hashing: hashes[hash]!);
+            final message = messages[messageId]!;
+            final publicKey = base64Decode(key['publicKey'] as String);
+
+            final signature = await algo.signBytes(message,
+                secretKey: base64Decode(key['privateKey'] as String));
+
+            expect(base64Encode(signature), recorded.single,
+                reason: 'the signature 3.8.0 made with ${key['id']}');
+            expect(
+                await algo.verifyBytes(message,
+                    signature: signature, publicKey: publicKey),
+                isTrue);
+            expect(
+                await algo.verifyBytes(Uint8List.fromList([...message, 0x21]),
+                    signature: signature, publicKey: publicKey),
+                isFalse);
+            for (final other in keys.where((k) => k['id'] != key['id'])) {
+              expect(
+                  await algo.verifyBytes(message,
+                      signature: signature,
+                      publicKey: base64Decode(other['publicKey'] as String)),
+                  isFalse,
+                  reason: 'the public key of ${other['id']} does not verify');
+            }
+          });
+        }
+      }
+    }
+
+    test('refuses a 512-bit key', () async {
+      final pair = generateRsaKeyPair(512);
+      final secretKey = rsaPrivateKeyToDer(pair.privateKey);
+      final publicKey = rsaPublicKeyToDer(pair.publicKey);
+      final message = Uint8List.fromList(utf8.encode('too small'));
+      final signature = rsaSign(pair.privateKey, message, RsaDigest.sha256);
+      expect(rsaVerify(pair.publicKey, message, signature, RsaDigest.sha256),
+          isTrue,
+          reason: 'the signature is a valid one, so only the size refuses it');
+      expect(RsaSignatureAlgo.modulusBitsOf(secretKey), 512);
+      final algo = RsaSignatureAlgo.legacyAnySize();
+
+      await expectLater(
+          algo.signBytes(message, secretKey: secretKey),
+          throwsA(isA<AtSigningException>()
+              .having((e) => e.message, 'message', contains('512-bit'))));
+      expect(() => algo.signBytesSync(message, secretKey: secretKey),
+          throwsA(isA<AtSigningException>()));
+      expect(
+          await algo.verifyBytes(message,
+              signature: signature, publicKey: publicKey),
+          isFalse);
+    });
+
+    test('refuses a digest other than sha256 or sha512', () {
+      expect(() => RsaSignatureAlgo.legacyAnySize(hashing: HashingAlgoType.md5),
+          throwsA(isA<AtSigningException>()));
+    });
+  });
+
+  group('RsaSignatureAlgo.modulusBitsOf', () {
+    for (final key in keys) {
+      test('${key['id']}', () {
+        expect(
+            RsaSignatureAlgo.modulusBitsOf(
+                base64Decode(key['privateKey'] as String)),
+            key['bits']);
+      });
+    }
+
+    test('an unreadable key throws AtSigningException', () {
+      expect(
+          () => RsaSignatureAlgo.modulusBitsOf(
+              Uint8List.fromList(utf8.encode('not a key'))),
+          throwsA(isA<AtSigningException>()));
+      expect(
+          () => RsaSignatureAlgo.modulusBitsOf(
+              base64Decode(keys.first['publicKey'] as String)),
+          throwsA(isA<AtSigningException>()),
+          reason: 'a public key is not a private key');
+    });
+  });
+}
+
+Map<String, dynamic> _fixture(String name) =>
+    jsonDecode(File('$_fixtureDir/$name').readAsStringSync())
+        as Map<String, dynamic>;

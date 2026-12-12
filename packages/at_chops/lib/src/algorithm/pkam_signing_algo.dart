@@ -2,9 +2,9 @@ import 'dart:typed_data';
 
 import 'package:at_chops/src/algorithm/algo_type.dart';
 import 'package:at_chops/src/algorithm/at_algorithm.dart';
+import 'package:at_chops/src/algorithm/rsa_core.dart';
 import 'package:at_chops/src/key/impl/at_pkam_key_pair.dart';
 import 'package:at_commons/at_commons.dart';
-import 'package:crypton/crypton.dart';
 
 /// Data signing and verification for Public Key Authentication Mechanism - Pkam
 @Deprecated(
@@ -21,12 +21,12 @@ class PkamSigningAlgo implements AtSigningAlgorithm {
       throw AtSigningException('pkam key pair is null. cannot sign data');
     }
     final rsaPrivateKey =
-        RSAPrivateKey.fromString(_pkamKeyPair.atPrivateKey.privateKey);
+        rsaPrivateKeyFromBase64(_pkamKeyPair.atPrivateKey.privateKey);
     switch (_hashingAlgoType) {
       case HashingAlgoType.sha256:
-        return rsaPrivateKey.createSHA256Signature(data);
+        return rsaSign(rsaPrivateKey, data, RsaDigest.sha256);
       case HashingAlgoType.sha512:
-        return rsaPrivateKey.createSHA512Signature(data);
+        return rsaSign(rsaPrivateKey, data, RsaDigest.sha512);
       default:
         throw AtSigningException(
             'Hashing algo $_hashingAlgoType is invalid/not supported');
@@ -35,22 +35,22 @@ class PkamSigningAlgo implements AtSigningAlgorithm {
 
   @override
   bool verify(Uint8List signedData, Uint8List signature, {String? publicKey}) {
-    RSAPublicKey rsaPublicKey;
+    final String publicKeyString;
     if (publicKey != null) {
-      rsaPublicKey = RSAPublicKey.fromString(publicKey);
+      publicKeyString = publicKey;
     } else if (_pkamKeyPair != null) {
-      rsaPublicKey =
-          RSAPublicKey.fromString(_pkamKeyPair.atPublicKey.publicKey);
+      publicKeyString = _pkamKeyPair.atPublicKey.publicKey;
     } else {
       throw AtSigningVerificationException(
           'Pkam key pair or public key not set for pkam verification');
     }
 
+    final rsaPublicKey = rsaPublicKeyFromBase64(publicKeyString);
     switch (_hashingAlgoType) {
       case HashingAlgoType.sha256:
-        return rsaPublicKey.verifySHA256Signature(signedData, signature);
+        return rsaVerify(rsaPublicKey, signedData, signature, RsaDigest.sha256);
       case HashingAlgoType.sha512:
-        return rsaPublicKey.verifySHA512Signature(signedData, signature);
+        return rsaVerify(rsaPublicKey, signedData, signature, RsaDigest.sha512);
       default:
         throw AtSigningVerificationException(
             'Invalid hashing algo $_hashingAlgoType provided');

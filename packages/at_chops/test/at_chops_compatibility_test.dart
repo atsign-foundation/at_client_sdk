@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:at_chops/at_chops.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_utils/at_logger.dart';
-import 'package:crypton/crypton.dart';
 import 'package:pointycastle/asn1.dart';
 import 'package:test/test.dart';
 
@@ -273,10 +272,10 @@ void main() {
     });
 
     group('a corrupted RSA private key is not quoted in the exception', () {
-      final RSAKeypair keyPair = RSAKeypair.fromRandom();
-      final String key = keyPair.privateKey.toString();
+      final RsaKeyPair keyPair = RsaKeyPair.generate();
+      final String key = keyPair.atPrivateKey.privateKey;
       final String corrupted = '!${key.substring(1)}';
-      final String publicKey = keyPair.publicKey.toString();
+      final String publicKey = keyPair.atPublicKey.publicKey;
       final AtChopsImpl atChops = AtChopsImpl(AtChopsKeys.create(
           AtEncryptionKeyPair.create(publicKey, corrupted),
           AtPkamKeyPair.create(publicKey, corrupted)));
@@ -297,10 +296,10 @@ void main() {
     });
 
     group('an Error raised while using an RSA key is reported by type', () {
-      final RSAKeypair keyPair = RSAKeypair.fromRandom();
+      final RsaKeyPair keyPair = RsaKeyPair.generate();
       final String inconsistent =
-          _withInconsistentModulus(keyPair.privateKey.toString());
-      final String publicKey = keyPair.publicKey.toString();
+          _withInconsistentModulus(keyPair.atPrivateKey.privateKey);
+      final String publicKey = keyPair.atPublicKey.publicKey;
       final AtChopsImpl atChops = AtChopsImpl(AtChopsKeys.create(
           AtEncryptionKeyPair.create(publicKey, inconsistent),
           AtPkamKeyPair.create(publicKey, inconsistent)));
@@ -372,8 +371,8 @@ void main() {
       final encryptionKeypair = AtChopsUtil.generateAtEncryptionKeyPair();
       final atChopsKeys = AtChopsKeys.create(encryptionKeypair, null);
       final atChops = AtChopsImpl(atChopsKeys);
-      RSAPrivateKey rsaPrivateKey =
-          RSAPrivateKey.fromString(encryptionKeypair.atPrivateKey.privateKey);
+      final Uint8List secretKey =
+          base64Decode(encryptionKeypair.atPrivateKey.privateKey);
 
       AtSigningInput signingInput = AtSigningInput(data);
       signingInput.signingAlgorithm =
@@ -382,9 +381,8 @@ void main() {
       expect(signingResult.atSigningMetaData, isNotNull);
       expect(
           signingResult.result,
-          base64Encode(rsaPrivateKey
-              // ignore: unnecessary_cast
-              .createSHA256Signature(utf8.encode(data) as Uint8List)));
+          base64Encode(RsaSignatureAlgo.rsa2048()
+              .signBytesSync(utf8.encode(data), secretKey: secretKey)));
       expect(signingResult.atSigningResultType, AtSigningResultType.bytes);
       expect(signingResult.atSigningMetaData.signingAlgoType,
           SigningAlgoType.rsa2048);
@@ -413,8 +411,8 @@ void main() {
       final encryptionKeypair = AtChopsUtil.generateAtEncryptionKeyPair();
       final atChopsKeys = AtChopsKeys.create(encryptionKeypair, null);
       final atChops = AtChopsImpl(atChopsKeys);
-      RSAPrivateKey rsaPrivateKey =
-          RSAPrivateKey.fromString(encryptionKeypair.atPrivateKey.privateKey);
+      final Uint8List secretKey =
+          base64Decode(encryptionKeypair.atPrivateKey.privateKey);
 
       AtSigningInput signingInput = AtSigningInput(data);
       signingInput.signingAlgoType = SigningAlgoType.rsa2048;
@@ -426,9 +424,8 @@ void main() {
       expect(signingResult.atSigningMetaData, isNotNull);
       expect(
           signingResult.result,
-          base64Encode(rsaPrivateKey
-              // ignore: unnecessary_cast
-              .createSHA256Signature(utf8.encode(data) as Uint8List)));
+          base64Encode(RsaSignatureAlgo.rsa2048()
+              .signBytesSync(utf8.encode(data), secretKey: secretKey)));
       expect(signingResult.atSigningResultType, AtSigningResultType.bytes);
       expect(signingResult.atSigningMetaData.signingAlgoType,
           SigningAlgoType.rsa2048);
@@ -460,8 +457,8 @@ void main() {
       final encryptionKeypair = AtChopsUtil.generateAtEncryptionKeyPair();
       final atChopsKeys = AtChopsKeys.create(encryptionKeypair, null);
       final atChops = AtChopsImpl(atChopsKeys);
-      RSAPrivateKey rsaPrivateKey =
-          RSAPrivateKey.fromString(encryptionKeypair.atPrivateKey.privateKey);
+      final Uint8List secretKey =
+          base64Decode(encryptionKeypair.atPrivateKey.privateKey);
 
       AtSigningInput signingInput = AtSigningInput(data);
       signingInput.signingAlgoType = SigningAlgoType.rsa2048;
@@ -473,9 +470,8 @@ void main() {
       expect(signingResult.atSigningMetaData, isNotNull);
       expect(
           signingResult.result,
-          base64Encode(rsaPrivateKey
-              // ignore: unnecessary_cast
-              .createSHA512Signature(utf8.encode(data) as Uint8List)));
+          base64Encode(RsaSignatureAlgo.rsa2048(hashing: HashingAlgoType.sha512)
+              .signBytesSync(utf8.encode(data), secretKey: secretKey)));
       expect(signingResult.atSigningResultType, AtSigningResultType.bytes);
       expect(signingResult.atSigningMetaData.signingAlgoType,
           SigningAlgoType.rsa2048);
