@@ -236,6 +236,10 @@ void main() {
     expect(envelope.payload, {'wake': 1});
     expect(envelope.fromKpid, sender.kpid);
 
+    // NOTE: an envelope is emitted before it is deleted; a sweep waits for one
+    // another sweep is still handling.
+    expect(await recipient.sweepOnce(fromRemote: true), 0,
+        reason: 'the wake-up\'s sweep consumed it, so none is left to consume');
     final remaining = await atClient.getAtKeys(
         regex: '.*\\.${recipient.kpid}\\.__ssenv\\..*',
         useRemoteAtServer: true);
