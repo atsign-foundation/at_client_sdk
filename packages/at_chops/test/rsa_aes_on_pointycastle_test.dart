@@ -381,15 +381,18 @@ void main() {
     });
   });
 
-  group('RsaSignatureAlgo verifies only with a public exponent below the modulus',
+  group(
+      'RsaSignatureAlgo verifies only with a public exponent below the modulus',
       () {
     final message =
         Uint8List.fromList(utf8.encode('an exponent at or above the modulus'));
 
     for (final bits in [2048, 4096]) {
-      test('a $bits-bit key whose exponent is raised by twice phi(n)', () async {
+      test('a $bits-bit key whose exponent is raised by twice phi(n)',
+          () async {
         final fixture = keys.firstWhere((k) => k['bits'] == bits);
-        final private = rsaPrivateKeyFromBase64(fixture['privateKey'] as String);
+        final private =
+            rsaPrivateKeyFromBase64(fixture['privateKey'] as String);
         final public = rsaPublicKeyFromBase64(fixture['publicKey'] as String);
         final signature = rsaSign(private, message, RsaDigest.sha256);
         final phi = (private.p! - BigInt.one) * (private.q! - BigInt.one);
@@ -404,7 +407,9 @@ void main() {
 
         for (final algo in [
           RsaSignatureAlgo.legacyAnySize(),
-          bits == 2048 ? RsaSignatureAlgo.rsa2048() : RsaSignatureAlgo.rsa4096(),
+          bits == 2048
+              ? RsaSignatureAlgo.rsa2048()
+              : RsaSignatureAlgo.rsa4096(),
         ]) {
           expect(
               await algo.verifyBytes(message,
