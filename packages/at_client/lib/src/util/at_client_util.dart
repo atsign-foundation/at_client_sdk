@@ -18,11 +18,18 @@ class AtClientUtil {
     return result;
   }
 
+  /// Signs [challenge], trimmed, with the base64 PKCS#8 RSA [privateKey],
+  /// SHA-256 PKCS#1 v1.5, and returns the signature as base64.
+  @Deprecated('Nothing in the SDK calls this. Sign with at_chops\' '
+      'RsaSignatureAlgo instead. This will be removed in the next major '
+      'release.')
   static String signChallenge(String challenge, String privateKey) {
-    final signature = RsaSignatureAlgo.legacyAnySize().signBytesSync(
-        utf8.encode(challenge.trim()),
-        secretKey: base64Decode(privateKey));
-    return base64Encode(signature);
+    // NOTE: RsaSigningAlgo signs a key of any size and throws the types this
+    // method has always thrown; neither may change before a major release.
+    // ignore: deprecated_member_use
+    final signer = RsaSigningAlgo(
+        RsaKeyPair.create('', privateKey), HashingAlgoType.sha256);
+    return base64Encode(signer.sign(utf8.encode(challenge.trim())));
   }
 
   static bool isAnyNotNull(
