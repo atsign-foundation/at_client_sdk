@@ -35,6 +35,7 @@ dependencies:
   # Activating with a supplied APKAM key pair (apkamKeyPair) needs 4.1.0.
   # selfRetrofit filing the new enrollment's keys on a fresh read of the
   # keys store, so keys another writer added are kept, needs 4.1.0.
+  # 4.2.0 no longer depends on crypton, so an app can use pointycastle 4.
   at_auth: ^4.2.0
   at_persistence_secondary_server: ^5.4.0
   hive: ^2.2.3

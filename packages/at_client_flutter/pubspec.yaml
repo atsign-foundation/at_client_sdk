@@ -24,6 +24,8 @@ dependencies:
   # process left behind, and 4.0.0-rc4 ends ApkamActivationDialog's wait at
   # once for an enrollment that has expired. Resolution in this workspace is by
   # path, so only a consumer resolving from pub.dev feels a floor set too low.
+  # at_auth 4.2.0 and at_client 4.5.0 no longer depend on crypton or encrypt,
+  # so an app can use pointycastle 4.
   at_auth: ^4.2.0
   at_client: ^4.5.0
   intl: ^0.20.2

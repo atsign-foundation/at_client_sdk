@@ -1,6 +1,7 @@
 ## 4.5.0
 
-- chore: no longer depends on `crypton` or `encrypt`. Needs `at_chops` 3.9.0.
+- chore: no longer depends on `crypton` or `encrypt`. Needs `at_chops` 3.9.0
+  and `at_auth` 4.2.0.
 - deprecated: `AtClientUtil.signChallenge`; sign with at_chops'
   `RsaSignatureAlgo` instead.
 

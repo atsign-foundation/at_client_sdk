@@ -2,7 +2,8 @@
 
 ## 2.2.0
 
-- chore: no longer depends on `encrypt`.
+- chore: no longer depends on `encrypt`. Needs `at_client` 4.5.0, `at_auth`
+  4.2.0 and `at_chops` 3.9.0.
 
 ## 2.1.0
 
