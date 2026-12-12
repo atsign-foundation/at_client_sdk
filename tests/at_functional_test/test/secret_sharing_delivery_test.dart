@@ -205,7 +205,11 @@ void main() {
     final record = (await atClient.enrollmentService!.fetchEnrollmentRequests())
         .where((e) => e.enrollmentId == approved.enrollmentId)
         .firstOrNull;
-    expect(record?.namespace?.keys, isNot(contains(namespace)),
+    final grants = record?.namespace;
+    expect(grants?.keys, contains(delivered),
+        reason: 'the control: the recipient\'s enrollment record is found and '
+            'its grants are read');
+    expect(grants!.keys, isNot(contains(namespace)),
         reason: 'the recipient must really lack the sender\'s client '
             'namespace, or the wake-up would reach it however it were named');
 
