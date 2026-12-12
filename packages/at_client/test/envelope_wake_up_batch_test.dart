@@ -592,8 +592,11 @@ void main() {
 
       await expectLater(
           rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1}),
-          throwsA(isA<AtException>()
-              .having((e) => e.message, 'message', contains('no answer'))));
+          throwsA(isA<AtException>().having(
+              (e) => e.message,
+              'message',
+              contains('no answer for this entry, so whether it ran is '
+                  'unknown'))));
     });
   });
 
