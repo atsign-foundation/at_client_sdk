@@ -55,6 +55,14 @@ void main() {
       expect(testDefaultLH.lastLogRecord!.message,
           'testing with default logging handler');
     });
+
+    test('Test level reads back the level that was set', () {
+      var l = AtSignLogger('level');
+      expect(l.level, 'info');
+
+      l.level = 'FINEST';
+      expect(l.level, 'finest');
+    });
   });
 }
 
