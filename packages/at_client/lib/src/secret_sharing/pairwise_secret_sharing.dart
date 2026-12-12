@@ -236,12 +236,12 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// next start.
   Future<void> Function(Secret secret)? fileReceivedSecret;
 
-  /// Sends storing `value` under `key` on the atServer, as `put` with
-  /// `options` does, and the notification `wakeUp` as one request, the store
-  /// first, and returns the atServer's answer to each, the store's first. A
-  /// wake-up that cannot be built is not sent, and its answer is an error
-  /// saying why. Returns null, having sent nothing, when the client cannot
-  /// send the two together.
+  /// Sends storing `value` under `key`, built as `put` with `options` builds
+  /// it, and the notification `wakeUp` to the atServer as one request, the
+  /// store first, whatever routing `options` names. Returns the atServer's
+  /// answer to each, the store's first. A wake-up that cannot be built is not
+  /// sent, and its answer is an error saying why. Returns null, having sent
+  /// nothing, when the client cannot send the two together.
   ///
   /// Set by the client that owns this instance. While it is null, or when it
   /// returns null, [sendEnvelope] stores with `put` and sends the wake-up as a

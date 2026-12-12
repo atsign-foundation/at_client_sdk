@@ -1926,9 +1926,11 @@ class AtClientImpl implements AtClient {
   }
 
   /// This client's `PairwiseSecretSharing.storeWithWakeUp`: the `update:`
-  /// that putting [text] under [atKey] with [options] sends, and the `notify:`
-  /// for [wakeUp], in one batch. Returns null, sending nothing, when this
-  /// client's notification service is not the SDK's.
+  /// that putting [text] under [atKey] with [options] builds, and the
+  /// `notify:` for [wakeUp], sent to the atServer in one batch whatever
+  /// routing [options] names. Returns null, sending nothing, when this
+  /// client's notification service is not the SDK's, or when the batch is
+  /// longer than the client's or the atServer's limit allows.
   Future<List<Response>?> _storeWithWakeUp(AtKey atKey, String text,
       PutRequestOptions options, NotificationParams wakeUp) async {
     final notifications = _notificationService;
@@ -1938,15 +1940,20 @@ class AtClientImpl implements AtClient {
     Response? unbuilt;
     try {
       notify = await notifications.prepareNotify(wakeUp, encryptValue: false);
-    } on StoppedException {
-      rethrow;
     } catch (e) {
       unbuilt = Response()
         ..isError = true
         ..errorMessage = '$e';
     }
-    final answers = await getRemoteSecondary()!
-        .executeBatch([store, if (notify != null) notify]);
+    final List<Response> answers;
+    try {
+      answers = await getRemoteSecondary()!
+          .executeBatch([store, if (notify != null) notify]);
+    } on BufferOverFlowException {
+      // NOTE: a batch too long for either limit is refused before any entry
+      // in it runs.
+      return null;
+    }
     return [answers.first, unbuilt ?? answers.last];
   }
 

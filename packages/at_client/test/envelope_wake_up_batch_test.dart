@@ -309,8 +309,12 @@ void main() {
       expect(entries.map((e) => e['id']), [1, 2]);
       expect((entries[0]['command'] as String), startsWith('update:'));
       expect((entries[1]['command'] as String), startsWith('notify:'));
-      expect(rig.server.batch.trimRight(), isNot(contains('\n')),
-          reason: 'one line, as the atServer reads a command');
+      final sent =
+          (rig.client.getRemoteSecondary()!.atLookUp as ScriptedAtLookUp)
+              .commands
+              .where((c) => c.command.startsWith('batch:'));
+      expect(sent.single.auth, isTrue,
+          reason: 'the batch is sent on the authenticated connection');
     });
   });
 
@@ -462,6 +466,26 @@ void main() {
       expect(entriesOf(rig.server.batch), hasLength(1));
       expect(logs.at('WARNING').where((m) => m.contains('envelope is stored')),
           isEmpty);
+    });
+  });
+
+  group(
+      'Given an envelope that fits the client\'s maxDataSize but whose batch '
+      'does not', () {
+    test(
+        'when it is sent, then the record is stored and the wake-up is sent '
+        'as two requests', () async {
+      final rig = await rigWith(clientNamespace: 'at_activate');
+      await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+      final update = entriesOf(rig.server.batch)[0]['command'] as String;
+      final valueLength = update.substring(update.indexOf(' ') + 1).length;
+      rig.client.getPreferences()!.maxDataSize = valueLength + 50;
+      rig.server.received.clear();
+
+      await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+
+      expect(rig.server.commands.map((c) => c.split(':').first),
+          ['update', 'notify']);
     });
   });
 
