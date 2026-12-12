@@ -5,6 +5,9 @@ import 'package:at_client/at_client_mixins.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
+import 'package:at_commons/at_builders.dart' show VerbBuilder;
+import 'package:at_lookup/at_lookup.dart'
+    show AtLookUpException, AtLookUpExceptionUtil;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -42,9 +45,28 @@ class _Sharer
   Future publishPublicSigningKey({String? value}) async {}
 }
 
-/// A scripted connection that can be stopped.
+class _OtherNotifications extends Mock implements NotificationService {}
+
+/// A scripted connection that can be stopped, and that wraps a verb's failed
+/// send as `AtLookupImpl.executeVerb` does: a stop is rethrown, and any other
+/// failure becomes an [AtLookUpException] carrying its code and itself.
 class _Connection extends ScriptedAtLookUp {
   _Connection(super.respond);
+
+  @override
+  Future<String> executeVerb(VerbBuilder builder) async {
+    try {
+      return await super.executeVerb(builder);
+    } on StoppedException {
+      rethrow;
+    } on AtLookUpException {
+      rethrow;
+    } on Exception catch (e) {
+      throw AtLookUpException(
+          AtLookUpExceptionUtil.getErrorCode(e), e.toString(),
+          cause: e);
+    }
+  }
 
   @override
   Future<void> stop() async {}
@@ -118,6 +140,10 @@ class _AtServer {
 String batchReply(List<Map<String, dynamic>> entries) =>
     'data:${jsonEncode(entries)}';
 
+/// What the atServer answers a batch entry it refuses with `AT0009`: the
+/// code's fixed description, without the detail a standalone refusal carries.
+const batchEntryRefusal = 'UnAuthorized client in request';
+
 /// A sender on a real client whose atServer connection ends at [server], and
 /// the recipient key package it addresses.
 class _Rig {
@@ -180,7 +206,8 @@ void main() {
         secondaryAddressFinder: finder);
 
     final sender = _Sharer(atClient)
-      ..prepareRemotePut = batching ? atClient.prepareRemoteTextPut : null
+      ..storeWithWakeUp =
+          batching ? atClient.pqBootstrap!.sharing.storeWithWakeUp : null
       ..requestAnswerJitter = Duration.zero
       ..loadApkamKeys = () async =>
           PersistedApkamKeys.single(encSeed: base64Encode(List.filled(32, 1)));
@@ -302,7 +329,7 @@ void main() {
               'id': 2,
               'response': {
                 'error_code': 'AT0009',
-                'error_message': 'not authorized to notify'
+                'error_message': batchEntryRefusal
               }
             }
           ]);
@@ -317,7 +344,7 @@ void main() {
           .toList();
       expect(warned, hasLength(1),
           reason: 'the one warning names the envelope key and the refusal');
-      expect(warned.single, contains('not authorized to notify'));
+      expect(warned.single, contains(batchEntryRefusal));
     });
   });
 
@@ -409,55 +436,122 @@ void main() {
     });
   });
 
-  group('Given the atServer refuses the record entry', () {
+  group('Given the wake-up cannot be built and the atServer refuses the record',
+      () {
     test(
-        'when the batch is answered, then the send fails with that entry\'s '
-        'error, whatever the wake-up entry answered', () async {
-      final rig = await rigWith(clientNamespace: 'at_activate');
-      const refusal = 'UnAuthorized client in request : not authorized to '
-          'update key';
-
-      Object? standalone;
-      rig.server.updateAnswer = 'error:AT0009-$refusal';
-      try {
-        await rig.sender.atClient.put(
-            AtKey()
-              ..key = 'probe.sshrvd'
-              ..sharedBy = rig.sender.atClient.getCurrentAtSign(),
-            'v',
-            putRequestOptions: PutRequestOptions()
-              ..shouldEncrypt = false
-              ..useRemoteAtServer = true);
-      } on Object catch (e) {
-        standalone = e;
-      }
-      expect(standalone, isNotNull, reason: 'the control put is refused');
-      rig.server
-        ..updateAnswer = 'data:7'
-        ..received.clear();
-
+        'when the envelope is sent, then the send fails and no warning says '
+        'the envelope is stored', () async {
+      final rig = await rigWith(
+          clientNamespace: 'at_activate',
+          atDirectoryFailure:
+              SecondaryNotFoundException('no atServer for the atSign'));
       rig.server.batchAnswer = (entries) => batchReply([
             {
               'id': 1,
-              'response': {'error_code': 'AT0009', 'error_message': refusal}
-            },
-            {
-              'id': 2,
-              'response': {'data': '12'}
+              'response': {
+                'error_code': 'AT0009',
+                'error_message': batchEntryRefusal
+              }
             }
           ]);
 
-      Object? thrown;
-      try {
-        await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
-      } on Object catch (e) {
-        thrown = e;
-      }
-      expect(thrown, isNotNull);
-      expect(thrown.runtimeType, standalone.runtimeType,
-          reason: 'the type a standalone refused put raises');
-      expect('$thrown', contains(refusal));
+      await expectLater(
+          rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1}),
+          throwsA(isA<AtException>()));
+
+      expect(entriesOf(rig.server.batch), hasLength(1));
+      expect(logs.at('WARNING').where((m) => m.contains('envelope is stored')),
+          isEmpty);
     });
+  });
+
+  group('Given a client whose notification service is not the SDK\'s', () {
+    test(
+        'when its own secret-sharing instance sends an envelope, then the '
+        'record is stored and the wake-up is sent through that service',
+        () async {
+      final rig = await rigWith(clientNamespace: 'at_activate');
+      final other = _OtherNotifications();
+      when(() =>
+              other.notify(any(),
+                  waitForFinalDeliveryStatus:
+                      any(named: 'waitForFinalDeliveryStatus'),
+                  checkForFinalDeliveryStatus:
+                      any(named: 'checkForFinalDeliveryStatus'),
+                  encryptValue: any(named: 'encryptValue')))
+          .thenAnswer((_) async => NotificationResult());
+      rig.client.notificationService = other;
+      rig.server.received.clear();
+
+      await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+
+      expect(rig.server.commands.map((c) => c.split(':').first), ['update'],
+          reason: 'no batch: the record is stored on its own');
+      final sent = verify(() => other.notify(captureAny(),
+          waitForFinalDeliveryStatus: any(named: 'waitForFinalDeliveryStatus'),
+          checkForFinalDeliveryStatus:
+              any(named: 'checkForFinalDeliveryStatus'),
+          encryptValue: any(named: 'encryptValue'))).captured;
+      expect(sent, hasLength(1));
+      expect((sent.single as NotificationParams).atKey.key,
+          contains('.${rig.recipient.kpid}.__ssenv'));
+    });
+  });
+
+  group('Given the atServer refuses the record entry', () {
+    // NOTE: AT0015 is the one code whose type the client keeps distinct from
+    // AtClientException, so it shows the entry's code decides the type.
+    for (final (:code, :description) in [
+      (code: 'AT0009', description: batchEntryRefusal),
+      (code: 'AT0015', description: 'Key not found'),
+    ]) {
+      test(
+          'when the batch is answered, then the send fails with that entry\'s '
+          'error, whatever the wake-up entry answered ($code)', () async {
+        final rig = await rigWith(clientNamespace: 'at_activate');
+
+        Object? standalone;
+        rig.server.updateAnswer = 'error:$code-$description : detail';
+        try {
+          await rig.sender.atClient.put(
+              AtKey()
+                ..key = 'probe.sshrvd'
+                ..sharedBy = rig.sender.atClient.getCurrentAtSign(),
+              'v',
+              putRequestOptions: PutRequestOptions()
+                ..shouldEncrypt = false
+                ..useRemoteAtServer = true);
+        } on Object catch (e) {
+          standalone = e;
+        }
+        expect(standalone, isNotNull, reason: 'the control put is refused');
+        rig.server
+          ..updateAnswer = 'data:7'
+          ..received.clear();
+
+        rig.server.batchAnswer = (entries) => batchReply([
+              {
+                'id': 1,
+                'response': {'error_code': code, 'error_message': description}
+              },
+              {
+                'id': 2,
+                'response': {'data': '12'}
+              }
+            ]);
+
+        Object? thrown;
+        try {
+          await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+        } on Object catch (e) {
+          thrown = e;
+        }
+        expect(thrown, isNotNull);
+        expect(thrown.runtimeType, standalone.runtimeType,
+            reason: 'the type a standalone refused put raises');
+        expect('$thrown', contains(description));
+      });
+    }
   });
 
   group('Given the atServer\'s answer names no entry for the record', () {
@@ -480,42 +574,46 @@ void main() {
   });
 
   group('Given the connection fails before any reply', () {
-    test(
-        'when the envelope is sent, then the send fails as a failed store '
-        'does', () async {
-      final rig = await rigWith(clientNamespace: 'at_activate');
-      final dropped = SecondaryConnectException('the connection dropped');
+    for (final dropped in [
+      SecondaryConnectException('the connection dropped'),
+      ConnectionInvalidException('the connection dropped'),
+    ]) {
+      test(
+          'when the envelope is sent, then the send fails as a failed store '
+          'does (${dropped.runtimeType})', () async {
+        final rig = await rigWith(clientNamespace: 'at_activate');
 
-      Object? standalone;
-      rig.server.updateFailure = dropped;
-      try {
-        await rig.sender.atClient.put(
-            AtKey()
-              ..key = 'probe.sshrvd'
-              ..sharedBy = rig.sender.atClient.getCurrentAtSign(),
-            'v',
-            putRequestOptions: PutRequestOptions()
-              ..shouldEncrypt = false
-              ..useRemoteAtServer = true);
-      } on Object catch (e) {
-        standalone = e;
-      }
-      expect(standalone, isNotNull, reason: 'the control put fails');
-      rig.server
-        ..updateFailure = null
-        ..batchFailure = dropped
-        ..received.clear();
+        Object? standalone;
+        rig.server.updateFailure = dropped;
+        try {
+          await rig.sender.atClient.put(
+              AtKey()
+                ..key = 'probe.sshrvd'
+                ..sharedBy = rig.sender.atClient.getCurrentAtSign(),
+              'v',
+              putRequestOptions: PutRequestOptions()
+                ..shouldEncrypt = false
+                ..useRemoteAtServer = true);
+        } on Object catch (e) {
+          standalone = e;
+        }
+        expect(standalone, isNotNull, reason: 'the control put fails');
+        rig.server
+          ..updateFailure = null
+          ..batchFailure = dropped
+          ..received.clear();
 
-      Object? thrown;
-      try {
-        await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
-      } on Object catch (e) {
-        thrown = e;
-      }
-      expect(thrown, isNotNull);
-      expect(thrown.runtimeType, standalone.runtimeType);
-      expect('$thrown', contains('the connection dropped'));
-    });
+        Object? thrown;
+        try {
+          await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+        } on Object catch (e) {
+          thrown = e;
+        }
+        expect(thrown, isNotNull);
+        expect(thrown.runtimeType, standalone.runtimeType);
+        expect('$thrown', contains('the connection dropped'));
+      });
+    }
   });
 
   group('Given a sender with wake-ups turned off', () {

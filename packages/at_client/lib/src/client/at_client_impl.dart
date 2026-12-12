@@ -1078,7 +1078,7 @@ class AtClientImpl implements AtClient {
           .sweepUnanchoredEnrollments(),
     );
 
-    _pqBootstrap!.sharing.prepareRemotePut = prepareRemoteTextPut;
+    _pqBootstrap!.sharing.storeWithWakeUp = _storeWithWakeUp;
 
     _adoptEraCryptoDefault();
 
@@ -1925,22 +1925,29 @@ class AtClientImpl implements AtClient {
     return await PutResponseTransformer().transform(putResponse);
   }
 
-  /// The `update:` that storing [text] under [atKey] at the atServer sends,
-  /// built exactly as [putText] builds it, with nothing sent.
-  ///
-  /// Throws what [putText] throws before it sends.
-  @internal
-  Future<UpdateVerbBuilder> prepareRemoteTextPut(
-    AtKey atKey,
-    String text,
-    PutRequestOptions options,
-  ) async {
+  /// This client's `PairwiseSecretSharing.storeWithWakeUp`: the `update:`
+  /// that putting [text] under [atKey] with [options] sends, and the `notify:`
+  /// for [wakeUp], in one batch. Returns null, sending nothing, when this
+  /// client's notification service is not the SDK's.
+  Future<List<Response>?> _storeWithWakeUp(AtKey atKey, String text,
+      PutRequestOptions options, NotificationParams wakeUp) async {
+    final notifications = _notificationService;
+    if (notifications is! NotificationServiceImpl) return null;
+    final store = (await _preparePut(atKey, text, options)).builder;
+    NotifyVerbBuilder? notify;
+    Response? unbuilt;
     try {
-      atKey.metadata.isBinary = false;
-      return (await _preparePut(atKey, text, options)).builder;
-    } on AtException catch (e) {
-      throw AtExceptionManager.createException(e);
+      notify = await notifications.prepareNotify(wakeUp, encryptValue: false);
+    } on StoppedException {
+      rethrow;
+    } catch (e) {
+      unbuilt = Response()
+        ..isError = true
+        ..errorMessage = '$e';
     }
+    final answers = await getRemoteSecondary()!
+        .executeBatch([store, if (notify != null) notify]);
+    return [answers.first, unbuilt ?? answers.last];
   }
 
   /// Everything a put does before it sends: validation, the crypto provider's
