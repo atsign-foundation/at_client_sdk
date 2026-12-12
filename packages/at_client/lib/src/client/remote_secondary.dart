@@ -213,7 +213,8 @@ class RemoteSecondary implements Secondary {
         builders.length,
         (_) => Response()
           ..isError = true
-          ..errorMessage = 'the atServer gave no answer for this entry');
+          ..errorMessage = 'the atServer gave no answer for this entry, so '
+              'whether it ran is unknown');
     for (final entry in entries.cast<Map>()) {
       final response = entry['response'] as Map;
       answers[(entry['id'] as int) - 1] = Response.fromJson(response)
