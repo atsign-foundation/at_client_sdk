@@ -147,10 +147,10 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
   ///
   /// Returns `false` rather than throwing when [publicKey] is unparseable,
   /// when its modulus size is not one this instance takes, when its public
-  /// exponent is not below its modulus, or when [signature] is malformed. Both arguments usually arrive off the wire, where the
-  /// sender chooses them — "this did not verify" is the honest answer for
-  /// every shape of bad input, and callers should not have to wrap verify in
-  /// a try/catch to reach it.
+  /// exponent is not below its modulus, or when [signature] is malformed. Both
+  /// arguments usually arrive off the wire, where the sender chooses them —
+  /// "this did not verify" is the honest answer for every shape of bad input,
+  /// and callers should not have to wrap verify in a try/catch to reach it.
   ///
   /// Note the asymmetry with [signBytes], which still throws: a secret key is
   /// local material the caller is responsible for, and there is no `false` to
@@ -217,7 +217,7 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
 
   /// Null unless [der] is an X.509 `SubjectPublicKeyInfo` holding an RSA key
   /// of a modulus size this instance takes, whose public exponent is below its
-  /// modulus as RFC 8017 requires.
+  /// modulus, the upper bound RFC 8017 sets.
   ///
   /// A key of another size was not produced by the algorithm this instance
   /// claims to be, so it cannot have produced a signature this instance should

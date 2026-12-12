@@ -21,7 +21,10 @@ Feature: at_chops does its RSA and AES counter-mode work on pointycastle
   freshness comes from the atServer's per-connection challenge as before.
   DoS: a public key arrives from another Atsign's atServer and is parsed
   here; parsing does bounded work for any input and refuses one that is not a
-  valid key, as 3.8.0 did.
+  valid key, as 3.8.0 did. RsaSignatureAlgo verifies only with a key whose
+  modulus is a size the instance takes and whose public exponent is below its
+  modulus, so one verification costs at most one modulus-sized
+  exponentiation.
   Forgery: verification is the guard; a signature over another message, or
   checked with another key, does not verify, pinned against signatures
   computed by crypton 2.2.1.
