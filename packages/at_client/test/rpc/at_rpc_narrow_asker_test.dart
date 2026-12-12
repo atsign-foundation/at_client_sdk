@@ -1052,6 +1052,28 @@ void main() {
     expect(locks, hasLength(1));
   });
 
+  test('$r4: the request mutex log lines name the asker, quoted and escaped',
+      () async {
+    final first = answerer(policy, enableRequestMutex: true);
+    final second =
+        answerer(_Side(_alice, locks: locks), enableRequestMutex: true);
+
+    AtRpc.logger.level = 'info';
+    try {
+      await first.handleRequestNotification(requestTo(17));
+      await second.handleRequestNotification(requestTo(17));
+    } finally {
+      AtRpc.logger.level = 'warning';
+    }
+
+    expect(warningsNaming('😎 Will handle request from "@plant"; acquired '),
+        hasLength(1));
+    expect(
+        warningsNaming('Will not handle request from "@plant"; could not '
+            'acquire mutex'),
+        hasLength(1));
+  });
+
   test('$r5: when @carol sends success.17, request 17 is not completed by it',
       () async {
     final rpc = await askedAliceAndCarol();
