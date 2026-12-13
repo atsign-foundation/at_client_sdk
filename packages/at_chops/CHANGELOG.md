@@ -9,6 +9,8 @@
 - feat: `RsaSignatureAlgo.legacyAnySize` signs and verifies with an RSA key
   from 1024 to 4096 bits, reporting `rsa2048`;
   `RsaSignatureAlgo.modulusBitsOf` reads a private key's size.
+- fix: `RsaSignatureAlgo.verifyBytes` returns false for a public key whose
+  exponent is not below its modulus.
 - removed: `AtChopsUtil.generateRSAKeyPair` and `generateECKeyPair`, which
   returned crypton types; `RsaKeyPair.generate` makes an RSA key pair.
 

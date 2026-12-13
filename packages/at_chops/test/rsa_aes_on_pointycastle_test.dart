@@ -381,6 +381,65 @@ void main() {
     });
   });
 
+  group('RsaSignatureAlgo verifies only with a public exponent below the modulus',
+      () {
+    final message =
+        Uint8List.fromList(utf8.encode('an exponent at or above the modulus'));
+
+    for (final bits in [2048, 4096]) {
+      test('a $bits-bit key whose exponent is raised by twice phi(n)', () async {
+        final fixture = keys.firstWhere((k) => k['bits'] == bits);
+        final private = rsaPrivateKeyFromBase64(fixture['privateKey'] as String);
+        final public = rsaPublicKeyFromBase64(fixture['publicKey'] as String);
+        final signature = rsaSign(private, message, RsaDigest.sha256);
+        final phi = (private.p! - BigInt.one) * (private.q! - BigInt.one);
+        final raised = public.exponent! + phi * BigInt.two;
+        expect(raised >= public.modulus!, isTrue);
+        expect(
+            rsaVerify(pc.RSAPublicKey(public.modulus!, raised), message,
+                signature, RsaDigest.sha256),
+            isTrue,
+            reason: 'the signature is a valid one, so only the exponent '
+                'refuses it');
+
+        for (final algo in [
+          RsaSignatureAlgo.legacyAnySize(),
+          bits == 2048 ? RsaSignatureAlgo.rsa2048() : RsaSignatureAlgo.rsa4096(),
+        ]) {
+          expect(
+              await algo.verifyBytes(message,
+                  signature: signature,
+                  publicKey: base64Decode(fixture['publicKey'] as String)),
+              isTrue,
+              reason: 'the key as published verifies');
+          expect(
+              await algo.verifyBytes(message,
+                  signature: signature,
+                  publicKey: _spki(public.modulus!, raised)),
+              isFalse);
+        }
+      });
+    }
+
+    test('a 4096-bit key with a million-bit exponent is refused quickly',
+        () async {
+      final fixture = keys.firstWhere((k) => k['bits'] == 4096);
+      final public = rsaPublicKeyFromBase64(fixture['publicKey'] as String);
+      final costly =
+          _spki(public.modulus!, (BigInt.one << 1000000) + BigInt.one);
+      final watch = Stopwatch()..start();
+      final verified = await RsaSignatureAlgo.legacyAnySize().verifyBytes(
+          message,
+          signature: Uint8List(512)..[1] = 1,
+          publicKey: costly);
+      watch.stop();
+      expect(verified, isFalse);
+      expect(watch.elapsedMilliseconds, lessThan(1000),
+          reason: 'an exponent at or above the modulus is refused before any '
+              'arithmetic');
+    });
+  });
+
   group('RsaSignatureAlgo.modulusBitsOf', () {
     for (final key in keys) {
       test('${key['id']}', () {

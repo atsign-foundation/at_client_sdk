@@ -146,8 +146,8 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
   /// Verify [signature] over [message] against [publicKey] (X.509 DER).
   ///
   /// Returns `false` rather than throwing when [publicKey] is unparseable,
-  /// when its modulus size is not one this instance takes, or when [signature]
-  /// is malformed. Both arguments usually arrive off the wire, where the
+  /// when its modulus size is not one this instance takes, when its public
+  /// exponent is not below its modulus, or when [signature] is malformed. Both arguments usually arrive off the wire, where the
   /// sender chooses them — "this did not verify" is the honest answer for
   /// every shape of bad input, and callers should not have to wrap verify in
   /// a try/catch to reach it.
@@ -216,7 +216,8 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
   }
 
   /// Null unless [der] is an X.509 `SubjectPublicKeyInfo` holding an RSA key
-  /// of a modulus size this instance takes.
+  /// of a modulus size this instance takes, whose public exponent is below its
+  /// modulus as RFC 8017 requires.
   ///
   /// A key of another size was not produced by the algorithm this instance
   /// claims to be, so it cannot have produced a signature this instance should
@@ -228,7 +229,8 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
     } catch (_) {
       return null;
     }
-    return _takes(key.modulus!.bitLength) ? key : null;
+    final BigInt modulus = key.modulus!;
+    return _takes(modulus.bitLength) && key.exponent! < modulus ? key : null;
   }
 }
 
