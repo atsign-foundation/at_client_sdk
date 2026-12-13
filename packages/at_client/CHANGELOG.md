@@ -4,6 +4,9 @@
   and `at_auth` 4.2.0.
 - deprecated: `AtClientUtil.signChallenge`; sign with at_chops'
   `RsaSignatureAlgo` instead.
+- removed: `AESCodec`, `AESEncrypter`, `AESDecrypter` and their sinks, and
+  `EncryptionUtil.encryptBytes` and `decryptBytes`, none of them exported;
+  `EncryptionUtil.getIV` returns at_chops' `InitialisationVector`.
 
 ## 4.4.0
 
