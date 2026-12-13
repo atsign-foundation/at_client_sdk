@@ -114,8 +114,8 @@ waiting cannot resolve is a plain `AtEnrollmentException`. An approval whose
 keys cannot be collected throws whatever collecting them threw, mostly not an
 `AtEnrollmentException`, so a final `catch` of any other error goes after
 these and waits again rather than cancelling. `resumeEnrollment` returns the
-request after either of these, and null after a denial or expiry whose pending
-keys were removed. at_client 4.0 throws a plain `AtEnrollmentException` for a
+request after a plain `AtEnrollmentException` or an error collecting the keys,
+and null after a denial or expiry whose pending keys were removed. at_client 4.0 throws a plain `AtEnrollmentException` for a
 denial and an expiry too.
 
 `resumeEnrollment` reads the keys as `open` does: keys it cannot read, or that

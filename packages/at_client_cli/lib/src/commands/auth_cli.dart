@@ -1131,7 +1131,6 @@ Future<String?> _liveEnrollmentAskedFor(AtKeysIo keys, String atSign,
   } on AtKeysSourceAbsentException {
     return null;
   }
-  if (!stored.holdsAuthenticationMaterial) return null;
   final String id;
   try {
     id = stored.enrollmentToAuthenticateAs();

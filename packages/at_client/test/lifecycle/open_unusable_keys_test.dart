@@ -858,6 +858,36 @@ void main() {
     expectNoConnection();
   });
 
+  test(
+      'Enrolling into a store that holds live keys names the app, device and '
+      'namespaces recorded for them', () async {
+    await FileAtKeysIo(filePath: (_) => path).write(
+        atSign,
+        liveKeys()
+          ..recordEnrollmentSnapshot('e-live',
+              appName: 'chat',
+              deviceName: 'laptop',
+              namespaces: const {'chat': 'rw', 'wavi': 'r'}));
+    final pref = await preference();
+
+    await expectLater(
+        Atsign(atSign).enroll(
+            otp: 'ABC123',
+            app: 'wavi',
+            device: 'phone',
+            namespaces: const {'wavi': 'rw'},
+            keys: FileAtKeysIo(filePath: (_) => path),
+            preference: pref,
+            lookUps: recordingLookUps,
+            secondaryAddressFinder: atDirectory),
+        throwsA(isA<AtEnrollmentException>().having(
+            (e) => e.message,
+            'message',
+            contains('those of enrollment "e-live" for "chat" on "laptop" '
+                'with namespaces "chat:rw,wavi:r", and enrolling again'))));
+    expectNoConnection();
+  });
+
   group('Given an AtNoCredentialException for $atSign', () {
     test(
         "when its source is this device's keychain, then its message names "

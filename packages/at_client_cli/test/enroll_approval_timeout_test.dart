@@ -309,6 +309,42 @@ void main() {
     expect(again.exit, 75);
   });
 
+  test(
+      'enroll whose last poll after --approval-timeout cannot reach the '
+      'atServer says so and exits 75', () async {
+    final wrapped = await ranOutOfTime();
+    final polled = Completer<void>();
+    var polls = 0;
+    final server = approvingAtServer(
+        decide: (_) async {
+          polls++;
+          if (!polled.isCompleted) {
+            polled.complete();
+            notYetDecided();
+          }
+          throw AtConnectException('Connection refused');
+        },
+        wrapped: wrapped);
+    final timers = HeldTimers(limit);
+    final running =
+        timers.run(() => run(server.lookUp, approvalTimeout: limit));
+    await polled.future;
+
+    timers.held.single.fire();
+    final result = await running;
+
+    expect(polls, 2,
+        reason: 'the control: one poll undecided, then the last poll');
+    expect(
+        result.err,
+        contains('No approval of enrollment $enrollmentId of $atSign was seen '
+            'within 5m.\n'
+            'Its last poll could not reach the atServer.\n'
+            'The request is still pending in the keyfile $keysPath.'));
+    expect(await pendingIn(keysPath, atSign), [enrollmentId]);
+    expect(result.exit, 75);
+  });
+
   test('enroll whose request is denied while it waits exits 1, not 75',
       () async {
     final server = approvingAtServer(

@@ -296,20 +296,24 @@ void main() {
     const limit = Duration(seconds: 25);
     const pause = Duration(seconds: 10);
 
-    /// A wait on a rig whose atServer approves once [approvesAt] has passed,
-    /// answers each poll with [failure] once [failsFrom] has passed, and
-    /// leaves the request undecided otherwise. Answers the wait, run on
-    /// [clock], and the time of each poll.
+    /// A wait given [approvalTimeout] on a rig whose atServer approves once
+    /// [approvesAt] has passed, answers each poll with [failure] once
+    /// [failsFrom] has passed, and leaves the request undecided otherwise,
+    /// each poll taking [pollTakes]. Answers the wait, run on [clock], and the
+    /// time each poll started.
     Future<(Future<void>, List<Duration>)> limitedWait(_HeldClock clock,
         {Duration? approvesAt,
         Duration? failsFrom,
         Exception Function()? failure,
         Future<void>? cancelled,
-        int maxRetries = AtEnrollment.defaultMaxRetries}) async {
+        int maxRetries = AtEnrollment.defaultMaxRetries,
+        Duration approvalTimeout = limit,
+        Duration pollTakes = Duration.zero}) async {
       final (response, lookup, _) = await rig(const []);
       final polledAt = <Duration>[];
       when(() => lookup.pkamAuthenticate()).thenAnswer((_) async {
         polledAt.add(clock.now);
+        if (pollTakes > Duration.zero) await Future<void>.delayed(pollTakes);
         if (approvesAt != null && clock.now >= approvesAt) return true;
         if (failsFrom != null && clock.now >= failsFrom) throw failure!();
         throw AtAuthErrorReplyException(
@@ -323,7 +327,7 @@ void main() {
           logProgress: false,
           maxRetries: maxRetries,
           cancelled: cancelled,
-          approvalTimeout: limit));
+          approvalTimeout: approvalTimeout));
       return (waiting, polledAt);
     }
 
@@ -423,6 +427,93 @@ void main() {
           reason:
               'refused at 25, 35 and 45 seconds, the third in a row ends it');
       await ended;
+    });
+
+    for (final zeroOrLess in const [Duration.zero, Duration(seconds: -1)]) {
+      test(
+          'a wait given a limit of $zeroOrLess polls once and ends on the '
+          'limit', () async {
+        final clock = _HeldClock();
+        final (waiting, polledAt) =
+            await limitedWait(clock, approvalTimeout: zeroOrLess);
+        final ended = expectLater(
+            waiting,
+            throwsA(isA<AtEnrollmentApprovalTimeoutException>()
+                .having((e) => e.limit, 'limit', zeroOrLess)
+                .having((e) => e.lastPoll, 'lastPoll',
+                    ApprovalWaitLastPoll.undecided)));
+
+        await clock.elapse(const Duration(minutes: 1));
+        await ended;
+
+        expect(polledAt, const [Duration.zero]);
+      });
+    }
+
+    test(
+        'a limit that passes during a poll starts the last poll as that poll '
+        'ends', () async {
+      final clock = _HeldClock();
+      final (waiting, polledAt) =
+          await limitedWait(clock, pollTakes: const Duration(seconds: 8));
+      final ended = expectLater(
+          waiting,
+          throwsA(isA<AtEnrollmentApprovalTimeoutException>().having(
+              (e) => e.lastPoll, 'lastPoll', ApprovalWaitLastPoll.undecided)));
+
+      await clock.elapse(const Duration(minutes: 1));
+      await ended;
+
+      expect(
+          polledAt,
+          const [
+            Duration.zero,
+            Duration(seconds: 18),
+            Duration(seconds: 26),
+          ],
+          reason: 'the poll from 18 to 26 seconds was under way as the limit '
+              'passed at 25, so the next starts at 26 with no pause');
+    });
+
+    test(
+        'a last poll that uses up the budget for reaching the atServer ends '
+        'on the limit', () async {
+      final clock = _HeldClock();
+      final (waiting, polledAt) = await limitedWait(clock,
+          failsFrom: const Duration(seconds: 15),
+          failure: () =>
+              AtLookUpException('AT0021', 'the atServer is unreachable'),
+          maxRetries: 1);
+      final ended = expectLater(
+          waiting,
+          throwsA(isA<AtEnrollmentApprovalTimeoutException>().having(
+              (e) => e.lastPoll,
+              'lastPoll',
+              ApprovalWaitLastPoll.unreachable)));
+
+      await clock.elapse(const Duration(minutes: 1));
+      await ended;
+
+      expect(
+          polledAt,
+          const [
+            Duration.zero,
+            Duration(seconds: 10),
+            Duration(seconds: 20),
+            Duration(seconds: 25),
+          ],
+          reason: 'the polls at 20 and 25 seconds failed, two in a row with '
+              'maxRetries 1');
+    });
+
+    test("the limit's message names its parts below a second", () {
+      expect(
+          AtEnrollmentApprovalTimeoutException(atSign, '123',
+                  const Duration(seconds: 1, milliseconds: 2, microseconds: 3),
+                  lastPoll: ApprovalWaitLastPoll.undecided)
+              .message,
+          'no approval of enrollment "123" of $atSign was seen within '
+          '1s,2ms,3us (it is still undecided)');
     });
 
     test('an approval made before the limit is returned', () async {
