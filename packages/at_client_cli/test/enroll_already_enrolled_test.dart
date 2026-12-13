@@ -63,13 +63,15 @@ void main() {
           atKeysFilePath: keysPath, storagePath: '${dir.path}/storage');
 
   /// What one run of enroll did: the client it opened, or what it threw,
-  /// with the exit code that gives, and what it printed.
+  /// with the exit code that gives, and what it printed. [keys] stands in for
+  /// the keyfile store, when given.
   Future<({AtClient? client, Object? error, int exit, String out, String err})>
       run(
           {required MockAtLookupImpl lookUp,
           String app = 'buzz',
           String device = 'phone',
-          Map<String, String> namespaces = const {'buzz': 'rw'}}) async {
+          Map<String, String> namespaces = const {'buzz': 'rw'},
+          FileAtKeysIo? keys}) async {
     final out = _Captured();
     final err = _Captured();
     final pref = await preference();
@@ -80,7 +82,11 @@ void main() {
       try {
         client = await enrolDevice(
             atSign: atSign,
-            settings: settingsFor(pref),
+            settings: keys == null
+                ? settingsFor(pref)
+                : _SettingsWithKeys(pref, keys,
+                    atKeysFilePath: keysPath,
+                    storagePath: '${dir.path}/storage'),
             app: app,
             device: device,
             otp: 'ABC123',
@@ -104,15 +110,18 @@ void main() {
 
   /// Fills the keyfile with the live keys of enrollment [enrollmentId] as an
   /// approved run of enroll leaves them, recorded as app "buzz" on device
-  /// "phone" with namespaces "buzz:rw".
-  Future<void> enrolled() async {
+  /// "phone" with namespaces "buzz:rw". The first run's client is stopped
+  /// unless [keepOpen], when it is returned still live.
+  Future<AtClient?> enrolled({bool keepOpen = false}) async {
     final first = await run(
         lookUp:
             approvingAtServer(decide: (_) async => true, wrapped: []).lookUp);
     expect(first.error, isNull, reason: 'the first run enrols');
-    await first.client!.stop();
-    AtClientImpl.atClientInstanceMap.clear();
-    AtClientManager.getInstance().reset();
+    if (!keepOpen) {
+      await first.client!.stop();
+      AtClientImpl.atClientInstanceMap.clear();
+      AtClientManager.getInstance().reset();
+    }
     final held = await FileAtKeysIo(filePath: (_) => keysPath).read(atSign);
     final info = held.enrollmentInfo(enrollmentId);
     expect((
@@ -130,6 +139,7 @@ void main() {
     ),
         reason: 'the control: an approved keyfile holds live keys and the '
             'names its request was filed under');
+    return keepOpen ? first.client : null;
   }
 
   /// An atServer for the second run, whose PKAMs [answer] answers, counted in
@@ -251,6 +261,93 @@ void main() {
   });
 
   test(
+      'enroll on live keys whose confirmation fails for another reason exits '
+      '1, not 75', () async {
+    await enrolled();
+    final before = File(keysPath).readAsStringSync();
+    for (final (row, failure) in [
+      (
+        'no atServer in the atDirectory',
+        SecondaryNotFoundException('No secondary url found for atsign: $atSign')
+      ),
+      ('an answer it cannot read', AtException('an answer it cannot read')),
+    ]) {
+      final server = atServer(() async => throw failure);
+
+      final second = await run(lookUp: server.lookUp);
+
+      expect(server.pkams, hasLength(1),
+          reason: '$row: the control: the confirmation asked the atServer');
+      expect(second.error, same(failure), reason: row);
+      expect(second.err, isNot(contains('Run the same command again')),
+          reason: row);
+      expect(second.exit, 1, reason: row);
+      expect(File(keysPath).readAsStringSync(), before, reason: row);
+    }
+  });
+
+  test(
+      'enroll on live keys the keyfile no longer authenticates as by the '
+      'time they are confirmed refuses the keyfile', () async {
+    await enrolled();
+    final keyfile = FileAtKeysIo(filePath: (_) => keysPath);
+    final json = (await keyfile.read(atSign)).toJson()
+      ..['enrollmentId'] = 'e-2';
+    final changing = _KeyfileChangedAsConfirmed(keysPath, () async {
+      File(keysPath).deleteSync();
+      await keyfile.write(atSign, AtKeys.fromJson(json));
+    });
+    final server = atServer(() async => true);
+
+    final second = await run(lookUp: server.lookUp, keys: changing);
+
+    expect(changing.changes, 1,
+        reason: 'the control: the keyfile changed as the confirmation read '
+            'it');
+    expect((await keyfile.read(atSign)).enrollmentToAuthenticateAs(), 'e-2',
+        reason: 'the control: it now authenticates as another enrollment');
+    expect(second.out, isNot(contains('already enrolled')));
+    expect(requests(server.sent), isEmpty);
+    expect(
+        second.error,
+        isA<AtEnrollmentException>().having((e) => e.message, 'message',
+            contains('Give a new enrollment an AtKeys store of its own')));
+    expect(second.exit, 1);
+  });
+
+  test(
+      'enroll that confirms live keys it then cannot open says nothing of '
+      'success', () async {
+    final live = await enrolled(keepOpen: true);
+    final server = atServer(() async => true);
+
+    final second = await run(lookUp: server.lookUp);
+
+    expect(server.pkams, isNotEmpty,
+        reason: 'the control: the atServer accepted the keys');
+    expect(second.error, isA<StateError>(),
+        reason: 'the control: the first run\'s client is still live');
+    expect(second.out, isNot(contains('already enrolled')));
+    expect(second.exit, 1);
+    await live!.stop();
+  });
+
+  test('enroll that confirms live keys leaves the keyfile owner-only',
+      () async {
+    await enrolled();
+    await Process.run('chmod', ['644', keysPath]);
+    expect(File(keysPath).statSync().mode & 0x1ff, 0x1a4,
+        reason: 'the control: the keyfile is readable by others');
+    final server = atServer(() async => true);
+
+    final second = await run(lookUp: server.lookUp);
+
+    expect(second.exit, 0);
+    expect(File(keysPath).statSync().mode & 0x1ff, 0x180);
+    await second.client!.stop();
+  }, testOn: 'mac-os || linux');
+
+  test(
       'enroll on live keys recorded under other names refuses the keyfile as '
       'before', () async {
     await enrolled();
@@ -364,4 +461,34 @@ class _Captured implements Stdout {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+/// Settings whose keyfile store is [keys].
+class _SettingsWithKeys extends EnrollerSettings {
+  _SettingsWithKeys(super.preference, this.keys,
+      {required super.atKeysFilePath, super.storagePath});
+
+  final FileAtKeysIo keys;
+
+  @override
+  FileAtKeysIo keysFor(String atSign) => keys;
+}
+
+/// A keyfile that runs [change] as `Atsign.authenticatesAs` reads it, as
+/// another process writing it then would, counting each run in [changes].
+class _KeyfileChangedAsConfirmed extends FileAtKeysIo {
+  _KeyfileChangedAsConfirmed(String path, this.change)
+      : super(filePath: (_) => path);
+
+  final Future<void> Function() change;
+  var changes = 0;
+
+  @override
+  Future<AtKeys> read(String atsign) async {
+    if (StackTrace.current.toString().contains('authenticatesAs')) {
+      changes++;
+      await change();
+    }
+    return super.read(atsign);
+  }
 }

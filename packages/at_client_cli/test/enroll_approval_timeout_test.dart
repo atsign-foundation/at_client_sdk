@@ -115,8 +115,10 @@ void main() {
       errorCode: 'AT0026');
 
   /// Runs at_activate enroll through `wrappedMain` with [extra] arguments,
-  /// on the counting atDirectory, and answers its exit code and stderr.
-  Future<({int exit, String err})> command(List<String> extra) async {
+  /// on the counting atDirectory, or over [atLookUp] when given, and answers
+  /// its exit code and stderr.
+  Future<({int exit, String err})> command(List<String> extra,
+      {MockAtLookupImpl? atLookUp}) async {
     final err = _Captured();
     final exit = await IOOverrides.runZoned(
         () => wrappedMain([
@@ -125,7 +127,7 @@ void main() {
               '--posture', 'legacy',
               '-s', 'ABC123', '-p', 'wavi', '-d', 'phone', '-n', 'wavi:rw',
               ...extra,
-            ], program: 'at_activate', programVersion: null),
+            ], program: 'at_activate', programVersion: null, atLookUp: atLookUp),
         stdout: () => _Captured(),
         stderr: () => err);
     return (exit: exit, err: err.text);
@@ -165,14 +167,15 @@ void main() {
         },
         wrapped: wrapped);
     final timers = HeldTimers(limit);
-    final running =
-        timers.run(() => run(server.lookUp, approvalTimeout: limit));
+    final running = timers.run(
+        () => command(['--approval-timeout', '5m'], atLookUp: server.lookUp));
     await polled.future;
+    expect(timers.held, hasLength(1),
+        reason: 'the control: --approval-timeout reached the wait as its limit');
 
     timers.held.single.fire();
     final result = await running;
 
-    expect(result.error, isNotNull);
     expect(
         result.err,
         contains('Enrollment $enrollmentId of $atSign was not approved within '
@@ -232,21 +235,19 @@ void main() {
     expect(control.err, isNot(contains('Argument error')));
   });
 
-  test('enroll that cannot reach the atServer to send its request exits 75',
-      () async {
+  test(
+      'enroll that cannot reach the atServer to send its request exits 1 as '
+      'before', () async {
     final result = await command([]);
 
     expect(connections, greaterThan(0),
         reason: 'the control: it tried to reach the atServer');
-    expect(
-        result.err,
-        contains('The atServer of $atSign could not be reached to send the '
-            'enrollment request, so no request was filed in the keyfile '
-            '$keysPath'));
-    expect(result.err, contains('Run the same command again.'));
-    expect(result.err, isNot(contains('ERROR')));
+    expect(result.err, contains('ERROR: enroll'),
+        reason: 'it fails as any other failure does');
+    expect(result.err, contains('Please try again or contact support'));
+    expect(result.err, isNot(contains('Run the same command again')));
     expect(await pendingIn(keysPath, atSign), isEmpty);
-    expect(result.exit, 75);
+    expect(result.exit, 1);
   });
 
   test(

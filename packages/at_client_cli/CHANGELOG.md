@@ -7,7 +7,8 @@
   approval after that long and exits 75; the same command run again goes on
   waiting.
 - feat: `at_activate enroll` exits 75, saying to run it again, when its
-  atServer cannot be reached.
+  atServer cannot be reached while it waits for the approval or confirms
+  live keys.
 - chore: needs at_client 4.5.0.
 
 ## 1.1.0

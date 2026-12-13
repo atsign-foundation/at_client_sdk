@@ -8,16 +8,14 @@ Feature: at_activate enroll ends its own wait and says to run it again
   --approval-timeout the wait has no bound, as before. A value of zero or
   less, or one that does not parse, is refused before anything is sent.
 
-  An atServer enroll cannot reach also ends it with 75: while sending the
-  request, after --max-retries consecutive failed polls during the wait, or
-  while confirming live keys. Each 75 says which it was. Nothing else exits
-  75.
+  An atServer enroll cannot reach also ends it with 75: after --max-retries
+  consecutive failed polls during the wait, or while confirming live keys.
+  Each 75 says which it was. A failure while sending the request exits 1, as
+  before, because the request may have reached the atServer. Nothing else
+  exits 75.
 
   Races: an approval answering the last poll as the limit passes is filed by
-  the next run. A request sent just before the connection failed is left on
-  the atServer with no keys on this device; the next run sends another, and
-  the manager denies the first or it expires, as happens today when enroll
-  exits 1.
+  the next run.
   Replay: none arises; a resumed run proves itself with the pending keys its
   keyfile already holds, and sends no passcode.
   DoS: none arises; each run makes the polls the wait already made, and only
@@ -52,12 +50,12 @@ Feature: at_activate enroll ends its own wait and says to run it again
       | 5     |
       | soon  |
 
-  Scenario: enroll that cannot reach the atServer to send its request exits 75
+  Scenario: enroll that cannot reach the atServer to send its request exits 1 as before
     # packages/at_client_cli/test/enroll_approval_timeout_test.dart
-    #   test 'enroll that cannot reach the atServer to send its request exits 75'
+    #   test 'enroll that cannot reach the atServer to send its request exits 1 as before'
     Given @alice's atServer cannot be reached
     When at_activate enroll runs for @alice on an empty keyfile
-    Then it says the atServer could not be reached and no request was filed in the keyfile, to run the same command again, and exits 75
+    Then it fails as before, the keyfile holds no request, and it exits 1
 
   Scenario: enroll that cannot reach the atServer for --max-retries polls exits 75 and keeps the request
     # packages/at_client_cli/test/enroll_approval_timeout_test.dart
