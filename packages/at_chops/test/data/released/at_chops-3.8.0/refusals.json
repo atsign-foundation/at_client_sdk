@@ -1,0 +1,372 @@
+{
+  "key": {
+    "id": "rsa2048-a",
+    "bits": 2048,
+    "publicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv/OS3LoAKAK2iLWs3jgQgZTu0IRNH9Sjfm48n9T5BkyffYnuDrLFIDONrOpm7MoMBEhnslSPhlTapFs+YAN1iiU7U6BUdU0fN+NQI9nc5OOGtpP4TFU3tIMoutZZWSeNTuWDcPE+1wtc7c0p2zvHkbaELknCIoG3vI+IC/4QgqsfXcD8fAcaoWstuNcO+INX6SXAh9vNhXlb6XtSHhVpTETjXlq/LR5Erb8oeQWjqFhxx4rAIMc5pCw8lZ5J+UCCgeKtl9JzZxbBz9sfUKPuk6fUeQxzdEIgRaiDlxXPMyaowtuYgcWXuo2Qcv550/deycMbBewbZLcEvsqzlvuKfwIDAQAB",
+    "privateKey": "MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQC/85LcugAoAraItazeOBCBlO7QhE0f1KN+bjyf1PkGTJ99ie4OssUgM42s6mbsygwESGeyVI+GVNqkWz5gA3WKJTtToFR1TR8341Aj2dzk44a2k/hMVTe0gyi61llZJ41O5YNw8T7XC1ztzSnbO8eRtoQuScIigbe8j4gL/hCCqx9dwPx8Bxqhay241w74g1fpJcCH282FeVvpe1IeFWlMRONeWr8tHkStvyh5BaOoWHHHisAgxzmkLDyVnkn5QIKB4q2X0nNnFsHP2x9Qo+6Tp9R5DHN0QiBFqIOXFc8zJqjC25iBxZe6jZBy/nnT917JwxsF7BtktwS+yrOW+4p/AgMBAAECggEAWtEEGBiMgGGgORgznMPL03NCdjdSQhAZ9nRzjG94Dqnr/7plfmDIcU7S5g/U+I0zmEclgLMPYM/+zio5XbXlQ6IP6qX9r634ajnLLdsi7sxTbUie/oaHH4m6mINXrJ3Q9pYSVTper+G5au1Zs1caOe+vpDLTff3/j2AdTwc6iodXT8XykfHt5lZhf2vWQrcRtzBN3jAt1tAYf7ZOtkaJuCGIabmoLCJ/KH0A5P1p86NmkoQPdeL+cjDGHMu0UsbGMIYb5ApdnhqIrovB14TILLvJSblkZJ15q9zu5w7iQ52ERKCmL87ul1WhVloPwQk0R9vw9XWGBy0quhkSa4k7sQKBgQDzvyUaSW6r80MxKm3B7f64yiHA5M/T94NA4aYo9mlt8yFltfkB2hRKKCb2sC++RrtrZcPIwsuwczW+U9vpHU358MhPolJasb7rWH+4bjCRu5tcoi6agHBu7lL6xuvTKAM+wJVlzlkXHQgUrGVxQHVf0l3WSNGHhzYuxt6wyXif+QKBgQDJmdwF7m2Zt7kKhOfax2rNBgQDvpKTT1BX4WB7CxyOHxQ2Xx+7aSCGHAvA2zP51NvYOOMlFyP/Ldk0uPKC0jqimJ0ZvJzwMPp8lq1sjebpJULRienG1pffSLtvM9WpS7Y+SoZgAdLgQMC/zHstnve+R04138z3HZHcY7uoin2MNwKBgHG9wpyPo7tNmw84U1tpqbGlcTbID0tEdtUx9w2qXuxVxkHmNrpsf4dTUUtQUBckfpTROhlW/SHrwSp9i2Mur5Jwj6jJgFCeHQ9JjuALW1LGDuudKs4iHVVGlSY86RLx2wHPcGe/cMdeXsT25aeBgsQiMHOsK0ppCBmv537rpQRRAoGAOEmHDvjlDPgo5/D3szPec+PsFweMcSjB6+d3QqN1k5DF2fBxMahGdms6NNx/BJAT2aj4cpClckfgz0GcJD6CNIebxWXOA5oJNeP0A80S3aGTqGFzLhsYSDVMb93vF9eVyIqSPhgEQqyRpHt5IOGzliLeiVg1KAHPidMmwAX6y70CgYAHxD2LOEKzsVihOenm8+zQdiW1r8AjhzfbsF/3Ef4N1VMatCFvSuAN2kUSViji58M6yaRKmAeVCaXdZvKZp70CZSKx8AfjAHZ7kEz/l+2WZhksvFMXVkHzLG6NJeGtX4yiJuLwAQ0sOYgu4/FRmI2tJhw90bxnq2LUKTBrS+Ferg=="
+  },
+  "message": "X2E3MDI4Y2U3LWFhYTgtNGM1Mi05Y2Y0LWI5NGNhM2JkZjk3MUBhbGljZTpjMjgzNGNkNC1iYjE2LTQ4MDEtOGFiYy1lZmU3OWNkY2ViOGY=",
+  "signature": "m8KedDC5JbkZ2Gdig4ZBY9kzHVoC1hhgp9T4grXL7PUPMpVJWmcFMp37xnbF4bmYxgqFZmE7Z6WnvOC9kCH+mFrsmf9prhL/kjkz2cfWc2oPwW+iwk+HAqQmIVzit2pcpGfT5mvpKs71tH53EuANheFymyc3Zo8X6K45PfM5uMIs83vjuKY6mnHN7Sf0iIshku2pWqm/g4kNgEkJsl8nOv0pPtXihihNiEzvBX/f1dwe/A6McJWLcctlDLBK+I+7upw6hCEnXBKPnGUL2s+aN9BODTAC/YYHokuTU4afZZWcGJ/ggcoptBrt+ibtETfDxOmWDHTIplyabnQw+t3T9Q==",
+  "plaintext": "The quick brown fox jumps over the lazy dog",
+  "ciphertext": "J8Wo2jhRjMtZG2XUx6tXuVDg0/yy3YaHJyJTRQvxEafPqyynJ+dl4jHNpp0QYuw2OvNQZRKIG/A4ziVIwAAL6r8M6mR/yWWvTAkIqLey6LHiWnFZyWzuJiiSddFXmY+83eWQnDU5MfpBT5Xzslhwj1mero3s7ZIbNNlSNYutAUvJkcApXjN7SvAhKD8oPJfkXGnkP/qofdkjVbvsV8UyDNtAgxJG/h+m2mukMpRtGrQMdNSzkt3jPxODQPymyN7dKd2WzUN2wHdF0+P3p44cTRlf25kwioWdcTnnt7A7JtkSUtWmpvh++lsGcU73KQgo1mBpUfafkItxVHNlVMKfug==",
+  "shapes": {
+    "not-base64": {
+      "public": "this is not base64!",
+      "private": "this is not base64!"
+    },
+    "base64-of-garbage": {
+      "public": "bm90IGEga2V5LCBqdXN0IGJ5dGVzIHRoZSBwYXJzZXIgY2Fubm90IHJlYWQ=",
+      "private": "bm90IGEga2V5LCBqdXN0IGJ5dGVzIHRoZSBwYXJzZXIgY2Fubm90IHJlYWQ="
+    },
+    "empty-string": {
+      "public": "",
+      "private": ""
+    },
+    "other-encoding": {
+      "public": "MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQC/85LcugAoAraItazeOBCBlO7QhE0f1KN+bjyf1PkGTJ99ie4OssUgM42s6mbsygwESGeyVI+GVNqkWz5gA3WKJTtToFR1TR8341Aj2dzk44a2k/hMVTe0gyi61llZJ41O5YNw8T7XC1ztzSnbO8eRtoQuScIigbe8j4gL/hCCqx9dwPx8Bxqhay241w74g1fpJcCH282FeVvpe1IeFWlMRONeWr8tHkStvyh5BaOoWHHHisAgxzmkLDyVnkn5QIKB4q2X0nNnFsHP2x9Qo+6Tp9R5DHN0QiBFqIOXFc8zJqjC25iBxZe6jZBy/nnT917JwxsF7BtktwS+yrOW+4p/AgMBAAECggEAWtEEGBiMgGGgORgznMPL03NCdjdSQhAZ9nRzjG94Dqnr/7plfmDIcU7S5g/U+I0zmEclgLMPYM/+zio5XbXlQ6IP6qX9r634ajnLLdsi7sxTbUie/oaHH4m6mINXrJ3Q9pYSVTper+G5au1Zs1caOe+vpDLTff3/j2AdTwc6iodXT8XykfHt5lZhf2vWQrcRtzBN3jAt1tAYf7ZOtkaJuCGIabmoLCJ/KH0A5P1p86NmkoQPdeL+cjDGHMu0UsbGMIYb5ApdnhqIrovB14TILLvJSblkZJ15q9zu5w7iQ52ERKCmL87ul1WhVloPwQk0R9vw9XWGBy0quhkSa4k7sQKBgQDzvyUaSW6r80MxKm3B7f64yiHA5M/T94NA4aYo9mlt8yFltfkB2hRKKCb2sC++RrtrZcPIwsuwczW+U9vpHU358MhPolJasb7rWH+4bjCRu5tcoi6agHBu7lL6xuvTKAM+wJVlzlkXHQgUrGVxQHVf0l3WSNGHhzYuxt6wyXif+QKBgQDJmdwF7m2Zt7kKhOfax2rNBgQDvpKTT1BX4WB7CxyOHxQ2Xx+7aSCGHAvA2zP51NvYOOMlFyP/Ldk0uPKC0jqimJ0ZvJzwMPp8lq1sjebpJULRienG1pffSLtvM9WpS7Y+SoZgAdLgQMC/zHstnve+R04138z3HZHcY7uoin2MNwKBgHG9wpyPo7tNmw84U1tpqbGlcTbID0tEdtUx9w2qXuxVxkHmNrpsf4dTUUtQUBckfpTROhlW/SHrwSp9i2Mur5Jwj6jJgFCeHQ9JjuALW1LGDuudKs4iHVVGlSY86RLx2wHPcGe/cMdeXsT25aeBgsQiMHOsK0ppCBmv537rpQRRAoGAOEmHDvjlDPgo5/D3szPec+PsFweMcSjB6+d3QqN1k5DF2fBxMahGdms6NNx/BJAT2aj4cpClckfgz0GcJD6CNIebxWXOA5oJNeP0A80S3aGTqGFzLhsYSDVMb93vF9eVyIqSPhgEQqyRpHt5IOGzliLeiVg1KAHPidMmwAX6y70CgYAHxD2LOEKzsVihOenm8+zQdiW1r8AjhzfbsF/3Ef4N1VMatCFvSuAN2kUSViji58M6yaRKmAeVCaXdZvKZp70CZSKx8AfjAHZ7kEz/l+2WZhksvFMXVkHzLG6NJeGtX4yiJuLwAQ0sOYgu4/FRmI2tJhw90bxnq2LUKTBrS+Ferg==",
+      "private": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv/OS3LoAKAK2iLWs3jgQgZTu0IRNH9Sjfm48n9T5BkyffYnuDrLFIDONrOpm7MoMBEhnslSPhlTapFs+YAN1iiU7U6BUdU0fN+NQI9nc5OOGtpP4TFU3tIMoutZZWSeNTuWDcPE+1wtc7c0p2zvHkbaELknCIoG3vI+IC/4QgqsfXcD8fAcaoWstuNcO+INX6SXAh9vNhXlb6XtSHhVpTETjXlq/LR5Erb8oeQWjqFhxx4rAIMc5pCw8lZ5J+UCCgeKtl9JzZxbBz9sfUKPuk6fUeQxzdEIgRaiDlxXPMyaowtuYgcWXuo2Qcv550/deycMbBewbZLcEvsqzlvuKfwIDAQAB"
+    },
+    "cut-in-half": {
+      "public": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv/OS3LoAKAK2iLWs3jgQgZTu0IRNH9Sjfm48n9T5BkyffYnuDrLFIDONrOpm7MoMBEhnslSPhlTapFs+YAN1iiU7U6BUdU0fN+NQI9nc5OOGtpP4TFU3tIMoutZZWSeNTuWDcPE+1wtc7c0p2zvHkbaE",
+      "private": "MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQC/85LcugAoAraItazeOBCBlO7QhE0f1KN+bjyf1PkGTJ99ie4OssUgM42s6mbsygwESGeyVI+GVNqkWz5gA3WKJTtToFR1TR8341Aj2dzk44a2k/hMVTe0gyi61llZJ41O5YNw8T7XC1ztzSnbO8eRtoQuScIigbe8j4gL/hCCqx9dwPx8Bxqhay241w74g1fpJcCH282FeVvpe1IeFWlMRONeWr8tHkStvyh5BaOoWHHHisAgxzmkLDyVnkn5QIKB4q2X0nNnFsHP2x9Qo+6Tp9R5DHN0QiBFqIOXFc8zJqjC25iBxZe6jZBy/nnT917JwxsF7BtktwS+yrOW+4p/AgMBAAECggEAWtEEGBiMgGGgORgznMPL03NCdjdSQhAZ9nRzjG94Dqnr/7plfmDIcU7S5g/U+I0zmEclgLMPYM/+zio5XbXlQ6IP6qX9r634ajnLLdsi7sxTbUie/oaHH4m6mINXrJ3Q9pYSVTper+G5au1Zs1caOe+vpDLTff3/j2AdTwc6iodXT8XykfHt5lZhf2vWQrcRtzBN3jAt1tAYf7ZOtkaJuCGIabmoLCJ/KH0A5P1p86NmkoQPdeL+cjDGHMu0UsbGMIYb5ApdnhqIrovB14TILLvJSblkZJ15q9zu5w7iQ52ERKCmL87ul1WhVloPwQk0R9vw9XWGBy0quhkSa4k7sQKBgQDzvyUaSW6r80MxKm3B7f64yiHA5M/T94NA4aYo9mlt8yFltfkB2hRKKCb2sC8="
+    }
+  },
+  "outcomes": [
+    {
+      "entryPoint": "RsaSignatureAlgo.signBytes",
+      "shape": "base64-of-garbage",
+      "outcome": {
+        "result": "threw",
+        "type": "AtSigningException"
+      }
+    },
+    {
+      "entryPoint": "RsaSignatureAlgo.signBytes",
+      "shape": "empty-string",
+      "outcome": {
+        "result": "threw",
+        "type": "AtSigningException"
+      }
+    },
+    {
+      "entryPoint": "RsaSignatureAlgo.signBytes",
+      "shape": "other-encoding",
+      "outcome": {
+        "result": "threw",
+        "type": "AtSigningException"
+      }
+    },
+    {
+      "entryPoint": "RsaSignatureAlgo.signBytes",
+      "shape": "cut-in-half",
+      "outcome": {
+        "result": "threw",
+        "type": "AtSigningException"
+      }
+    },
+    {
+      "entryPoint": "RsaSignatureAlgo.signBytesSync",
+      "shape": "base64-of-garbage",
+      "outcome": {
+        "result": "threw",
+        "type": "AtSigningException"
+      }
+    },
+    {
+      "entryPoint": "RsaSignatureAlgo.signBytesSync",
+      "shape": "empty-string",
+      "outcome": {
+        "result": "threw",
+        "type": "AtSigningException"
+      }
+    },
+    {
+      "entryPoint": "RsaSignatureAlgo.signBytesSync",
+      "shape": "other-encoding",
+      "outcome": {
+        "result": "threw",
+        "type": "AtSigningException"
+      }
+    },
+    {
+      "entryPoint": "RsaSignatureAlgo.signBytesSync",
+      "shape": "cut-in-half",
+      "outcome": {
+        "result": "threw",
+        "type": "AtSigningException"
+      }
+    },
+    {
+      "entryPoint": "RsaSignatureAlgo.verifyBytes",
+      "shape": "base64-of-garbage",
+      "outcome": {
+        "result": "returned",
+        "value": false
+      }
+    },
+    {
+      "entryPoint": "RsaSignatureAlgo.verifyBytes",
+      "shape": "empty-string",
+      "outcome": {
+        "result": "returned",
+        "value": false
+      }
+    },
+    {
+      "entryPoint": "RsaSignatureAlgo.verifyBytes",
+      "shape": "other-encoding",
+      "outcome": {
+        "result": "returned",
+        "value": false
+      }
+    },
+    {
+      "entryPoint": "RsaSignatureAlgo.verifyBytes",
+      "shape": "cut-in-half",
+      "outcome": {
+        "result": "returned",
+        "value": false
+      }
+    },
+    {
+      "entryPoint": "RsaSigningAlgo.sign",
+      "shape": "not-base64",
+      "outcome": {
+        "result": "threw",
+        "type": "FormatException"
+      }
+    },
+    {
+      "entryPoint": "RsaSigningAlgo.sign",
+      "shape": "base64-of-garbage",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "RsaSigningAlgo.sign",
+      "shape": "empty-string",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "RsaSigningAlgo.sign",
+      "shape": "other-encoding",
+      "outcome": {
+        "result": "threw",
+        "type": "RangeError"
+      }
+    },
+    {
+      "entryPoint": "RsaSigningAlgo.sign",
+      "shape": "cut-in-half",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "RsaSigningAlgo.verify",
+      "shape": "not-base64",
+      "outcome": {
+        "result": "threw",
+        "type": "FormatException"
+      }
+    },
+    {
+      "entryPoint": "RsaSigningAlgo.verify",
+      "shape": "base64-of-garbage",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "RsaSigningAlgo.verify",
+      "shape": "empty-string",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "RsaSigningAlgo.verify",
+      "shape": "other-encoding",
+      "outcome": {
+        "result": "threw",
+        "type": "_TypeError"
+      }
+    },
+    {
+      "entryPoint": "RsaSigningAlgo.verify",
+      "shape": "cut-in-half",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "PkamSigningAlgo.sign",
+      "shape": "not-base64",
+      "outcome": {
+        "result": "threw",
+        "type": "FormatException"
+      }
+    },
+    {
+      "entryPoint": "PkamSigningAlgo.sign",
+      "shape": "base64-of-garbage",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "PkamSigningAlgo.sign",
+      "shape": "empty-string",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "PkamSigningAlgo.sign",
+      "shape": "other-encoding",
+      "outcome": {
+        "result": "threw",
+        "type": "RangeError"
+      }
+    },
+    {
+      "entryPoint": "PkamSigningAlgo.sign",
+      "shape": "cut-in-half",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "PkamSigningAlgo.verify",
+      "shape": "not-base64",
+      "outcome": {
+        "result": "threw",
+        "type": "FormatException"
+      }
+    },
+    {
+      "entryPoint": "PkamSigningAlgo.verify",
+      "shape": "base64-of-garbage",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "PkamSigningAlgo.verify",
+      "shape": "empty-string",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "PkamSigningAlgo.verify",
+      "shape": "other-encoding",
+      "outcome": {
+        "result": "threw",
+        "type": "_TypeError"
+      }
+    },
+    {
+      "entryPoint": "PkamSigningAlgo.verify",
+      "shape": "cut-in-half",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "RsaEncryptionAlgo.encrypt",
+      "shape": "not-base64",
+      "outcome": {
+        "result": "threw",
+        "type": "FormatException"
+      }
+    },
+    {
+      "entryPoint": "RsaEncryptionAlgo.encrypt",
+      "shape": "base64-of-garbage",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "RsaEncryptionAlgo.encrypt",
+      "shape": "empty-string",
+      "outcome": {
+        "result": "threw",
+        "type": "AtEncryptionException"
+      }
+    },
+    {
+      "entryPoint": "RsaEncryptionAlgo.encrypt",
+      "shape": "other-encoding",
+      "outcome": {
+        "result": "threw",
+        "type": "_TypeError"
+      }
+    },
+    {
+      "entryPoint": "RsaEncryptionAlgo.encrypt",
+      "shape": "cut-in-half",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "RsaEncryptionAlgo.decrypt",
+      "shape": "not-base64",
+      "outcome": {
+        "result": "threw",
+        "type": "FormatException"
+      }
+    },
+    {
+      "entryPoint": "RsaEncryptionAlgo.decrypt",
+      "shape": "base64-of-garbage",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    },
+    {
+      "entryPoint": "RsaEncryptionAlgo.decrypt",
+      "shape": "empty-string",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "entryPoint": "RsaEncryptionAlgo.decrypt",
+      "shape": "other-encoding",
+      "outcome": {
+        "result": "threw",
+        "type": "RangeError"
+      }
+    },
+    {
+      "entryPoint": "RsaEncryptionAlgo.decrypt",
+      "shape": "cut-in-half",
+      "outcome": {
+        "result": "threw",
+        "type": "ASN1Exception"
+      }
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "ciphertexts": [
+    {
+      "key": "rsa1024",
+      "plaintextId": "ascii",
+      "plaintext": "The quick brown fox jumps over the lazy dog",
+      "ciphertext": "Cy5JrYuAEhyKBmmKHYWVduDYd7L1FigZuiTRuMv87JdExB1nTFVQX0I/iP5kM/0EG/vl2kYNikgmJ6EEX/B73yftdFIrs3bY6/ATDyEjh60EdrqdwDGgUSOlqp9+kn2W89cZ+Wm7BuxF1viy08mp68wlzMPU7nmFKBV2s/VI99g="
+    },
+    {
+      "key": "rsa1024",
+      "plaintextId": "non-ascii",
+      "plaintext": "Grüße, 世界 🔐",
+      "ciphertext": "DYLETG6q+zbgnwji9YHRQt6sLlRSfH/bpMifh2J8HpHWAP55+zqwn4yc84o9CBTZaOIEmfo/qYSXoiUYfj68vjiyJQjXfzMQLb4C00DWZfapy+CMqwSUxjdoiIMjM952uboBPfFc7TyY22V00JVSorDYCjXfzhglpEJuCa/xqVQ="
+    },
+    {
+      "key": "rsa2048-a",
+      "plaintextId": "ascii",
+      "plaintext": "The quick brown fox jumps over the lazy dog",
+      "ciphertext": "KZnL8bymPOq9qo5dK4nddxGHR8yBcHeKXXPiiw9djQ+9V0u/rk2yzEwRmtJLEwERNPKMln0ZTNiCiWPq7bBrqt/oBnE3HNtRKsIJPRDC/hqpHi7QZjeZXKisEOnZz6NpG5yXfPC/IxNXGUT/EbQlBVTFzYn96iqzgCMCbH9aKRYb996hXclUeIs1yJfHXYarbH0k4Jb6XWPE4qrDI2Z8HiKtHXl31wzzfOyYY7SII+/75ThpSezrIKu1L5B/aXOOyAXG0BHiW7ioqSHWmSS7BdTWVybq8DWQ5Cp+mC7JK6XIlTFXzY3LXrw3v9eKHANtUo7qHm1r3nrYmr7L1rpiXg=="
+    },
+    {
+      "key": "rsa2048-a",
+      "plaintextId": "non-ascii",
+      "plaintext": "Grüße, 世界 🔐",
+      "ciphertext": "fQaGWydcrzwxpMMrtydd1AEoNtxtbBj3Vs6ItfqFwJX9oDG5LAy/GE14dt1eVU9pwBYv/f1b/w1RAe3OdaFIt6suXdXLMERlvYo8hvkzBY3iTD84Ln9g8gE/+G8OIXGGLGXZcrxkFYlqEECSZ3wB3GZbGV/Jay+BA90/9YqszEyNqIDWgeikU5rrjNmTLVrACn75/Vu9er/FlcLLbFxq4i/Jkqdz8FRT3IBwSDyuaGQDLgxWYMfhOgUdnkuwWLA6+IzVonlDRVQODPkuI462r/pA+EK/iRYv9UnEhqprRCpNoPjqiu1ZOVTP+1DQsTYXK9kk1ejEe7FqaGZ7kKMVSw=="
+    },
+    {
+      "key": "rsa2048-b",
+      "plaintextId": "ascii",
+      "plaintext": "The quick brown fox jumps over the lazy dog",
+      "ciphertext": "qq/Z5CP6Ipc8C77OAQx5Dq0PqLChwA2gXcQPGMhld9l8tJW1039Az9Qy1wuWJsPq/xw6c7mz408f84zwFTM+M2gjB1Kje27ZKm1jkXeDV8yA+5xCpl2Z0ATD6LjL9gwxUzpfa2NDEVMKRjZtPMt4CVvAlz+7X0sDHbdY0h8rJ21/sax6Mvwzq2qY03kFZMfbn6KHT1QIB4Ds3CpUCWdsCNMz39T0y5G8kLRSLLrP5foEiFoxryDyOCP8SW9z3h659BM3Bt+8U7ST0kfHO2/nBZ+GCcqAEDCOrqg+dmFExfG6O5nNFFytjE81OL5eWS5S7IyONoe+xSV/yh3I1optDQ=="
+    },
+    {
+      "key": "rsa2048-b",
+      "plaintextId": "non-ascii",
+      "plaintext": "Grüße, 世界 🔐",
+      "ciphertext": "cSU2eQcRAnOGeDR35R2JXsKA7apEehIUKEWUMp/Mp1Ihgirn79CGG5No598J7aUp7JZz4YO3DiyER76KXS4Pv0Fd+W42Rg6SfD7D1S6ci9CHX9TuZ3hUQA0Tdex2hNUag/WdI1pCXbY02OvcMs/Sg6gXjaKjKzaVeKKFyvY3B6j917F3ikNXUktTUv4H3RDDM6Z2C56BaVwZWqr6wdv6q4F5aBAj6XFJC/z6RsXBF9pdEMJOdk0/Sje51N/V8Tqy77BrPNADnRIGmL67hg7ge6nKKaIa2LcOtVLopclgOc66L8ADIDHHSGqYnMCLPP91MgWhAph61SWdELoX8n/Jmg=="
+    },
+    {
+      "key": "rsa4096",
+      "plaintextId": "ascii",
+      "plaintext": "The quick brown fox jumps over the lazy dog",
+      "ciphertext": "HFUFC2HqscugYEzOZBw0Eabm1NhG6Q/NuGZPEnhXpYL1lOB/qtIj2/KDSgHT4jYWGwHMB4LKV7z7KDC0d083CURhNFqv9m+tgkFHIS0h/O/4ZYQBbmPe01B4xqBxQ2OiCFDdaFPMgD9nMS3zbDBzTfPJy+MjT398Ansva1EbPQH0sZ92DYwDiP9NqlRTYjyAxjgR3zNk8J6kWH5jBKRUvFhzsxRaP0daGgAXHY8yhMpurakae2CmqBPskoXeIUL34pL0/ZLwgm4lLe6U4rSF5FpD56lFc8C76oPt2L1rUuFOJeh3oXeuKNU3D635RO2zJ3rw/Jx+2YZDNvtspHCS8kZNvdMsj+cX4xj9gsWAiIY6zZb3BsZa9/MFXkmDZ+ftvR07wXfOR9j8fO+Wtq6U2az/LHhCOmRk+UUqn7phB+2M4fO9Mjios3tKv2I4Fj2pgHcJqZeVunOzw22o7fv9epP8PWtmMmKR7fdg830/x1eTLa9+LIAph9OdH8xZfk5I6L/4PqD3YMq+FeiCbnfv+9cpZKnm3DE3cvrg4LYLtmk2SfqiNJ11/vI7JejjKqeRZZISMC+zdoaUtoGLdLB7mXOeI9wv/7PoRdNznp5DkxNHp+IBrbw8Wn1xnA0aBHV9ipUQtmzv2Ze+nWLx75z4ZhpeSl1No+5YcCzYcVj+It8="
+    },
+    {
+      "key": "rsa4096",
+      "plaintextId": "non-ascii",
+      "plaintext": "Grüße, 世界 🔐",
+      "ciphertext": "M+xQMlGjYPOet4u+pHVKz3CXDhXsn+zlEL88TXgYL+Do4thiaeFMjBG+HSueiNg9FWUKPRhNJlJiojSBE9Abww1yG0jENpwHmhk84fbXAU7WjQf5xxolWij/kuoYgoxmyB8fITK/6xrnBAX9G41c/LNN07jsH9r/t7VxnDPqQtFSAmCV8INYE4VtiAPnNvUEW9MbXvzRGaarVXe9tBzA98/UX3fZ/yiVMk7byKBHUqmbzWFJJobITrPapvPo0olg4pjx1M7xvFMaiU3AVRyggtga6fnhPAhjoUQ/DvMoTMB5y9ypU6C7RIsQzzbRXdk+3Q4GGEEO0BwEkYlz8YdUKr7VIuBJ+ilSd342Z2yxcm1tqb1XpAQhIRa/w048RExhJTRetE6GFm8R1Q3ldGIJtFm1QI1D7xZBWkJZ0+1QbmQLUpOCZVR+aDJk2qtrPp7XH6YZUQVkKrWLymC0K2D/4Mc0wGWjuOAHInauRdXpFWphhC5o1EUffQn12fAasY+keT844xOh1OTSsbns8KaSnM1FCr80Phb97OzVeNgQI3f6D14RDMzeBByKeryXthW+lHq4WNO2FG39p5mmbG4r1Ts9P8zdBLCKsUxlVRbg7ISc9xJ9F4+EGxxa9m1vEK1C79HMvhaiL7Ebqnoy4eqqkP/F13Kuj5Il9/C3pUjAn14="
+    }
+  ]
+}

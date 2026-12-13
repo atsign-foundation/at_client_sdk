@@ -1,11 +1,11 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/src/util/encryption_util.dart';
 import 'package:at_client/src/transformer/response_transformer/get_response_transformer.dart';
 import 'package:at_commons/at_builders.dart';
-import 'package:crypton/crypton.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -110,15 +110,15 @@ void main() {
 
   test('A record shared before at_client 3.2.2 is decrypted by its recipient',
       () async {
-    final alice = RSAKeypair.fromRandom();
+    final alice = RsaKeyPair.generate();
     final sharedKey = AESKey.generate(32).key;
     stubEncryptionKeyPair(
         local,
         '@alice',
         RsaKeyPair.create(
-            alice.publicKey.toString(), alice.privateKey.toString()));
+            alice.atPublicKey.publicKey, alice.atPrivateKey.privateKey));
     final sealedForAlice =
-        EncryptionUtil.encryptKey(sharedKey, alice.publicKey.toString());
+        EncryptionUtil.encryptKey(sharedKey, alice.atPublicKey.publicKey);
     when(() => local.executeVerb(any<LLookupVerbBuilder>()))
         .thenAnswer((_) async => 'data:$sealedForAlice');
     final stored = EncryptionUtil.encryptValue(group, sharedKey);
@@ -132,15 +132,15 @@ void main() {
       'Given a shaped value flagged false from another atSign whose shared key '
       'does not unwrap under this client\'s key, when it is read, then it '
       'comes back unchanged', () async {
-    final alice = RSAKeypair.fromRandom();
-    final someoneElse = RSAKeypair.fromRandom();
+    final alice = RsaKeyPair.generate();
+    final someoneElse = RsaKeyPair.generate();
     stubEncryptionKeyPair(
         local,
         '@alice',
         RsaKeyPair.create(
-            alice.publicKey.toString(), alice.privateKey.toString()));
+            alice.atPublicKey.publicKey, alice.atPrivateKey.privateKey));
     final sealedForSomeoneElse = EncryptionUtil.encryptKey(
-        AESKey.generate(32).key, someoneElse.publicKey.toString());
+        AESKey.generate(32).key, someoneElse.atPublicKey.publicKey);
     when(() => local.executeVerb(any<LLookupVerbBuilder>()))
         .thenAnswer((_) async => 'data:$sealedForSomeoneElse');
     final stored = base64Encode(List<int>.generate(32, (i) => 255 - i));
@@ -175,16 +175,16 @@ void main() {
       'Given a shaped value flagged false from another atSign and no '
       'encryption private key, when it is read, then it comes back as stored '
       'and a warning names the key', () async {
-    final alice = RSAKeypair.fromRandom();
+    final alice = RsaKeyPair.generate();
     final sharedKey = AESKey.generate(32).key;
     stubEncryptionKeyPair(
         local,
         '@alice',
         RsaKeyPair.create(
-            alice.publicKey.toString(), alice.privateKey.toString()));
+            alice.atPublicKey.publicKey, alice.atPrivateKey.privateKey));
     when(() => local.getEncryptionPrivateKey()).thenAnswer((_) async => null);
     final sealedForAlice =
-        EncryptionUtil.encryptKey(sharedKey, alice.publicKey.toString());
+        EncryptionUtil.encryptKey(sharedKey, alice.atPublicKey.publicKey);
     when(() => local.executeVerb(any<LLookupVerbBuilder>()))
         .thenAnswer((_) async => 'data:$sealedForAlice');
     final key = AtKey.fromString('@alice:5.groups.policy.sshnp@bob');
@@ -279,8 +279,8 @@ void main() {
       'bytes that are not UTF-8, when it is read, then it comes back '
       'unchanged', () async {
     final key = selfRecord();
-    final stored = base64Encode(EncryptionUtil.encryptBytes(
-        List<int>.generate(20, (i) => 0xff - i), selfKey));
+    final stored = base64Encode(await AESEncryptionAlgo(AESKey(selfKey))
+        .encrypt(Uint8List.fromList(List<int>.generate(20, (i) => 0xff - i))));
 
     expect(await get(key, stored), stored);
     verify(() => local.getEncryptionSelfKey()).called(1);
