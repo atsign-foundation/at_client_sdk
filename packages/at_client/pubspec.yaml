@@ -19,14 +19,12 @@ resolution: workspace
 dependencies:
   path: ^1.9.0
   crypto: ^3.0.5
-  crypton: ^2.2.1
-  encrypt: ^5.0.3
   uuid: ^4.0.0
   at_base2e15: ^1.0.0
   # enroll:link, which pq_signing_chain.dart sends, needs 5.23.0.
   at_commons: ^5.26.0
   at_utils: ^4.0.0
-  at_chops: ^3.8.0
+  at_chops: ^3.9.0
   # AtLookUpException.isErrorReply, which RemoteSecondary relies on to tell
   # the atServer's reply to a notify, needs 4.2.0. A command not written
   # while a reply nobody has read is still queued, so no caller reads
@@ -37,6 +35,7 @@ dependencies:
   # Activating with a supplied APKAM key pair (apkamKeyPair) needs 4.1.0.
   # selfRetrofit filing the new enrollment's keys on a fresh read of the
   # keys store, so keys another writer added are kept, needs 4.1.0.
+  # 4.2.0 no longer depends on crypton, so an app can use pointycastle 4.
   at_auth: ^4.2.0
   at_persistence_secondary_server: ^5.4.0
   hive: ^2.2.3

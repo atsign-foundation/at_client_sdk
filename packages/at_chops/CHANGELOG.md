@@ -1,3 +1,19 @@
+## 3.9.0
+
+- build: no longer depends on `encrypt` or `crypton`; keys, signatures and
+  ciphertext are unchanged.
+- build: accepts `pointycastle` 3.9.1 or later, below 5, so an app can use
+  pointycastle 4 without an override. Support for pointycastle 3 ends at the
+  next major release.
+- build: requires `asn1lib` 1.6.9 or later.
+- feat: `RsaSignatureAlgo.legacySizes` signs and verifies with an RSA key
+  from 1024 to 4096 bits, reporting `rsa2048`;
+  `RsaSignatureAlgo.modulusBitsOf` reads a private key's size.
+- fix: `RsaSignatureAlgo.verifyBytes` returns false for a public key whose
+  exponent is not below its modulus.
+- removed: `AtChopsUtil.generateRSAKeyPair` and `generateECKeyPair`, which
+  returned crypton types; `RsaKeyPair.generate` makes an RSA key pair.
+
 ## 3.8.0
 
 No code change since 3.8.0-rc.1, which lists every change. What changes for

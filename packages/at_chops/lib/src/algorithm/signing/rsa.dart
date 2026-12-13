@@ -1,11 +1,11 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:at_chops/src/algorithm/algo_type.dart';
 import 'package:at_chops/src/algorithm/at_algorithm.dart';
+import 'package:at_chops/src/algorithm/rsa_core.dart';
 import 'package:at_chops/src/key/keys.dart';
 import 'package:at_commons/at_commons.dart';
-import 'package:crypton/crypton.dart';
+import 'package:pointycastle/asymmetric/api.dart' as pc;
 
 /// RSASSA-PKCS1-v1_5 signing and verification with all key material passed
 /// per call. Safe to share as a singleton.
@@ -27,6 +27,12 @@ import 'package:crypton/crypton.dart';
 /// whose size contradicts the identifier this instance reports — the alternative
 /// is a signature that goes on the wire under the wrong label.
 ///
+/// The one exception is [RsaSignatureAlgo.legacySizes], for keys that
+/// predate that rule: it takes a modulus of 1024 to 4096 bits and reports
+/// [SigningAlgoType.rsa2048] whatever the key's size, the label the `pkam:`
+/// verb already takes for a 1024-bit PKAM key. Use [RsaSignatureAlgo.rsa2048]
+/// or [RsaSignatureAlgo.rsa4096] for every new key.
+///
 /// Note `SigningAlgoType.rsa4096` is not in the atServer's `pkam:` grammar,
 /// which accepts only `ecc_secp256r1`, `rsa2048`, and `mldsa65`. An
 /// [RsaSignatureAlgo.rsa4096] instance is usable for data and envelope
@@ -46,7 +52,12 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
   /// [HashingAlgoType.sha512].
   final HashingAlgoType hashingAlgoType;
 
-  final int _modulusBits;
+  /// The only modulus size this instance takes, or null for
+  /// [RsaSignatureAlgo.legacySizes].
+  final int? _modulusBits;
+
+  static const int _legacyMinimumModulusBits = 1024;
+  static const int _legacyMaximumModulusBits = 4096;
 
   RsaSignatureAlgo._(
       this.signingAlgoType, this._modulusBits, this.hashingAlgoType) {
@@ -67,24 +78,50 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
   RsaSignatureAlgo.rsa4096({HashingAlgoType hashing = HashingAlgoType.sha256})
       : this._(SigningAlgoType.rsa4096, 4096, hashing);
 
-  /// Generate a fresh key pair of this instance's modulus size.
+  /// RSA with a key whose modulus is from 1024 to 4096 bits, reported as
+  /// [SigningAlgoType.rsa2048].
+  ///
+  /// For keys of another size that must keep signing and verifying, such as a
+  /// 1024-bit PKAM key (a client authentication signing key).
+  /// [generateKeyPair] makes a 2048-bit pair. A key under 1024 bits or over
+  /// 4096 bits is refused as the sized constructors refuse a key of the wrong
+  /// size: [signBytes] throws [AtSigningException] and [verifyBytes] returns
+  /// false.
+  RsaSignatureAlgo.legacySizes(
+      {HashingAlgoType hashing = HashingAlgoType.sha256})
+      : this._(SigningAlgoType.rsa2048, null, hashing);
+
+  /// The modulus size, in bits, of [secretKey], the DER bytes of a PKCS#8
+  /// `PrivateKeyInfo` holding an RSA key.
+  ///
+  /// Throws [AtSigningException] if [secretKey] is not a readable RSA private
+  /// key.
+  static int modulusBitsOf(Uint8List secretKey) =>
+      _readPrivateKey(secretKey).modulus!.bitLength;
+
+  /// Generate a fresh key pair of this instance's modulus size, 2048 bits for
+  /// [RsaSignatureAlgo.legacySizes], with public exponent 65537.
   ///
   /// Returns DER bytes: `publicKey` as X.509 `SubjectPublicKeyInfo`,
-  /// `secretKey` as PKCS#8 `PrivateKeyInfo`.
+  /// `secretKey` as PKCS#8 `PrivateKeyInfo`. Primes are found by trial
+  /// division and six fixed-base Miller-Rabin rounds over candidates from a
+  /// Fortuna generator seeded from `Random.secure()`.
   @override
   Future<({Uint8List publicKey, Uint8List secretKey})> generateKeyPair() async {
-    final RSAKeypair kp = RSAKeypair.fromRandom(keySize: _modulusBits);
+    final pair = generateRsaKeyPair(_modulusBits ?? 2048);
     return (
-      publicKey: base64Decode(kp.publicKey.toString()),
-      secretKey: base64Decode(kp.privateKey.toString()),
+      publicKey: rsaPublicKeyToDer(pair.publicKey),
+      secretKey: rsaPrivateKeyToDer(pair.privateKey),
     );
   }
 
   /// Sign [message] with [secretKey] (PKCS#8 DER).
   ///
   /// Throws [AtSigningException] if [secretKey] is not parseable, or if its
-  /// modulus size differs from this instance's — signing with a mismatched key
-  /// would label the signature with the wrong [signingAlgoType].
+  /// modulus size is not one this instance takes (the exact size, or 1024 to
+  /// 4096 bits for [RsaSignatureAlgo.legacySizes]) — signing with a
+  /// mismatched key would label the signature with the wrong
+  /// [signingAlgoType].
   @override
   Future<Uint8List> signBytes(Uint8List message,
           {required Uint8List secretKey}) async =>
@@ -94,10 +131,10 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
   /// this exposes it to callers that cannot await — envelope signing builds a
   /// signed document in a synchronous path.
   Uint8List signBytesSync(Uint8List message, {required Uint8List secretKey}) {
-    final RSAPrivateKey key = _parsePrivateKey(secretKey);
+    final pc.RSAPrivateKey key = _parsePrivateKey(secretKey);
     return switch (hashingAlgoType) {
-      HashingAlgoType.sha256 => key.createSHA256Signature(message),
-      HashingAlgoType.sha512 => key.createSHA512Signature(message),
+      HashingAlgoType.sha256 => rsaSign(key, message, RsaDigest.sha256),
+      HashingAlgoType.sha512 => rsaSign(key, message, RsaDigest.sha512),
       // Unreachable — the constructor admits only the two above. Throwing
       // rather than falling back to sha256 keeps an unexpected digest from
       // being signed under the wrong hashingAlgoType.
@@ -109,11 +146,11 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
   /// Verify [signature] over [message] against [publicKey] (X.509 DER).
   ///
   /// Returns `false` rather than throwing when [publicKey] is unparseable,
-  /// when its modulus size differs from this instance's, or when [signature]
-  /// is malformed. Both arguments usually arrive off the wire, where the
-  /// sender chooses them — "this did not verify" is the honest answer for
-  /// every shape of bad input, and callers should not have to wrap verify in
-  /// a try/catch to reach it.
+  /// when its modulus size is not one this instance takes, when its public
+  /// exponent is not below its modulus, or when [signature] is malformed. Both
+  /// arguments usually arrive off the wire, where the sender chooses them —
+  /// "this did not verify" is the honest answer for every shape of bad input,
+  /// and callers should not have to wrap verify in a try/catch to reach it.
   ///
   /// Note the asymmetry with [signBytes], which still throws: a secret key is
   /// local material the caller is responsible for, and there is no `false` to
@@ -121,14 +158,16 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
   @override
   Future<bool> verifyBytes(Uint8List message,
       {required Uint8List signature, required Uint8List publicKey}) async {
-    final RSAPublicKey? key = _parsePublicKeyOrNull(publicKey);
+    final pc.RSAPublicKey? key = _parsePublicKeyOrNull(publicKey);
     if (key == null) {
       return false;
     }
     try {
       return switch (hashingAlgoType) {
-        HashingAlgoType.sha256 => key.verifySHA256Signature(message, signature),
-        HashingAlgoType.sha512 => key.verifySHA512Signature(message, signature),
+        HashingAlgoType.sha256 =>
+          rsaVerify(key, message, signature, RsaDigest.sha256),
+        HashingAlgoType.sha512 =>
+          rsaVerify(key, message, signature, RsaDigest.sha512),
         // Unreachable — the constructor admits only the two above. Unlike
         // signBytes, false is the safe answer here: nothing gets trusted.
         _ => false,
@@ -140,10 +179,9 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
     }
   }
 
-  RSAPrivateKey _parsePrivateKey(Uint8List der) {
-    final RSAPrivateKey key;
+  static pc.RSAPrivateKey _readPrivateKey(Uint8List der) {
     try {
-      key = RSAPrivateKey.fromString(base64Encode(der));
+      return rsaPrivateKeyFromDer(der);
     } catch (e) {
       throw AtSigningException(
           'secretKey is not a readable RSA private key. Expected the raw DER '
@@ -151,30 +189,48 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
           'string (RsaKeyPair.atPrivateKey.privateKey, or the contents of a '
           '.atKeys file), base64Decode it first. Parse error: ${e.runtimeType}');
     }
-    final int bits = key.asPointyCastle.n!.bitLength;
-    if (bits != _modulusBits) {
-      throw AtSigningException('Cannot sign with a $bits-bit key using '
-          'RsaSignatureAlgo.${signingAlgoType.name} — the signature would go '
-          'on the wire labelled ${signingAlgoType.name}. Construct the '
-          'RsaSignatureAlgo whose name matches the key you hold.');
+  }
+
+  bool _takes(int modulusBits) {
+    final int? exact = _modulusBits;
+    return exact == null
+        ? modulusBits >= _legacyMinimumModulusBits &&
+            modulusBits <= _legacyMaximumModulusBits
+        : modulusBits == exact;
+  }
+
+  pc.RSAPrivateKey _parsePrivateKey(Uint8List der) {
+    final pc.RSAPrivateKey key = _readPrivateKey(der);
+    final int bits = key.modulus!.bitLength;
+    if (!_takes(bits)) {
+      throw AtSigningException(_modulusBits == null
+          ? 'Cannot sign with a $bits-bit key using '
+              'RsaSignatureAlgo.legacySizes, which takes only keys of '
+              '$_legacyMinimumModulusBits to $_legacyMaximumModulusBits bits.'
+          : 'Cannot sign with a $bits-bit key using '
+              'RsaSignatureAlgo.${signingAlgoType.name} — the signature would '
+              'go on the wire labelled ${signingAlgoType.name}. Construct the '
+              'RsaSignatureAlgo whose name matches the key you hold.');
     }
     return key;
   }
 
   /// Null unless [der] is an X.509 `SubjectPublicKeyInfo` holding an RSA key
-  /// of this instance's modulus size.
+  /// of a modulus size this instance takes, whose public exponent is below its
+  /// modulus, the upper bound RFC 8017 sets.
   ///
   /// A key of another size was not produced by the algorithm this instance
   /// claims to be, so it cannot have produced a signature this instance should
   /// call valid.
-  RSAPublicKey? _parsePublicKeyOrNull(Uint8List der) {
-    final RSAPublicKey key;
+  pc.RSAPublicKey? _parsePublicKeyOrNull(Uint8List der) {
+    final pc.RSAPublicKey key;
     try {
-      key = RSAPublicKey.fromString(base64Encode(der));
+      key = rsaPublicKeyFromDer(der);
     } catch (_) {
       return null;
     }
-    return key.asPointyCastle.modulus?.bitLength == _modulusBits ? key : null;
+    final BigInt modulus = key.modulus!;
+    return _takes(modulus.bitLength) && key.exponent! < modulus ? key : null;
   }
 }
 
@@ -196,12 +252,12 @@ class RsaSigningAlgo implements AtSigningAlgorithm {
           'encryption key pair not set for rsa signing algo');
     }
     final rsaPrivateKey =
-        RSAPrivateKey.fromString(_encryptionKeyPair.atPrivateKey.privateKey);
+        rsaPrivateKeyFromBase64(_encryptionKeyPair.atPrivateKey.privateKey);
     switch (_hashingAlgoType) {
       case HashingAlgoType.sha256:
-        return rsaPrivateKey.createSHA256Signature(data);
+        return rsaSign(rsaPrivateKey, data, RsaDigest.sha256);
       case HashingAlgoType.sha512:
-        return rsaPrivateKey.createSHA512Signature(data);
+        return rsaSign(rsaPrivateKey, data, RsaDigest.sha512);
       default:
         throw AtSigningException(
             'Hashing algo $_hashingAlgoType is invalid/not supported');
@@ -210,21 +266,21 @@ class RsaSigningAlgo implements AtSigningAlgorithm {
 
   @override
   bool verify(Uint8List signedData, Uint8List signature, {String? publicKey}) {
-    RSAPublicKey? rsaPublicKey;
+    final String publicKeyString;
     if (publicKey != null) {
-      rsaPublicKey = RSAPublicKey.fromString(publicKey);
+      publicKeyString = publicKey;
     } else if (_encryptionKeyPair != null) {
-      rsaPublicKey =
-          RSAPublicKey.fromString(_encryptionKeyPair.atPublicKey.publicKey);
+      publicKeyString = _encryptionKeyPair.atPublicKey.publicKey;
     } else {
       throw AtSigningVerificationException(
           'Encryption key pair or public key not set for default signing algo');
     }
+    final rsaPublicKey = rsaPublicKeyFromBase64(publicKeyString);
     switch (_hashingAlgoType) {
       case HashingAlgoType.sha256:
-        return rsaPublicKey.verifySHA256Signature(signedData, signature);
+        return rsaVerify(rsaPublicKey, signedData, signature, RsaDigest.sha256);
       case HashingAlgoType.sha512:
-        return rsaPublicKey.verifySHA512Signature(signedData, signature);
+        return rsaVerify(rsaPublicKey, signedData, signature, RsaDigest.sha512);
       default:
         throw AtSigningVerificationException(
             'Invalid hashing algo $_hashingAlgoType provided');

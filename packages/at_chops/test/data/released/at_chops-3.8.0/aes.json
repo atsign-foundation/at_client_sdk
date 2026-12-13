@@ -1,0 +1,623 @@
+{
+  "keys": [
+    {
+      "id": "aes-a",
+      "length": 32,
+      "base64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio="
+    },
+    {
+      "id": "aes-b",
+      "length": 32,
+      "base64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU="
+    }
+  ],
+  "ivs": [
+    {
+      "id": "random",
+      "base64": "u80AsxR5wskHqc9eT1rdAA=="
+    },
+    {
+      "id": "legacy",
+      "base64": "AAAAAAAAAAAAAAAAAAAAAA=="
+    }
+  ],
+  "strings": [
+    {
+      "id": "empty",
+      "text": "",
+      "utf8Length": 0
+    },
+    {
+      "id": "1-char",
+      "text": "a",
+      "utf8Length": 1
+    },
+    {
+      "id": "15-bytes",
+      "text": "fifteen bytes!!",
+      "utf8Length": 15
+    },
+    {
+      "id": "16-bytes",
+      "text": "sixteen bytes!!!",
+      "utf8Length": 16
+    },
+    {
+      "id": "17-bytes",
+      "text": "seventeen bytes!!!",
+      "utf8Length": 18
+    },
+    {
+      "id": "16-bytes-4-emoji",
+      "text": "🔐🔑🧾🛠",
+      "utf8Length": 16
+    },
+    {
+      "id": "multi-block-non-ascii",
+      "text": "Grüße aus Zürich: 你好，世界! 🔐 The quick brown fox jumps over the lazy dog. Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich.",
+      "utf8Length": 156
+    }
+  ],
+  "encryptions": [
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "empty",
+      "outcome": {
+        "result": "threw",
+        "type": "RangeError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "empty",
+      "outcome": {
+        "result": "returned",
+        "value": "44E8SgY5m0sml77ArVL1tA=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "1-char",
+      "outcome": {
+        "result": "returned",
+        "value": "kp4jVRkmhFQ5iKHfsk3qqw=="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "1-char",
+      "outcome": {
+        "result": "returned",
+        "value": "kp4jVRkmhFQ5iKHfsk3qqw=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "15-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "lfhKLnNM5XtU/tq1zmPEpQ=="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "15-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "lfhKLnNM5XtU/tq1zmPEpQ=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "16-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "gPhULnNM5XtU/tq1zmPEhVaxDMK/0GG14ncShfx45Oo="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "16-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "gPhULnNM5XtU/tq1zmPEhVaxDMK/0GG14ncShfx45Oo="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "17-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "gPRaP3hd7j5Yp8ypySeWhWeAEtyhzn+r/GkMm+Jm+vQ="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "17-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "gPRaP3hd7j5Yp8ypySeWhWeAEtyhzn+r/GkMm+Jm+vQ="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "16-bytes-4-emoji",
+      "outcome": {
+        "result": "returned",
+        "value": "Aw64yua2H8rGGAluTd1+BFaxDMK/0GG14ncShfx45Oo="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "16-bytes-4-emoji",
+      "outcome": {
+        "result": "returned",
+        "value": "Aw64yua2H8rGGAluTd1+BFaxDMK/0GG14ncShfx45Oo="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "multi-block-non-ascii",
+      "outcome": {
+        "result": "returned",
+        "value": "tOPv5tW27ntX8t3w54FZ1i/CdOiPJMwFF8K/elDkEEK2kat9XQ4mMWEBTmcBDOBayoN5sq+QGyK9s9TR3CFlEPeqdJn3V+U85HTMH4fIIlSLlXyfWVvTF4dibabtATSo/1GVd8ycovkekQNgqNVrxx71lWadtIvtYITysUBao/+jztKOBFK2dZPWZ1hVJEj5fHwzKNjOCv69VQR7ocTC+Q=="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "string": "multi-block-non-ascii",
+      "outcome": {
+        "result": "returned",
+        "value": "tOPv5tW27ntX8t3w54FZ1i/CdOiPJMwFF8K/elDkEEK2kat9XQ4mMWEBTmcBDOBayoN5sq+QGyK9s9TR3CFlEPeqdJn3V+U85HTMH4fIIlSLlXyfWVvTF4dibabtATSo/1GVd8ycovkekQNgqNVrxx71lWadtIvtYITysUBao/+jztKOBFK2dZPWZ1hVJEj5fHwzKNjOCv69VQR7ocTC+Q=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "empty",
+      "outcome": {
+        "result": "threw",
+        "type": "RangeError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "empty",
+      "outcome": {
+        "result": "returned",
+        "value": "cHDSDJEWnmDILaoGSyiW9Q=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "1-char",
+      "outcome": {
+        "result": "returned",
+        "value": "AW/NE44JgX/XMrUZVDeJ6g=="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "1-char",
+      "outcome": {
+        "result": "returned",
+        "value": "AW/NE44JgX/XMrUZVDeJ6g=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "15-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "BgmkaORj4FC6RM5zKBmn5A=="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "15-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "BgmkaORj4FC6RM5zKBmn5A=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "16-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "Ewm6aORj4FC6RM5zKBmnxHCGv1ZH+hpPCy1C3IkRFQc="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "16-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "Ewm6aORj4FC6RM5zKBmnxHCGv1ZH+hpPCy1C3IkRFQc="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "17-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "EwW0ee9y6xW2HdhvL131xEG3oUhZ5ARRFTNcwpcPCxk="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "17-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "EwW0ee9y6xW2HdhvL131xEG3oUhZ5ARRFTNcwpcPCxk="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "16-bytes-4-emoji",
+      "outcome": {
+        "result": "returned",
+        "value": "kP9WjHGZGuEooh2oq6cdRXCGv1ZH+hpPCy1C3IkRFQc="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "16-bytes-4-emoji",
+      "outcome": {
+        "result": "returned",
+        "value": "kP9WjHGZGuEooh2oq6cdRXCGv1ZH+hpPCy1C3IkRFQc="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "multi-block-non-ascii",
+      "outcome": {
+        "result": "returned",
+        "value": "JxIBoEKZ61C5SMk2Afs6lwn1x3x3Drf//pjvIyWN4a+QBWOapZi9rqIrSk0NsvGVlBDXYHipctML/eyCiTZ1N0Vzr3kpn234bytsOx60w7AxmpzJn+SLkFPDRPSNk7SEUyoHJJ3F1CEHdgKdr0GC3BTMEUJio54HnJge00U7YizhVFHniSOiqWXfuKQ0pKvBT6vkdtVcvav5dZ4m3D1U8A=="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "string": "multi-block-non-ascii",
+      "outcome": {
+        "result": "returned",
+        "value": "JxIBoEKZ61C5SMk2Afs6lwn1x3x3Drf//pjvIyWN4a+QBWOapZi9rqIrSk0NsvGVlBDXYHipctML/eyCiTZ1N0Vzr3kpn234bytsOx60w7AxmpzJn+SLkFPDRPSNk7SEUyoHJJ3F1CEHdgKdr0GC3BTMEUJio54HnJge00U7YizhVFHniSOiqWXfuKQ0pKvBT6vkdtVcvav5dZ4m3D1U8A=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "empty",
+      "outcome": {
+        "result": "threw",
+        "type": "RangeError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "empty",
+      "outcome": {
+        "result": "returned",
+        "value": "DTuH8D8RX8trFKYp6vQ32A=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "1-char",
+      "outcome": {
+        "result": "returned",
+        "value": "fCSY7yAOQNR0C7k29esoxw=="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "1-char",
+      "outcome": {
+        "result": "returned",
+        "value": "fCSY7yAOQNR0C7k29esoxw=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "15-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "e0LxlEpkIfsZfcJcicUGyQ=="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "15-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "e0LxlEpkIfsZfcJcicUGyQ=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "16-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "bkLvlEpkIfsZfcJcicUG6fI16a2wkOM6i70tTdMSP6U="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "16-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "bkLvlEpkIfsZfcJcicUG6fI16a2wkOM6i70tTdMSP6U="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "17-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "bk7hhUF1Kr4VJNRAjoFU6cME97Oujv0klaMzU80MIbs="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "17-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "bk7hhUF1Kr4VJNRAjoFU6cME97Oujv0klaMzU80MIbs="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "16-bytes-4-emoji",
+      "outcome": {
+        "result": "returned",
+        "value": "7bQDcN+e20qLmxGHCnu8aPI16a2wkOM6i70tTdMSP6U="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "16-bytes-4-emoji",
+      "outcome": {
+        "result": "returned",
+        "value": "7bQDcN+e20qLmxGHCnu8aPI16a2wkOM6i70tTdMSP6U="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "multi-block-non-ascii",
+      "outcome": {
+        "result": "returned",
+        "value": "WllUXOyeKvsaccUZoCebuotGkYeAZE6KfgiAsn+Oyw0uDeJ4gbPZAw/yG82pxJFBCWCOQVwEV5JeQYYqPcFpQMzPKdxBdzEftVXWXeQHYpzuE5z0ifB36OW+IbMLgGXx7nD10tszaP4i3V1LUMGiBOgoDuQmO7sKsirMHJeiD0wCaHuY178Q90GdKce/UhOVDgUt7nikZYpq5N66n/0GkQ=="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "string": "multi-block-non-ascii",
+      "outcome": {
+        "result": "returned",
+        "value": "WllUXOyeKvsaccUZoCebuotGkYeAZE6KfgiAsn+Oyw0uDeJ4gbPZAw/yG82pxJFBCWCOQVwEV5JeQYYqPcFpQMzPKdxBdzEftVXWXeQHYpzuE5z0ifB36OW+IbMLgGXx7nD10tszaP4i3V1LUMGiBOgoDuQmO7sKsirMHJeiD0wCaHuY178Q90GdKce/UhOVDgUt7nikZYpq5N66n/0GkQ=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "empty",
+      "outcome": {
+        "result": "threw",
+        "type": "RangeError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "empty",
+      "outcome": {
+        "result": "returned",
+        "value": "SrOY8sbEuvIaVFsgtsN3RQ=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "1-char",
+      "outcome": {
+        "result": "returned",
+        "value": "O6yH7dnbpe0FS0Q/qdxoWg=="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "1-char",
+      "outcome": {
+        "result": "returned",
+        "value": "O6yH7dnbpe0FS0Q/qdxoWg=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "15-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "PMrulrOxxMJoPT9V1fJGVA=="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "15-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "PMrulrOxxMJoPT9V1fJGVA=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "16-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "KcrwlrOxxMJoPT9V1fJGdPk98lH/Q5J5q04FWlspCdM="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "16-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "KcrwlrOxxMJoPT9V1fJGdPk98lH/Q5J5q04FWlspCdM="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "17-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "Kcb+h7igz4dkZClJ0rYUdMgM7E/hXYxntVAbREU3F80="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "17-bytes",
+      "outcome": {
+        "result": "returned",
+        "value": "Kcb+h7igz4dkZClJ0rYUdMgM7E/hXYxntVAbREU3F80="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "16-bytes-4-emoji",
+      "outcome": {
+        "result": "returned",
+        "value": "qjwcciZLPnP62+yOVkz89fk98lH/Q5J5q04FWlspCdM="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "16-bytes-4-emoji",
+      "outcome": {
+        "result": "returned",
+        "value": "qjwcciZLPnP62+yOVkz89fk98lH/Q5J5q04FWlspCdM="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "multi-block-non-ascii",
+      "outcome": {
+        "result": "returned",
+        "value": "HdFLXhVLz8JrMTgQ/BDbJ4BOinvPtz/JXvuopfe1/Xvbcqs/FExZpFk6+2oDLcpY2UwIT9+NHUVE84po1GyZBL+tXmqA7B1g9U2zRaVG2jWjKjHhGFbfch6X7YNwAKWT4EdYfjDcD57G2Prdom5tohJnGMFl5yxwdViX6VmIiJSw1BGu4Q9p+bivI2UMXqtPIHKm7HKVNtHDFsZ+gjMknQ=="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "string": "multi-block-non-ascii",
+      "outcome": {
+        "result": "returned",
+        "value": "HdFLXhVLz8JrMTgQ/BDbJ4BOinvPtz/JXvuopfe1/Xvbcqs/FExZpFk6+2oDLcpY2UwIT9+NHUVE84po1GyZBL+tXmqA7B1g9U2zRaVG2jWjKjHhGFbfch6X7YNwAKWT4EdYfjDcD57G2Prdom5tohJnGMFl5yxwdViX6VmIiJSw1BGu4Q9p+bivI2UMXqtPIHKm7HKVNtHDFsZ+gjMknQ=="
+      }
+    }
+  ]
+}

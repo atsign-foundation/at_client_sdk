@@ -12,8 +12,7 @@ resolution: workspace
 dependencies:
   at_commons: ^5.26.0
   at_lookup: ^4.1.0
-  at_chops: ^3.8.0
-  crypton: ^2.2.1
+  at_chops: ^3.9.0
   ffi: ^2.1.0
   at_utils: ^4.0.0
   http: ^1.5.0
