@@ -255,7 +255,7 @@ class FileAtKeysIo extends WrittenAtKeysIo {
   }
 
   /// The suffix [_preserveLegacyShape] writes the pre-upgrade document under.
-  static const legacyShapeBackupSuffix = '.pre-v1';
+  static const legacyShapeBackupSuffix = '.pre-pq';
 
   /// Copies the keyfile's [previous] bytes aside, once, at the moment its
   /// shape stops being the flat one every published build can read.

@@ -265,6 +265,23 @@ void main() {
         }
       });
 
+      test('the copy is named <keyfile>.pre-pq', () async {
+        final dir = await Directory.systemTemp.createTemp('pre_pq_name_test');
+        try {
+          final flat = await flatKeyfile(dir);
+          final keys = await flat.io.read(atsign);
+          keys.addKey(symmetricKey('typed'));
+          await flat.io.flush(atsign.toAtsign(), keys);
+
+          expect(File('${flat.path}.pre-pq').existsSync(), isTrue,
+              reason: 'this is the name a user finds beside the keyfile');
+          expect(File('${flat.path}.pre-v1').existsSync(), isFalse,
+              reason: 'the earlier name is no longer written');
+        } finally {
+          await dir.delete(recursive: true);
+        }
+      });
+
       test('a second upgrade does not overwrite the first copy', () async {
         final dir = await Directory.systemTemp.createTemp('pre_v1_test');
         try {

@@ -131,7 +131,7 @@ void main() {
               File('$path${FileAtKeysIo.legacyShapeBackupSuffix}')
                   .readAsBytesSync(),
               original,
-              reason: 'the .pre-v1 copy holds the 3.2.0 document byte for '
+              reason: 'the .pre-pq copy holds the 3.2.0 document byte for '
                   'byte');
         }
       });

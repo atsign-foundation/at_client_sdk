@@ -1,8 +1,8 @@
 Feature: Keyfiles are written owner-only
   On Linux and macOS, FileAtKeysIo writes every keyfile, and the .bak and
-  .pre-v1 copies it keeps beside one, readable and writable by the owner
+  .pre-pq copies it keeps beside one, readable and writable by the owner
   alone (mode 0600), whatever the process umask and whatever mode the file
-  had before. Written as root, the keyfile and its .bak and .pre-v1 copies
+  had before. Written as root, the keyfile and its .bak and .pre-pq copies
   take the owner and group of the keyfile as it was read; a keyfile that did
   not exist stays owned by root, and root does not rewrite a keyfile that is
   a symbolic link or anything other than a regular file. Each write goes to a
@@ -57,7 +57,7 @@ Feature: Keyfiles are written owner-only
   Scenario: The pre-upgrade copy is owner-only
     Given @alice🛠's keyfile is in the flat shape with mode 0644
     When FileAtKeysIo updates it with typed key material
-    Then the .pre-v1 copy's mode is 0600
+    Then the .pre-pq copy's mode is 0600
 
   @race
   Scenario: A temporary file left by an interrupted write is replaced, not reused
@@ -89,9 +89,9 @@ Feature: Keyfiles are written owner-only
 
   Scenario: Copies root writes for the first time take the keyfile's owner and group
     Given @alice🛠's keyfile is in the flat shape, owned by another account, with mode 0600
-    And no .bak or .pre-v1 copy beside it
+    And no .bak or .pre-pq copy beside it
     When FileAtKeysIo, running as root, updates it with typed key material
-    Then the .bak and the .pre-v1 copy have the keyfile's owner and group
+    Then the .bak and the .pre-pq copy have the keyfile's owner and group
     And their mode is 0600
 
   Scenario: A backup owned by another account takes the keyfile's owner and group when root rewrites it
