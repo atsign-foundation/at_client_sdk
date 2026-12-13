@@ -1,3 +1,10 @@
+## 4.4.1
+
+Post-quantum only.
+
+- fix: a client that runs no sync receives a key another enrollment sends
+  within a minute, without a restart, when its first read of it fails.
+
 ## 4.4.0
 
 - fix: `AtClient.collection` throws `ArgumentError` when an open collection is
