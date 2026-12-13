@@ -173,6 +173,8 @@ void main() {
       'a program that runs no sync files the private a holder started after '
       'its ask answers, with no new message',
       timeout: Timeout(Duration(minutes: 4)), () async {
+    final levelToRestore = AtSignLogger.root_level;
+    addTearDown(() => AtSignLogger.root_level = levelToRestore);
     AtSignLogger.root_level = 'info';
     final namespace = 'lateholda$runId';
     final holder = await approve('late-holder-a', namespace);
@@ -208,8 +210,10 @@ void main() {
         reason: 'the asker\'s keyfile holds the private the holder held, '
             'byte for byte');
     expect(others, isEmpty,
-        reason: 'nothing but wake-ups reached the asker between the holder\'s '
-            'start and the filing');
+        reason: 'nothing a subscription to every key can receive reached the '
+            'asker between the holder\'s start and the filing; such a '
+            'subscription is never given a wake-up or a content-key '
+            'conveyance');
     expect(wakeUps.where((k) => k.contains('.$askerKpid.')), isNotEmpty,
         reason: 'and the holder\'s wake-up for its answer did');
   });
@@ -218,6 +222,8 @@ void main() {
       'a notification parked before the holder started is delivered once '
       'after the private is filed',
       timeout: Timeout(Duration(minutes: 5)), () async {
+    final levelToRestore = AtSignLogger.root_level;
+    addTearDown(() => AtSignLogger.root_level = levelToRestore);
     AtSignLogger.root_level = 'info';
     final namespace = 'lateholdb$runId';
     final holder = await approve('late-holder-b', namespace);
