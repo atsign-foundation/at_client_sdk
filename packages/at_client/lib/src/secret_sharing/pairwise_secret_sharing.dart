@@ -203,7 +203,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// alone. Once that arrives the recipient reads the atServer, and its
   /// periodic sweep reads it again until a read that started after the
   /// wake-up has read every envelope it listed (see [startListening]); a
-  /// recipient below at_client 4.4.1 reads once per wake-up. A wake-up that
+  /// recipient below at_client 4.5.0 reads once per wake-up. A wake-up that
   /// is off, refused, cannot be built or is lost on the separate path never
   /// arrives; the warning logged here is then the only sign, and such a
   /// recipient finds the envelope only at its next read of the atServer for
