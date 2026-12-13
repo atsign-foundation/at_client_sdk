@@ -104,9 +104,9 @@ OpenSSL cannot check `refusals.json`: what an entry point throws or returns
 for a malformed key is what only the release itself shows.
 
 The recorded types come from asn1lib 1.6.9, which the arm's lock pins. The
-comparison maps the Dart VM's private `_TypeError` to `TypeError` on both
-sides, so a VM that renames its private type does not turn a test red. If a
+comparison maps the Dart VM's private `_TypeError` to its public type,
+`TypeError`, on both sides, so those refusals compare by the public type. If a
 refusal test goes red after an asn1lib or Dart SDK upgrade with no at_chops
-change, the upgrade changed what a malformed key throws: decide whether the
-new public type is acceptable for callers, and leave the recorded 3.8.0
-outcome as it is.
+change, the upgrade changed what a malformed key throws, a new private type
+name included: decide whether the new type is acceptable for callers, and
+leave the recorded 3.8.0 outcome as it is.

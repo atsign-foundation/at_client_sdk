@@ -281,14 +281,12 @@ Future<Map<String, Object?>> _outcome(
 }
 
 /// [outcome] with the VM-private `_TypeError` named by its public type,
-/// `TypeError`, in it and in any outcome it holds.
+/// `TypeError`.
 Map<String, Object?> _publicTypes(Map<dynamic, dynamic> outcome) => {
       for (final entry in outcome.entries)
         entry.key as String: entry.key == 'type' && entry.value == '_TypeError'
             ? 'TypeError'
-            : entry.value is Map
-                ? _publicTypes(entry.value as Map)
-                : entry.value,
+            : entry.value,
     };
 
 RsaSignatureAlgo _rsaSignatureAlgo(int bits, HashingAlgoType hash) =>
