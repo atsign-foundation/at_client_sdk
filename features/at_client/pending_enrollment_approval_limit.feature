@@ -1,0 +1,82 @@
+Feature: A pending enrollment's wait for a decision can be given a limit
+
+  PendingEnrollment.awaitApproval and client() take an optional
+  approvalTimeout. Given none, the wait for the manager's decision has no
+  bound, as before. When the limit passes before the decision arrives, the
+  call throws AtEnrollmentApprovalTimeoutException, an AtEnrollmentException
+  naming the Atsign, the enrollment id and the limit. The call has written
+  nothing: the request's pending keys stay in the store, and the same
+  PendingEnrollment, or a later Atsign.resumeEnrollment, waits on it again.
+  The limit bounds only the wait for the decision. Once an approval is being
+  filed the limit no longer applies, so a call never ends with the limit
+  passed and live keys written. A stop() or cancel() keeps its own outcome
+  when the limit passes with it. A limit of zero or less throws before the
+  first poll.
+
+  Races: an approval that answers a poll still in flight when the limit
+  passes is not filed by that call, which throws the limit; the next wait
+  files it at its first poll. A limit passing while the approval is filed
+  waits for the filing and returns the client.
+  Replay, forgery and impersonation: none arise; the limit is a local timer
+  that sends nothing and changes nothing on the wire.
+  DoS: none arises; a short limit lets the keyfile's holder poll their own
+  atServer once per run, which killing and restarting the program already
+  allows.
+
+  Scenario: a wait whose limit passes before a decision throws the limit and keeps the request
+    # packages/at_client/test/lifecycle/enroll_test.dart
+    #   test 'a wait whose limit passes before a decision throws the limit and keeps the request'
+    Given @alice's pending enrollment <id>, its keys pending in the store
+    When an app awaits its approval with a limit of 5 minutes and the atServer answers every poll for 5 minutes with "not yet approved"
+    Then awaitApproval throws AtEnrollmentApprovalTimeoutException naming @alice, <id> and 5 minutes
+    And the store still holds <id>'s keys as pending
+    And Atsign.resumeEnrollment returns a PendingEnrollment for <id>
+
+  Scenario: an approval that arrives within the limit opens the client
+    # packages/at_client/test/lifecycle/enroll_test.dart
+    #   test 'an approval that arrives within the limit opens the client'
+    Given @alice's pending enrollment <id>, its keys pending in the store
+    When an app awaits client() with a limit of 5 minutes and the atServer approves <id> after 1 minute
+    Then client() returns a client for @alice and the store holds <id>'s keys as live
+
+  Scenario: an approval answering a poll in flight as the limit passes is filed by the next wait
+    # packages/at_client/test/lifecycle/enroll_test.dart
+    #   test 'an approval answering a poll in flight as the limit passes is filed by the next wait'
+    Given @alice's pending enrollment <id>, its keys pending in the store
+    When an app awaits its approval with a limit of 5 minutes, and the limit passes while the poll that approves <id> is in flight
+    Then awaitApproval throws AtEnrollmentApprovalTimeoutException
+    And the store still holds <id>'s keys as pending
+    And a second awaitApproval on the same PendingEnrollment files the approval at its first poll
+
+  Scenario: a limit that passes while the approval is filed waits for the filing
+    # packages/at_client/test/lifecycle/enroll_test.dart
+    #   test 'a limit that passes while the approval is filed waits for the filing'
+    Given @alice's pending enrollment <id>, its keys pending in the store
+    When an app awaits client() with a limit of 5 minutes, and the limit passes while the store is filing <id>'s approval
+    Then client() returns a client for @alice and the store holds <id>'s keys as live
+
+  Scenario: a wait given no limit keeps waiting
+    # packages/at_client/test/lifecycle/enroll_test.dart
+    #   test 'a wait given no limit keeps waiting'
+    Given @alice's pending enrollment <id>, its keys pending in the store
+    When an app awaits its approval with no limit and the atServer answers every poll for 30 days with "not yet approved"
+    Then awaitApproval has not completed
+
+  Scenario Outline: a limit of zero or less throws before the first poll
+    # packages/at_client/test/lifecycle/enroll_test.dart
+    #   test 'a limit of zero or less throws before the first poll'
+    Given @alice's pending enrollment <id>, its keys pending in the store
+    When an app awaits its approval with a limit of <limit>
+    Then awaitApproval throws AtEnrollmentApprovalTimeoutException before any poll is sent, and the store still holds <id>'s keys as pending
+
+    Examples:
+      | limit      |
+      | 0 seconds  |
+      | -1 seconds |
+
+  Scenario: a stop() as the limit passes ends the wait as a stop
+    # packages/at_client/test/lifecycle/enroll_test.dart
+    #   test 'a stop() as the limit passes ends the wait as a stop'
+    Given @alice's pending enrollment <id>, its keys pending in the store
+    When an app awaits its approval with a limit of 5 minutes, and calls stop() as the limit passes
+    Then awaitApproval throws StoppedException, and the store still holds <id>'s keys as pending

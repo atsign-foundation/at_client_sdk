@@ -24,6 +24,7 @@ import '../test_utils/hive_store.dart';
 import '../test_utils/recorded_logs.dart';
 import '../test_utils/rerunning_at_keys_io.dart';
 import '../test_utils/transport.dart';
+import '../test_utils/virtual_timers.dart';
 
 class _FakeVerbBuilder extends Fake implements VerbBuilder {}
 
@@ -2129,6 +2130,299 @@ void main() {
       });
     });
   });
+
+  /// Catalogue: features/at_client/pending_enrollment_approval_limit.feature
+  void approvalLimitTests() {
+    const limit = Duration(minutes: 5);
+    const pollEvery = Duration(milliseconds: 10);
+
+    Never notYetDecided() => throw AtAuthErrorReplyException(
+        'Failed connecting to $atSign. error:AT0026:Apkam Auth Failed',
+        errorCode: 'AT0026');
+
+    /// A submission whose waits build their handshake connection through the
+    /// lookUps, each a call of [built], rather than one the app supplied.
+    Future<PendingEnrollment> submitBuilding(
+            WrittenAtKeysIo store, MockAtLookupImpl server,
+            {void Function()? built}) async =>
+        Atsign(atSign).enroll(
+            otp: 'ABC123',
+            app: 'wavi',
+            device: 'phone',
+            namespaces: {'wavi': 'rw'},
+            keys: store,
+            preference: await preference(),
+            lookUps: (
+                {required atSign,
+                required rootDomain,
+                required authenticator,
+                secondaryAddressFinder}) {
+              built?.call();
+              return server;
+            },
+            secondaryAddressFinder: await refusingAtDirectory());
+
+    Future<AtClient> clientOf(PendingEnrollment pending,
+            {Duration? approvalTimeout}) async =>
+        pending.client(await preference(),
+            retryInterval: pollEvery,
+            approvalTimeout: approvalTimeout,
+            storage: hiveStoreFor(pending.atSign, await preference()));
+
+    /// What [waiting] ended with, and what [store] held for the atSign as it
+    /// ended, read before anything else runs.
+    Future<({Object? outcome, AtKeys held})> endOf(
+        Future<Object?> waiting, InMemoryAtKeysIo store) async {
+      final outcome = await waiting.then<Object?>((value) => value,
+          onError: (Object e) => e);
+      return (outcome: outcome, held: await store.read(atSign));
+    }
+
+    test(
+        'a wait whose limit passes before a decision throws the limit and '
+        'keeps the request', () async {
+      var polls = 0;
+      final server = atServer(decide: (_) async {
+        polls++;
+        notYetDecided();
+      });
+      final store = _DescribedStore();
+      final pending = await submitBuilding(store, server);
+      final clock = VirtualTimers();
+
+      final waiting = clock.run(() => pending.awaitApproval(
+          retryInterval: const Duration(minutes: 1), approvalTimeout: limit));
+      final ended = endOf(waiting, store);
+      await clock.elapse(limit);
+      final (:outcome, :held) = await ended;
+
+      expect(
+          outcome,
+          isA<AtEnrollmentApprovalTimeoutException>()
+              .having((e) => e.atSign, 'atSign', atSign)
+              .having((e) => e.enrollmentId, 'enrollmentId', enrollmentId)
+              .having((e) => e.limit, 'limit', limit)
+              .having(
+                  (e) => e.message,
+                  'message',
+                  'wait again for enrollment "$enrollmentId" of $atSign, or '
+                      'resume it with resumeEnrollment: it was not approved '
+                      'within 5m, and its request stays in the AtKeys store '
+                      '(a test location)'));
+      expect(polls, 5,
+          reason: 'the atServer answered a poll at each minute before the '
+              'limit, and none after it');
+      expect(held.pendingEnrollmentIds, [enrollmentId],
+          reason: 'the store still holds the request as pending as the '
+              'limit throws');
+      expect(held.holdsAuthenticationMaterial, isFalse);
+      verify(() => server.stop()).called(1);
+      final resumed = await Atsign(atSign).resumeEnrollment(
+          keys: store,
+          preference: await preference(),
+          atLookUp: server,
+          lookUps: loopbackLookUps(),
+          secondaryAddressFinder: await refusingAtDirectory());
+      expect(resumed?.enrollmentId, enrollmentId);
+    });
+
+    test('an approval that arrives within the limit opens the client',
+        () async {
+      final server = atServer(decide: (attempt) async {
+        if (attempt < 3) notYetDecided();
+        return true;
+      });
+      final store = InMemoryAtKeysIo();
+      final pending = await submit(store, server);
+      const pause = Duration(seconds: 30);
+      final clock = VirtualTimers(
+          holds: (duration) => duration == limit || duration == pause);
+
+      final opening = clock.run(() async => pending.client(await preference(),
+          retryInterval: pause,
+          approvalTimeout: limit,
+          storage: hiveStoreFor(pending.atSign, await preference())));
+      await clock.elapse(const Duration(minutes: 1));
+      final client = await opening;
+
+      expect(client.getCurrentAtSign(), atSign);
+      final stored = await store.read(atSign);
+      expect(stored.pendingEnrollmentIds, isEmpty);
+      expect(stored.enrollmentToAuthenticateAs(), enrollmentId);
+      expect(stored.holdsAuthenticationMaterial, isTrue);
+      final limits = clock.held.where((timer) => timer.duration == limit);
+      expect(limits.single.isActive, isFalse,
+          reason: 'the limit ended with the wait');
+      await client.stop();
+    });
+
+    test(
+        'an approval answering a poll in flight as the limit passes is filed '
+        'by the next wait', () async {
+      final inFlight = Completer<void>();
+      final answer = Completer<bool>();
+      var polls = 0;
+      final server = atServer(decide: (attempt) async {
+        polls++;
+        if (attempt == 1) notYetDecided();
+        if (attempt == 2) {
+          inFlight.complete();
+          return answer.future;
+        }
+        return true;
+      });
+      final store = InMemoryAtKeysIo();
+      final pending = await submit(store, server);
+      final clock = VirtualTimers(holds: (duration) => duration == limit);
+
+      final ended = endOf(
+          clock.run(() => pending.awaitApproval(
+              retryInterval: pollEvery, approvalTimeout: limit)),
+          store);
+      await inFlight.future;
+      clock.held.single.fire();
+      answer.complete(true);
+      final (:outcome, :held) = await ended;
+
+      expect(outcome, isA<AtEnrollmentApprovalTimeoutException>());
+      expect(held.pendingEnrollmentIds, [enrollmentId],
+          reason: 'the approval the poll in flight answered was not filed');
+      expect(held.holdsAuthenticationMaterial, isFalse);
+      expect(pending.approved, isFalse);
+
+      final pollsBefore = polls;
+      await pending.awaitApproval(retryInterval: pollEvery);
+
+      expect(polls - pollsBefore, 1,
+          reason: 'the next wait files the approval at its first poll');
+      final stored = await store.read(atSign);
+      expect(stored.pendingEnrollmentIds, isEmpty);
+      expect(stored.enrollmentToAuthenticateAs(), enrollmentId);
+      expect(pending.approved, isTrue);
+    });
+
+    test('a limit that passes while the approval is filed waits for the filing',
+        () async {
+      final store = _StoreAwaitingOnce();
+      final pending = await submit(store, atServer(decide: (_) async => true));
+      final clock = VirtualTimers(holds: (duration) => duration == limit);
+      bool? limitRunningAsFiled;
+      store.beforeUpdate = () async {
+        limitRunningAsFiled = clock.held.single.isActive;
+        clock.held.single.fire();
+      };
+
+      final client =
+          await clock.run(() => clientOf(pending, approvalTimeout: limit));
+
+      expect(limitRunningAsFiled, isFalse,
+          reason: 'the limit had ended before the store began filing the '
+              'approval, so it cannot pass during the filing');
+      expect(client.getCurrentAtSign(), atSign);
+      final stored = await store.read(atSign);
+      expect(stored.pendingEnrollmentIds, isEmpty);
+      expect(stored.enrollmentToAuthenticateAs(), enrollmentId);
+      expect(stored.holdsAuthenticationMaterial, isTrue);
+      await client.stop();
+    });
+
+    test('a wait given no limit keeps waiting', () async {
+      var polls = 0;
+      final server = atServer(decide: (_) async {
+        polls++;
+        notYetDecided();
+      });
+      final store = InMemoryAtKeysIo();
+      final pending = await submit(store, server);
+      final clock = VirtualTimers();
+      var completed = false;
+      final waiting = clock
+          .run(() =>
+              pending.awaitApproval(retryInterval: const Duration(days: 1)))
+          .whenComplete(() => completed = true);
+      final stopped = expectLater(waiting, throwsA(isA<StoppedException>()));
+
+      await clock.elapse(const Duration(days: 30));
+
+      expect(completed, isFalse);
+      expect(polls, 31,
+          reason: 'the control: the atServer answered a poll each day for 30 '
+              'days');
+      expect(clock.held.map((timer) => timer.duration).toSet(),
+          {const Duration(days: 1)},
+          reason: 'the wait made no timer but its pause between polls');
+      await pending.stop();
+      await stopped;
+    });
+
+    test('a limit of zero or less throws before the first poll', () async {
+      for (final given in const [Duration.zero, Duration(seconds: -1)]) {
+        var polls = 0;
+        var builds = 0;
+        final server = atServer(decide: (_) async {
+          polls++;
+          notYetDecided();
+        });
+        final store = InMemoryAtKeysIo();
+        final pending =
+            await submitBuilding(store, server, built: () => builds++);
+        final buildsBefore = builds;
+
+        final (:outcome, :held) = await endOf(
+            pending.awaitApproval(
+                retryInterval: pollEvery, approvalTimeout: given),
+            store);
+
+        expect(
+            outcome,
+            isA<AtEnrollmentApprovalTimeoutException>()
+                .having((e) => e.limit, 'limit', given),
+            reason: 'a limit of $given');
+        expect(polls, 0, reason: 'a limit of $given: no poll is sent');
+        expect(builds, buildsBefore,
+            reason: 'a limit of $given: no handshake connection is built');
+        expect(held.pendingEnrollmentIds, [enrollmentId],
+            reason: 'a limit of $given');
+      }
+    });
+
+    test('a stop() as the limit passes ends the wait as a stop', () async {
+      for (final stopFirst in [false, true]) {
+        final arm = stopFirst ? 'stop, then the limit' : 'the limit, then stop';
+        final firstPoll = Completer<void>();
+        final server = atServer(decide: (_) async {
+          if (!firstPoll.isCompleted) firstPoll.complete();
+          notYetDecided();
+        });
+        final store = InMemoryAtKeysIo();
+        final pending = await submit(store, server);
+        final clock = VirtualTimers(holds: (duration) => duration == limit);
+        final ended = endOf(
+            clock.run(() => pending.awaitApproval(
+                retryInterval: pollEvery, approvalTimeout: limit)),
+            store);
+        await firstPoll.future;
+
+        final Future<void> stopping;
+        if (stopFirst) {
+          stopping = pending.stop();
+          clock.held.single.fire();
+        } else {
+          clock.held.single.fire();
+          stopping = pending.stop();
+        }
+        final (:outcome, :held) = await ended;
+        await stopping;
+
+        expect(outcome, isA<StoppedException>(), reason: arm);
+        expect(outcome, isNot(isA<AtEnrollmentApprovalTimeoutException>()),
+            reason: arm);
+        expect(held.pendingEnrollmentIds, [enrollmentId], reason: arm);
+      }
+    });
+  }
+
+  approvalLimitTests();
 
   group('the approval handshake names the app and at_client', () {
     Future<AtClientPreference> named() async => (await preference())

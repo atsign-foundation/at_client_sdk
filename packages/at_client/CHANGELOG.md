@@ -1,3 +1,9 @@
+## 4.5.0
+
+- feat: a wait for an enrollment's approval can be given a limit,
+  `approvalTimeout`; when it passes, `AtEnrollmentApprovalTimeoutException` is
+  thrown and the request stays pending, to be waited on again.
+
 ## 4.4.0
 
 - fix: `AtClient.collection` throws `ArgumentError` when an open collection is

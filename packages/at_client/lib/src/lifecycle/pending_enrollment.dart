@@ -102,9 +102,15 @@ class PendingEnrollment {
   /// Waits for the manager's decision, and on approval completes the keys in
   /// [keys] and moves them to active.
   ///
-  /// The wait for a decision has no bound: somebody decides on their own
-  /// schedule. [maxRetries] budgets consecutive failures to reach the atServer,
-  /// and [retryInterval] is the pause between polls. A denial, or the request's
+  /// Somebody decides on their own schedule, so with no [approvalTimeout] the
+  /// wait for a decision has no bound. Given one, a wait whose decision has
+  /// not arrived within it throws [AtEnrollmentApprovalTimeoutException],
+  /// having written nothing, and the request can be waited on again; once
+  /// an approval is being filed the limit no longer applies, and [stop] or
+  /// [cancel] keeps its own outcome when the limit passes with it. A limit of
+  /// zero or less throws before the first poll. [maxRetries] budgets
+  /// consecutive failures to reach the atServer, and [retryInterval] is the
+  /// pause between polls. A denial, or the request's
   /// expiry, removes this enrollment from [keys] and throws
   /// [AtEnrollmentDeniedException] or [AtEnrollmentExpiredException], both
   /// [AtEnrollmentException]s; when [keys] cannot remove it, the same type is
@@ -118,6 +124,7 @@ class PendingEnrollment {
   Future<void> awaitApproval({
     Duration retryInterval = AtEnrollment.defaultRetryInterval,
     int maxRetries = AtEnrollment.defaultMaxRetries,
+    Duration? approvalTimeout,
   }) async {
     await _refuseIfEnded();
     final stored = await keys.read(atSign);
@@ -125,6 +132,9 @@ class PendingEnrollment {
       throw AtEnrollmentException(
           '$atSign holds nothing pending for enrollment $enrollmentId: it was '
           'already completed, or removed after a denial');
+    }
+    if (approvalTimeout != null && approvalTimeout <= Duration.zero) {
+      throw _limitPassed(approvalTimeout);
     }
 
     // The handshake proves possession of the keypair filed at submission, so
@@ -157,15 +167,27 @@ class PendingEnrollment {
             authenticator: null,
             secondaryAddressFinder: _secondaryAddressFinder);
     if (_atLookUp == null) _ownHandshake = handshake;
+    final limitPassed = Completer<void>();
+    final limit = approvalTimeout == null
+        ? null
+        : Timer(approvalTimeout, () {
+            limitPassed.complete();
+            unawaited(_stopOwnHandshake('as its approval limit passed'));
+          });
     try {
       await _refuseIfEnded();
       await _enrollment.waitForApproval(response,
           retryInterval: retryInterval,
           maxRetries: maxRetries,
           atLookup: handshake,
-          cancelled: _ended.future);
+          cancelled: limit == null
+              ? _ended.future
+              : Future.any([_ended.future, limitPassed.future]));
     } on Exception catch (e, stackTrace) {
       if (_ended.isCompleted) throw await _endedOnceCancelled();
+      if (limitPassed.isCompleted) {
+        Error.throwWithStackTrace(_limitPassed(approvalTimeout!), stackTrace);
+      }
       final decided = e is AtEnrollmentExpiredException
           ? 'expired'
           : e is AtEnrollmentDeniedException
@@ -190,6 +212,7 @@ class PendingEnrollment {
       }
       rethrow;
     } finally {
+      limit?.cancel();
       _ownHandshake = null;
       if (_atLookUp == null) await handshake.close();
     }
@@ -233,19 +256,24 @@ class PendingEnrollment {
   ///
   /// The client is the caller's to stop. See `Atsign.open` for [preference],
   /// [namespace], [storage] and [connectBudget]; see [awaitApproval] for
-  /// [retryInterval] and [maxRetries] and for what a denial does.
+  /// [retryInterval], [maxRetries] and [approvalTimeout], which bounds the
+  /// wait for the decision only, and for what a denial does.
   Future<AtClient> client(
     AtClientPreference preference, {
     String? namespace,
     required AtClientStorage storage,
     Duration retryInterval = AtEnrollment.defaultRetryInterval,
     int maxRetries = AtEnrollment.defaultMaxRetries,
+    Duration? approvalTimeout,
     Duration connectBudget = AtConnection.defaultBudget,
   }) {
     final ended = Completer<void>();
     _clientCalls.add(ended.future);
     return runZoned(() async {
-      await awaitApproval(retryInterval: retryInterval, maxRetries: maxRetries);
+      await awaitApproval(
+          retryInterval: retryInterval,
+          maxRetries: maxRetries,
+          approvalTimeout: approvalTimeout);
       final client = await atSign.open(
           keys: keys,
           preference: preference,
@@ -309,15 +337,26 @@ class PendingEnrollment {
   Future<void> stop() async {
     if (!_ended.isCompleted) {
       _ended.complete();
-      try {
-        await _ownHandshake?.stop();
-      } on Exception catch (e) {
-        _logger.warning('Could not close the handshake connection of '
-            'enrollment $enrollmentId of $atSign while stopping its wait: $e');
-      }
+      await _stopOwnHandshake('while stopping its wait');
     }
     await _clientCallsEnded();
   }
+
+  /// Stops the handshake connection [awaitApproval] built, if it waits on
+  /// one, logging a failure to, which happened [when].
+  Future<void> _stopOwnHandshake(String when) async {
+    try {
+      await _ownHandshake?.stop();
+    } on Exception catch (e) {
+      _logger.warning('Could not close the handshake connection of '
+          'enrollment $enrollmentId of $atSign $when: $e');
+    }
+  }
+
+  /// What a wait given [limit] throws when no decision arrived within it.
+  AtEnrollmentApprovalTimeoutException _limitPassed(Duration limit) =>
+      AtEnrollmentApprovalTimeoutException('$atSign', enrollmentId, limit,
+          source: keys.describeSource(atSign));
 
   /// Waits for every [client] call in flight to end, except one this runs
   /// inside, whose end waits on this.
@@ -501,6 +540,52 @@ enum _Filing { ended, pending, filedElsewhere, removed }
 /// request, in this process or another, before the approval was filed.
 class AtEnrollmentCancelledException extends AtEnrollmentException {
   AtEnrollmentCancelledException(super.message);
+}
+
+/// The wait [PendingEnrollment.awaitApproval] or [PendingEnrollment.client]
+/// was given [limit], and the atSign's manager had not decided within it.
+///
+/// The wait wrote nothing: the request stays pending in the AtKeys store, for
+/// the same [PendingEnrollment], or `Atsign.resumeEnrollment`, to wait on
+/// again.
+class AtEnrollmentApprovalTimeoutException extends AtEnrollmentException {
+  final String atSign;
+  final String enrollmentId;
+  final Duration limit;
+
+  /// [source] describes the AtKeys store the request stays in, as
+  /// `AtKeysIo.describeSource` does.
+  AtEnrollmentApprovalTimeoutException(
+      this.atSign, this.enrollmentId, this.limit,
+      {String? source})
+      // NOTE: the instruction comes first, so a message clipped at 180
+      // characters still says what to do.
+      : super('wait again for enrollment '
+            '"${clipForMessage(enrollmentId, quote: '"')}" of $atSign, or '
+            'resume it with resumeEnrollment: it was not approved within '
+            '${_describeLimit(limit)}, and its request stays in '
+            '${theAtKeysStore(source)}');
+
+  /// [limit] in the form `1d,2h,3m,4s`.
+  static String _describeLimit(Duration limit) {
+    if (limit <= Duration.zero) return '${limit.inMicroseconds}us';
+    final parts = <String>[];
+    var rest = limit.inMicroseconds;
+    for (final (unit, size) in const [
+      ('d', Duration.microsecondsPerDay),
+      ('h', Duration.microsecondsPerHour),
+      ('m', Duration.microsecondsPerMinute),
+      ('s', Duration.microsecondsPerSecond),
+      ('ms', Duration.microsecondsPerMillisecond),
+      ('us', 1),
+    ]) {
+      if (rest >= size) {
+        parts.add('${rest ~/ size}$unit');
+        rest %= size;
+      }
+    }
+    return parts.join(',');
+  }
 }
 
 /// `open` was asked to open a keyfile that holds no credential and no
