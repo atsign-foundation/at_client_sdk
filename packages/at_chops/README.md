@@ -87,7 +87,7 @@ final valid = await signing.verifyBytes(message,
 ```
 
 `RsaSignatureAlgo.rsa2048` and `RsaSignatureAlgo.rsa4096` each take only keys
-of their own size. `RsaSignatureAlgo.legacyAnySize` takes a key from 1024 to
+of their own size. `RsaSignatureAlgo.legacySizes` takes a key from 1024 to
 4096 bits, such as an older 1024-bit PKAM key, and reports `rsa2048`;
 `RsaSignatureAlgo.modulusBitsOf` reads the size of a private key.
 

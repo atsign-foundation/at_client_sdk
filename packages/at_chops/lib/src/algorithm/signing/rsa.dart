@@ -27,7 +27,7 @@ import 'package:pointycastle/asymmetric/api.dart' as pc;
 /// whose size contradicts the identifier this instance reports — the alternative
 /// is a signature that goes on the wire under the wrong label.
 ///
-/// The one exception is [RsaSignatureAlgo.legacyAnySize], for keys that
+/// The one exception is [RsaSignatureAlgo.legacySizes], for keys that
 /// predate that rule: it takes a modulus of 1024 to 4096 bits and reports
 /// [SigningAlgoType.rsa2048] whatever the key's size, the label the `pkam:`
 /// verb already takes for a 1024-bit PKAM key. Use [RsaSignatureAlgo.rsa2048]
@@ -53,7 +53,7 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
   final HashingAlgoType hashingAlgoType;
 
   /// The only modulus size this instance takes, or null for
-  /// [RsaSignatureAlgo.legacyAnySize].
+  /// [RsaSignatureAlgo.legacySizes].
   final int? _modulusBits;
 
   static const int _legacyMinimumModulusBits = 1024;
@@ -87,7 +87,7 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
   /// 4096 bits is refused as the sized constructors refuse a key of the wrong
   /// size: [signBytes] throws [AtSigningException] and [verifyBytes] returns
   /// false.
-  RsaSignatureAlgo.legacyAnySize(
+  RsaSignatureAlgo.legacySizes(
       {HashingAlgoType hashing = HashingAlgoType.sha256})
       : this._(SigningAlgoType.rsa2048, null, hashing);
 
@@ -100,7 +100,7 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
       _readPrivateKey(secretKey).modulus!.bitLength;
 
   /// Generate a fresh key pair of this instance's modulus size, 2048 bits for
-  /// [RsaSignatureAlgo.legacyAnySize], with public exponent 65537.
+  /// [RsaSignatureAlgo.legacySizes], with public exponent 65537.
   ///
   /// Returns DER bytes: `publicKey` as X.509 `SubjectPublicKeyInfo`,
   /// `secretKey` as PKCS#8 `PrivateKeyInfo`. Primes are found by trial
@@ -119,7 +119,7 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
   ///
   /// Throws [AtSigningException] if [secretKey] is not parseable, or if its
   /// modulus size is not one this instance takes (the exact size, or 1024 to
-  /// 4096 bits for [RsaSignatureAlgo.legacyAnySize]) — signing with a
+  /// 4096 bits for [RsaSignatureAlgo.legacySizes]) — signing with a
   /// mismatched key would label the signature with the wrong
   /// [signingAlgoType].
   @override
@@ -205,7 +205,7 @@ final class RsaSignatureAlgo implements AtSignatureAlgorithm {
     if (!_takes(bits)) {
       throw AtSigningException(_modulusBits == null
           ? 'Cannot sign with a $bits-bit key using '
-              'RsaSignatureAlgo.legacyAnySize, which takes only keys of '
+              'RsaSignatureAlgo.legacySizes, which takes only keys of '
               '$_legacyMinimumModulusBits to $_legacyMaximumModulusBits bits.'
           : 'Cannot sign with a $bits-bit key using '
               'RsaSignatureAlgo.${signingAlgoType.name} — the signature would '

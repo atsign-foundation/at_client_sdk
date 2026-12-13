@@ -6,7 +6,7 @@
   pointycastle 4 without an override. Support for pointycastle 3 ends at the
   next major release.
 - build: requires `asn1lib` 1.6.9 or later.
-- feat: `RsaSignatureAlgo.legacyAnySize` signs and verifies with an RSA key
+- feat: `RsaSignatureAlgo.legacySizes` signs and verifies with an RSA key
   from 1024 to 4096 bits, reporting `rsa2048`;
   `RsaSignatureAlgo.modulusBitsOf` reads a private key's size.
 - fix: `RsaSignatureAlgo.verifyBytes` returns false for a public key whose

@@ -54,7 +54,7 @@ void main() {
           AtClientUtil.signChallenge(challenge, pair.atPrivateKey.privateKey);
 
       expect(
-          await RsaSignatureAlgo.legacyAnySize().verifyBytes(
+          await RsaSignatureAlgo.legacySizes().verifyBytes(
               Uint8List.fromList(utf8.encode(challenge)),
               signature: base64Decode(signature),
               publicKey: base64Decode(pair.atPublicKey.publicKey)),

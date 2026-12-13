@@ -16,7 +16,7 @@ const _fixtureDir = 'test/data/released/at_chops-3.8.0';
 ///
 /// What the 3.8.0 vectors cannot show by themselves: the encoder against the
 /// fixture keys, generated keys, generated key and initialisation vector
-/// lengths, and the any-size RSA signer.
+/// lengths, and the RSA signer for keys from 1024 to 4096 bits.
 void main() {
   final keys = [
     for (final key in _fixture('keys.json')['keys'] as List)
@@ -211,14 +211,14 @@ void main() {
     }
   });
 
-  group('RsaSignatureAlgo.legacyAnySize', () {
+  group('RsaSignatureAlgo.legacySizes', () {
     final hashes = {
       'sha256': HashingAlgoType.sha256,
       'sha512': HashingAlgoType.sha512,
     };
 
     test('reports rsa2048 and generates a 2048-bit key pair', () async {
-      final algo = RsaSignatureAlgo.legacyAnySize();
+      final algo = RsaSignatureAlgo.legacySizes();
 
       expect(algo.signingAlgoType, SigningAlgoType.rsa2048);
       expect(algo.name, 'rsa2048');
@@ -240,7 +240,7 @@ void main() {
           test('${key['id']} $messageId $hash', () async {
             expect(recorded, hasLength(1),
                 reason: 'every 3.8.0 entry point made the same signature');
-            final algo = RsaSignatureAlgo.legacyAnySize(hashing: hashes[hash]!);
+            final algo = RsaSignatureAlgo.legacySizes(hashing: hashes[hash]!);
             final message = messages[messageId]!;
             final publicKey = base64Decode(key['publicKey'] as String);
 
@@ -280,7 +280,7 @@ void main() {
           isTrue,
           reason: 'the signature is a valid one, so only the size refuses it');
       expect(RsaSignatureAlgo.modulusBitsOf(secretKey), 512);
-      final algo = RsaSignatureAlgo.legacyAnySize();
+      final algo = RsaSignatureAlgo.legacySizes();
 
       await expectLater(
           algo.signBytes(message, secretKey: secretKey),
@@ -296,7 +296,7 @@ void main() {
 
     test('takes a 4096-bit key and refuses one of 4104 bits', () async {
       final message = Uint8List.fromList(utf8.encode('one bit size too big'));
-      final algo = RsaSignatureAlgo.legacyAnySize();
+      final algo = RsaSignatureAlgo.legacySizes();
       final key4096 = keys.singleWhere((k) => k['bits'] == 4096);
       final signature = await algo.signBytes(message,
           secretKey: base64Decode(key4096['privateKey'] as String));
@@ -333,7 +333,7 @@ void main() {
     test('a 32768-bit public key does not verify, and is refused quickly',
         () async {
       final message = Uint8List.fromList(utf8.encode('a huge modulus'));
-      final algo = RsaSignatureAlgo.legacyAnySize();
+      final algo = RsaSignatureAlgo.legacySizes();
       final fixture = keys.singleWhere((k) => k['id'] == 'rsa2048-a');
       final small = rsaPublicKeyFromBase64(fixture['publicKey'] as String);
       final smallSignature = rsaSign(
@@ -376,7 +376,7 @@ void main() {
     });
 
     test('refuses a digest other than sha256 or sha512', () {
-      expect(() => RsaSignatureAlgo.legacyAnySize(hashing: HashingAlgoType.md5),
+      expect(() => RsaSignatureAlgo.legacySizes(hashing: HashingAlgoType.md5),
           throwsA(isA<AtSigningException>()));
     });
   });
@@ -406,7 +406,7 @@ void main() {
                 'refuses it');
 
         for (final algo in [
-          RsaSignatureAlgo.legacyAnySize(),
+          RsaSignatureAlgo.legacySizes(),
           bits == 2048
               ? RsaSignatureAlgo.rsa2048()
               : RsaSignatureAlgo.rsa4096(),
@@ -433,7 +433,7 @@ void main() {
       final costly =
           _spki(public.modulus!, (BigInt.one << 1000000) + BigInt.one);
       final watch = Stopwatch()..start();
-      final verified = await RsaSignatureAlgo.legacyAnySize().verifyBytes(
+      final verified = await RsaSignatureAlgo.legacySizes().verifyBytes(
           message,
           signature: Uint8List(512)..[1] = 1,
           publicKey: costly);

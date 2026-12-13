@@ -22,7 +22,7 @@ class AtClientUtil {
   /// SHA-256 PKCS#1 v1.5, and returns the signature as base64.
   @Deprecated('Nothing in the SDK calls this. To sign a challenge, pass its '
       'trimmed UTF-8 bytes to at_chops\' '
-      'RsaSignatureAlgo.legacyAnySize().signBytesSync with '
+      'RsaSignatureAlgo.legacySizes().signBytesSync with '
       'secretKey: base64Decode(privateKey), and base64-encode the result. '
       'Removed in 5.0.0.')
   static String signChallenge(String challenge, String privateKey) {

@@ -266,7 +266,7 @@ String _signRsaPkamChallenge(String challenge, String privateKey) {
   final data = Uint8List.fromList(utf8.encode(challenge));
   final secretKey = base64Decode(privateKey);
   final algo = RsaSignatureAlgo.modulusBitsOf(secretKey) == 1024
-      ? RsaSignatureAlgo.legacyAnySize()
+      ? RsaSignatureAlgo.legacySizes()
       : RsaSignatureAlgo.rsa2048();
   return base64Encode(algo.signBytesSync(data, secretKey: secretKey));
 }
