@@ -3149,6 +3149,54 @@ void main() {
       expect((await filed(filing, 'the private')).value, 'v1');
     });
 
+    for (final failure in <String, Exception>{
+      'FormatException': const FormatException('the response did not parse'),
+      'AtDecryptionException': AtDecryptionException('does not decrypt'),
+    }.entries) {
+      test(
+          'an envelope whose get throws ${failure.key} keeps the atServer '
+          'read owed', () async {
+        final readsByA = runsNoSync(sharerA);
+        final [filing] = filings(sharerA, 1);
+        final tick = await listenWithHeldTimer(sharerA);
+        final client = sharerA.atClient as MockAtClient;
+        var getFails = true;
+        when(() => client.get(any(),
+            getRequestOptions: any(named: 'getRequestOptions'))).thenAnswer(
+          (inv) async {
+            final keyString = inv.positionalArguments[0].toString();
+            if (keyString.contains('.__ssenv.') && getFails) {
+              throw failure.value;
+            }
+            final value = remoteData[keyString];
+            if (value == null) {
+              throw AtKeyNotFoundException('$keyString not found');
+            }
+            return AtValue()..value = value;
+          },
+        );
+        await sharerB.secretStore
+            .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
+
+        await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
+        await untilWarned('.${sharerA.kpid}.__ssenv.');
+        await pumpEventQueue();
+        expect(readsByA, [false, true]);
+        getFails = false;
+
+        tick();
+
+        expect(readsByA, [false, true, true],
+            reason: 'the introduction of late_holder_key_pickup.feature: '
+                'only a read that could not fetch an envelope, whatever the '
+                'reason, keeps the read owed, and a retry could fetch it');
+        expect(warningsAbout('.${sharerA.kpid}.__ssenv.'),
+            [contains('Could not read envelope')],
+            reason: 'the premise: the first read could not fetch it');
+        expect((await filed(filing, 'the private')).value, 'v1');
+      });
+    }
+
     test(
         'a read that waits on an envelope another read could not fetch keeps '
         'the atServer read owed', () async {
