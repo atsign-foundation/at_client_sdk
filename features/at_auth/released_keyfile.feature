@@ -61,6 +61,12 @@ Feature: A keyfile the previous published at_auth wrote still reads and updates
     Then reading it back gives every value at_auth 3.2.0 read, and the new material
     And the .pre-pq copy holds the 3.2.0 document byte for byte
 
+  Scenario: A flat keyfile with a .pre-v1 copy beside it gets no second copy
+    Given a flat keyfile for @alice🛠 with a .pre-v1 copy an earlier version wrote beside it
+    When FileAtKeysIo updates it, filing an enrollment's key material
+    Then no .pre-pq copy is written
+    And the .pre-v1 copy is unchanged
+
   Scenario: A typed keyfile with no typed key material is rewritten in the flat shape
     Given a keyfile for @alice🛠 carrying version 1, its atSign and an empty keys array, and no typed key material
     When FileAtKeysIo updates it without adding typed key material

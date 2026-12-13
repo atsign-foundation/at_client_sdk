@@ -3,7 +3,7 @@
 - chore: no longer depends on `crypton`. Needs `at_chops` 3.9.0.
 - feat: the one-off copy of a flat keyfile is now written as
   `<keyfile>.pre-pq`; a `.pre-v1` copy written by an earlier version keeps its
-  name.
+  name, and a keyfile that already has one gets no second copy.
 
 ## 4.1.0
 
