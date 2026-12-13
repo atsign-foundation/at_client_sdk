@@ -122,8 +122,13 @@ class PendingEnrollment {
   /// answered. A limit of zero or less throws before the first poll. On the
   /// web a timer waits at most 2^31 - 1 milliseconds, about 24.8 days, and a
   /// longer limit passes at once.
-  /// [maxRetries] budgets consecutive failures to reach the atServer, and
-  /// [retryInterval] is the pause between polls. A denial, or the request's
+  /// [maxRetries] budgets consecutive failures to reach the atServer, which
+  /// any answer restores, and, separately, refusals the wait cannot resolve,
+  /// which an answer that the request is still pending restores. Unless a
+  /// limit has passed when the poll starts, exhausting the first throws the
+  /// connection failure; exhausting the second throws [AtEnrollmentException]
+  /// carrying the atServer's refusal, limit or none. [retryInterval] is the
+  /// pause between polls. A denial, or the request's
   /// expiry, removes this enrollment from [keys] and throws
   /// [AtEnrollmentDeniedException] or [AtEnrollmentExpiredException], both
   /// [AtEnrollmentException]s; when [keys] cannot remove it, the same type is

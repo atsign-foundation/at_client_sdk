@@ -294,12 +294,10 @@ class EnrollmentHandshake {
     // NOTE: one microtask, so a cancel that has already completed is seen
     // before the first poll.
     await Future<void>.value();
-    // [maxRetries] is a budget for failures to REACH the atServer, and only
-    // those. An enrollment nobody has decided yet is not a failure — the
-    // decision is a person's, taken on their own schedule — so a pending
-    // answer spends nothing and restores what earlier failures spent. What
-    // the budget buys is an exit from an atServer that is genuinely gone,
-    // which is why only an unbroken run of failures can exhaust it.
+    // NOTE: an enrollment nobody has decided yet is not a failure, the
+    // decision being a person's, so a pending answer spends nothing and
+    // restores both counters. Any answer restores consecutiveUnreachable;
+    // only a pending answer restores consecutiveUnresolvableRefusals.
     int consecutiveUnreachable = 0;
     // The same budget, spent by a different thing: a refusal that is neither
     // "not yet decided" nor "denied". Its own counter, because reaching the

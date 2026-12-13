@@ -20,9 +20,10 @@ abstract class AtEnrollment {
   /// interval of its own.
   static const Duration defaultRetryInterval = Duration(seconds: 2);
 
-  /// How many consecutive failures to reach the atServer [waitForApproval]
-  /// rides out when a caller states no budget of its own. It has never
-  /// bounded the wait for a decision — see [waitForApproval].
+  /// How many consecutive failures to reach the atServer, and refusals the
+  /// wait cannot resolve, [waitForApproval] rides out when a caller states no
+  /// budget of its own. Neither limits how long a request may stay undecided;
+  /// `approvalTimeout` does.
   static const int defaultMaxRetries = 15;
 
   /// Whether [waitForApproval] narrates itself on [progressStream] when a
@@ -139,19 +140,18 @@ abstract class AtEnrollment {
   /// Polls for the approval or denial of an enrollment request, and on
   /// approval collects and decrypts what the approval released.
   ///
-  /// **The wait for a decision is unbounded.** Somebody has to decide this
-  /// request, on their own schedule, so polling continues until the atServer
-  /// reports approval or denial — for as long as that takes. An enrollment
-  /// that has expired, or that the atServer has no record of, ends the wait
-  /// at once with an `AtEnrollmentExpiredException` carrying its answer. No
-  /// parameter here shortens it; a caller that needs to give up must race
-  /// this against its own timer.
+  /// Somebody has to decide this request on their own schedule, so with no
+  /// [approvalTimeout] polling continues until the atServer reports approval
+  /// or denial. An enrollment that has expired, or that the atServer has no
+  /// record of, ends the wait at once with an `AtEnrollmentExpiredException`
+  /// carrying its answer.
   ///
-  /// [maxRetries] is a budget for **consecutive failures to reach the
-  /// atServer**, and nothing else — the exit from an atServer that is
-  /// genuinely gone. An answer restores it, including a refusal, which is an
-  /// answer about the enrollment. Exhausting it propagates the underlying
-  /// connection failure.
+  /// [maxRetries] budgets consecutive failures to reach the atServer, which
+  /// any answer restores, and, separately, refusals the wait cannot resolve,
+  /// which an answer that the request is still pending restores. Unless a
+  /// limit has passed when the poll starts, exhausting the first propagates
+  /// the underlying connection failure; exhausting the second throws
+  /// [AtEnrollmentException] carrying the atServer's refusal, limit or none.
   ///
   /// [retryInterval] is the pause between polls, and [logProgress] narrates
   /// the wait on [progressStream] (which costs a brief additional pause per
