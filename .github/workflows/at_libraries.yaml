@@ -104,7 +104,7 @@ jobs:
   # The workspace resolves the newest pointycastle at_chops allows, with
   # neither crypton nor encrypt; this checks that, then runs at_chops on the
   # oldest.
-  at_chops_pointycastle_3:
+  at_chops_pointycastle_range:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
