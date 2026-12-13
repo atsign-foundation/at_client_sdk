@@ -3024,7 +3024,7 @@ void main() {
     });
 
     test(
-        'an envelope a read cannot process does not keep the atServer read '
+        'an envelope a read refuses does not keep the atServer read '
         'owed', () async {
       final readsByA = runsNoSync(sharerA);
       final tick = await listenWithHeldTimer(sharerA);

@@ -9,10 +9,12 @@ Feature: A running program files a key a holder sends after it asked
 
   A wake-up marks a read of the atServer as owed. When the read it triggers
   fails, the next periodic sweep reads the atServer, and the sweeps keep doing
-  so until a read completes that started after the latest wake-up. An
-  envelope a read cannot process, or whose handler fails, does not keep the
-  read owed. With no wake-up received, a program that leaves clientRunsSync
-  at its default sweeps only its local store, as before.
+  so until a read completes that started after the latest wake-up. Only a
+  read that could not fetch something keeps the read owed: the listing, an
+  envelope, or its signer's _apsk, whatever the reason. An envelope that is
+  gone when fetched, that the read refuses or cannot open once fetched, or
+  whose handler fails does not. With no wake-up received, a program that
+  leaves clientRunsSync at its default sweeps only its local store, as before.
 
   The program still needs a new message that uses the key, or a restart, when
   the holder runs at_client below 4.4.0, when the holder's wake-up is refused
@@ -69,9 +71,9 @@ Feature: A running program files a key a holder sends after it asked
     When a second answer is stored, its wake-up arrives, the read it triggers fails, and then the first read completes
     Then the next periodic sweep reads the atServer, and the second private is filed
 
-  Scenario: an envelope a read cannot process does not keep the atServer read owed
+  Scenario: an envelope a read refuses does not keep the atServer read owed
     # packages/at_client/test/pairwise_secret_sharing_test.dart
-    #   test 'an envelope a read cannot process does not keep the atServer read owed'
+    #   test 'an envelope a read refuses does not keep the atServer read owed'
     Given a listening enrollment that runs no sync, and a stored envelope addressed to it that cannot be verified
     When its wake-up arrives and the read it triggers completes
     Then the next periodic sweep reads only the local store
