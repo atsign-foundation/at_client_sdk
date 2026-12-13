@@ -2726,7 +2726,13 @@ void main() {
   group('A running program files a key a holder sends after it asked', () {
     late bool atServerListable;
 
-    setUp(() => atServerListable = true);
+    /// When set, the next listing of the atServer waits for it.
+    Completer<void>? heldListing;
+
+    setUp(() {
+      atServerListable = true;
+      heldListing = null;
+    });
 
     /// Makes [sharer]'s client one that runs no sync, leaving
     /// `clientRunsSync` at its default: its local store never holds an
@@ -2738,21 +2744,42 @@ void main() {
               regex: any(named: 'regex'),
               showHiddenKeys: any(named: 'showHiddenKeys'),
               useRemoteAtServer: any(named: 'useRemoteAtServer')))
-          .thenAnswer((inv) {
+          .thenAnswer((inv) async {
         final remote = inv.namedArguments[#useRemoteAtServer] == true;
         reads.add(remote);
-        if (!remote) return Future.value(<AtKey>[]);
+        if (!remote) return <AtKey>[];
+        final held = heldListing;
+        heldListing = null;
+        if (held != null) await held.future;
         if (!atServerListable) {
-          return Future.error(
-              AtLookUpException('AT0000', 'the atServer cannot be reached'));
+          throw AtLookUpException('AT0000', 'the atServer cannot be reached');
         }
         final regex = RegExp(inv.namedArguments[#regex] as String);
-        return Future.value(remoteData.keys
+        return remoteData.keys
             .where(regex.hasMatch)
             .map(AtKey.fromString)
-            .toList());
+            .toList();
       });
       return reads;
+    }
+
+    /// Makes [sharer]'s gets answer with what [answer] returns for a key,
+    /// and from the stored data where that is null.
+    void getsAnswer(
+        TestSharer sharer, Future<AtValue?> Function(String key) answer) {
+      when(() => (sharer.atClient as MockAtClient).get(any(),
+          getRequestOptions: any(named: 'getRequestOptions'))).thenAnswer(
+        (inv) async {
+          final keyString = inv.positionalArguments[0].toString();
+          final answered = await answer(keyString);
+          if (answered != null) return answered;
+          final value = remoteData[keyString];
+          if (value == null) {
+            throw AtKeyNotFoundException('$keyString not found');
+          }
+          return AtValue()..value = value;
+        },
+      );
     }
 
     /// Starts [sharer] listening with its sweep timer held rather than
@@ -2813,6 +2840,37 @@ void main() {
 
     String envelopeTo(TestSharer sharer) => remoteData.keys
         .singleWhere((k) => k.contains('.${sharer.kpid}.__ssenv.'));
+
+    const apskOfB = 'public:_apsk.enroll-b.a.__e@alice';
+
+    /// An envelope B stored for A, with no wake-up sent for it.
+    Future<String> storedForA() async {
+      sharerB.sendWakeUpNotification = false;
+      await sharerB.sendEnvelope(sharerA.myKeyPackage, 'myapp', {'n': 1});
+      return envelopeTo(sharerA);
+    }
+
+    /// Wakes A for [key], and expects the periodic sweep after the read that
+    /// meets it to read the local store, and that read to have warned
+    /// [warned] about it and nothing else.
+    Future<void> expectRefusedAndNotOwed(String key, String warned,
+        List<bool> readsByA, void Function() tick) async {
+      wakeUpFor(key);
+      await untilWarned(key);
+      await pumpEventQueue();
+      expect(readsByA, [false, true],
+          reason: 'the wake-up\'s read of the atServer met the envelope');
+
+      tick();
+
+      expect(readsByA, [false, true, false],
+          reason: 'reading the atServer again would only refuse it again, '
+              'so the periodic sweep goes back to the local store');
+      expect(warningsAbout(key), [contains(warned)],
+          reason: 'the premise: the read refused the envelope, for this '
+              'reason alone');
+      expect(remoteData.containsKey(key), isTrue);
+    }
 
     test(
         'a program that runs no sync files the private a holder started after '
@@ -2980,19 +3038,24 @@ void main() {
           signed.withPayloadJson({...body, 'suite': 'altered'}).toJson());
 
       wakeUpFor(key);
-      await untilWarned('Failed to process envelope $key');
+      await untilWarned(key);
       await pumpEventQueue();
       expect(readsByA, [false, true],
           reason: 'the wake-up\'s read of the atServer met the envelope');
-      expect(warningsAbout(key), [contains('does not verify')],
-          reason: 'the premise: the envelope is refused because its '
-              'signature does not verify');
 
       tick();
 
       expect(readsByA, [false, true, false],
           reason: 'reading the atServer again would only refuse it again, '
               'so the periodic sweep goes back to the local store');
+      expect(
+          warningsAbout(key),
+          [
+            allOf(contains('failed signature verification'),
+                contains('does not verify'))
+          ],
+          reason: 'the premise: the envelope is refused because its '
+              'signature does not verify');
       expect(remoteData.containsKey(key), isTrue);
     });
 
@@ -3071,7 +3134,7 @@ void main() {
           .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
 
       await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
-      await untilWarned('Failed to process envelope');
+      await untilWarned('Could not read envelope');
       await pumpEventQueue();
       expect(readsByA, [false, true]);
       fetchFails = false;
@@ -3129,7 +3192,7 @@ void main() {
       failFirst.complete();
       expect((await filed(second, 'the second private')).value, 'v2');
       await pumpEventQueue();
-      expect(warningsAbout(firstKey), [contains('Failed to process envelope')],
+      expect(warningsAbout(firstKey), [contains('Could not read envelope')],
           reason: 'the premise: the first read could not fetch it');
       expect(remoteData.containsKey(firstKey), isTrue);
       expect(first.isCompleted, isFalse);
@@ -3140,6 +3203,208 @@ void main() {
           reason: 'the second read handled its own envelope but not the '
               'first, so a read of the atServer is still owed');
       expect((await filed(first, 'the first private')).value, 'v1');
+    });
+
+    test(
+        'an envelope whose signer has no _apsk anywhere does not keep the '
+        'atServer read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      expect(remoteData.remove(apskOfB), isNotNull,
+          reason: 'the premise: B published its _apsk, and now it is gone');
+      expect(
+          remoteData.keys.where((k) => k.startsWith('public:_apsk.enroll-b.')),
+          isEmpty,
+          reason: 'and neither revocation nor deletion moved it elsewhere');
+
+      await expectRefusedAndNotOwed(key,
+          'enroll-b has no _apsk at .a.__e, .r.__e or .d.__e', readsByA, tick);
+    });
+
+    test(
+        'an envelope whose signer\'s _apsk is not a string does not keep the '
+        'atServer read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      getsAnswer(
+          sharerA,
+          (k) async => k == apskOfB
+              ? (AtValue()..value = Uint8List.fromList([1]))
+              : null);
+
+      await expectRefusedAndNotOwed(
+          key,
+          'The _apsk of @alice enrollment enroll-b is not a string',
+          readsByA,
+          tick);
+    });
+
+    test(
+        'an envelope that is not a signed envelope does not keep the atServer '
+        'read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      remoteData[key] = 'not an envelope';
+
+      await expectRefusedAndNotOwed(
+          key, 'is not a signed envelope', readsByA, tick);
+    });
+
+    test(
+        'an envelope whose signed body is not a secret envelope does not keep '
+        'the atServer read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      remoteData[key] = await sharerB.wrapAndSignAndJsonEncode({'v': 99},
+          type: EnvelopeType.secretEnvelope);
+
+      await expectRefusedAndNotOwed(key, 'could not be opened', readsByA, tick);
+    });
+
+    test(
+        'a read that could not fetch the signer\'s _apsk keeps the atServer '
+        'read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final [filing] = filings(sharerA, 1);
+      final tick = await listenWithHeldTimer(sharerA);
+      var apskReachable = false;
+      var apskReads = 0;
+      getsAnswer(sharerA, (k) async {
+        if (k != apskOfB) return null;
+        apskReads++;
+        if (apskReachable) return null;
+        throw AtLookUpException('AT0000', 'the atServer cannot be reached');
+      });
+      await sharerB.secretStore
+          .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
+
+      await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
+      await untilWarned('Could not read envelope');
+      await pumpEventQueue();
+      expect(readsByA, [false, true]);
+      expect(apskReads, 1,
+          reason: 'the premise: the read fetched the envelope, and then '
+              'failed fetching its signer\'s _apsk');
+      expect(filing.isCompleted, isFalse);
+      apskReachable = true;
+
+      tick();
+
+      expect(readsByA, [false, true, true],
+          reason: 'a retry could fetch the _apsk, so the read stays owed');
+      expect((await filed(filing, 'the private')).value, 'v1');
+    });
+
+    test('a read of the local store leaves an owed read of the atServer owed',
+        () async {
+      final readsByA = runsNoSync(sharerA);
+      final [filing] = filings(sharerA, 1);
+      final tick = await listenWithHeldTimer(sharerA);
+      await sharerB.secretStore
+          .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
+      atServerListable = false;
+      await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
+      await untilWarned('Background envelope sweep failed');
+      expect(readsByA, [false, true]);
+      atServerListable = true;
+
+      expect(await sharerA.sweepOnce(), 0,
+          reason: 'the app\'s own read of the local store completes');
+      expect(readsByA, [false, true, false]);
+
+      tick();
+
+      expect(readsByA, [false, true, false, true],
+          reason: 'a read of the local store answers no wake-up');
+      expect((await filed(filing, 'the private')).value, 'v1');
+    });
+
+    test('an owed read of the atServer survives a stop and start of listening',
+        () async {
+      final readsByA = runsNoSync(sharerA);
+      final [filing] = filings(sharerA, 1);
+      await listenWithHeldTimer(sharerA);
+      await sharerB.secretStore
+          .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
+      atServerListable = false;
+      await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
+      await untilWarned('Background envelope sweep failed');
+      expect(readsByA, [false, true]);
+      atServerListable = true;
+
+      sharerA.stopListening();
+      final tick = await listenWithHeldTimer(sharerA);
+      expect(readsByA, [false, true, false],
+          reason: 'the start-up sweep reads where clientRunsSync says');
+
+      tick();
+
+      expect(readsByA, [false, true, false, true],
+          reason: 'the read the wake-up left owed is still owed');
+      expect((await filed(filing, 'the private')).value, 'v1');
+    });
+
+    test(
+        'a read that completes after a later read answered every wake-up does '
+        'not owe the atServer another read', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final firstListing = Completer<void>();
+      heldListing = firstListing;
+
+      wakeUpFor('one.0.${sharerA.kpid}.__ssenv.myapp@alice');
+      await pumpEventQueue();
+      expect(readsByA, [false, true],
+          reason: 'the first wake-up\'s read is listing the atServer');
+      wakeUpFor('two.0.${sharerA.kpid}.__ssenv.myapp@alice');
+      await pumpEventQueue();
+      expect(readsByA, [false, true, true],
+          reason: 'the second wake-up\'s read listed nothing and completed');
+      firstListing.complete();
+      await pumpEventQueue();
+
+      tick();
+
+      expect(readsByA, [false, true, true, false],
+          reason: 'the second read answered both wake-ups, and the first, '
+              'which started before the second wake-up, completing later '
+              'does not undo that');
+    });
+
+    test(
+        'a read waiting on an envelope another read was handling when the '
+        'client stopped ends as that read did', () async {
+      final readsByA = runsNoSync(sharerA);
+      final key = await storedForA();
+      final fetching = Completer<void>();
+      final release = Completer<void>();
+      getsAnswer(sharerA, (k) async {
+        if (k != key) return null;
+        fetching.complete();
+        await release.future;
+        throw StoppedException('the client stopped');
+      });
+
+      final claimant = sharerA.sweepOnce(fromRemote: true);
+      await fetching.future.timeout(const Duration(seconds: 20));
+      final waiter = sharerA.sweepOnce(fromRemote: true);
+      await pumpEventQueue();
+      expect(readsByA, [true, true],
+          reason: 'both reads listed the envelope; the first is fetching it '
+              'and the second waits on that');
+      sharerA.stop();
+      release.complete();
+
+      final stopped = isA<StoppedException>()
+          .having((e) => e.message, 'message', 'the client stopped');
+      await expectLater(claimant, throwsA(stopped));
+      await expectLater(waiter, throwsA(stopped),
+          reason: 'the envelope it waited on was not handled, and the client '
+              'has stopped');
     });
 
     test(
