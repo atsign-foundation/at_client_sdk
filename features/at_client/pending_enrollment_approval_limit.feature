@@ -3,11 +3,16 @@ Feature: A pending enrollment's wait for a decision can be given a limit
   PendingEnrollment.awaitApproval and client() take an optional
   approvalTimeout, which at_auth's wait applies. Given none, the wait for the
   manager's decision has no bound, as before. The first poll that starts at or
-  after the limit is the last: an approval is filed, and anything else ends
-  the wait, so an approval made before the limit passes is filed by that
-  wait whenever the poll after it reaches the atServer, and the wait can run
-  past the limit by the rest of the poll in flight and one poll more. It
-  then throws AtEnrollmentApprovalTimeoutException, an AtEnrollmentException
+  after the limit is the last unless the atServer refuses it for a reason the
+  wait cannot resolve: an approval is filed, and a poll that finds the request
+  still undecided or cannot reach the atServer ends the wait. A refusal the
+  wait cannot resolve keeps counting toward maxRetries after the limit, as
+  before it, so a lasting one ends the wait with AtEnrollmentException whether
+  or not a limit was given. An approval made before the limit passes is filed
+  by that wait whenever the poll after it reaches the atServer, and the wait
+  can run past the limit by the rest of the poll in flight and one poll more,
+  or longer while the atServer keeps refusing it. A wait that ends on the
+  limit throws AtEnrollmentApprovalTimeoutException, an AtEnrollmentException
   naming the Atsign, the enrollment id and the limit. The call has written
   nothing: the request's pending keys stay in the store, and the same
   PendingEnrollment, or a later Atsign.resumeEnrollment, waits on it again.

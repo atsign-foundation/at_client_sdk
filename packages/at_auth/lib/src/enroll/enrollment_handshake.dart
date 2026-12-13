@@ -309,7 +309,8 @@ class EnrollmentHandshake {
       while (true) {
         if (isCancelled) throw cancelledWait();
         final startedOnceLimitPassed = limitPassed;
-        ApprovalWaitLastPoll? found;
+        var found = ApprovalWaitLastPoll.undecided;
+        var refused = false;
         _logger.info('Attempting pkam auth');
         if (logProgress) {
           _progress.add('PKAM', 'attempting PKAM auth', ProgressEventType.info);
@@ -329,7 +330,6 @@ class EnrollmentHandshake {
           // The variable _pkamAuthSucceeded is false, allowing for PKAM authentication retries.
           final code = e is AtAuthErrorReplyException ? e.errorCode : null;
           if (code == 'AT0401' || code == 'AT0026') {
-            found = ApprovalWaitLastPoll.undecided;
             consecutiveUnresolvableRefusals = 0;
             _logger.info('Pkam auth failed: ${e.message}');
           }
@@ -358,6 +358,7 @@ class EnrollmentHandshake {
             // sentence, which is the only thing that makes the next occurrence
             // diagnosable.
             consecutiveUnresolvableRefusals++;
+            refused = true;
             final refusal =
                 'Enrollment $enrollmentIdFromServer was refused for a reason '
                 'this wait cannot resolve: ${e.message}';
@@ -400,7 +401,7 @@ class EnrollmentHandshake {
           _logger.info('Authentication succeeded - request was approved');
           return;
         } else {
-          if (startedOnceLimitPassed && found != null) {
+          if (startedOnceLimitPassed && !refused) {
             throw AtEnrollmentApprovalTimeoutException(
                 atSign, enrollmentIdFromServer, approvalTimeout!,
                 lastPoll: found);

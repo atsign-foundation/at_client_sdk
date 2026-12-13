@@ -44,9 +44,9 @@ enum ApprovalWaitLastPoll {
   unreachable,
 }
 
-/// An enrollment wait given [limit] ended on it: the first poll that started
-/// once [limit] had passed saw no approval, and [lastPoll] says what it
-/// found instead.
+/// An enrollment wait given [limit] ended on it with no approval seen:
+/// [lastPoll] says what the first poll that started once [limit] had passed
+/// found instead, or is [ApprovalWaitLastPoll.none] when no poll was made.
 ///
 /// The wait wrote nothing, so the request is as it was before the wait.
 class AtEnrollmentApprovalTimeoutException extends AtEnrollmentException {

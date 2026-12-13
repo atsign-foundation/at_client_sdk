@@ -567,9 +567,9 @@ class AuthCliArgs {
         mandatory: false);
     p.addOption(
       argNameMaxRetries,
-      help: 'Consecutive failures to reach the atServer to ride out before '
-          'giving up. Waiting for the approval itself is bounded only by '
-          '--$argNameApprovalTimeout',
+      help: 'Consecutive failures to reach the atServer, or refusals that '
+          'waiting cannot resolve, to ride out before giving up. Waiting for '
+          'the approval itself is bounded only by --$argNameApprovalTimeout',
       defaultsTo: '$defaultApprovalRetries',
       mandatory: false,
       hide: false,
@@ -577,10 +577,12 @@ class AuthCliArgs {
     p.addOption(argNameApprovalTimeout,
         help: 'How long to wait for the approval before giving up, as '
             '"2d,1h,10m,20s". Once it passes, one more poll is made: an '
-            'approval it sees is filed and at_activate exits 0; otherwise the '
-            'request stays in the keyfile, at_activate exits 75, and the same '
-            'command run again goes on waiting. With no value the wait is not '
-            'bounded',
+            'approval it sees is filed and at_activate exits 0, and a request '
+            'it finds undecided, or an atServer it cannot reach, leaves the '
+            'request in the keyfile and exits 75, so the same command run '
+            'again goes on waiting. A refusal waiting cannot resolve still '
+            'counts toward --$argNameMaxRetries, and a lasting one exits 1. '
+            'With no value the wait is not bounded',
         mandatory: false);
     // NOTE: on `enroll` alone, not on the shared parser — a key-exchange mode
     // means something only where an enrollment request is built. No

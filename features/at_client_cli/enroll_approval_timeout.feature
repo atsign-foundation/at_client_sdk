@@ -3,16 +3,17 @@ Feature: at_activate enroll ends its own wait and says to run it again
   at_activate enroll takes --approval-timeout, in the form --expiry takes
   ("2d,1h,10m,20s", units w, d, h, min or m, s, ms and us). When no approval
   has been seen within it, enroll stops waiting, leaves the request pending in
-  the keyfile, says what its last poll found, and exits 75. The same command run again resumes
-  the request: it sends neither a new request nor the passcode. With no
-  --approval-timeout the wait has no bound, as before. A value of zero or
-  less, or one that does not parse, is refused before anything is sent.
+  the keyfile, says what its last poll found, and exits 75. The same command
+  run again resumes the request: it sends neither a new request nor the
+  passcode. With no --approval-timeout the wait has no bound, as before. A
+  value of zero or less, or one that does not parse, is refused before
+  anything is sent.
 
   An atServer enroll cannot reach also ends it with 75: after more than
-  --max-retries failed polls in a row during the wait, or at the first
-  failure while confirming live keys. Each 75 says which it was. A failure while sending the request exits 1, as
-  before, because the request may have reached the atServer. Nothing else
-  exits 75.
+  --max-retries failed polls in a row during the wait, or at the first failure
+  while confirming live keys. Each 75 says which it was. A failure while
+  sending the request exits 1, as before, because the request may have reached
+  the atServer. Nothing else exits 75.
 
   Races: an approval made before the limit passes is filed by that run
   whenever the poll after the limit reaches the atServer.

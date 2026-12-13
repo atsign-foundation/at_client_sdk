@@ -373,10 +373,8 @@ class PendingEnrollment {
     // characters still says what to do.
     return AtEnrollmentApprovalTimeoutException('$atSign', enrollmentId, limit,
         lastPoll: lastPoll,
-        message: 'wait again for enrollment '
-            '"${clipForMessage(enrollmentId, quote: '"')}" of $atSign, or '
-            'resume it with resumeEnrollment: $seen, and its request stays in '
-            '${theAtKeysStore(keys.describeSource(atSign))}');
+        message: 'wait again, or call resumeEnrollment: $seen, and its '
+            'request stays in ${theAtKeysStore(keys.describeSource(atSign))}');
   }
 
   /// Waits for every [client] call in flight to end, except one this runs

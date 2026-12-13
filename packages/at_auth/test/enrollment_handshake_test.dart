@@ -298,13 +298,15 @@ void main() {
 
     /// A wait given [approvalTimeout] on a rig whose atServer approves once
     /// [approvesAt] has passed, answers each poll with [failure] once
-    /// [failsFrom] has passed, and leaves the request undecided otherwise,
-    /// each poll taking [pollTakes]. Answers the wait, run on [clock], and the
+    /// [failsFrom] has passed, whose lookup answers false once [falseFrom]
+    /// has passed, and leaves the request undecided otherwise, each poll
+    /// taking [pollTakes]. Answers the wait, run on [clock], and the
     /// time each poll started.
     Future<(Future<void>, List<Duration>)> limitedWait(_HeldClock clock,
         {Duration? approvesAt,
         Duration? failsFrom,
         Exception Function()? failure,
+        Duration? falseFrom,
         Future<void>? cancelled,
         int maxRetries = AtEnrollment.defaultMaxRetries,
         Duration approvalTimeout = limit,
@@ -316,6 +318,7 @@ void main() {
         if (pollTakes > Duration.zero) await Future<void>.delayed(pollTakes);
         if (approvesAt != null && clock.now >= approvesAt) return true;
         if (failsFrom != null && clock.now >= failsFrom) throw failure!();
+        if (falseFrom != null && clock.now >= falseFrom) return false;
         throw AtAuthErrorReplyException(
             'Failed connecting to $atSign. error:AT0401-enrollment is pending',
             errorCode: 'AT0401');
@@ -391,6 +394,31 @@ void main() {
           () => AtLookUpException('AT0021', 'the atServer is unreachable'),
           found: ApprovalWaitLastPoll.unreachable,
           says: 'the atServer could not be reached');
+    });
+
+    test(
+        'a poll after the limit that the lookup answers false ends on the '
+        'limit', () async {
+      final clock = _HeldClock();
+      final (waiting, polledAt) =
+          await limitedWait(clock, falseFrom: const Duration(seconds: 22));
+      final ended = expectLater(
+          waiting,
+          throwsA(isA<AtEnrollmentApprovalTimeoutException>().having(
+              (e) => e.lastPoll, 'lastPoll', ApprovalWaitLastPoll.undecided)));
+
+      await clock.elapse(const Duration(minutes: 1));
+
+      expect(
+          polledAt,
+          const [
+            Duration.zero,
+            Duration(seconds: 10),
+            Duration(seconds: 20),
+            Duration(seconds: 25),
+          ],
+          reason: 'no poll after the one at the limit');
+      await ended;
     });
 
     test(
