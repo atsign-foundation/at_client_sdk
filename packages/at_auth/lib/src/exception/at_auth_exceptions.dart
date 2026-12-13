@@ -37,7 +37,8 @@ enum ApprovalWaitLastPoll {
   /// refuses a limit of zero or less before polling does.
   none,
 
-  /// The atServer answered that the request is still undecided.
+  /// The atServer answered that the request is still undecided, or the lookup
+  /// reported the authentication failed without saying why.
   undecided,
 
   /// The atServer could not be reached.

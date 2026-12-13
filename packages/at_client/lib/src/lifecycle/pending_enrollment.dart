@@ -117,11 +117,11 @@ class PendingEnrollment {
   /// flight and one poll more, or, while the atServer keeps refusing, by up to
   /// [maxRetries] polls after that one, each a full pause apart. [stop] or
   /// [cancel] ends the wait with no further poll, whatever the limit: at once
-  /// on a connection this built, which they stop, and on one the caller
-  /// supplied at once during a pause and otherwise once the poll in flight has
-  /// answered. A limit of zero or less throws before the first poll. On the
-  /// web a timer waits at most 2^31 - 1 milliseconds, about 24.8 days, and a
-  /// longer limit passes at once.
+  /// during a pause, and otherwise once the poll in flight has answered; on a
+  /// connection this built they stop it, which ends a poll in flight at once.
+  /// A limit of zero or less throws before the first poll. On the web a timer
+  /// waits at most 2^31 - 1 milliseconds, about 24.8 days, and a longer limit
+  /// passes at once.
   /// [maxRetries] budgets consecutive failures to reach the atServer, which
   /// any answer restores, and, separately, refusals the wait cannot resolve,
   /// which an answer that the request is still pending restores. Unless a
