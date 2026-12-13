@@ -11,7 +11,6 @@ import 'package:at_chops/at_chops.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_demo_data/at_demo_data.dart' as demo;
 import 'package:at_lookup/at_lookup.dart';
-import 'package:crypton/crypton.dart' show RSAKeypair;
 import 'package:test/test.dart';
 import 'test_utils/holds_none_of.dart';
 import 'test_utils/pkam_pin.dart';
@@ -378,14 +377,14 @@ void main() {
   });
 
   /// A keyfile whose PKAM key pair is [pkam].
-  AtKeys keysHolding(RSAKeypair pkam) => signingKeys()
-    ..apkamPublicKey = AtBytes.fromString(pkam.publicKey.toString())
-    ..apkamPrivateKey = AtBytes.fromString(pkam.privateKey.toString());
+  AtKeys keysHolding(RsaKeyPair pkam) => signingKeys()
+    ..apkamPublicKey = AtBytes.fromString(pkam.atPublicKey.publicKey)
+    ..apkamPrivateKey = AtBytes.fromString(pkam.atPrivateKey.privateKey);
 
   group('Given an atSign whose RSA PKAM key pair is 1024-bit', () {
-    late RSAKeypair pkam;
+    late RsaKeyPair pkam;
 
-    setUpAll(() => pkam = RSAKeypair.fromRandom(keySize: 1024));
+    setUpAll(() => pkam = RsaKeyPair.generate(keySize: 1024));
 
     /// The signature [command] carries, checked against the PKAM public key
     /// by the call an atServer makes to verify an rsa2048 `pkam:`.
@@ -398,7 +397,7 @@ void main() {
       final input = AtSigningVerificationInput(
           Uint8List.fromList(utf8.encode(challenge)),
           base64Decode(match!.namedGroup('signature')!),
-          pkam.publicKey.toString())
+          pkam.atPublicKey.publicKey)
         ..signingAlgoType = SigningAlgoType.rsa2048
         ..hashingAlgoType = HashingAlgoType.sha256
         ..signingMode = AtSigningMode.pkam;
@@ -429,8 +428,8 @@ void main() {
       final executor = RecordingExecutor(['data:$challenge', 'data:success']);
 
       expect(
-          await authenticatorForPrivateKey(atSign, pkam.privateKey.toString())(
-              executor),
+          await authenticatorForPrivateKey(
+              atSign, pkam.atPrivateKey.privateKey)(executor),
           isTrue);
       expect(executor.sent, hasLength(2));
       expect(await verifies(executor.sent.last), isTrue,
@@ -444,7 +443,7 @@ void main() {
         'when it authenticates from its keys file, then it throws '
         'AtSigningException and sends no pkam: command', () async {
       final io = InMemoryAtKeysIo();
-      await io.write(atSign, keysHolding(RSAKeypair.fromRandom(keySize: 4096)));
+      await io.write(atSign, keysHolding(RsaKeyPair.generate(keySize: 4096)));
       final executor = RecordingExecutor(['data:$challenge', 'data:success']);
 
       await expectLater(
@@ -453,6 +452,21 @@ void main() {
               .having((e) => e.message, 'message', contains('4096-bit'))));
       expect(executor.sent, hasLength(1),
           reason: 'only 1024- and 2048-bit RSA keys sign a PKAM challenge');
+    });
+  });
+
+  group('Given an atSign whose RSA PKAM private key is not readable', () {
+    test(
+        'when it authenticates with its bare private key, then it throws '
+        'AtSigningException and sends no pkam: command', () async {
+      final executor = RecordingExecutor(['data:$challenge', 'data:success']);
+
+      await expectLater(
+          () => authenticatorForPrivateKey(
+              atSign, base64Encode(utf8.encode('not a key')))(executor),
+          throwsA(isA<AtSigningException>()));
+      expect(executor.sent, hasLength(1),
+          reason: 'only the from: command was sent');
     });
   });
 }
