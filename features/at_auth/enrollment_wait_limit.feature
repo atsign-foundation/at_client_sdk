@@ -14,12 +14,12 @@ Feature: at_auth's wait for an enrollment decision can be given a limit
   approval made before the limit passes is returned whenever the poll after it
   reaches the atServer, and the wait can run past the limit by the rest of the
   poll in flight and one poll more, or, while the atServer keeps refusing, by
-  up to maxRetries polls; a poll that cannot reach the atServer can take about
-  a minute. A cancel still ends the wait with no further poll, whatever the
-  limit: at once during a pause, and otherwise once the poll in flight has
-  answered. Stopping the connection ends a poll in flight at once, which
-  at_client's PendingEnrollment does, on stop() or cancel(), for a connection
-  it built.
+  up to maxRetries polls after that one, each a full pause apart; a poll that
+  cannot reach the atServer can take about a minute. A cancel still ends the
+  wait with no further poll, whatever the limit: at once during a pause, and
+  otherwise once the poll in flight has answered. Stopping the connection
+  ends a poll in flight at once, which at_client's PendingEnrollment does, on
+  stop() or cancel(), for a connection it built.
 
   Races: an approval answering a poll that started before the limit is
   returned; a cancel and the limit together end as a cancel.
@@ -47,6 +47,13 @@ Feature: at_auth's wait for an enrollment decision can be given a limit
     Given an enrollment request the atServer leaves undecided, and that refuses every poll from 22 seconds in for a reason the wait cannot resolve
     When waitForApproval runs with a limit of 25 seconds, a 10-second pause between polls and maxRetries 2
     Then it polls at 25, 35 and 45 seconds, and throws AtEnrollmentException carrying the atServer's refusal after the third refusal in a row, not AtEnrollmentApprovalTimeoutException
+
+  Scenario: a poll after the limit that the lookup answers false ends on the limit
+    # packages/at_auth/test/enrollment_handshake_test.dart
+    #   test 'a poll after the limit that the lookup answers false ends on the limit'
+    Given an enrollment request the atServer leaves undecided, and a lookup that answers false from 22 seconds in
+    When waitForApproval runs with a limit of 25 seconds and a 10-second pause between polls
+    Then the poll at 25 seconds answers false, and waitForApproval throws AtEnrollmentApprovalTimeoutException naming the request still undecided, with no poll after it
 
   Scenario: an approval made before the limit is returned
     # packages/at_auth/test/enrollment_handshake_test.dart
