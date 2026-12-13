@@ -265,7 +265,9 @@ void main() {
         }
       });
 
-      test('the copy is named <keyfile>.pre-pq', () async {
+      /// Catalogue: features/at_auth/released_keyfile.feature
+      test('the one-off copy of a flat keyfile is named <keyfile>.pre-pq',
+          () async {
         final dir = await Directory.systemTemp.createTemp('pre_pq_name_test');
         try {
           final flat = await flatKeyfile(dir);
