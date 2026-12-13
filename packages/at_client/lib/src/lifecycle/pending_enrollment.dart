@@ -103,14 +103,18 @@ class PendingEnrollment {
   /// [keys] and moves them to active.
   ///
   /// Somebody decides on their own schedule, so with no [approvalTimeout] the
-  /// wait for a decision has no bound. Given one, a wait whose decision has
-  /// not arrived within it throws [AtEnrollmentApprovalTimeoutException],
-  /// having written nothing, and the request can be waited on again; once
-  /// an approval is being filed the limit no longer applies, and [stop] or
-  /// [cancel] keeps its own outcome when the limit passes with it. A limit of
-  /// zero or less throws before the first poll. [maxRetries] budgets
-  /// consecutive failures to reach the atServer, and [retryInterval] is the
-  /// pause between polls. A denial, or the request's
+  /// wait for a decision has no bound. Given one, a wait whose decision has not
+  /// arrived within it throws [AtEnrollmentApprovalTimeoutException], having
+  /// written nothing, and the request can be waited on again; once an approval
+  /// is being filed the limit no longer applies, and [stop] or [cancel] keeps
+  /// its own outcome when the limit passes with it. A limit of zero or less
+  /// throws before the first poll. The limit stops the handshake connection
+  /// this wait built, and no other wait's; a connection the caller supplied is
+  /// left open, so a poll in flight on it when the limit passes runs to its end
+  /// before this throws. On the web a timer waits at most 2^31 - 1
+  /// milliseconds, about 24.8 days, and a longer limit passes at once.
+  /// [maxRetries] budgets consecutive failures to reach the atServer, and
+  /// [retryInterval] is the pause between polls. A denial, or the request's
   /// expiry, removes this enrollment from [keys] and throws
   /// [AtEnrollmentDeniedException] or [AtEnrollmentExpiredException], both
   /// [AtEnrollmentException]s; when [keys] cannot remove it, the same type is
@@ -172,7 +176,10 @@ class PendingEnrollment {
         ? null
         : Timer(approvalTimeout, () {
             limitPassed.complete();
-            unawaited(_stopOwnHandshake('as its approval limit passed'));
+            if (_atLookUp == null) {
+              unawaited(_stopHandshake(
+                  handshake, 'as its approval limit passed'));
+            }
           });
     try {
       await _refuseIfEnded();
@@ -180,9 +187,7 @@ class PendingEnrollment {
           retryInterval: retryInterval,
           maxRetries: maxRetries,
           atLookup: handshake,
-          cancelled: limit == null
-              ? _ended.future
-              : Future.any([_ended.future, limitPassed.future]));
+          cancelled: Future.any([_ended.future, limitPassed.future]));
     } on Exception catch (e, stackTrace) {
       if (_ended.isCompleted) throw await _endedOnceCancelled();
       if (limitPassed.isCompleted) {
@@ -337,16 +342,16 @@ class PendingEnrollment {
   Future<void> stop() async {
     if (!_ended.isCompleted) {
       _ended.complete();
-      await _stopOwnHandshake('while stopping its wait');
+      await _stopHandshake(_ownHandshake, 'while stopping its wait');
     }
     await _clientCallsEnded();
   }
 
-  /// Stops the handshake connection [awaitApproval] built, if it waits on
-  /// one, logging a failure to, which happened [when].
-  Future<void> _stopOwnHandshake(String when) async {
+  /// Stops [handshake], a connection [awaitApproval] built, if there is one,
+  /// logging a failure to stop it, labelled with [when].
+  Future<void> _stopHandshake(AtLookupMuxable? handshake, String when) async {
     try {
-      await _ownHandshake?.stop();
+      await handshake?.stop();
     } on Exception catch (e) {
       _logger.warning('Could not close the handshake connection of '
           'enrollment $enrollmentId of $atSign $when: $e');

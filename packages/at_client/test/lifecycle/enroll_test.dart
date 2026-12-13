@@ -2193,7 +2193,16 @@ void main() {
       final waiting = clock.run(() => pending.awaitApproval(
           retryInterval: const Duration(minutes: 1), approvalTimeout: limit));
       final ended = endOf(waiting, store);
-      await clock.elapse(limit);
+      final limitTimer = await clock.next();
+      expect(limitTimer.duration, limit,
+          reason: 'the control: the wait makes its limit before any pause');
+      for (var minute = 1; minute <= 5; minute++) {
+        final pause = await clock.next();
+        expect(pause.dueAt, Duration(minutes: minute),
+            reason: 'the pause after poll $minute');
+        if (pause.dueAt < limit) pause.fire();
+      }
+      limitTimer.fire();
       final (:outcome, :held) = await ended;
 
       expect(
@@ -2237,21 +2246,29 @@ void main() {
       const pause = Duration(seconds: 30);
       final clock = VirtualTimers(
           holds: (duration) => duration == limit || duration == pause);
+      final pref = await preference();
+      final storage = hiveStoreFor(pending.atSign, await preference());
 
-      final opening = clock.run(() async => pending.client(await preference(),
-          retryInterval: pause,
-          approvalTimeout: limit,
-          storage: hiveStoreFor(pending.atSign, await preference())));
-      await clock.elapse(const Duration(minutes: 1));
+      final opening = clock.run(() => pending.client(pref,
+          retryInterval: pause, approvalTimeout: limit, storage: storage));
+      final limitTimer = await clock.next();
+      expect(limitTimer.duration, limit,
+          reason: 'the control: the wait makes its limit before any pause');
+      for (var poll = 1; poll <= 2; poll++) {
+        final paused = await clock.next();
+        expect(paused.duration, pause, reason: 'the pause after poll $poll');
+        paused.fire();
+      }
       final client = await opening;
 
+      expect(clock.now, const Duration(minutes: 1),
+          reason: 'the control: the approval answered the poll at 1 minute');
       expect(client.getCurrentAtSign(), atSign);
       final stored = await store.read(atSign);
       expect(stored.pendingEnrollmentIds, isEmpty);
       expect(stored.enrollmentToAuthenticateAs(), enrollmentId);
       expect(stored.holdsAuthenticationMaterial, isTrue);
-      final limits = clock.held.where((timer) => timer.duration == limit);
-      expect(limits.single.isActive, isFalse,
+      expect(limitTimer.isActive, isFalse,
           reason: 'the limit ended with the wait');
       await client.stop();
     });
@@ -2281,6 +2298,9 @@ void main() {
           store);
       await inFlight.future;
       clock.held.single.fire();
+      // NOTE: the limit's cancel reaches the poll loop in microtasks, and an
+      // answer from the atServer arrives as a later event, as it does here.
+      await Future<void>.delayed(Duration.zero);
       answer.complete(true);
       final (:outcome, :held) = await ended;
 
@@ -2342,8 +2362,16 @@ void main() {
           .whenComplete(() => completed = true);
       final stopped = expectLater(waiting, throwsA(isA<StoppedException>()));
 
-      await clock.elapse(const Duration(days: 30));
+      for (var day = 1; day <= 30; day++) {
+        final pause = await clock.next();
+        expect(pause.duration, const Duration(days: 1),
+            reason: 'the pause after poll $day');
+        pause.fire();
+      }
+      final sleeping = await clock.next();
 
+      expect(sleeping.dueAt, const Duration(days: 31),
+          reason: 'the 31st poll was answered and the wait sleeps on');
       expect(completed, isFalse);
       expect(polls, 31,
           reason: 'the control: the atServer answered a poll each day for 30 '
@@ -2419,6 +2447,81 @@ void main() {
             reason: arm);
         expect(held.pendingEnrollmentIds, [enrollmentId], reason: arm);
       }
+    });
+
+    test(
+        'a limit stops the handshake connection its own wait built, and no '
+        'other wait\'s', () async {
+      var building = Completer<MockAtLookupImpl>();
+      MockAtLookupImpl? watched;
+      var polled = Completer<void>();
+      final store = InMemoryAtKeysIo();
+      final pending = await Atsign(atSign).enroll(
+          otp: 'ABC123',
+          app: 'wavi',
+          device: 'phone',
+          namespaces: {'wavi': 'rw'},
+          keys: store,
+          preference: await preference(),
+          lookUps: (
+              {required atSign,
+              required rootDomain,
+              required authenticator,
+              secondaryAddressFinder}) {
+            late final MockAtLookupImpl server;
+            server = atServer(decide: (_) async {
+              if (identical(server, watched) && !polled.isCompleted) {
+                polled.complete();
+              }
+              notYetDecided();
+            });
+            if (!building.isCompleted) building.complete(server);
+            return server;
+          },
+          secondaryAddressFinder: await refusingAtDirectory());
+
+      /// The connection a wait begun since [building] was renewed built, once
+      /// the wait has polled on it.
+      Future<MockAtLookupImpl> builtAndPolled() async {
+        final built = await building.future;
+        watched = built;
+        polled = Completer<void>();
+        await polled.future;
+        return built;
+      }
+
+      final clock = VirtualTimers(holds: (duration) => duration == limit);
+      building = Completer<MockAtLookupImpl>();
+      final endedA = endOf(
+          clock.run(() => pending.awaitApproval(
+              retryInterval: pollEvery, approvalTimeout: limit)),
+          store);
+      final connectionA = await builtAndPolled();
+      building = Completer<MockAtLookupImpl>();
+      var bEnded = false;
+      final waitingB = pending
+          .awaitApproval(retryInterval: pollEvery)
+          .whenComplete(() => bEnded = true);
+      final connectionB = await builtAndPolled();
+      expect(identical(connectionA, connectionB), isFalse,
+          reason: 'the control: each wait built a connection of its own');
+
+      clock.held.single.fire();
+      final (:outcome, :held) = await endedA;
+      watched = connectionB;
+      polled = Completer<void>();
+      await Future.any([polled.future, waitingB.then((_) {}, onError: (_) {})]);
+
+      expect(outcome, isA<AtEnrollmentApprovalTimeoutException>());
+      expect(held.pendingEnrollmentIds, [enrollmentId]);
+      verify(connectionA.stop).called(1);
+      verifyNever(connectionB.stop);
+      expect(bEnded, isFalse,
+          reason: 'the wait with no limit polled again after the other '
+              'wait\'s limit passed');
+      final stopped = expectLater(waitingB, throwsA(isA<StoppedException>()));
+      await pending.stop();
+      await stopped;
     });
   }
 

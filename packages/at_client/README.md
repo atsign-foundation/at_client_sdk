@@ -274,13 +274,15 @@ When a verb cannot go on, it says why:
   `noCredential` (thrown as `AtNoCredentialException`, as a denial, a cancel
   or an expiry leaves the keys).
 - **An enrollment that ends.** `pending.client` waits for the manager's
-  decision with no time limit. A denial or the request's expiry removes the
-  request from `keys` and throws `AtEnrollmentDeniedException` or
-  `AtEnrollmentExpiredException`. If another wait removed the pending keys
-  first, the approval files nothing and this one throws
-  `AtEnrollmentCancelledException`. `resumeEnrollment` returns the one
-  request a keys store holds, whatever app and device it was filed under, or
-  null.
+  decision with no time limit unless given `approvalTimeout`; a decision
+  that has not arrived within it throws `AtEnrollmentApprovalTimeoutException`
+  and leaves the request pending, to be waited on again. A denial or the
+  request's expiry removes the request from `keys` and throws
+  `AtEnrollmentDeniedException` or `AtEnrollmentExpiredException`. If
+  another wait removed the pending keys first, the approval files nothing
+  and this one throws `AtEnrollmentCancelledException`. `resumeEnrollment`
+  returns the one request a keys store holds, whatever app and device it was
+  filed under, or null.
 - **A connection it cannot make.** `connection.current.cause` says why a
   client is not online: `unattempted` before any verb has gone out; offline
   because the atServer is `unreachable` or the atDirectory has `noAtServer`
