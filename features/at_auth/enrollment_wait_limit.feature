@@ -33,6 +33,13 @@ Feature: at_auth's wait for an enrollment decision can be given a limit
     When waitForApproval runs with a limit of 25 seconds and a 10-second pause between polls
     Then the poll at 25 seconds cannot reach the atServer, and waitForApproval throws AtEnrollmentApprovalTimeoutException saying the atServer could not be reached, with no poll after it
 
+  Scenario: a wait whose poll after the limit is refused for a reason it cannot resolve ends on the limit
+    # packages/at_auth/test/enrollment_handshake_test.dart
+    #   test 'a wait whose poll after the limit is refused for a reason it cannot resolve ends on the limit'
+    Given an enrollment request the atServer leaves undecided, and that refuses every poll from 22 seconds in for a reason the wait cannot resolve
+    When waitForApproval runs with a limit of 25 seconds and a 10-second pause between polls
+    Then the poll at 25 seconds is refused, and waitForApproval throws AtEnrollmentApprovalTimeoutException saying the request was refused, with no poll after it
+
   Scenario: an approval made before the limit is returned
     # packages/at_auth/test/enrollment_handshake_test.dart
     #   test 'an approval made before the limit is returned'

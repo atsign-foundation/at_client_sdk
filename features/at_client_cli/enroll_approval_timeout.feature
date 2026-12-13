@@ -68,5 +68,5 @@ Feature: at_activate enroll ends its own wait and says to run it again
     # packages/at_client_cli/test/enroll_approval_timeout_test.dart
     #   test 'enroll names a limit below a millisecond as it was given'
     Given @alice's pending enrollment <id>, its keys pending in the keyfile
-    When at_activate enroll waits with --approval-timeout 1ms500us and no decision arrives
+    When at_activate enroll waits with --approval-timeout 1ms,500us and no decision arrives
     Then it exits 75, saying no approval of enrollment <id> of @alice was seen within 1ms,500us
