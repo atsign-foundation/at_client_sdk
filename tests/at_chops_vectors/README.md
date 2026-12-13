@@ -103,8 +103,10 @@ entry for key `aes-a`, IV `random` and string `1-char` in `aes.json`.
 OpenSSL cannot check `refusals.json`: what an entry point throws or returns
 for a malformed key is what only the release itself shows.
 
-The recorded types come from asn1lib 1.6.9, which the arm's lock pins, and
-some are Dart VM type names such as `_TypeError`. If a refusal test goes red
-after an asn1lib or Dart SDK upgrade with no at_chops change, the upgrade
-changed what a malformed key throws: decide whether the new type is
-acceptable for callers, and leave the recorded 3.8.0 outcome as it is.
+The recorded types come from asn1lib 1.6.9, which the arm's lock pins. The
+comparison maps the Dart VM's private `_TypeError` to `TypeError` on both
+sides, so a VM that renames its private type does not turn a test red. If a
+refusal test goes red after an asn1lib or Dart SDK upgrade with no at_chops
+change, the upgrade changed what a malformed key throws: decide whether the
+new public type is acceptable for callers, and leave the recorded 3.8.0
+outcome as it is.

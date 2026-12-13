@@ -176,7 +176,8 @@ void main() {
               _ => throw ArgumentError(path),
             });
 
-        expect(outcome, expected, reason: 'what 3.8.0 did with $text');
+        expect(_publicTypes(outcome), _publicTypes(expected),
+            reason: 'what 3.8.0 did with $text');
         if (expected['result'] != 'returned') return;
         final recorded = expected['value'] as String;
         switch (path) {
@@ -247,7 +248,7 @@ void main() {
         final outcome = await _outcome(() => run(entryPoint,
             inputs['public'] as String, inputs['private'] as String));
 
-        expect(outcome, vector['outcome'],
+        expect(_publicTypes(outcome), _publicTypes(vector['outcome'] as Map),
             reason: '$entryPoint given a key of shape $shape, as 3.8.0 did');
       });
     }
@@ -278,6 +279,17 @@ Future<Map<String, Object?>> _outcome(
     return {'result': 'threw', 'type': e.runtimeType.toString()};
   }
 }
+
+/// [outcome] with the VM-private `_TypeError` named by its public type,
+/// `TypeError`, in it and in any outcome it holds.
+Map<String, Object?> _publicTypes(Map<dynamic, dynamic> outcome) => {
+      for (final entry in outcome.entries)
+        entry.key as String: entry.key == 'type' && entry.value == '_TypeError'
+            ? 'TypeError'
+            : entry.value is Map
+                ? _publicTypes(entry.value as Map)
+                : entry.value,
+    };
 
 RsaSignatureAlgo _rsaSignatureAlgo(int bits, HashingAlgoType hash) =>
     switch (bits) {
