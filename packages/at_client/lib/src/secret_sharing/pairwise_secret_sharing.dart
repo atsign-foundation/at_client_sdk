@@ -581,10 +581,8 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     _listeningFor = addresses;
     attachToServices();
     final bool sweepRemote = !clientRunsSync;
-    _sweepTimer = Timer.periodic(
-        sweepInterval,
-        (_) =>
-            _sweepInBackground(fromRemote: sweepRemote || _remoteSweepOwed));
+    _sweepTimer = Timer.periodic(sweepInterval,
+        (_) => _sweepInBackground(fromRemote: sweepRemote || _remoteSweepOwed));
     // Awaited, not routed through _sweepInBackground: a start-up sweep that
     // fails belongs to the caller, not to a log line.
     await sweepOnce(fromRemote: sweepRemote);
@@ -621,7 +619,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   }
 
   /// Stops watching. The [receivedEnvelopes] stream stays open; a later
-  /// [startListening] resumes, with no read of the atServer owed.
+  /// [startListening] resumes.
   void stopListening() {
     _sweepTimer?.cancel();
     _sweepTimer = null;
@@ -633,7 +631,6 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     unawaited(_wakeUpSubscription?.cancel());
     _wakeUpSubscription = null;
     _listeningFor = null;
-    _wakeUpsAnswered = _wakeUps;
   }
 
   /// Unhooks the running listener from the services it is attached to, so the

@@ -2735,9 +2735,10 @@ void main() {
     List<bool> runsNoSync(TestSharer sharer) {
       final reads = <bool>[];
       when(() => sharer.atClient.getAtKeys(
-          regex: any(named: 'regex'),
-          showHiddenKeys: any(named: 'showHiddenKeys'),
-          useRemoteAtServer: any(named: 'useRemoteAtServer'))).thenAnswer((inv) {
+              regex: any(named: 'regex'),
+              showHiddenKeys: any(named: 'showHiddenKeys'),
+              useRemoteAtServer: any(named: 'useRemoteAtServer')))
+          .thenAnswer((inv) {
         final remote = inv.namedArguments[#useRemoteAtServer] == true;
         reads.add(remote);
         if (!remote) return Future.value(<AtKey>[]);
@@ -2760,8 +2761,8 @@ void main() {
     Future<void Function()> listenWithHeldTimer(TestSharer sharer) async {
       sharer.sweepInterval = const Duration(days: 1);
       final held = <({Duration period, void Function() fire})>[];
-      await runZoned(sharer.startListening,
-          zoneSpecification: ZoneSpecification(
+      await runZoned(sharer.startListening, zoneSpecification:
+          ZoneSpecification(
               createPeriodicTimer: (self, parent, zone, period, callback) {
         final timer = _HeldTimer();
         held.add((
@@ -2803,8 +2804,8 @@ void main() {
 
     /// The wake-up for [envelopeKey], as the atServer fans it to every
     /// monitor of the Atsign.
-    void wakeUpFor(String envelopeKey) => notificationBus.add(
-        AtNotification.empty()
+    void wakeUpFor(String envelopeKey) =>
+        notificationBus.add(AtNotification.empty()
           ..id = 'wake-$envelopeKey'
           ..key = envelopeKey
           ..from = atSign
@@ -2825,16 +2826,16 @@ void main() {
       final readsByA = runsNoSync(sharerA);
       final [filing] = filings(sharerA, 1);
       await listenWithHeldTimer(sharerA);
-      expect(await sharerA.requestSecretsFromNamespace('myapp', names: [name]),
-          1,
+      expect(
+          await sharerA.requestSecretsFromNamespace('myapp', names: [name]), 1,
           reason: 'A asks B, the one other enrollment, while B is not '
               'running');
       await pumpEventQueue();
       expect(filing.isCompleted, isFalse);
 
       final sentToA = <String>[];
-      final atServerFanOut = notificationBus.stream.listen(
-          (n) => sentToA.add(n.key));
+      final atServerFanOut =
+          notificationBus.stream.listen((n) => sentToA.add(n.key));
       addTearDown(atServerFanOut.cancel);
       final notificationsOfA = sharerA.atClient.notificationService;
       clearInteractions(sharerA.atClient);
@@ -2930,8 +2931,8 @@ void main() {
 
       await sharerB.shareSecretWith(sharerA.myKeyPackage, one,
           inReplyTo: EnvelopeAddressing.unsolicited);
-      final firstKey = await firstFetched.future
-          .timeout(const Duration(seconds: 20));
+      final firstKey =
+          await firstFetched.future.timeout(const Duration(seconds: 20));
       expect(readsByA, [false, true],
           reason: 'the first wake-up\'s read has listed the atServer and is '
               'fetching the one envelope it found');
@@ -2972,7 +2973,8 @@ void main() {
       sharerB.sendWakeUpNotification = false;
       await sharerB.sendEnvelope(sharerA.myKeyPackage, 'myapp', {'n': 1});
       final key = envelopeTo(sharerA);
-      final signed = SignedEnvelope.fromJson(jsonDecode(remoteData[key]!) as Map);
+      final signed =
+          SignedEnvelope.fromJson(jsonDecode(remoteData[key]!) as Map);
       final body = Map<String, Object?>.from(signed.payload as Map);
       remoteData[key] = jsonEncode(
           signed.withPayloadJson({...body, 'suite': 'altered'}).toJson());
@@ -3023,8 +3025,7 @@ void main() {
       expect(readsByA, [false, true, false]);
     });
 
-    test(
-        'an envelope whose handler fails does not keep the atServer read owed',
+    test('an envelope whose handler fails does not keep the atServer read owed',
         () async {
       final readsByA = runsNoSync(sharerA);
       final tick = await listenWithHeldTimer(sharerA);
@@ -3045,8 +3046,7 @@ void main() {
               'of the atServer in this process changes');
     });
 
-    test(
-        'a read that could not fetch an envelope keeps the atServer read owed',
+    test('a read that could not fetch an envelope keeps the atServer read owed',
         () async {
       final readsByA = runsNoSync(sharerA);
       final [filing] = filings(sharerA, 1);
@@ -3152,8 +3152,9 @@ void main() {
         ..monitorAutoStart = false
         ..notificationReplay = const NotificationReplay.connect());
       final service = await NotificationServiceImpl.create(client,
-          monitor: _MonitorDown(),
-          secondaryAddressFinder: defaultAtDirectory) as NotificationServiceImpl;
+              monitor: _MonitorDown(),
+              secondaryAddressFinder: defaultAtDirectory)
+          as NotificationServiceImpl;
       addTearDown(service.stopAllSubscriptions);
       when(() => client.notificationService).thenReturn(service);
       final createdBy = DateTime.now().millisecondsSinceEpoch;
@@ -3168,7 +3169,10 @@ void main() {
       }
       final heldByAtServer = <({String key, int epochMillis})>[];
       final atServerTakes = notificationBus.stream.listen((n) => heldByAtServer
-          .add((key: n.key, epochMillis: DateTime.now().millisecondsSinceEpoch)));
+              .add((
+            key: n.key,
+            epochMillis: DateTime.now().millisecondsSinceEpoch
+          )));
       addTearDown(atServerTakes.cancel);
       await sharerB.secretStore
           .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
@@ -3185,7 +3189,8 @@ void main() {
       // service gives, and the atServer replays what it holds after it.
       final from = (await service.getLastNotificationTime())!;
       final replayed = heldByAtServer.where((n) => n.epochMillis > from);
-      expect(replayed.map((n) => n.key), [contains('.${sharerA.kpid}.__ssenv.')],
+      expect(
+          replayed.map((n) => n.key), [contains('.${sharerA.kpid}.__ssenv.')],
           reason: 'under connect, a reconnect asks from no later than the '
               'service\'s creation, so a wake-up sent while the monitor was '
               'down is replayed');
