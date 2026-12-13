@@ -76,8 +76,8 @@ Future<String?> withdrawnApskLocation(
 /// envelope it refuses from one it could not check.
 ///
 /// Also throws [AtSigningVerificationException] when the signer's `_apsk` is
-/// at none of `.a.__e`, `r.__e` and `d.__e`, or is not a String, so what else
-/// it throws is a failure to read the atServer.
+/// at none of `.a.__e`, `.r.__e` and `.d.__e`, or is not a String, so
+/// anything else it throws is a failure to read the atServer.
 @internal
 Future<void> verifyEnvelopeSignatureOrRefuse(
   EnvelopeSigning verifier,
@@ -234,6 +234,8 @@ mixin EnvelopeSigning on ApkamSigning {
       }
     }
 
+    // NOTE: the public path keeps calling getApkamPublicKey, which a subclass
+    // may override.
     final pk = refuseUnusableApsk
         ? await _fetchApsk(atSign, id,
             readCache: true, refuseUnusableApsk: true)
@@ -282,7 +284,6 @@ mixin EnvelopeSigning on ApkamSigning {
       rethrow;
     } on KeyNotFoundException {
       await _refuseIfWithdrawn(atSign, enrollmentId);
-      if (refuseUnusableApsk) throw _unpublished(atSign, enrollmentId);
       rethrow;
     }
     if (av.value is! String) {

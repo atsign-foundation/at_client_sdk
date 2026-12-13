@@ -5,6 +5,8 @@ Post-quantum only.
 - fix: when a client that runs no sync is notified that another enrollment
   has sent it a key and cannot read the atServer, it reads again within a
   minute instead of waiting for a restart.
+- fix: `sweepOnce` throws `StoppedException`, rather than returning, when
+  the client stops while it waits on an envelope another sweep is handling.
 
 ## 4.4.0
 

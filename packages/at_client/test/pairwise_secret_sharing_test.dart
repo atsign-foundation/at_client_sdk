@@ -3270,34 +3270,36 @@ void main() {
     });
 
     test(
-        'an envelope stored as a value that does not decrypt does not keep the '
+        'an envelope whose signer\'s _apsk was withdrawn does not keep the '
         'atServer read owed', () async {
       final readsByA = runsNoSync(sharerA);
       final tick = await listenWithHeldTimer(sharerA);
       final key = await storedForA();
-      getsAnswer(sharerA, (k) async {
-        if (k != key) return null;
-        throw AtDecryptionException(
-            'Decryption failed. Encrypted value is null');
-      });
+      final apsk = remoteData.remove(apskOfB);
+      expect(apsk, isNotNull);
+      remoteData['public:_apsk.enroll-b.r.__e@alice'] = apsk!;
 
       await expectRefusedAndNotOwed(
-          key, 'is stored as a value that does not decrypt', readsByA, tick);
+          key,
+          'The signing key of @alice enrollment enroll-b was revoked or '
+          'superseded: the atServer moved its _apsk to .r.__e',
+          readsByA,
+          tick);
     });
 
     test(
-        'an envelope stored as a value that does not decode does not keep the '
-        'atServer read owed', () async {
+        'the periodic sweep of a client that sets clientRunsSync false reads '
+        'the atServer', () async {
       final readsByA = runsNoSync(sharerA);
+      sharerA.clientRunsSync = false;
       final tick = await listenWithHeldTimer(sharerA);
-      final key = await storedForA();
-      getsAnswer(sharerA, (k) async {
-        if (k != key) return null;
-        return AtValue()..value = utf8.decode(base64Decode('not base64!'));
-      });
+      expect(readsByA, [true], reason: 'the start-up sweep reads the atServer');
 
-      await expectRefusedAndNotOwed(
-          key, 'is stored as a value that does not decode', readsByA, tick);
+      tick();
+
+      expect(readsByA, [true, true],
+          reason: 'with no wake-up received, the periodic sweep of a client '
+              'that runs no sync still reads the atServer');
     });
 
     test(
@@ -3472,8 +3474,9 @@ void main() {
     });
 
     test(
-        'a wake-up sent while the program\'s monitor was disconnected is '
-        'delivered when it reconnects and the private is filed', () async {
+        'a wake-up the atServer holds from while the program\'s monitor was '
+        'down is in the replay NotificationReplay.connect asks for, and the '
+        'read it starts files the private', () async {
       final client = sharerA.atClient as MockAtClient;
       when(() => client.atSign).thenReturn(atSign.toAtsign());
       when(() => client.getPreferences()).thenReturn(AtClientPreference()

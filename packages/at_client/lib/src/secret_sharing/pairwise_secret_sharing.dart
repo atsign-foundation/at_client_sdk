@@ -16,7 +16,6 @@ import 'package:at_client/src/service/sync_service.dart'
     show SyncDirection, SyncProgress, SyncProgressListener, SyncService;
 import 'package:at_commons/at_commons.dart'
     show
-        AtDecryptionException,
         AtException,
         AtExceptionManager,
         AtExceptionUtils,
@@ -750,7 +749,9 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// await, so the same payload is never emitted twice.
   ///
   /// An envelope another sweep is still handling is waited for rather than
-  /// skipped, so whatever it files is filed by the time this returns.
+  /// skipped, so whatever it files is filed by the time this returns. When
+  /// that sweep ends because the client stopped, this throws the same
+  /// [StoppedException].
   ///
   /// [fromRemote] reads (and deletes) against the atServer rather than the
   /// local store; the wake-up path uses it so a sync-less client — which has
@@ -865,14 +866,6 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     } on AtKeyNotFoundException {
       logger.finer('Envelope $envelopeKey was gone when read; skipping');
       return null;
-    } on AtDecryptionException catch (e) {
-      logger.warning('Envelope $envelopeKey is stored as a value that does '
-          'not decrypt; skipping: $e');
-      return null;
-    } on FormatException catch (e) {
-      logger.warning('Envelope $envelopeKey is stored as a value that does '
-          'not decode; skipping: $e');
-      return null;
     }
     final SignedEnvelope signedEnvelope;
     try {
@@ -897,6 +890,8 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     try {
       return await _open(envelopeKey, signedEnvelope);
     } catch (e) {
+      // NOTE: _open reads nothing remote, so whatever it throws is about the
+      // envelope itself.
       logger.warning('Envelope $envelopeKey could not be opened; '
           'skipping: $e');
       return null;

@@ -76,7 +76,7 @@ Feature: A running program files a key a holder sends after it asked
 
   Scenario: a wake-up sent while the program's monitor was disconnected is delivered when it reconnects and the private is filed
     # packages/at_client/test/pairwise_secret_sharing_test.dart
-    #   test 'a wake-up sent while the program's monitor was disconnected is delivered when it reconnects and the private is filed'
+    #   test 'a wake-up the atServer holds from while the program's monitor was down is in the replay NotificationReplay.connect asks for, and the read it starts files the private'
     Given @alice's enrollment A as above, under NotificationReplay.connect, whose monitor connection is down when enrollment B answers
     When A's monitor reconnects
     Then B's wake-up is delivered to A, and A's keyfile holds the private
