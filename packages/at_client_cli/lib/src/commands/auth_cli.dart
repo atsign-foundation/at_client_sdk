@@ -1509,6 +1509,7 @@ String _describeKeysExpiry(Duration? expiry) {
     ('m', Duration(minutes: 1)),
     ('s', Duration(seconds: 1)),
     ('ms', Duration(milliseconds: 1)),
+    ('us', Duration(microseconds: 1)),
   ]) {
     final int count = rest.inMicroseconds ~/ size.inMicroseconds;
     if (count > 0) {

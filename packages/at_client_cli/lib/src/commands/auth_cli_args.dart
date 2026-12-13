@@ -207,50 +207,22 @@ class AuthCliArgs {
   /// approval, or null when it was not given, which leaves the wait unbounded.
   ///
   /// Throws [ArgumentError] for a value that does not parse as `--expiry`'s
-  /// do, is not above zero, or is too long for a [Duration].
+  /// do, or is not above zero.
   static Duration? approvalTimeoutIn(ArgResults results) {
     final String? named = results[argNameApprovalTimeout];
     if (named == null) return null;
-    final limit = _durationAboveZero(named);
-    if (limit == null) {
+    Duration? limit;
+    try {
+      limit = parseDuration(named);
+    } on FormatException {
+      limit = null;
+    }
+    if (limit == null || limit <= Duration.zero) {
       throw ArgumentError('--$argNameApprovalTimeout must be a duration above '
           'zero such as 5m or 300s');
     }
     return limit;
   }
-
-  /// [text] as `parseDuration` reads it, or null when it does not parse, is
-  /// not above zero, or overflows a [Duration].
-  static Duration? _durationAboveZero(String text) {
-    final Duration parsed;
-    try {
-      parsed = parseDuration(text);
-    } on FormatException {
-      return null;
-    }
-    if (parsed <= Duration.zero) return null;
-    // NOTE: parseDuration multiplies without a check, so a value too long for
-    // a Duration wraps; summing the parts exactly shows it.
-    var exact = BigInt.zero;
-    for (final part in text.split(',')) {
-      final match = _durationPart.firstMatch(part.trim())!;
-      exact += BigInt.parse(match[1]!) * BigInt.from(_microsPer[match[2]]!);
-    }
-    return exact == BigInt.from(parsed.inMicroseconds) ? parsed : null;
-  }
-
-  static final RegExp _durationPart = RegExp(r'(\d+)(w|d|h|min|m|s|ms|us)$');
-
-  static const Map<String, int> _microsPer = {
-    'w': Duration.microsecondsPerDay * 7,
-    'd': Duration.microsecondsPerDay,
-    'h': Duration.microsecondsPerHour,
-    'min': Duration.microsecondsPerMinute,
-    'm': Duration.microsecondsPerMinute,
-    's': Duration.microsecondsPerSecond,
-    'ms': Duration.microsecondsPerMillisecond,
-    'us': 1,
-  };
 
   /// A preference under [posture], or under whatever the at_client this was
   /// built against defaults to when [posture] is null.

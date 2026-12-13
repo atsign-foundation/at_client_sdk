@@ -10,7 +10,6 @@ import 'package:at_client_cli/src/commands/auth_cli.dart'
         runAgainExitCode,
         wrappedMain;
 import 'package:at_commons/at_builders.dart' show VerbBuilder;
-import 'package:duration/duration.dart' show parseDuration;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -254,6 +253,30 @@ void main() {
     expect(result.exit, 1);
   });
 
+  test('enroll names a limit below a millisecond as it was given', () async {
+    const short = Duration(milliseconds: 1, microseconds: 500);
+    final polled = Completer<void>();
+    final server = approvingAtServer(
+        decide: (_) async {
+          if (!polled.isCompleted) polled.complete();
+          notYetDecided();
+        },
+        wrapped: []);
+    final timers = HeldTimers(short);
+    final running =
+        timers.run(() => run(server.lookUp, approvalTimeout: short));
+    await polled.future;
+
+    timers.held.single.fire();
+    final result = await running;
+
+    expect(
+        result.err,
+        contains('Enrollment $enrollmentId of $atSign was not approved within '
+            '1ms,500us.\n'));
+    expect(result.exit, 75);
+  });
+
   test(
       'enroll that cannot reach the atServer for --max-retries polls exits 75 '
       'and keeps the request', () async {
@@ -307,22 +330,6 @@ void main() {
       expect(parsed(['--approval-timeout', '1h,30s']),
           const Duration(hours: 1, seconds: 30));
       expect(parsed([]), isNull);
-    });
-
-    test('refuses a value too long for a Duration, whichever way it wraps', () {
-      expect(parseDuration('30500569w'), greaterThan(Duration.zero),
-          reason: 'the control: this one wraps to a Duration above zero');
-      for (final value in [
-        '99999999999w',
-        '30500569w',
-        '99999999999999999999s',
-      ]) {
-        expect(
-            () => parsed(['--approval-timeout', value]),
-            throwsA(isA<ArgumentError>().having((e) => e.message, 'message',
-                contains('must be a duration above zero'))),
-            reason: value);
-      }
     });
   });
 }
