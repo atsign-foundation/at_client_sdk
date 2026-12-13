@@ -1,4 +1,3 @@
-import 'package:at_auth/src/keys/io/at_keys_unusable.dart' show theAtKeysStore;
 import 'package:at_commons/at_commons.dart';
 
 class AtAuthenticationException extends AtException {
@@ -34,7 +33,8 @@ class AtEnrollmentDeniedException extends AtEnrollmentException {
 
 /// What the last poll of an enrollment wait that ended on its limit found.
 enum ApprovalWaitLastPoll {
-  /// No poll was made: the limit had passed before the first.
+  /// No poll was made. at_auth's wait never reports this; a caller that
+  /// refuses a limit of zero or less before polling does.
   none,
 
   /// The atServer answered that the request is still undecided.
@@ -42,43 +42,34 @@ enum ApprovalWaitLastPoll {
 
   /// The atServer could not be reached.
   unreachable,
-
-  /// The atServer refused the poll for a reason waiting cannot resolve.
-  refused,
 }
 
 /// An enrollment wait given [limit] ended on it: the first poll that started
 /// once [limit] had passed saw no approval, and [lastPoll] says what it
 /// found instead.
 ///
-/// The wait wrote nothing, and the request stays pending, to be waited on
-/// again.
+/// The wait wrote nothing, so the request is as it was before the wait.
 class AtEnrollmentApprovalTimeoutException extends AtEnrollmentException {
   final String atSign;
   final String enrollmentId;
   final Duration limit;
   final ApprovalWaitLastPoll lastPoll;
 
-  /// [source] describes the AtKeys store the request stays in, as
-  /// `AtKeysIo.describeSource` does.
+  /// With no [message], the message says what the wait saw: no approval
+  /// within [limit], and what [lastPoll] found.
   AtEnrollmentApprovalTimeoutException(
       this.atSign, this.enrollmentId, this.limit,
-      {String? source, this.lastPoll = ApprovalWaitLastPoll.none})
-      // NOTE: the instruction comes first, so a message clipped at 180
-      // characters still says what to do.
-      : super('wait again for enrollment '
-            '"${clipForMessage(enrollmentId, quote: '"')}" of $atSign, or '
-            'resume it with resumeEnrollment: no approval was seen within '
-            '${_describeLimit(limit)}${_found(lastPoll)}, and its request '
-            'stays in ${theAtKeysStore(source)}');
+      {this.lastPoll = ApprovalWaitLastPoll.none, String? message})
+      : super(message ??
+            'no approval of enrollment '
+                '"${clipForMessage(enrollmentId, quote: '"')}" of $atSign was '
+                'seen within ${_describeLimit(limit)}${_found(lastPoll)}');
 
   static String _found(ApprovalWaitLastPoll lastPoll) => switch (lastPoll) {
         ApprovalWaitLastPoll.none => '',
         ApprovalWaitLastPoll.undecided => ' (it is still undecided)',
         ApprovalWaitLastPoll.unreachable =>
           ' (the atServer could not be reached)',
-        ApprovalWaitLastPoll.refused =>
-          ' (the atServer refused it for a reason waiting cannot resolve)',
       };
 
   /// [limit] in the form `1d,2h,3m,4s`.

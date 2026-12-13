@@ -103,16 +103,22 @@ class PendingEnrollment {
   /// [keys] and moves them to active.
   ///
   /// Somebody decides on their own schedule, so with no [approvalTimeout] the
-  /// wait for a decision has no bound. Given one, at_auth's wait applies it:
-  /// the pause before the first poll to start once it has passed is shortened
-  /// to end as it passes, and when such a poll finds the request still
-  /// undecided this throws [AtEnrollmentApprovalTimeoutException], having
-  /// written nothing, and the request can be waited on again. An approval made
-  /// before the limit passes is always filed by this wait, which can run past
-  /// the limit by the length of one poll. [stop] or [cancel] ends the wait at
-  /// once, with no further poll, whatever the limit, and a limit of zero or
-  /// less throws before the first poll. On the web a timer waits at most 2^31 -
-  /// 1 milliseconds, about 24.8 days, and a longer limit passes at once.
+  /// wait for a decision has no bound. Given one, at_auth's wait applies it, as
+  /// `AtEnrollment.waitForApproval` says: the pause before the first poll to
+  /// start once it has passed is shortened to end as it passes, and that poll
+  /// is the last unless the atServer refuses it for a reason the wait cannot
+  /// resolve. A poll that finds the request still undecided, or cannot reach
+  /// the atServer, throws [AtEnrollmentApprovalTimeoutException], whose
+  /// `lastPoll` says which, having written nothing, and the request can be
+  /// waited on again; a refusal the wait cannot resolve keeps counting toward
+  /// [maxRetries], as before the limit. An approval made before the limit
+  /// passes is filed by this wait whenever the poll after it reaches the
+  /// atServer, and the wait can run past the limit by the rest of the poll in
+  /// flight and one poll more, or by up to [maxRetries] polls while the
+  /// atServer keeps refusing. [stop] or [cancel] ends the wait at once, with no
+  /// further poll, whatever the limit, and a limit of zero or less throws
+  /// before the first poll. On the web a timer waits at most 2^31 - 1
+  /// milliseconds, about 24.8 days, and a longer limit passes at once.
   /// [maxRetries] budgets consecutive failures to reach the atServer, and
   /// [retryInterval] is the pause between polls. A denial, or the request's
   /// expiry, removes this enrollment from [keys] and throws
@@ -350,11 +356,23 @@ class PendingEnrollment {
   }
 
   /// What a wait given [limit] throws when it saw no approval within it,
-  /// its last poll having found [lastPoll].
+  /// its last poll having found [lastPoll]: at_auth's account of what it
+  /// saw, after what to do and before where the request stays.
   AtEnrollmentApprovalTimeoutException _limitPassed(Duration limit,
-          {ApprovalWaitLastPoll lastPoll = ApprovalWaitLastPoll.none}) =>
-      AtEnrollmentApprovalTimeoutException('$atSign', enrollmentId, limit,
-          source: keys.describeSource(atSign), lastPoll: lastPoll);
+      {ApprovalWaitLastPoll lastPoll = ApprovalWaitLastPoll.none}) {
+    final seen = AtEnrollmentApprovalTimeoutException(
+            '$atSign', enrollmentId, limit,
+            lastPoll: lastPoll)
+        .message;
+    // NOTE: the instruction comes first, so a message clipped at 180
+    // characters still says what to do.
+    return AtEnrollmentApprovalTimeoutException('$atSign', enrollmentId, limit,
+        lastPoll: lastPoll,
+        message: 'wait again for enrollment '
+            '"${clipForMessage(enrollmentId, quote: '"')}" of $atSign, or '
+            'resume it with resumeEnrollment: $seen, and its request stays in '
+            '${theAtKeysStore(keys.describeSource(atSign))}');
+  }
 
   /// Waits for every [client] call in flight to end, except one this runs
   /// inside, whose end waits on this.
@@ -370,11 +388,8 @@ class PendingEnrollment {
     _abandoned = true;
     if (!_ended.isCompleted) _ended.complete();
     try {
-      await _ownHandshake?.stop();
-    } on Exception catch (e) {
-      _logger.warning('Could not close the handshake connection of '
-          'enrollment $enrollmentId of $atSign while cancelling its wait; its '
-          'pending keys are removed all the same: $e');
+      await _stopOwnHandshake('while cancelling its wait; its pending keys '
+          'are removed all the same');
     } finally {
       try {
         await _discard('cancelled');

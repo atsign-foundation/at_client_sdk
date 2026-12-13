@@ -309,7 +309,7 @@ class EnrollmentHandshake {
       while (true) {
         if (isCancelled) throw cancelledWait();
         final startedOnceLimitPassed = limitPassed;
-        var found = ApprovalWaitLastPoll.undecided;
+        ApprovalWaitLastPoll? found;
         _logger.info('Attempting pkam auth');
         if (logProgress) {
           _progress.add('PKAM', 'attempting PKAM auth', ProgressEventType.info);
@@ -329,6 +329,7 @@ class EnrollmentHandshake {
           // The variable _pkamAuthSucceeded is false, allowing for PKAM authentication retries.
           final code = e is AtAuthErrorReplyException ? e.errorCode : null;
           if (code == 'AT0401' || code == 'AT0026') {
+            found = ApprovalWaitLastPoll.undecided;
             consecutiveUnresolvableRefusals = 0;
             _logger.info('Pkam auth failed: ${e.message}');
           }
@@ -357,12 +358,10 @@ class EnrollmentHandshake {
             // sentence, which is the only thing that makes the next occurrence
             // diagnosable.
             consecutiveUnresolvableRefusals++;
-            found = ApprovalWaitLastPoll.refused;
             final refusal =
                 'Enrollment $enrollmentIdFromServer was refused for a reason '
                 'this wait cannot resolve: ${e.message}';
-            if (!startedOnceLimitPassed &&
-                consecutiveUnresolvableRefusals > maxRetries) {
+            if (consecutiveUnresolvableRefusals > maxRetries) {
               _logger.severe(refusal);
               _progress.add('PKAM', refusal, ProgressEventType.error);
               throw AtEnrollmentException(refusal);
@@ -401,7 +400,7 @@ class EnrollmentHandshake {
           _logger.info('Authentication succeeded - request was approved');
           return;
         } else {
-          if (startedOnceLimitPassed) {
+          if (startedOnceLimitPassed && found != null) {
             throw AtEnrollmentApprovalTimeoutException(
                 atSign, enrollmentIdFromServer, approvalTimeout!,
                 lastPoll: found);

@@ -2,16 +2,21 @@ Feature: at_auth's wait for an enrollment decision can be given a limit
 
   AtEnrollment.waitForApproval takes an optional limit. Given none, it waits
   for the decision without bound, as before.
-  Given one, the first poll that starts at or after the limit is the last:
-  an approval is returned, and anything else (still undecided, an atServer
-  that cannot be reached, or a refusal the wait cannot resolve) ends the wait
-  with AtEnrollmentApprovalTimeoutException, an AtEnrollmentException naming
-  what that poll found. The pause before that poll is shortened to end at the
-  limit. An approval made before the limit passes is returned whenever the
-  poll after it reaches the atServer, and the wait can run past the limit by
-  the rest of the poll in flight and one poll more; a poll that cannot reach
-  the atServer can take about a minute. A cancel still ends the wait at
-  once, with no further poll, whatever the limit.
+  Given one, the first poll that starts at or after the limit is the last
+  unless the atServer refuses it for a reason the wait cannot resolve: an
+  approval is returned, and a poll that finds the request still undecided or
+  cannot reach the atServer ends the wait with
+  AtEnrollmentApprovalTimeoutException, an AtEnrollmentException naming what
+  that poll found. A refusal the wait cannot resolve keeps counting toward
+  maxRetries after the limit, as before it, so a lasting one ends the wait
+  with AtEnrollmentException whether or not a limit was given. The pause
+  before the first poll after the limit is shortened to end at the limit. An
+  approval made before the limit passes is returned whenever the poll after
+  it reaches the atServer, and the wait can run past the limit by the rest of
+  the poll in flight and one poll more, or, while the atServer keeps refusing,
+  by up to maxRetries polls; a poll that cannot reach the atServer can take
+  about a minute. A cancel still ends the wait at once, with no further poll,
+  whatever the limit.
 
   Races: an approval answering a poll that started before the limit is
   returned; a cancel and the limit together end as a cancel.
@@ -33,12 +38,12 @@ Feature: at_auth's wait for an enrollment decision can be given a limit
     When waitForApproval runs with a limit of 25 seconds and a 10-second pause between polls
     Then the poll at 25 seconds cannot reach the atServer, and waitForApproval throws AtEnrollmentApprovalTimeoutException saying the atServer could not be reached, with no poll after it
 
-  Scenario: a wait whose poll after the limit is refused for a reason it cannot resolve ends on the limit
+  Scenario: a refusal the wait cannot resolve keeps counting after the limit and ends the wait as without one
     # packages/at_auth/test/enrollment_handshake_test.dart
-    #   test 'a wait whose poll after the limit is refused for a reason it cannot resolve ends on the limit'
+    #   test 'a refusal the wait cannot resolve keeps counting after the limit and ends the wait as without one'
     Given an enrollment request the atServer leaves undecided, and that refuses every poll from 22 seconds in for a reason the wait cannot resolve
-    When waitForApproval runs with a limit of 25 seconds and a 10-second pause between polls
-    Then the poll at 25 seconds is refused, and waitForApproval throws AtEnrollmentApprovalTimeoutException saying the request was refused, with no poll after it
+    When waitForApproval runs with a limit of 25 seconds, a 10-second pause between polls and maxRetries 2
+    Then it polls at 25, 35 and 45 seconds, and throws AtEnrollmentException carrying the atServer's refusal after the third refusal in a row, not AtEnrollmentApprovalTimeoutException
 
   Scenario: an approval made before the limit is returned
     # packages/at_auth/test/enrollment_handshake_test.dart

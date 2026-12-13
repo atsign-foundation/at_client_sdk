@@ -1108,8 +1108,6 @@ String? _lastPollFound(ApprovalWaitLastPoll lastPoll) => switch (lastPoll) {
       ApprovalWaitLastPoll.undecided => 'The request is still undecided.',
       ApprovalWaitLastPoll.unreachable =>
         'Its last poll could not reach the atServer.',
-      ApprovalWaitLastPoll.refused => 'The atServer refused its last poll '
-          'for a reason waiting cannot resolve.',
     };
 
 /// Whether [failure] is the atServer not being reached.

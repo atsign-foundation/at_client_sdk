@@ -2,9 +2,9 @@
 
 - chore: no longer depends on `crypton`. Needs `at_chops` 3.9.0.
 - feat: `AtEnrollment.waitForApproval` can be given a limit,
-  `approvalTimeout`. The first poll after it is the last; without an
-  approval it throws `AtEnrollmentApprovalTimeoutException`, whose
-  `lastPoll` says what that poll found, and the request stays pending.
+  `approvalTimeout`. When the first poll after it finds the request still
+  undecided, or cannot reach the atServer, it throws
+  `AtEnrollmentApprovalTimeoutException`, whose `lastPoll` says which.
 
 ## 4.1.0
 

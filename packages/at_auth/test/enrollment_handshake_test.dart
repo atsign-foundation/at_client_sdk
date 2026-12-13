@@ -304,7 +304,8 @@ void main() {
         {Duration? approvesAt,
         Duration? failsFrom,
         Exception Function()? failure,
-        Future<void>? cancelled}) async {
+        Future<void>? cancelled,
+        int maxRetries = AtEnrollment.defaultMaxRetries}) async {
       final (response, lookup, _) = await rig(const []);
       final polledAt = <Duration>[];
       when(() => lookup.pkamAuthenticate()).thenAnswer((_) async {
@@ -320,6 +321,7 @@ void main() {
           atLookup: lookup,
           retryInterval: pause,
           logProgress: false,
+          maxRetries: maxRetries,
           cancelled: cancelled,
           approvalTimeout: limit));
       return (waiting, polledAt);
@@ -388,15 +390,39 @@ void main() {
     });
 
     test(
-        'a wait whose poll after the limit is refused for a reason it cannot '
-        'resolve ends on the limit', () async {
-      await endsOnLimitAfter(
-          () => AtAuthErrorReplyException(
+        'a refusal the wait cannot resolve keeps counting after the limit and '
+        'ends the wait as without one', () async {
+      final clock = _HeldClock();
+      final (waiting, polledAt) = await limitedWait(clock,
+          failsFrom: const Duration(seconds: 22),
+          failure: () => AtAuthErrorReplyException(
               'Failed connecting to $atSign. error:AT0027:enrollment_id: 123 '
               'is revoked',
               errorCode: 'AT0027'),
-          found: ApprovalWaitLastPoll.refused,
-          says: 'refused it for a reason waiting cannot resolve');
+          maxRetries: 2);
+      final ended = expectLater(
+          waiting,
+          throwsA(isA<AtEnrollmentException>()
+              .having((e) => e, 'type',
+                  isNot(isA<AtEnrollmentApprovalTimeoutException>()))
+              .having((e) => e.message, 'message',
+                  contains('error:AT0027:enrollment_id: 123 is revoked'))));
+
+      await clock.elapse(const Duration(minutes: 1));
+
+      expect(
+          polledAt,
+          const [
+            Duration.zero,
+            Duration(seconds: 10),
+            Duration(seconds: 20),
+            Duration(seconds: 25),
+            Duration(seconds: 35),
+            Duration(seconds: 45),
+          ],
+          reason:
+              'refused at 25, 35 and 45 seconds, the third in a row ends it');
+      await ended;
     });
 
     test('an approval made before the limit is returned', () async {

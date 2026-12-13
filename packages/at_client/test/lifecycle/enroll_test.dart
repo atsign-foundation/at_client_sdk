@@ -2208,9 +2208,10 @@ void main() {
                   (e) => e.message,
                   'message',
                   'wait again for enrollment "$enrollmentId" of $atSign, or '
-                      'resume it with resumeEnrollment: no approval was seen '
-                      'within 5m (it is still undecided), and its request '
-                      'stays in the AtKeys store (a test location)')
+                      'resume it with resumeEnrollment: no approval of '
+                      'enrollment "$enrollmentId" of $atSign was seen within '
+                      '5m (it is still undecided), and its request stays in '
+                      'the AtKeys store (a test location)')
               .having((e) => e.lastPoll, 'lastPoll',
                   ApprovalWaitLastPoll.undecided));
       expect(polls, 6,
