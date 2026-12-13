@@ -1336,9 +1336,17 @@ as removing the need to trust the atServers.
     [#2117](https://github.com/atsign-foundation/at_client_sdk/issues/2117) is the
     broader intent-based framing). Both are outside this project.
   - On the read side the mirror is `clientRunsSync` (default true). The
-    start-up and periodic sweeps read the local store when sync fills it, and the
-    atServer when nothing does, so a sync-less client that misses a wake-up still
-    picks the envelope up rather than only through `requestSecret`.
+    start-up and periodic sweeps read the local store while it is true, and the
+    atServer when an app that runs no sync sets it false, so such a client that
+    misses a wake-up still picks the envelope up rather than only through
+    `requestSecret`.
+  - A wake-up also marks a read of the atServer as owed. While one is owed the
+    periodic sweep reads the atServer whatever `clientRunsSync` says, until a
+    read that started after the latest wake-up completes, so a client that runs
+    no sync and leaves `clientRunsSync` true retries a wake-up whose own read
+    failed within a `sweepInterval`. An envelope a read cannot verify or open,
+    or whose handler fails, does not keep the read owed. With no wake-up
+    received, that client's periodic sweep reads only its local store.
   - The wake-up carries the **same expiry as the envelope**, so a nudge the
     atServer replays later never points at a value that has already expired.
     Missed wake-ups are partly covered by that replay of stored notifications.
