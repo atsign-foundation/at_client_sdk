@@ -14,8 +14,7 @@ Feature: at_activate enroll ends its own wait and says to run it again
   before, because the request may have reached the atServer. Nothing else
   exits 75.
 
-  Races: an approval answering the last poll as the limit passes is filed by
-  the next run.
+  Races: an approval made before the limit passes is filed by that run.
   Replay: none arises; a resumed run proves itself with the pending keys its
   keyfile already holds, and sends no passcode.
   DoS: none arises; each run makes the polls the wait already made, and only

@@ -1,3 +1,4 @@
+import 'package:at_auth/src/keys/io/at_keys_unusable.dart' show theAtKeysStore;
 import 'package:at_commons/at_commons.dart';
 
 class AtAuthenticationException extends AtException {
@@ -29,6 +30,51 @@ class AtEnrollmentExpiredException extends AtEnrollmentException
 /// No other end of the wait throws this type.
 class AtEnrollmentDeniedException extends AtEnrollmentException {
   AtEnrollmentDeniedException(super.message);
+}
+
+/// An enrollment wait given [limit] ended on it: a poll that started once
+/// [limit] had passed found the request still undecided.
+///
+/// The wait wrote nothing, and the request stays pending, to be waited on
+/// again.
+class AtEnrollmentApprovalTimeoutException extends AtEnrollmentException {
+  final String atSign;
+  final String enrollmentId;
+  final Duration limit;
+
+  /// [source] describes the AtKeys store the request stays in, as
+  /// `AtKeysIo.describeSource` does.
+  AtEnrollmentApprovalTimeoutException(
+      this.atSign, this.enrollmentId, this.limit,
+      {String? source})
+      // NOTE: the instruction comes first, so a message clipped at 180
+      // characters still says what to do.
+      : super('wait again for enrollment '
+            '"${clipForMessage(enrollmentId, quote: '"')}" of $atSign, or '
+            'resume it with resumeEnrollment: it was not approved within '
+            '${_describeLimit(limit)}, and its request stays in '
+            '${theAtKeysStore(source)}');
+
+  /// [limit] in the form `1d,2h,3m,4s`.
+  static String _describeLimit(Duration limit) {
+    if (limit <= Duration.zero) return '${limit.inMicroseconds}us';
+    final parts = <String>[];
+    var rest = limit.inMicroseconds;
+    for (final (unit, size) in const [
+      ('d', Duration.microsecondsPerDay),
+      ('h', Duration.microsecondsPerHour),
+      ('m', Duration.microsecondsPerMinute),
+      ('s', Duration.microsecondsPerSecond),
+      ('ms', Duration.microsecondsPerMillisecond),
+      ('us', 1),
+    ]) {
+      if (rest >= size) {
+        parts.add('${rest ~/ size}$unit');
+        rest %= size;
+      }
+    }
+    return parts.join(',');
+  }
 }
 
 class AtKeysFileOverwriteException extends AtException {

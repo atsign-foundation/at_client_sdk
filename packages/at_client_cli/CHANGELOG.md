@@ -9,7 +9,7 @@
 - feat: `at_activate enroll` exits 75, saying to run it again, when its
   atServer cannot be reached while it waits for the approval or confirms
   live keys.
-- chore: needs at_client 4.5.0.
+- chore: needs at_client 4.5.0 and at_auth 4.2.0.
 
 ## 1.1.0
 

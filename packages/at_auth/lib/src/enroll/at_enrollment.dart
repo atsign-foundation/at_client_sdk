@@ -185,6 +185,15 @@ abstract class AtEnrollment {
   /// starts and the wait throws [StoppedException]; a connection that is
   /// stopped ends it the same way.
   ///
+  /// With no [approvalTimeout] the wait for a decision has no bound. Given
+  /// one, the pause before the first poll to start once it has passed is
+  /// shortened to end as it passes, and when that poll, or a later one,
+  /// finds the request still undecided the wait throws
+  /// [AtEnrollmentApprovalTimeoutException]. An approval made before the
+  /// limit passes is always returned, and the wait can run past the limit by
+  /// the length of one poll. A limit of zero or less has passed before the
+  /// first poll. A cancel ends the wait as a cancel, whatever the limit.
+  ///
   /// Throws [AtEnrollmentDeniedException] when the atServer denies the
   /// enrollment (AT0025).
   Future<void> waitForApproval(
@@ -194,5 +203,6 @@ abstract class AtEnrollment {
     Duration retryInterval = defaultRetryInterval,
     required AtLookupMuxable atLookup,
     Future<void>? cancelled,
+    Duration? approvalTimeout,
   });
 }

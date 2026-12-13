@@ -103,16 +103,16 @@ class PendingEnrollment {
   /// [keys] and moves them to active.
   ///
   /// Somebody decides on their own schedule, so with no [approvalTimeout] the
-  /// wait for a decision has no bound. Given one, a wait whose decision has not
-  /// arrived within it throws [AtEnrollmentApprovalTimeoutException], having
-  /// written nothing, and the request can be waited on again; once an approval
-  /// is being filed the limit no longer applies, and [stop] or [cancel] keeps
-  /// its own outcome when the limit passes with it. A limit of zero or less
-  /// throws before the first poll. The limit stops the handshake connection
-  /// this wait built, and no other wait's; a connection the caller supplied is
-  /// left open, so a poll in flight on it when the limit passes runs to its end
-  /// before this throws. On the web a timer waits at most 2^31 - 1
-  /// milliseconds, about 24.8 days, and a longer limit passes at once.
+  /// wait for a decision has no bound. Given one, at_auth's wait applies it:
+  /// the pause before the first poll to start once it has passed is shortened
+  /// to end as it passes, and when such a poll finds the request still
+  /// undecided this throws [AtEnrollmentApprovalTimeoutException], having
+  /// written nothing, and the request can be waited on again. An approval made
+  /// before the limit passes is always filed by this wait, which can run past
+  /// the limit by the length of one poll. [stop] or [cancel] ends the wait at
+  /// once, with no further poll, whatever the limit, and a limit of zero or
+  /// less throws before the first poll. On the web a timer waits at most 2^31 -
+  /// 1 milliseconds, about 24.8 days, and a longer limit passes at once.
   /// [maxRetries] budgets consecutive failures to reach the atServer, and
   /// [retryInterval] is the pause between polls. A denial, or the request's
   /// expiry, removes this enrollment from [keys] and throws
@@ -171,26 +171,17 @@ class PendingEnrollment {
             authenticator: null,
             secondaryAddressFinder: _secondaryAddressFinder);
     if (_atLookUp == null) _ownHandshake = handshake;
-    final limitPassed = Completer<void>();
-    final limit = approvalTimeout == null
-        ? null
-        : Timer(approvalTimeout, () {
-            limitPassed.complete();
-            if (_atLookUp == null) {
-              unawaited(
-                  _stopHandshake(handshake, 'as its approval limit passed'));
-            }
-          });
     try {
       await _refuseIfEnded();
       await _enrollment.waitForApproval(response,
           retryInterval: retryInterval,
           maxRetries: maxRetries,
           atLookup: handshake,
-          cancelled: Future.any([_ended.future, limitPassed.future]));
+          cancelled: _ended.future,
+          approvalTimeout: approvalTimeout);
     } on Exception catch (e, stackTrace) {
       if (_ended.isCompleted) throw await _endedOnceCancelled();
-      if (limitPassed.isCompleted) {
+      if (e is AtEnrollmentApprovalTimeoutException) {
         Error.throwWithStackTrace(_limitPassed(approvalTimeout!), stackTrace);
       }
       final decided = e is AtEnrollmentExpiredException
@@ -217,7 +208,6 @@ class PendingEnrollment {
       }
       rethrow;
     } finally {
-      limit?.cancel();
       _ownHandshake = null;
       if (_atLookUp == null) await handshake.close();
     }
@@ -545,52 +535,6 @@ enum _Filing { ended, pending, filedElsewhere, removed }
 /// request, in this process or another, before the approval was filed.
 class AtEnrollmentCancelledException extends AtEnrollmentException {
   AtEnrollmentCancelledException(super.message);
-}
-
-/// The wait [PendingEnrollment.awaitApproval] or [PendingEnrollment.client]
-/// was given [limit], and the atSign's manager had not decided within it.
-///
-/// The wait wrote nothing: the request stays pending in the AtKeys store, for
-/// the same [PendingEnrollment], or `Atsign.resumeEnrollment`, to wait on
-/// again.
-class AtEnrollmentApprovalTimeoutException extends AtEnrollmentException {
-  final String atSign;
-  final String enrollmentId;
-  final Duration limit;
-
-  /// [source] describes the AtKeys store the request stays in, as
-  /// `AtKeysIo.describeSource` does.
-  AtEnrollmentApprovalTimeoutException(
-      this.atSign, this.enrollmentId, this.limit,
-      {String? source})
-      // NOTE: the instruction comes first, so a message clipped at 180
-      // characters still says what to do.
-      : super('wait again for enrollment '
-            '"${clipForMessage(enrollmentId, quote: '"')}" of $atSign, or '
-            'resume it with resumeEnrollment: it was not approved within '
-            '${_describeLimit(limit)}, and its request stays in '
-            '${theAtKeysStore(source)}');
-
-  /// [limit] in the form `1d,2h,3m,4s`.
-  static String _describeLimit(Duration limit) {
-    if (limit <= Duration.zero) return '${limit.inMicroseconds}us';
-    final parts = <String>[];
-    var rest = limit.inMicroseconds;
-    for (final (unit, size) in const [
-      ('d', Duration.microsecondsPerDay),
-      ('h', Duration.microsecondsPerHour),
-      ('m', Duration.microsecondsPerMinute),
-      ('s', Duration.microsecondsPerSecond),
-      ('ms', Duration.microsecondsPerMillisecond),
-      ('us', 1),
-    ]) {
-      if (rest >= size) {
-        parts.add('${rest ~/ size}$unit');
-        rest %= size;
-      }
-    }
-    return parts.join(',');
-  }
 }
 
 /// `open` was asked to open a keyfile that holds no credential and no

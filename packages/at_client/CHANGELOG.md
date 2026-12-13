@@ -3,6 +3,7 @@
 - feat: a wait for an enrollment's approval can be given a limit,
   `approvalTimeout`; when it passes, `AtEnrollmentApprovalTimeoutException` is
   thrown and the request stays pending, to be waited on again.
+- chore: needs at_auth 4.2.0.
 
 ## 4.4.0
 

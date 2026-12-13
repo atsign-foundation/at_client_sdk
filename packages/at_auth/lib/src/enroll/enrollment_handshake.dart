@@ -48,6 +48,7 @@ class EnrollmentHandshake {
     required int maxRetries,
     required AtLookupMuxable atLookup,
     Future<void>? cancelled,
+    Duration? approvalTimeout,
   }) async {
     if (enrollmentResponse.atSign == null ||
         enrollmentResponse.atSign!.isEmpty) {
@@ -67,7 +68,8 @@ class EnrollmentHandshake {
         retryInterval: retryInterval,
         logProgress: logProgress,
         maxRetries: maxRetries,
-        cancelled: cancelled);
+        cancelled: cancelled,
+        approvalTimeout: approvalTimeout);
   }
 
   Future<void> _handshake(
@@ -77,8 +79,8 @@ class EnrollmentHandshake {
     required bool logProgress,
     required int maxRetries,
     Future<void>? cancelled,
+    Duration? approvalTimeout,
   }) async {
-
     // PKAM here proves possession of this enrollment's APKAM keypair, which is
     // all the authenticator reads from these keys: typed material under the
     // enrollment id where the keyfile holds it, the flat pair as rsa2048
@@ -106,6 +108,8 @@ class EnrollmentHandshake {
       logProgress: logProgress,
       maxRetries: maxRetries,
       cancelled: cancelled,
+      atSign: enrollmentResponse.atSign!,
+      approvalTimeout: approvalTimeout,
     );
 
     // fetch the following keys from the atServer
@@ -259,14 +263,29 @@ class EnrollmentHandshake {
     required bool logProgress,
     required int maxRetries,
     Future<void>? cancelled,
+    required String atSign,
+    Duration? approvalTimeout,
   }) async {
     var isCancelled = false;
     Completer<void>? sleeping;
-    void cancel() {
-      isCancelled = true;
+    void wake() {
       final pause = sleeping;
       if (pause != null && !pause.isCompleted) pause.complete();
     }
+
+    void cancel() {
+      isCancelled = true;
+      wake();
+    }
+
+    var limitPassed =
+        approvalTimeout != null && approvalTimeout <= Duration.zero;
+    final limit = approvalTimeout == null || limitPassed
+        ? null
+        : Timer(approvalTimeout, () {
+            limitPassed = true;
+            wake();
+          });
 
     unawaited(
         cancelled?.then((_) => cancel(), onError: (Object _) => cancel()));
@@ -286,112 +305,126 @@ class EnrollmentHandshake {
     // "not yet decided" nor "denied". Its own counter, because reaching the
     // atServer and understanding what it said are separate questions.
     int consecutiveUnresolvableRefusals = 0;
-    while (true) {
-      if (isCancelled) throw cancelledWait();
-      _logger.info('Attempting pkam auth');
-      if (logProgress) {
-        _progress.add('PKAM', 'attempting PKAM auth', ProgressEventType.info);
-      }
-      bool pkamAuthSucceeded = false;
-      bool reachedAtServer = true;
-      try {
-        // _attemptPkamAuth returns boolean value true when authentication is successful.
-        // Returns UnAuthenticatedException when authentication fails.
-        pkamAuthSucceeded = await atLookUp.pkamAuthenticate();
-      } on StoppedException {
-        rethrow;
-      } on UnAuthenticatedException catch (e) {
-        // A refusal is an ANSWER: the atServer was reached and reported on the
-        // enrollment, so this costs nothing against the budget.
-        // Error codes AT0401 and AT0026 indicate authentication failure due to unapproved enrollment. Retry until the enrollment is approved.
-        // The variable _pkamAuthSucceeded is false, allowing for PKAM authentication retries.
-        final code = e is AtAuthErrorReplyException ? e.errorCode : null;
-        if (code == 'AT0401' || code == 'AT0026') {
-          consecutiveUnresolvableRefusals = 0;
-          _logger.info('Pkam auth failed: ${e.message}');
+    try {
+      while (true) {
+        if (isCancelled) throw cancelledWait();
+        final startedOnceLimitPassed = limitPassed;
+        var undecided = false;
+        _logger.info('Attempting pkam auth');
+        if (logProgress) {
+          _progress.add('PKAM', 'attempting PKAM auth', ProgressEventType.info);
         }
-        // Error code AT0025 represents Enrollment denied. Therefore, no need to retry; throw exception.
-        else if (code == 'AT0025') {
-          throw AtEnrollmentDeniedException(
-              'The enrollment: $enrollmentIdFromServer is denied');
-        }
-        // NOTE AT0028 also names a throttled request, but the atServer
-        // throttles enrollment requests, never PKAM, so here it means the
-        // enrollment expired or never existed, as AT0029 does.
-        else if (code == 'AT0028' || code == 'AT0029') {
-          final refusal = 'Enrollment $enrollmentIdFromServer has expired or '
-              'does not exist: ${e.message}';
-          _logger.severe(refusal);
-          _progress.add('PKAM', refusal, ProgressEventType.error);
-          throw AtEnrollmentExpiredException(refusal);
-        } else {
-          // Neither "not yet decided" nor "denied", so waiting cannot turn it
-          // into an approval — an enrollment revoked mid-wait answers here,
-          // as does a key the atServer will not verify. There was no else at
-          // all: such a refusal left the catch unlogged and unthrown, and the
-          // poll then ran every retryInterval for the life of the process
-          // saying nothing. A short run is tolerated in case it is transient;
-          // an unbroken one ends the wait carrying the atServer's own
-          // sentence, which is the only thing that makes the next occurrence
-          // diagnosable.
-          consecutiveUnresolvableRefusals++;
-          final refusal =
-              'Enrollment $enrollmentIdFromServer was refused for a reason '
-              'this wait cannot resolve: ${e.message}';
-          if (consecutiveUnresolvableRefusals > maxRetries) {
+        bool pkamAuthSucceeded = false;
+        bool reachedAtServer = true;
+        try {
+          // _attemptPkamAuth returns boolean value true when authentication is successful.
+          // Returns UnAuthenticatedException when authentication fails.
+          pkamAuthSucceeded = await atLookUp.pkamAuthenticate();
+        } on StoppedException {
+          rethrow;
+        } on UnAuthenticatedException catch (e) {
+          // A refusal is an ANSWER: the atServer was reached and reported on the
+          // enrollment, so this costs nothing against the budget.
+          // Error codes AT0401 and AT0026 indicate authentication failure due to unapproved enrollment. Retry until the enrollment is approved.
+          // The variable _pkamAuthSucceeded is false, allowing for PKAM authentication retries.
+          final code = e is AtAuthErrorReplyException ? e.errorCode : null;
+          if (code == 'AT0401' || code == 'AT0026') {
+            undecided = true;
+            consecutiveUnresolvableRefusals = 0;
+            _logger.info('Pkam auth failed: ${e.message}');
+          }
+          // Error code AT0025 represents Enrollment denied. Therefore, no need to retry; throw exception.
+          else if (code == 'AT0025') {
+            throw AtEnrollmentDeniedException(
+                'The enrollment: $enrollmentIdFromServer is denied');
+          }
+          // NOTE AT0028 also names a throttled request, but the atServer
+          // throttles enrollment requests, never PKAM, so here it means the
+          // enrollment expired or never existed, as AT0029 does.
+          else if (code == 'AT0028' || code == 'AT0029') {
+            final refusal = 'Enrollment $enrollmentIdFromServer has expired or '
+                'does not exist: ${e.message}';
             _logger.severe(refusal);
             _progress.add('PKAM', refusal, ProgressEventType.error);
-            throw AtEnrollmentException(refusal);
+            throw AtEnrollmentExpiredException(refusal);
+          } else {
+            // Neither "not yet decided" nor "denied", so waiting cannot turn it
+            // into an approval — an enrollment revoked mid-wait answers here,
+            // as does a key the atServer will not verify. There was no else at
+            // all: such a refusal left the catch unlogged and unthrown, and the
+            // poll then ran every retryInterval for the life of the process
+            // saying nothing. A short run is tolerated in case it is transient;
+            // an unbroken one ends the wait carrying the atServer's own
+            // sentence, which is the only thing that makes the next occurrence
+            // diagnosable.
+            consecutiveUnresolvableRefusals++;
+            final refusal =
+                'Enrollment $enrollmentIdFromServer was refused for a reason '
+                'this wait cannot resolve: ${e.message}';
+            if (consecutiveUnresolvableRefusals > maxRetries) {
+              _logger.severe(refusal);
+              _progress.add('PKAM', refusal, ProgressEventType.error);
+              throw AtEnrollmentException(refusal);
+            }
+            _logger.warning(refusal);
           }
-          _logger.warning(refusal);
-        }
-      } catch (e) {
-        reachedAtServer = false;
-        consecutiveUnreachable++;
-        String message =
-            'Exception occurred when authenticating the atSign caused by ${e.toString()}';
-        if (consecutiveUnreachable > maxRetries) {
-          message +=
-              ' Activation failed after $maxRetries consecutive attempts';
+        } catch (e) {
+          reachedAtServer = false;
+          consecutiveUnreachable++;
+          String message =
+              'Exception occurred when authenticating the atSign caused by ${e.toString()}';
+          if (consecutiveUnreachable > maxRetries) {
+            message +=
+                ' Activation failed after $maxRetries consecutive attempts';
+            _logger.severe(message);
+            _progress.add('PKAM', message, ProgressEventType.error);
+            rethrow;
+          }
           _logger.severe(message);
-          _progress.add('PKAM', message, ProgressEventType.error);
-          rethrow;
         }
-        _logger.severe(message);
-      }
-      if (reachedAtServer) {
-        consecutiveUnreachable = 0;
-      }
-      // NOTE: an approval that answers a poll made before the cancel ends
-      // with the cancel.
-      if (isCancelled) throw cancelledWait();
-      if (pkamAuthSucceeded) {
-        if (logProgress) {
-          _progress.add(
-              'PKAM',
-              'Enrollment has been approved'
-                  ' (PKAM auth success)',
-              ProgressEventType.success);
+        if (reachedAtServer) {
+          consecutiveUnreachable = 0;
         }
-        _logger.info('Authentication succeeded - request was approved');
-        return;
-      } else {
-        if (logProgress) {
-          _progress.add(
-              'PKAM',
-              'Auth failed, not yet approved.'
-                  ' Will retry in ${retryInterval.inSeconds} seconds',
-              ProgressEventType.info);
+        // NOTE: an approval that answers a poll made before the cancel ends
+        // with the cancel.
+        if (isCancelled) throw cancelledWait();
+        if (pkamAuthSucceeded) {
+          if (logProgress) {
+            _progress.add(
+                'PKAM',
+                'Enrollment has been approved'
+                    ' (PKAM auth success)',
+                ProgressEventType.success);
+          }
+          _logger.info('Authentication succeeded - request was approved');
+          return;
+        } else {
+          if (undecided && startedOnceLimitPassed) {
+            throw AtEnrollmentApprovalTimeoutException(
+                atSign, enrollmentIdFromServer, approvalTimeout!);
+          }
+          // NOTE: a limit that passed during this poll ends the pause before
+          // the next one at once.
+          if (limitPassed && !startedOnceLimitPassed) continue;
+          if (logProgress) {
+            _progress.add(
+                'PKAM',
+                'Auth failed, not yet approved.'
+                    ' Will retry in ${retryInterval.inSeconds} seconds',
+                ProgressEventType.info);
+          }
+          _logger.info('Will retry pkam in ${retryInterval.inSeconds} seconds');
+          final pause = sleeping = Completer<void>();
+          final timer = Timer(retryInterval, () {
+            if (!pause.isCompleted) pause.complete();
+          });
+          await pause.future;
+          timer.cancel();
+          sleeping = null;
         }
-        _logger.info('Will retry pkam in ${retryInterval.inSeconds} seconds');
-        final pause = sleeping = Completer<void>();
-        final timer = Timer(retryInterval, () {
-          if (!pause.isCompleted) pause.complete();
-        });
-        await pause.future;
-        timer.cancel();
-        sleeping = null;
       }
+    } finally {
+      limit?.cancel();
     }
   }
 }
