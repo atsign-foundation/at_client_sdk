@@ -1,5 +1,10 @@
 ## 4.2.0
 
+- feat: the one-off copy of a flat keyfile is now written as
+  `<keyfile>.pre-pq`; a `.pre-v1` copy written by an earlier version keeps its
+  name, and a keyfile that already has one gets no second copy. Both copies
+  hold key material, so anything that ignores or cleans up `.pre-v1` by name
+  needs `.pre-pq` too.
 - chore: no longer depends on `crypton`. Needs `at_chops` 3.9.0.
 - feat: `AtEnrollment.waitForApproval` can be given a limit,
   `approvalTimeout`. When the first poll after it finds the request still
