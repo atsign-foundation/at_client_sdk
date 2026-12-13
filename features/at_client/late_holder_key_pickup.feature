@@ -27,11 +27,10 @@ Feature: A running program files a key a holder sends after it asked
   finds is verified and consumed as before, and the owed mark decides only
   when the atServer is read.
   DoS: each wake-up already triggers one read of the atServer, and the
-  periodic sweep adds at most one a minute until a read completes, and never
-  for an envelope it cannot process. A program whose reads can no longer
-  succeed, such as one whose enrollment is revoked after a wake-up and before
-  a read completes, makes one refused read and logs one warning a minute
-  until it is restarted.
+  periodic sweep adds at most one a minute until a read completes. A program
+  whose reads can no longer succeed, such as one whose enrollment is revoked
+  after a wake-up and before a read completes, makes one refused read and
+  logs one warning a minute until it is restarted.
 
   Scenario: a program that runs no sync files the private a holder started after its ask answers, with no new message
     # packages/at_client/test/pairwise_secret_sharing_test.dart
