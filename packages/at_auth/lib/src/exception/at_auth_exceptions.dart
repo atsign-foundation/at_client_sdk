@@ -31,6 +31,70 @@ class AtEnrollmentDeniedException extends AtEnrollmentException {
   AtEnrollmentDeniedException(super.message);
 }
 
+/// What the last poll of an enrollment wait that ended on its limit found.
+enum ApprovalWaitLastPoll {
+  /// No poll was made. at_auth's wait never reports this; a caller that
+  /// refuses a limit of zero or less before polling does.
+  none,
+
+  /// The atServer answered that the request is still undecided, or the lookup
+  /// reported the authentication failed without saying why.
+  undecided,
+
+  /// The atServer could not be reached.
+  unreachable,
+}
+
+/// An enrollment wait given [limit] ended on it with no approval seen:
+/// [lastPoll] says what the first poll that started once [limit] had passed
+/// found instead, or is [ApprovalWaitLastPoll.none] when no poll was made.
+///
+/// The wait wrote nothing, so the request is as it was before the wait.
+class AtEnrollmentApprovalTimeoutException extends AtEnrollmentException {
+  final String atSign;
+  final String enrollmentId;
+  final Duration limit;
+  final ApprovalWaitLastPoll lastPoll;
+
+  /// With no [message], the message says what the wait saw: no approval
+  /// within [limit], and what [lastPoll] found.
+  AtEnrollmentApprovalTimeoutException(
+      this.atSign, this.enrollmentId, this.limit,
+      {this.lastPoll = ApprovalWaitLastPoll.none, String? message})
+      : super(message ??
+            'no approval of enrollment '
+                '"${clipForMessage(enrollmentId, quote: '"')}" of $atSign was '
+                'seen within ${_describeLimit(limit)}${_found(lastPoll)}');
+
+  static String _found(ApprovalWaitLastPoll lastPoll) => switch (lastPoll) {
+        ApprovalWaitLastPoll.none => '',
+        ApprovalWaitLastPoll.undecided => ' (it is still undecided)',
+        ApprovalWaitLastPoll.unreachable =>
+          ' (the atServer could not be reached)',
+      };
+
+  /// [limit] in the form `1d,2h,3m,4s`.
+  static String _describeLimit(Duration limit) {
+    if (limit <= Duration.zero) return '${limit.inMicroseconds}us';
+    final parts = <String>[];
+    var rest = limit.inMicroseconds;
+    for (final (unit, size) in const [
+      ('d', Duration.microsecondsPerDay),
+      ('h', Duration.microsecondsPerHour),
+      ('m', Duration.microsecondsPerMinute),
+      ('s', Duration.microsecondsPerSecond),
+      ('ms', Duration.microsecondsPerMillisecond),
+      ('us', 1),
+    ]) {
+      if (rest >= size) {
+        parts.add('${rest ~/ size}$unit');
+        rest %= size;
+      }
+    }
+    return parts.join(',');
+  }
+}
+
 class AtKeysFileOverwriteException extends AtException {
   AtKeysFileOverwriteException(super.message);
 }

@@ -4,6 +4,7 @@ import 'package:args/args.dart';
 import 'package:at_client/at_client.dart'
     show AtClientPreference, EnrollmentKeyExchangeMode, PqPosture;
 import 'package:at_commons/at_commons.dart';
+import 'package:duration/duration.dart';
 import 'package:meta/meta.dart';
 
 /// A command the at_activate tool runs, with the usage its help prints.
@@ -129,6 +130,7 @@ class AuthCliArgs {
   static const argNamePassPhrase = 'passPhrase';
   static const argNamePosture = 'posture';
   static const argNameKeyExchange = 'key-exchange';
+  static const argNameApprovalTimeout = 'approval-timeout';
 
   /// The postures a `--posture` argument may name.
   static const Map<String, PqPosture> postureNames = {
@@ -199,6 +201,27 @@ class AuthCliArgs {
   static EnrollmentKeyExchangeMode? keyExchangeIn(ArgResults results) {
     final named = results[argNameKeyExchange];
     return named == null ? null : keyExchangeNames[named];
+  }
+
+  /// How long `--approval-timeout` gives the wait for an enrollment's
+  /// approval, or null when it was not given, which leaves the wait unbounded.
+  ///
+  /// Throws [ArgumentError] for a value that does not parse as `--expiry`'s
+  /// do, or is not above zero.
+  static Duration? approvalTimeoutIn(ArgResults results) {
+    final String? named = results[argNameApprovalTimeout];
+    if (named == null) return null;
+    Duration? limit;
+    try {
+      limit = parseDuration(named);
+    } on FormatException {
+      limit = null;
+    }
+    if (limit == null || limit <= Duration.zero) {
+      throw ArgumentError('--$argNameApprovalTimeout must be a duration above '
+          'zero such as 5m or 300s');
+    }
+    return limit;
   }
 
   /// A preference under [posture], or under whatever the at_client this was
@@ -544,12 +567,23 @@ class AuthCliArgs {
         mandatory: false);
     p.addOption(
       argNameMaxRetries,
-      help: 'Consecutive failures to reach the atServer to ride out before '
-          'giving up. Waiting for the approval itself is not bounded',
+      help: 'Consecutive failures to reach the atServer, or refusals that '
+          'waiting cannot resolve, to ride out before giving up. Waiting for '
+          'the approval itself is bounded only by --$argNameApprovalTimeout',
       defaultsTo: '$defaultApprovalRetries',
       mandatory: false,
       hide: false,
     );
+    p.addOption(argNameApprovalTimeout,
+        help: 'How long to wait for the approval before giving up, as '
+            '"2d,1h,10m,20s". Once it passes, one more poll is made: an '
+            'approval it sees is filed and at_activate exits 0, and a request '
+            'it finds undecided, or an atServer it cannot reach, leaves the '
+            'request in the keyfile and exits 75, so the same command run '
+            'again goes on waiting. A refusal waiting cannot resolve still '
+            'counts toward --$argNameMaxRetries, and a lasting one exits 1. '
+            'With no value the wait is not bounded',
+        mandatory: false);
     // NOTE: on `enroll` alone, not on the shared parser — a key-exchange mode
     // means something only where an enrollment request is built. No
     // defaultsTo: an unset value means the posture decides.

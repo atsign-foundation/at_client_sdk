@@ -7,6 +7,14 @@
 - removed: `AESCodec`, `AESEncrypter`, `AESDecrypter` and their sinks, and
   `EncryptionUtil.encryptBytes` and `decryptBytes`, none of them exported;
   `EncryptionUtil.getIV` returns at_chops' `InitialisationVector`.
+- feat: a wait for an enrollment's approval can be given a limit,
+  `approvalTimeout`; when it passes, `AtEnrollmentApprovalTimeoutException` is
+  thrown and the request stays pending, to be waited on again.
+- fix: `Atsign.enroll` refusing a keys store that already holds live keys
+  names the enrollment, app, device and namespaces they were recorded under.
+- fix: `PendingEnrollment.stop()` and `cancel()` end every wait running on
+  that pending enrollment at once, even one in the middle of a poll, when
+  the pending enrollment built its connection.
 
 Post-quantum only.
 
