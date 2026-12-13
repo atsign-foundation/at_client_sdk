@@ -3,9 +3,9 @@ Feature: An app ends a pending enrollment's wait with stop() or cancel()
   PendingEnrollment.stop() ends the wait awaitApproval or client() is in,
   which throws StoppedException, and keeps the request: its pending keys stay
   in the store, so Atsign.resumeEnrollment picks it up again, whatever app
-  and device it was filed under. stop() closes the handshake connection it
-  built, leaves one the app supplied open, sends nothing, and does nothing
-  once the wait has ended.
+  and device it was filed under. stop() closes every handshake connection
+  its waits built that is still in use, leaves one the app supplied open,
+  sends nothing, and does nothing once the wait has ended.
 
   PendingEnrollment.cancel() ends the wait awaitApproval or client() is in.
   The wait throws AtEnrollmentCancelledException, an AtEnrollmentException,
@@ -42,7 +42,9 @@ Feature: An app ends a pending enrollment's wait with stop() or cancel()
   PendingEnrollment for the same request, in this process or another, that
   cancels it while the first waits leaves the first's approval unfiled: that
   wait throws AtEnrollmentCancelledException. One that files the approval
-  first leaves the first to end approved as well.
+  first leaves the first to end approved as well. Two waits on one
+  PendingEnrollment each build a connection, and stop or cancel stops every
+  one still in use, whichever wait started or ended first.
   Replay: none arises; stop and cancel send nothing, and a resume polls the
   same enrollment as before.
   DoS: no poll runs after stop or cancel, on any connection; expiry ends a
@@ -252,6 +254,30 @@ Feature: An app ends a pending enrollment's wait with stop() or cancel()
     Given a pending enrollment waiting in awaitApproval, and a second PendingEnrollment for the same request from resumeEnrollment, also waiting
     When the manager approves the request
     Then both waits end approved, and the store holds the enrollment's live keys and nothing pending
+
+  @race
+  Scenario Outline: stop reaches every connection the waits on one pending enrollment built
+    Given two waits on one pending enrollment, each on a connection awaitApproval built, <state>
+    When stop is called
+    Then every wait still running has its connection stopped by that call, makes no further poll, and throws StoppedException
+
+    Examples:
+      | state                                            |
+      | both still waiting                               |
+      | the second started after the first and has ended |
+      | the first has ended                              |
+
+  @race
+  Scenario Outline: cancel reaches every connection the waits on one pending enrollment built
+    Given two waits on one pending enrollment, each on a connection awaitApproval built, <state>
+    When cancel is called
+    Then every wait still running has its connection stopped by that call, makes no further poll, and throws AtEnrollmentCancelledException
+
+    Examples:
+      | state                                            |
+      | both still waiting                               |
+      | the second started after the first and has ended |
+      | the first has ended                              |
 
   @race
   Scenario: Two enrolls on one store at once file one request

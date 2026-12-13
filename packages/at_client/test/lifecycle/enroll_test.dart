@@ -2129,6 +2129,113 @@ void main() {
         await removedOnce(store);
       });
     });
+
+    for (final ending in ['stop', 'cancel']) {
+      for (final state in const [
+        'both still waiting',
+        'the second started after the first and has ended',
+        'the first has ended',
+      ]) {
+        test(
+            '$ending reaches every connection the waits on one pending '
+            'enrollment built, $state', () async {
+          final firstEnds = state == 'the first has ended';
+          final secondEnds =
+              state == 'the second started after the first and has ended';
+          final connections = <MockAtLookupImpl>[];
+          final polled = <Completer<void>>[];
+          final release = <Completer<void>>[];
+          final polls = <int>[];
+          var refuses = false;
+          var holds = true;
+          final pending = await Atsign(atSign).enroll(
+              otp: 'ABC123',
+              app: 'wavi',
+              device: 'phone',
+              namespaces: {'wavi': 'rw'},
+              keys: InMemoryAtKeysIo(),
+              preference: await preference(),
+              lookUps: (
+                  {required atSign,
+                  required rootDomain,
+                  required authenticator,
+                  secondaryAddressFinder}) {
+                final i = connections.length;
+                final refusesHere = refuses;
+                polled.add(Completer<void>());
+                release.add(Completer<void>());
+                if (!holds) release[i].complete();
+                polls.add(0);
+                connections.add(atServer(decide: (_) async {
+                  polls[i]++;
+                  if (!polled[i].isCompleted) polled[i].complete();
+                  await release[i].future;
+                  if (refusesHere) {
+                    throw AtAuthErrorReplyException(
+                        'Failed connecting to $atSign. error:AT0027:'
+                        'enrollment_id: $enrollmentId is revoked',
+                        errorCode: 'AT0027');
+                  }
+                  notYetDecided();
+                }));
+                return connections[i];
+              },
+              secondaryAddressFinder: await refusingAtDirectory());
+
+          Future<Object?> outcome(Future<void> wait) =>
+              wait.then<Object?>((_) => null, onError: (Object e) => e);
+          Future<(int, Future<Object?>)> startWait() async {
+            final at = connections.length;
+            final ended = outcome(
+                pending.awaitApproval(retryInterval: pollEvery, maxRetries: 0));
+            await until(
+                () => connections.length > at && polled[at].isCompleted);
+            return (at, ended);
+          }
+
+          refuses = firstEnds;
+          final (a, endedA) = await startWait();
+          refuses = secondEnds;
+          holds = !secondEnds;
+          final (b, endedB) = await startWait();
+          if (secondEnds) {
+            expect(await endedB, isA<AtEnrollmentException>(),
+                reason: 'the control: the second wait has ended');
+          }
+          if (firstEnds) {
+            release[a].complete();
+            expect(await endedA, isA<AtEnrollmentException>(),
+                reason: 'the control: the first wait has ended');
+          }
+          final running = [
+            if (!firstEnds) a,
+            if (!secondEnds) b,
+          ];
+          final ended = [
+            if (firstEnds) a,
+            if (secondEnds) b,
+          ];
+
+          await (ending == 'stop' ? pending.stop() : pending.cancel());
+
+          for (final i in running) {
+            verify(connections[i].stop).called(1);
+          }
+          for (final i in ended) {
+            verifyNever(connections[i].stop);
+          }
+          for (final i in running) {
+            release[i].complete();
+            expect(
+                await (i == a ? endedA : endedB),
+                ending == 'stop'
+                    ? isA<StoppedException>()
+                    : isA<AtEnrollmentCancelledException>());
+            expect(polls[i], 1, reason: 'no further poll after $ending');
+          }
+        });
+      }
+    }
   });
 
   /// Catalogue: features/at_client/pending_enrollment_approval_limit.feature
@@ -2545,25 +2652,6 @@ void main() {
           expectLater(waits.waitingB, throwsA(isA<StoppedException>()));
       await waits.pending.stop();
       await stopped;
-    });
-
-    test(
-        'a wait that ends leaves stop() able to stop another wait\'s '
-        'connection', () async {
-      final clock = VirtualTimers(holds: (duration) => duration == limit);
-      final waits = await twoWaits(clock);
-      clock.held.single.fire();
-      await waits.endedA;
-      expect(waits.bEnded(), isFalse,
-          reason: 'the control: the second wait is still waiting');
-
-      final stopped =
-          expectLater(waits.waitingB, throwsA(isA<StoppedException>()));
-      await waits.pending.stop();
-      await stopped;
-
-      verify(waits.connectionB.stop).called(1);
-      verifyNever(waits.connectionA.stop);
     });
   }
 

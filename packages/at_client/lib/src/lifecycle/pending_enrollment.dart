@@ -65,9 +65,9 @@ class PendingEnrollment {
   /// The [client] calls in flight, each completing once its call has ended.
   final Set<Future<void>> _clientCalls = {};
 
-  /// The handshake connection [awaitApproval] built, while it waits; null for
-  /// one the caller supplied.
-  AtLookupMuxable? _ownHandshake;
+  /// The handshake connections [awaitApproval] built, one for each wait still
+  /// running; none for one the caller supplied.
+  final Set<AtLookupMuxable> _ownHandshakes = Set.identity();
 
   /// What the wait is doing, as it does it.
   Stream<ProgressEvent> get progress => _enrollment.progressStream;
@@ -176,7 +176,7 @@ class PendingEnrollment {
             rootDomain: rootDomain,
             authenticator: null,
             secondaryAddressFinder: _secondaryAddressFinder);
-    if (_atLookUp == null) _ownHandshake = handshake;
+    if (_atLookUp == null) _ownHandshakes.add(handshake);
     try {
       await _refuseIfEnded();
       await _enrollment.waitForApproval(response,
@@ -215,7 +215,7 @@ class PendingEnrollment {
       }
       rethrow;
     } finally {
-      if (identical(_ownHandshake, handshake)) _ownHandshake = null;
+      _ownHandshakes.remove(handshake);
       if (_atLookUp == null) await handshake.close();
     }
 
@@ -328,30 +328,33 @@ class PendingEnrollment {
   /// [StoppedException], and keeps this enrollment's pending keys in [keys], so
   /// `Atsign.resumeEnrollment` picks the request up again. Sends nothing.
   ///
-  /// The handshake connection [awaitApproval] built is closed, and one the
-  /// caller supplied is left open. An approval not yet written to [keys] is not
-  /// written, and the next resume finds the request approved. A [client] call
-  /// in flight has ended before this returns, having stopped any client it
-  /// opened on an approval already written, except for a call made inside
-  /// the work that [client] awaits, as with [cancel]. A later [cancel] still
-  /// abandons the request. Once the wait has ended, by this or by [cancel],
-  /// this does nothing more, waiting as the first did.
+  /// Every handshake connection [awaitApproval] built for a wait still running
+  /// is closed, and one the caller supplied is left open. An approval not yet
+  /// written to [keys] is not written, and the next resume finds the request
+  /// approved. A [client] call in flight has ended before this returns,
+  /// having stopped any client it opened on an approval already written,
+  /// except for a call made inside the work that [client] awaits, as with
+  /// [cancel]. A later [cancel] still abandons the request. Once the wait has
+  /// ended, by this or by [cancel], this does nothing more, waiting as the
+  /// first did.
   Future<void> stop() async {
     if (!_ended.isCompleted) {
       _ended.complete();
-      await _stopOwnHandshake('while stopping its wait');
+      await _stopOwnHandshakes('while stopping its wait');
     }
     await _clientCallsEnded();
   }
 
-  /// Stops the handshake connection [awaitApproval] built, if it waits on
-  /// one, logging a failure to stop it, labelled with [when].
-  Future<void> _stopOwnHandshake(String when) async {
-    try {
-      await _ownHandshake?.stop();
-    } on Exception catch (e) {
-      _logger.warning('Could not close the handshake connection of '
-          'enrollment $enrollmentId of $atSign $when: $e');
+  /// Stops each handshake connection [awaitApproval] built for a wait still
+  /// running, logging a failure to stop one, labelled with [when].
+  Future<void> _stopOwnHandshakes(String when) async {
+    for (final handshake in _ownHandshakes.toList()) {
+      try {
+        await handshake.stop();
+      } on Exception catch (e) {
+        _logger.warning('Could not close a handshake connection of '
+            'enrollment $enrollmentId of $atSign $when: $e');
+      }
     }
   }
 
@@ -388,7 +391,7 @@ class PendingEnrollment {
     _abandoned = true;
     if (!_ended.isCompleted) _ended.complete();
     try {
-      await _stopOwnHandshake('while cancelling its wait; its pending keys '
+      await _stopOwnHandshakes('while cancelling its wait; its pending keys '
           'are removed all the same');
     } finally {
       try {
