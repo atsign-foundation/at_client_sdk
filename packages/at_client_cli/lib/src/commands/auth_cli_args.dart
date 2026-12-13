@@ -4,6 +4,7 @@ import 'package:args/args.dart';
 import 'package:at_client/at_client.dart'
     show AtClientPreference, EnrollmentKeyExchangeMode, PqPosture;
 import 'package:at_commons/at_commons.dart';
+import 'package:duration/duration.dart';
 import 'package:meta/meta.dart';
 
 /// A command the at_activate tool runs, with the usage its help prints.
@@ -129,6 +130,7 @@ class AuthCliArgs {
   static const argNamePassPhrase = 'passPhrase';
   static const argNamePosture = 'posture';
   static const argNameKeyExchange = 'key-exchange';
+  static const argNameApprovalTimeout = 'approval-timeout';
 
   /// The postures a `--posture` argument may name.
   static const Map<String, PqPosture> postureNames = {
@@ -200,6 +202,55 @@ class AuthCliArgs {
     final named = results[argNameKeyExchange];
     return named == null ? null : keyExchangeNames[named];
   }
+
+  /// How long `--approval-timeout` gives the wait for an enrollment's
+  /// approval, or null when it was not given, which leaves the wait unbounded.
+  ///
+  /// Throws [ArgumentError] for a value that does not parse as `--expiry`'s
+  /// do, is not above zero, or is too long for a [Duration].
+  static Duration? approvalTimeoutIn(ArgResults results) {
+    final String? named = results[argNameApprovalTimeout];
+    if (named == null) return null;
+    final limit = _durationAboveZero(named);
+    if (limit == null) {
+      throw ArgumentError('--$argNameApprovalTimeout must be a duration above '
+          'zero such as 5m or 300s');
+    }
+    return limit;
+  }
+
+  /// [text] as `parseDuration` reads it, or null when it does not parse, is
+  /// not above zero, or overflows a [Duration].
+  static Duration? _durationAboveZero(String text) {
+    final Duration parsed;
+    try {
+      parsed = parseDuration(text);
+    } on FormatException {
+      return null;
+    }
+    if (parsed <= Duration.zero) return null;
+    // NOTE: parseDuration multiplies without a check, so a value too long for
+    // a Duration wraps; summing the parts exactly shows it.
+    var exact = BigInt.zero;
+    for (final part in text.split(',')) {
+      final match = _durationPart.firstMatch(part.trim())!;
+      exact += BigInt.parse(match[1]!) * BigInt.from(_microsPer[match[2]]!);
+    }
+    return exact == BigInt.from(parsed.inMicroseconds) ? parsed : null;
+  }
+
+  static final RegExp _durationPart = RegExp(r'(\d+)(w|d|h|min|m|s|ms|us)$');
+
+  static const Map<String, int> _microsPer = {
+    'w': Duration.microsecondsPerDay * 7,
+    'd': Duration.microsecondsPerDay,
+    'h': Duration.microsecondsPerHour,
+    'min': Duration.microsecondsPerMinute,
+    'm': Duration.microsecondsPerMinute,
+    's': Duration.microsecondsPerSecond,
+    'ms': Duration.microsecondsPerMillisecond,
+    'us': 1,
+  };
 
   /// A preference under [posture], or under whatever the at_client this was
   /// built against defaults to when [posture] is null.
@@ -545,11 +596,18 @@ class AuthCliArgs {
     p.addOption(
       argNameMaxRetries,
       help: 'Consecutive failures to reach the atServer to ride out before '
-          'giving up. Waiting for the approval itself is not bounded',
+          'giving up. Waiting for the approval itself is bounded only by '
+          '--$argNameApprovalTimeout',
       defaultsTo: '$defaultApprovalRetries',
       mandatory: false,
       hide: false,
     );
+    p.addOption(argNameApprovalTimeout,
+        help: 'How long to wait for the approval before giving up, as '
+            '"2d,1h,10m,20s". When it passes, the request stays in the '
+            'keyfile, at_activate exits 75, and the same command run again '
+            'goes on waiting. With no value the wait is not bounded',
+        mandatory: false);
     // NOTE: on `enroll` alone, not on the shared parser — a key-exchange mode
     // means something only where an enrollment request is built. No
     // defaultsTo: an unset value means the posture decides.
