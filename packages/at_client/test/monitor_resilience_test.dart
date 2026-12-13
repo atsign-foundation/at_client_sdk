@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/src/manager/monitor.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_lookup/at_lookup.dart';
-import 'package:crypton/crypton.dart' show RSAKeypair;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -56,7 +56,7 @@ void main() {
   setUpAll(() {
     defaultReconnects = AtLookupImpl.notificationReconnectDelays;
     defaultStartRetries = Monitor.startRetryDelays;
-    pkamPrivateKey = RSAKeypair.fromRandom().privateKey.toString();
+    pkamPrivateKey = RsaKeyPair.generate().atPrivateKey.privateKey;
   });
 
   setUp(() {

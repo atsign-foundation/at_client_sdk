@@ -558,7 +558,7 @@ All three packages are verifiable **by execution** rather than by compile — th
 suite runs under [`acceptance.md`](acceptance.md) T2.3. That is a strictly better answer
 than the predecessor doc's compile check, and it closes the same questions.
 
-`pointycastle`, `crypto`, `crypton`, `encrypt`, `ecdsa` and `elliptic` are pure Dart
+`pointycastle`, `asn1lib`, `crypto`, `ecdsa` and `elliptic` are pure Dart
 and fine. `dart_periphery` sits in at_chops's `dependencies:` despite being FFI-based
 and used only under `example/` — move it to `dev_dependencies:`.
 

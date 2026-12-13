@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:at_chops/at_chops.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_functional_test/src/at_keys_initializer.dart';
 import 'package:at_functional_test/src/functional_storage.dart';
-import 'package:crypton/crypton.dart';
 import 'package:crypto/crypto.dart';
 import 'package:at_auth/at_auth.dart'
     show AtAuthSession, AtKeysIo, authenticatorFor;
@@ -322,10 +322,10 @@ class TestUtils {
   static String generatePKAMDigest(String atSign, String challenge) {
     var privateKey = pkamPrivateKeyMap[atSign]!;
     privateKey = privateKey.trim();
-    var key = RSAPrivateKey.fromString(privateKey);
     challenge = challenge.trim();
-    var sign =
-        key.createSHA256Signature(Uint8List.fromList(utf8.encode(challenge)));
+    var sign = RsaSignatureAlgo.rsa2048().signBytesSync(
+        Uint8List.fromList(utf8.encode(challenge)),
+        secretKey: base64Decode(privateKey));
     return base64Encode(sign);
   }
 
