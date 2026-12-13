@@ -246,8 +246,13 @@ void main() {
     const value = 'a value sealed to a generation the asker lacks';
     final delivered = <AtNotification>[];
     final filedWhenDelivered = <Future<Object?>>[];
+    final laterDelivered = Completer<void>();
     final subscription =
         notifications.subscribe(shouldDecrypt: true).listen((n) {
+      if (n.key.contains('later$runId')) {
+        if (!laterDelivered.isCompleted) laterDelivered.complete();
+        return;
+      }
       if (!n.key.contains('parked$runId')) return;
       delivered.add(n);
       filedWhenDelivered.add(askerFiling.read(namespace, minted.kid));
@@ -265,7 +270,7 @@ void main() {
         NotificationParams.forUpdate(key,
             value: value, cryptoProviderId: symmetricAesGcmCryptoProviderId),
         waitForFinalDeliveryStatus: false);
-    await parked.future.timeout(const Duration(seconds: 60),
+    final parkedSoFar = await parked.future.timeout(const Duration(seconds: 60),
         onTimeout: () => throw StateError(
             'nothing was parked within 60s, so the notification was either '
             'delivered without the private or dropped'));
@@ -279,8 +284,32 @@ void main() {
     for (var i = 0; i < 120 && delivered.isEmpty; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }
+    expect(delivered, isNotEmpty,
+        reason: 'the parked notification is released once the private is '
+            'filed');
+
+    // Judged once a notification sent after the release is delivered, not at
+    // the first delivery.
+    final later = AtKey()
+      ..key = 'later$runId'
+      ..sharedBy = atSign
+      ..sharedWith = atSign
+      ..namespace = namespace
+      ..metadata = (Metadata()..ttr = 60000);
+    await sender.client.notificationService.notify(
+        NotificationParams.forUpdate(later,
+            value: 'sent after the release',
+            cryptoProviderId: symmetricAesGcmCryptoProviderId),
+        waitForFinalDeliveryStatus: false);
+    await laterDelivered.future.timeout(const Duration(seconds: 60),
+        onTimeout: () => throw StateError(
+            'a notification sent after the release was not delivered within '
+            '60s'));
+
     expect(delivered.map((n) => n.value), [value],
         reason: 'the parked notification is delivered once, decrypted');
+    expect(notifications.parkedTotal, parkedSoFar,
+        reason: 'and it was parked once');
     expect(await filedWhenDelivered.single, isNotNull,
         reason: 'and only after the private was filed');
   });
