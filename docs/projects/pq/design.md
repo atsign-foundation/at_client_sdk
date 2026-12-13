@@ -1342,11 +1342,21 @@ as removing the need to trust the atServers.
     `requestSecret`.
   - A wake-up also marks a read of the atServer as owed. While one is owed the
     periodic sweep reads the atServer whatever `clientRunsSync` says, until a
-    read that started after the latest wake-up completes, so a client that runs
-    no sync and leaves `clientRunsSync` true retries a wake-up whose own read
-    failed within a `sweepInterval`. An envelope a read cannot verify or open,
-    or whose handler fails, does not keep the read owed. With no wake-up
+    read that started after the latest wake-up has read every envelope it
+    listed and each one's signer's `_apsk`, so a client that runs no sync and
+    leaves `clientRunsSync` true retries a wake-up whose own read failed within
+    a `sweepInterval`. Only a failure to read keeps the read owed: an envelope
+    that is refused (its signature does not verify, its signer has no `_apsk`
+    at `.a.__e`, `r.__e` or `d.__e`, or it or the `_apsk` is malformed), that
+    cannot be opened, or whose handler fails does not. With no wake-up
     received, that client's periodic sweep reads only its local store.
+  - Rejected: a periodic read of the atServer for every client that runs no
+    sync, by setting `clientRunsSync` false wherever the no-op sync service is
+    installed. It would also cover a wake-up that never arrives, but costs one
+    scan of the atServer a minute per such client for as long as it runs.
+    Rulings (2026-12-11 and 2026-12-13): the wake-up is the route, and a
+    failed wake-up read is retried on the tick, rather than the tick reading
+    the atServer until a wake-up is answered.
   - The wake-up carries the **same expiry as the envelope**, so a nudge the
     atServer replays later never points at a value that has already expired.
     Missed wake-ups are partly covered by that replay of stored notifications.

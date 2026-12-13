@@ -2,8 +2,9 @@
 
 Post-quantum only.
 
-- fix: a client that runs no sync receives a key another enrollment sends
-  within a minute, without a restart, when its first read of it fails.
+- fix: when a client that runs no sync is notified that another enrollment
+  has sent it a key and cannot read the atServer, it reads again within a
+  minute instead of waiting for a restart.
 
 ## 4.4.0
 
