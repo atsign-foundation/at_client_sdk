@@ -60,12 +60,40 @@ Feature: at_activate enroll on a keyfile whose enrollment has already completed
     When at_activate enroll runs for @alice with app "buzz" on device "phone" and namespaces "buzz:rw" on that keyfile, and the atServer cannot be reached
     Then it sends no enrollment request, says the atServer could not be reached to confirm enrollment <id> and nothing was changed, and exits 75
 
+  Scenario: enroll on live keys whose confirmation fails for another reason exits 1, not 75
+    # packages/at_client_cli/test/enroll_already_enrolled_test.dart
+    #   test 'enroll on live keys whose confirmation fails for another reason exits 1, not 75'
+    Given a keyfile holding @alice's live keys for enrollment <id>, recorded under the app, device and namespaces asked for
+    When at_activate enroll runs with that app, device and namespaces, and its confirmation fails for a reason other than an unreachable atServer, such as no atServer in the atDirectory
+    Then it exits 1 without asking to be run again, and the keyfile is unchanged
+
+  Scenario: enroll on live keys the keyfile no longer authenticates as by the time they are confirmed refuses the keyfile
+    # packages/at_client_cli/test/enroll_already_enrolled_test.dart
+    #   test 'enroll on live keys the keyfile no longer authenticates as by the time they are confirmed refuses the keyfile'
+    Given a keyfile holding @alice's live keys for enrollment <id>, recorded under the app, device and namespaces asked for
+    When at_activate enroll runs with that app, device and namespaces, and the keyfile is rewritten to authenticate as another enrollment while the confirmation reads it
+    Then it exits 1 saying a new enrollment needs an AtKeys store of its own, sends no enrollment request, and says nothing of being enrolled
+
+  Scenario: enroll that confirms live keys it then cannot open says nothing of success
+    # packages/at_client_cli/test/enroll_already_enrolled_test.dart
+    #   test 'enroll that confirms live keys it then cannot open says nothing of success'
+    Given a keyfile holding @alice's live keys for enrollment <id>, recorded under the app, device and namespaces asked for
+    When at_activate enroll confirms them with the atServer, and opening the client then fails
+    Then it exits 1 and says nothing of being enrolled
+
+  Scenario: enroll that confirms live keys leaves the keyfile owner-only
+    # packages/at_client_cli/test/enroll_already_enrolled_test.dart
+    #   test 'enroll that confirms live keys leaves the keyfile owner-only'
+    Given a keyfile holding @alice's live keys for enrollment <id>, readable by others, on Linux or macOS
+    When at_activate enroll confirms them
+    Then it exits 0, and the keyfile is readable and writable by its owner alone
+
   Scenario Outline: enroll on live keys recorded under other names refuses the keyfile as before
     # packages/at_client_cli/test/enroll_already_enrolled_test.dart
     #   test 'enroll on live keys recorded under other names refuses the keyfile as before'
     Given a keyfile holding @alice's live keys for enrollment <id>, recorded as app "buzz" on device "phone" with namespaces "buzz:rw", and no pending request
     When at_activate enroll runs for @alice with app "<app>" on device "<device>" and namespaces "<namespaces>" on that keyfile
-    Then it makes no PKAM, sends no enrollment request, says to give a new enrollment an AtKeys store of its own, and exits 1
+    Then it makes no PKAM, sends no enrollment request, names the app, device and namespaces the keyfile records for <id>, says to give a new enrollment an AtKeys store of its own, and exits 1
 
     Examples:
       | app  | device | namespaces       |

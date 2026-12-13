@@ -181,13 +181,14 @@ void main() {
 
     expect(
         result.err,
-        contains('Enrollment $enrollmentId of $atSign was not approved within '
-            '5m.\n'
+        contains('No approval of enrollment $enrollmentId of $atSign was seen '
+            'within 5m.\n'
+            'The request is still undecided.\n'
             'The request is still pending in the keyfile $keysPath. Run the '
             'same command again to go on waiting for it.\n'
             'To give the request up instead, run at_activate cancel -a '
-            '$atSign -k $keysPath, and ask the Atsign\'s manager to deny '
-            'it.\n'));
+            '$atSign -k $keysPath, and ask the Atsign\'s manager to deny or '
+            'revoke it.\n'));
     expect(result.err, isNot(contains('ERROR')));
     expect(await pendingIn(keysPath, atSign), [enrollmentId]);
     expect(result.exit, 75);
@@ -255,13 +256,14 @@ void main() {
 
   test('enroll names a limit below a millisecond as it was given', () async {
     const short = Duration(milliseconds: 1, microseconds: 500);
+    final wrapped = await ranOutOfTime();
     final polled = Completer<void>();
     final server = approvingAtServer(
         decide: (_) async {
           if (!polled.isCompleted) polled.complete();
           notYetDecided();
         },
-        wrapped: []);
+        wrapped: wrapped);
     final timers = HeldTimers(short);
     final running =
         timers.run(() => run(server.lookUp, approvalTimeout: short));
@@ -272,8 +274,10 @@ void main() {
 
     expect(
         result.err,
-        contains('Enrollment $enrollmentId of $atSign was not approved within '
-            '1ms,500us.\n'));
+        contains('No approval of enrollment $enrollmentId of $atSign was seen '
+            'within 1ms,500us.\n'));
+    expect(server.sent.where((c) => c.startsWith('enroll:')), isEmpty,
+        reason: 'the control: it waited on the request the keyfile holds');
     expect(result.exit, 75);
   });
 

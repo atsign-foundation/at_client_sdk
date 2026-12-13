@@ -3,6 +3,8 @@
 - feat: a wait for an enrollment's approval can be given a limit,
   `approvalTimeout`; when it passes, `AtEnrollmentApprovalTimeoutException` is
   thrown and the request stays pending, to be waited on again.
+- fix: `Atsign.enroll` refusing a keys store that already holds live keys
+  names the enrollment, app, device and namespaces they were recorded under.
 - chore: needs at_auth 4.2.0.
 
 ## 4.4.0

@@ -1,8 +1,9 @@
 ## 4.2.0
 
 - feat: `AtEnrollment.waitForApproval` can be given a limit,
-  `approvalTimeout`; a request still undecided past it throws
-  `AtEnrollmentApprovalTimeoutException` and stays pending.
+  `approvalTimeout`. The first poll after it is the last; without an
+  approval it throws `AtEnrollmentApprovalTimeoutException`, whose
+  `lastPoll` says what that poll found, and the request stays pending.
 
 ## 4.1.0
 

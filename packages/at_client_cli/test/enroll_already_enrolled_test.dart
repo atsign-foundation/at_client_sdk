@@ -371,9 +371,15 @@ void main() {
       expect(requests(server.sent), isEmpty, reason: row);
       expect(
           second.error,
-          isA<AtEnrollmentException>().having((e) => e.message, 'message',
-              contains('Give a new enrollment an AtKeys store of its own')),
-          reason: row);
+          isA<AtEnrollmentException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                  startsWith(
+                      'Give a new enrollment an AtKeys store of its own'),
+                  contains('those of enrollment "$enrollmentId" for "buzz" '
+                      'on "phone" with namespaces "buzz:rw"'))),
+          reason: '$row: it names what the keyfile records');
       expect(second.exit, 1, reason: row);
       expect(File(keysPath).readAsStringSync(), before, reason: row);
     }

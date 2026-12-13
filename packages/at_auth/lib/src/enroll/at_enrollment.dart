@@ -187,11 +187,11 @@ abstract class AtEnrollment {
   ///
   /// With no [approvalTimeout] the wait for a decision has no bound. Given
   /// one, the pause before the first poll to start once it has passed is
-  /// shortened to end as it passes, and when that poll, or a later one,
-  /// finds the request still undecided the wait throws
-  /// [AtEnrollmentApprovalTimeoutException]. An approval made before the
-  /// limit passes is always returned, and the wait can run past the limit by
-  /// the length of one poll. A limit of zero or less has passed before the
+  /// shortened to end as it passes, and that poll is the last: an approval
+  /// is returned, and anything else, the request still undecided, an
+  /// atServer that cannot be reached or a refusal waiting cannot resolve,
+  /// throws [AtEnrollmentApprovalTimeoutException] naming it, whatever is
+  /// left of [maxRetries]. A limit of zero or less has passed before the
   /// first poll. A cancel ends the wait as a cancel, whatever the limit.
   ///
   /// Throws [AtEnrollmentDeniedException] when the atServer denies the

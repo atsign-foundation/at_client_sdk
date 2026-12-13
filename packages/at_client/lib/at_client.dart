@@ -42,6 +42,7 @@ export 'package:at_auth/at_auth.dart'
         ApskSigningKey,
         AtAuthErrorReplyException,
         AtEnrollmentApprovalTimeoutException,
+        ApprovalWaitLastPoll,
         AtEnrollmentDeniedException,
         AtEnrollmentExpiredException,
         AtKeys,

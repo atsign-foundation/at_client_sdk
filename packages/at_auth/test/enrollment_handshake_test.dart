@@ -297,15 +297,20 @@ void main() {
     const pause = Duration(seconds: 10);
 
     /// A wait on a rig whose atServer approves once [approvesAt] has passed,
-    /// and leaves the request undecided before, or always when it is null.
-    /// Answers the wait, run on [clock], and the time of each poll.
+    /// answers each poll with [failure] once [failsFrom] has passed, and
+    /// leaves the request undecided otherwise. Answers the wait, run on
+    /// [clock], and the time of each poll.
     Future<(Future<void>, List<Duration>)> limitedWait(_HeldClock clock,
-        {Duration? approvesAt, Future<void>? cancelled}) async {
+        {Duration? approvesAt,
+        Duration? failsFrom,
+        Exception Function()? failure,
+        Future<void>? cancelled}) async {
       final (response, lookup, _) = await rig(const []);
       final polledAt = <Duration>[];
       when(() => lookup.pkamAuthenticate()).thenAnswer((_) async {
         polledAt.add(clock.now);
         if (approvesAt != null && clock.now >= approvesAt) return true;
+        if (failsFrom != null && clock.now >= failsFrom) throw failure!();
         throw AtAuthErrorReplyException(
             'Failed connecting to $atSign. error:AT0401-enrollment is pending',
             errorCode: 'AT0401');
@@ -330,7 +335,9 @@ void main() {
           throwsA(isA<AtEnrollmentApprovalTimeoutException>()
               .having((e) => e.limit, 'limit', limit)
               .having((e) => e.enrollmentId, 'enrollmentId', '123')
-              .having((e) => e.atSign, 'atSign', atSign)));
+              .having((e) => e.atSign, 'atSign', atSign)
+              .having((e) => e.lastPoll, 'lastPoll',
+                  ApprovalWaitLastPoll.undecided)));
 
       await clock.elapse(const Duration(minutes: 1));
       await ended;
@@ -341,6 +348,55 @@ void main() {
         Duration(seconds: 20),
         Duration(seconds: 25),
       ]);
+    });
+
+    /// Runs a wait whose atServer answers every poll from 22 seconds in with
+    /// [failure], and checks it ends with the limit after the poll at 25
+    /// seconds, naming [found] and saying [says].
+    Future<void> endsOnLimitAfter(Exception Function() failure,
+        {required ApprovalWaitLastPoll found, required String says}) async {
+      final clock = _HeldClock();
+      final (waiting, polledAt) = await limitedWait(clock,
+          failsFrom: const Duration(seconds: 22), failure: failure);
+      final ended = expectLater(
+          waiting,
+          throwsA(isA<AtEnrollmentApprovalTimeoutException>()
+              .having((e) => e.lastPoll, 'lastPoll', found)
+              .having((e) => e.message, 'message', contains(says))));
+
+      await clock.elapse(const Duration(minutes: 1));
+
+      expect(
+          polledAt,
+          const [
+            Duration.zero,
+            Duration(seconds: 10),
+            Duration(seconds: 20),
+            Duration(seconds: 25),
+          ],
+          reason: 'no poll after the one at the limit');
+      await ended;
+    }
+
+    test(
+        'a wait whose poll after the limit cannot reach the atServer ends on '
+        'the limit', () async {
+      await endsOnLimitAfter(
+          () => AtLookUpException('AT0021', 'the atServer is unreachable'),
+          found: ApprovalWaitLastPoll.unreachable,
+          says: 'the atServer could not be reached');
+    });
+
+    test(
+        'a wait whose poll after the limit is refused for a reason it cannot '
+        'resolve ends on the limit', () async {
+      await endsOnLimitAfter(
+          () => AtAuthErrorReplyException(
+              'Failed connecting to $atSign. error:AT0027:enrollment_id: 123 '
+              'is revoked',
+              errorCode: 'AT0027'),
+          found: ApprovalWaitLastPoll.refused,
+          says: 'refused it for a reason waiting cannot resolve');
     });
 
     test('an approval made before the limit is returned', () async {

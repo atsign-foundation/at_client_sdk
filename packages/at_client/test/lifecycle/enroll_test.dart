@@ -2208,9 +2208,11 @@ void main() {
                   (e) => e.message,
                   'message',
                   'wait again for enrollment "$enrollmentId" of $atSign, or '
-                      'resume it with resumeEnrollment: it was not approved '
-                      'within 5m, and its request stays in the AtKeys store '
-                      '(a test location)'));
+                      'resume it with resumeEnrollment: no approval was seen '
+                      'within 5m (it is still undecided), and its request '
+                      'stays in the AtKeys store (a test location)')
+              .having((e) => e.lastPoll, 'lastPoll',
+                  ApprovalWaitLastPoll.undecided));
       expect(polls, 6,
           reason: 'the atServer answered a poll at each minute before the '
               'limit, and one at the limit');
@@ -2441,9 +2443,20 @@ void main() {
       }
     });
 
-    test(
-        'a limit on one wait leaves another wait on the same enrollment '
-        'waiting, and stops neither connection', () async {
+    /// Two waits on one PendingEnrollment, each on a connection of its own
+    /// built through the lookUps: A, run on [clock] with the limit, and B
+    /// with none, each having polled once. [bPollsAgain] completes when B
+    /// polls again, or ends.
+    Future<
+        ({
+          PendingEnrollment pending,
+          MockAtLookupImpl connectionA,
+          Future<({Object? outcome, AtKeys held})> endedA,
+          MockAtLookupImpl connectionB,
+          Future<void> waitingB,
+          bool Function() bEnded,
+          Future<void> Function() bPollsAgain,
+        })> twoWaits(VirtualTimers clock) async {
       var building = Completer<MockAtLookupImpl>();
       MockAtLookupImpl? watched;
       var polled = Completer<void>();
@@ -2472,8 +2485,6 @@ void main() {
           },
           secondaryAddressFinder: await refusingAtDirectory());
 
-      /// The connection a wait begun since [building] was renewed built, once
-      /// the wait has polled on it.
       Future<MockAtLookupImpl> builtAndPolled() async {
         final built = await building.future;
         watched = built;
@@ -2482,7 +2493,6 @@ void main() {
         return built;
       }
 
-      final clock = VirtualTimers(holds: (duration) => duration == limit);
       building = Completer<MockAtLookupImpl>();
       final endedA = endOf(
           clock.run(() => pending.awaitApproval(
@@ -2497,23 +2507,62 @@ void main() {
       final connectionB = await builtAndPolled();
       expect(identical(connectionA, connectionB), isFalse,
           reason: 'the control: each wait built a connection of its own');
+      return (
+        pending: pending,
+        connectionA: connectionA,
+        endedA: endedA,
+        connectionB: connectionB,
+        waitingB: waitingB,
+        bEnded: () => bEnded,
+        bPollsAgain: () {
+          watched = connectionB;
+          polled = Completer<void>();
+          return Future.any(
+              [polled.future, waitingB.then((_) {}, onError: (_) {})]);
+        },
+      );
+    }
+
+    test(
+        'a limit on one wait leaves another wait on the same enrollment '
+        'waiting, and stops neither connection', () async {
+      final clock = VirtualTimers(holds: (duration) => duration == limit);
+      final waits = await twoWaits(clock);
 
       clock.held.single.fire();
-      final (:outcome, :held) = await endedA;
-      watched = connectionB;
-      polled = Completer<void>();
-      await Future.any([polled.future, waitingB.then((_) {}, onError: (_) {})]);
+      final (:outcome, :held) = await waits.endedA;
+      await waits.bPollsAgain();
 
       expect(outcome, isA<AtEnrollmentApprovalTimeoutException>());
       expect(held.pendingEnrollmentIds, [enrollmentId]);
-      verifyNever(connectionA.stop);
-      verifyNever(connectionB.stop);
-      expect(bEnded, isFalse,
+      verifyNever(waits.connectionA.stop);
+      verifyNever(waits.connectionB.stop);
+      expect(waits.bEnded(), isFalse,
           reason: 'the wait with no limit polled again after the other '
               'wait\'s limit passed');
-      final stopped = expectLater(waitingB, throwsA(isA<StoppedException>()));
-      await pending.stop();
+      final stopped =
+          expectLater(waits.waitingB, throwsA(isA<StoppedException>()));
+      await waits.pending.stop();
       await stopped;
+    });
+
+    test(
+        'a wait that ends leaves stop() able to stop another wait\'s '
+        'connection', () async {
+      final clock = VirtualTimers(holds: (duration) => duration == limit);
+      final waits = await twoWaits(clock);
+      clock.held.single.fire();
+      await waits.endedA;
+      expect(waits.bEnded(), isFalse,
+          reason: 'the control: the second wait is still waiting');
+
+      final stopped =
+          expectLater(waits.waitingB, throwsA(isA<StoppedException>()));
+      await waits.pending.stop();
+      await stopped;
+
+      verify(waits.connectionB.stop).called(1);
+      verifyNever(waits.connectionA.stop);
     });
   }
 

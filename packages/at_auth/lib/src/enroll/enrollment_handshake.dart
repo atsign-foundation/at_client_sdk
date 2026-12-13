@@ -309,7 +309,7 @@ class EnrollmentHandshake {
       while (true) {
         if (isCancelled) throw cancelledWait();
         final startedOnceLimitPassed = limitPassed;
-        var undecided = false;
+        var found = ApprovalWaitLastPoll.undecided;
         _logger.info('Attempting pkam auth');
         if (logProgress) {
           _progress.add('PKAM', 'attempting PKAM auth', ProgressEventType.info);
@@ -329,7 +329,6 @@ class EnrollmentHandshake {
           // The variable _pkamAuthSucceeded is false, allowing for PKAM authentication retries.
           final code = e is AtAuthErrorReplyException ? e.errorCode : null;
           if (code == 'AT0401' || code == 'AT0026') {
-            undecided = true;
             consecutiveUnresolvableRefusals = 0;
             _logger.info('Pkam auth failed: ${e.message}');
           }
@@ -358,10 +357,12 @@ class EnrollmentHandshake {
             // sentence, which is the only thing that makes the next occurrence
             // diagnosable.
             consecutiveUnresolvableRefusals++;
+            found = ApprovalWaitLastPoll.refused;
             final refusal =
                 'Enrollment $enrollmentIdFromServer was refused for a reason '
                 'this wait cannot resolve: ${e.message}';
-            if (consecutiveUnresolvableRefusals > maxRetries) {
+            if (!startedOnceLimitPassed &&
+                consecutiveUnresolvableRefusals > maxRetries) {
               _logger.severe(refusal);
               _progress.add('PKAM', refusal, ProgressEventType.error);
               throw AtEnrollmentException(refusal);
@@ -370,10 +371,11 @@ class EnrollmentHandshake {
           }
         } catch (e) {
           reachedAtServer = false;
+          found = ApprovalWaitLastPoll.unreachable;
           consecutiveUnreachable++;
           String message =
               'Exception occurred when authenticating the atSign caused by ${e.toString()}';
-          if (consecutiveUnreachable > maxRetries) {
+          if (!startedOnceLimitPassed && consecutiveUnreachable > maxRetries) {
             message +=
                 ' Activation failed after $maxRetries consecutive attempts';
             _logger.severe(message);
@@ -399,9 +401,10 @@ class EnrollmentHandshake {
           _logger.info('Authentication succeeded - request was approved');
           return;
         } else {
-          if (undecided && startedOnceLimitPassed) {
+          if (startedOnceLimitPassed) {
             throw AtEnrollmentApprovalTimeoutException(
-                atSign, enrollmentIdFromServer, approvalTimeout!);
+                atSign, enrollmentIdFromServer, approvalTimeout!,
+                lastPoll: found);
           }
           // NOTE: a limit that passed during this poll ends the pause before
           // the next one at once.

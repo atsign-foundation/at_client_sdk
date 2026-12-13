@@ -182,7 +182,8 @@ class PendingEnrollment {
     } on Exception catch (e, stackTrace) {
       if (_ended.isCompleted) throw await _endedOnceCancelled();
       if (e is AtEnrollmentApprovalTimeoutException) {
-        Error.throwWithStackTrace(_limitPassed(approvalTimeout!), stackTrace);
+        Error.throwWithStackTrace(
+            _limitPassed(approvalTimeout!, lastPoll: e.lastPoll), stackTrace);
       }
       final decided = e is AtEnrollmentExpiredException
           ? 'expired'
@@ -208,7 +209,7 @@ class PendingEnrollment {
       }
       rethrow;
     } finally {
-      _ownHandshake = null;
+      if (identical(_ownHandshake, handshake)) _ownHandshake = null;
       if (_atLookUp == null) await handshake.close();
     }
 
@@ -332,26 +333,28 @@ class PendingEnrollment {
   Future<void> stop() async {
     if (!_ended.isCompleted) {
       _ended.complete();
-      await _stopHandshake(_ownHandshake, 'while stopping its wait');
+      await _stopOwnHandshake('while stopping its wait');
     }
     await _clientCallsEnded();
   }
 
-  /// Stops [handshake], a connection [awaitApproval] built, if there is one,
-  /// logging a failure to stop it, labelled with [when].
-  Future<void> _stopHandshake(AtLookupMuxable? handshake, String when) async {
+  /// Stops the handshake connection [awaitApproval] built, if it waits on
+  /// one, logging a failure to stop it, labelled with [when].
+  Future<void> _stopOwnHandshake(String when) async {
     try {
-      await handshake?.stop();
+      await _ownHandshake?.stop();
     } on Exception catch (e) {
       _logger.warning('Could not close the handshake connection of '
           'enrollment $enrollmentId of $atSign $when: $e');
     }
   }
 
-  /// What a wait given [limit] throws when no decision arrived within it.
-  AtEnrollmentApprovalTimeoutException _limitPassed(Duration limit) =>
+  /// What a wait given [limit] throws when it saw no approval within it,
+  /// its last poll having found [lastPoll].
+  AtEnrollmentApprovalTimeoutException _limitPassed(Duration limit,
+          {ApprovalWaitLastPoll lastPoll = ApprovalWaitLastPoll.none}) =>
       AtEnrollmentApprovalTimeoutException('$atSign', enrollmentId, limit,
-          source: keys.describeSource(atSign));
+          source: keys.describeSource(atSign), lastPoll: lastPoll);
 
   /// Waits for every [client] call in flight to end, except one this runs
   /// inside, whose end waits on this.

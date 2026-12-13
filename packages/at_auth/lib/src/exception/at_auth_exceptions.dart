@@ -32,8 +32,24 @@ class AtEnrollmentDeniedException extends AtEnrollmentException {
   AtEnrollmentDeniedException(super.message);
 }
 
-/// An enrollment wait given [limit] ended on it: a poll that started once
-/// [limit] had passed found the request still undecided.
+/// What the last poll of an enrollment wait that ended on its limit found.
+enum ApprovalWaitLastPoll {
+  /// No poll was made: the limit had passed before the first.
+  none,
+
+  /// The atServer answered that the request is still undecided.
+  undecided,
+
+  /// The atServer could not be reached.
+  unreachable,
+
+  /// The atServer refused the poll for a reason waiting cannot resolve.
+  refused,
+}
+
+/// An enrollment wait given [limit] ended on it: the first poll that started
+/// once [limit] had passed saw no approval, and [lastPoll] says what it
+/// found instead.
 ///
 /// The wait wrote nothing, and the request stays pending, to be waited on
 /// again.
@@ -41,19 +57,29 @@ class AtEnrollmentApprovalTimeoutException extends AtEnrollmentException {
   final String atSign;
   final String enrollmentId;
   final Duration limit;
+  final ApprovalWaitLastPoll lastPoll;
 
   /// [source] describes the AtKeys store the request stays in, as
   /// `AtKeysIo.describeSource` does.
   AtEnrollmentApprovalTimeoutException(
       this.atSign, this.enrollmentId, this.limit,
-      {String? source})
+      {String? source, this.lastPoll = ApprovalWaitLastPoll.none})
       // NOTE: the instruction comes first, so a message clipped at 180
       // characters still says what to do.
       : super('wait again for enrollment '
             '"${clipForMessage(enrollmentId, quote: '"')}" of $atSign, or '
-            'resume it with resumeEnrollment: it was not approved within '
-            '${_describeLimit(limit)}, and its request stays in '
-            '${theAtKeysStore(source)}');
+            'resume it with resumeEnrollment: no approval was seen within '
+            '${_describeLimit(limit)}${_found(lastPoll)}, and its request '
+            'stays in ${theAtKeysStore(source)}');
+
+  static String _found(ApprovalWaitLastPoll lastPoll) => switch (lastPoll) {
+        ApprovalWaitLastPoll.none => '',
+        ApprovalWaitLastPoll.undecided => ' (it is still undecided)',
+        ApprovalWaitLastPoll.unreachable =>
+          ' (the atServer could not be reached)',
+        ApprovalWaitLastPoll.refused =>
+          ' (the atServer refused it for a reason waiting cannot resolve)',
+      };
 
   /// [limit] in the form `1d,2h,3m,4s`.
   static String _describeLimit(Duration limit) {

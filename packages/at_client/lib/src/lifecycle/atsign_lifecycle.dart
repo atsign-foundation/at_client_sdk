@@ -704,6 +704,26 @@ extension AtsignLifecycle on Atsign {
       "the atSign's manager can deny enrollment ${_quoted(sent)} of $this, "
       'which is not filed: $reason';
 
+  /// What [existing] records for the enrollment its live keys authenticate
+  /// as, its app, device and namespaces where it records them, as a clause
+  /// to follow "live keys"; empty when no one enrollment is live.
+  String _recordedFor(AtKeys existing) {
+    final String id;
+    try {
+      id = existing.enrollmentToAuthenticateAs();
+    } on AtKeysEnrollmentException {
+      return '';
+    }
+    final info = existing.enrollmentInfo(id);
+    final app = info?.appName;
+    final device = info?.deviceName;
+    final namespaces = info?.namespaces;
+    return ', those of enrollment ${_quoted(id)}'
+        '${app == null ? '' : ' for ${_quoted(app)}'}'
+        '${device == null ? '' : ' on ${_quoted(device)}'}'
+        '${namespaces == null ? '' : ' with namespaces ${_quoted(namespaces.entries.map((e) => '${e.key}:${e.value}').join(','))}'}';
+  }
+
   /// Throws [AtEnrollmentException] unless [existing], read from the store
   /// [source] describes, holds nothing live and nothing pending. [sent] is
   /// the enrollment already sent, when the check is made again as it is
@@ -716,8 +736,8 @@ extension AtsignLifecycle on Atsign {
       final store = theAtKeysStore(source);
       throw AtEnrollmentException(sent == null
           ? 'Give a new enrollment an AtKeys store of its own: $this already '
-              'holds live keys in $store, and enrolling again would overwrite '
-              'the credential this device has'
+              'holds live keys in $store${_recordedFor(existing)}, and '
+              'enrolling again would overwrite the credential this device has'
           : notFiled('live keys in $store'));
     }
     final pendingId = _pendingToResume(existing);

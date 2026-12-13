@@ -1053,12 +1053,13 @@ Future<AtClient> enrolDevice({
   } on AtEnrollmentApprovalTimeoutException catch (e, stackTrace) {
     Error.throwWithStackTrace(
         _RunAgain([
-          'Enrollment $id of $atSign was not approved within '
+          'No approval of enrollment $id of $atSign was seen within '
               '${_describeKeysExpiry(e.limit)}.',
+          if (_lastPollFound(e.lastPoll) case final found?) found,
           'The request is still pending in the keyfile $atKeysFilePath. Run '
               'the same command again to go on waiting for it.',
           "To give the request up instead, run $giveUp, and ask the Atsign's "
-              'manager to deny it.',
+              'manager to deny or revoke it.',
         ]),
         stackTrace);
   } catch (e, stackTrace) {
@@ -1099,6 +1100,17 @@ class _RunAgain extends AtException {
 
   _RunAgain(this.lines) : super(lines.join(' '));
 }
+
+/// What a wait's last poll found, as a line of ours says it; null when no
+/// poll was made.
+String? _lastPollFound(ApprovalWaitLastPoll lastPoll) => switch (lastPoll) {
+      ApprovalWaitLastPoll.none => null,
+      ApprovalWaitLastPoll.undecided => 'The request is still undecided.',
+      ApprovalWaitLastPoll.unreachable =>
+        'Its last poll could not reach the atServer.',
+      ApprovalWaitLastPoll.refused => 'The atServer refused its last poll '
+          'for a reason waiting cannot resolve.',
+    };
 
 /// Whether [failure] is the atServer not being reached.
 bool _unreachable(Object failure) =>

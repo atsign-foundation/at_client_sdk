@@ -274,9 +274,10 @@ When a verb cannot go on, it says why:
   `noCredential` (thrown as `AtNoCredentialException`, as a denial, a cancel
   or an expiry leaves the keys).
 - **An enrollment that ends.** `pending.client` waits for the manager's
-  decision with no time limit unless given `approvalTimeout`; a decision
-  that has not arrived within it throws `AtEnrollmentApprovalTimeoutException`
-  and leaves the request pending, to be waited on again. A denial or the
+  decision with no time limit unless given `approvalTimeout`; a wait that
+  sees no approval within it throws `AtEnrollmentApprovalTimeoutException`,
+  whose `lastPoll` says what the last poll found, and leaves the request
+  pending, to be waited on again. A denial or the
   request's expiry removes the request from `keys` and throws
   `AtEnrollmentDeniedException` or `AtEnrollmentExpiredException`. If
   another wait removed the pending keys first, the approval files nothing

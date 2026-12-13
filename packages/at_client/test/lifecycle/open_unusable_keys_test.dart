@@ -850,7 +850,8 @@ void main() {
             allOf(
                 startsWith('Give a new enrollment an AtKeys store of its own: '
                     '$atSign already holds live keys in the AtKeys store '
-                    '($path), and enrolling again'),
+                    '($path), those of enrollment "e-live", and enrolling '
+                    'again'),
                 isNot(contains('remove'))))),
         reason: 'the refusal starts with what to do, then names the keyfile '
             'holding the live keys, by its path in brackets');
