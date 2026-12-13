@@ -66,6 +66,11 @@ Feature: A keyfile the previous published at_auth wrote still reads and updates
     When FileAtKeysIo flushes it with typed key material
     Then a file named <keyfile>.pre-pq is beside it, and none named <keyfile>.pre-v1
 
+  Scenario: a .pre-pq copy already beside the keyfile is not overwritten
+    Given @alice🛠's keyfile is in the flat shape, with a file already at its .pre-pq path
+    When FileAtKeysIo flushes it with typed key material
+    Then the keyfile is typed, and the file at the .pre-pq path is unchanged
+
   Scenario: A flat keyfile with a .pre-v1 copy beside it gets no second copy
     Given a flat keyfile for @alice🛠 with a .pre-v1 copy an earlier version wrote beside it
     When FileAtKeysIo updates it, filing an enrollment's key material
