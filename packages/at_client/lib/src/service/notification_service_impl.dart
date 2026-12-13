@@ -1103,26 +1103,9 @@ class NotificationServiceImpl extends NotificationService {
     var validated = false;
 
     try {
-      notificationParams.atKey.metadata.isEncrypted = encryptValue;
-      // If sharedBy atSign is null, default to current atSign.
-      if (notificationParams.atKey.sharedBy.isNull) {
-        notificationParams.atKey.sharedBy = atClient.getCurrentAtSign();
-      }
-      // Prepend '@' if not already set.
-      notificationParams.atKey.sharedBy =
-          AtUtils.fixAtSign(notificationParams.atKey.sharedBy!);
-      // validate notification request
-      await atClientValidation.validateNotificationRequest(
-          secondaryAddressFinder,
-          notificationParams,
-          atClient.getPreferences()!,
-          atClient.getCurrentAtSign()!);
+      await _validateNotify(notificationParams, encryptValue);
       validated = true;
-      // Get the NotifyVerbBuilder from NotificationParams
-      var builder = await NotificationRequestTransformer(atClient)
-          .transform(notificationParams);
-
-      notificationValueValidation(notificationParams, builder);
+      final builder = await _buildNotify(notificationParams);
       // Run the notify verb on the remote secondary instance.
       await atClient.getRemoteSecondary()?.executeNotify(builder);
       if (onSentToSecondary != null) {
@@ -1162,6 +1145,43 @@ class NotificationServiceImpl extends NotificationService {
         return notificationResult;
       }
     }
+  }
+
+  /// The `notify:` that sending [notificationParams] sends, built and checked
+  /// exactly as [notify] does, with nothing sent.
+  ///
+  /// Throws what [notify] reports in [NotificationResult.thrown] for a
+  /// notification it does not send.
+  @internal
+  Future<NotifyVerbBuilder> prepareNotify(NotificationParams notificationParams,
+      {bool encryptValue = true}) async {
+    await _validateNotify(notificationParams, encryptValue);
+    return _buildNotify(notificationParams);
+  }
+
+  Future<void> _validateNotify(
+      NotificationParams notificationParams, bool encryptValue) async {
+    notificationParams.atKey.metadata.isEncrypted = encryptValue;
+    // If sharedBy atSign is null, default to current atSign.
+    if (notificationParams.atKey.sharedBy.isNull) {
+      notificationParams.atKey.sharedBy = atClient.getCurrentAtSign();
+    }
+    // Prepend '@' if not already set.
+    notificationParams.atKey.sharedBy =
+        AtUtils.fixAtSign(notificationParams.atKey.sharedBy!);
+    await atClientValidation.validateNotificationRequest(
+        secondaryAddressFinder,
+        notificationParams,
+        atClient.getPreferences()!,
+        atClient.getCurrentAtSign()!);
+  }
+
+  Future<NotifyVerbBuilder> _buildNotify(
+      NotificationParams notificationParams) async {
+    final builder = await NotificationRequestTransformer(atClient)
+        .transform(notificationParams);
+    notificationValueValidation(notificationParams, builder);
+    return builder;
   }
 
   /// Checks the size the notification value. If the size exceeds the [AtClientPreference.maxDataSize]

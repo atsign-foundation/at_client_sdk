@@ -1,28 +1,27 @@
 ## 4.4.0
 
-- fix: `AtClient.collection` throws `ArgumentError` when a cached collection is
-  reopened with a different `defaultExpiration`.
-- fix: `AtCollection.create` with an explicit id checks the store, so an item
-  deleted or expired elsewhere can be created again.
-- fix: `AtCollection.create` writes nothing and rethrows when its existence
-  check fails.
-- fix: a collection read that times out or finds no atServer throws the
-  original exception instead of `CItemReadException`.
-- feat: `isTransportFailure` tells a transport failure from an unreadable
+- fix: `AtClient.collection` throws `ArgumentError` when an open collection is
+  reopened with another `defaultExpiration`.
+- fix: `AtCollection.create` with an id can create an item again after it was
+  deleted elsewhere or expired.
+- fix: `AtCollection.create` with an id throws, without writing, when it
+  cannot check whether the item exists, as happens offline.
+- fix: a collection read that cannot reach an atServer throws the original
+  exception, not `CItemReadException`.
+- feat: `isTransportFailure` tells a connection failure from an unreadable
   record.
-- fix: a stored item `type` that is not a string is reported unreadable; one
-  over 128 characters or holding a line break is read with a warning.
-- fix: a `writeTypeTag` or `typeTag` over 128 characters or holding a line
-  break is refused with `ArgumentError`.
-- fix: post-quantum only. A mint lock refusal says when to retry.
+- fix: a `typeTag` or `writeTypeTag` over 128 characters or with a line break
+  throws `ArgumentError`.
+- fix: `AtRpc` logs routine requests at info and names the Atsign that sent
+  them.
 
 Post-quantum only.
 
 - fix: a mint lock refusal says when to retry.
-- fix: a key another enrollment conveys is no longer lost when the key store
-  cannot save it, or when the published signing root cannot be read. The
-  client keeps it, and files it when a read needs it or at its next start
-  within seven days.
+- fix: a key-sharing envelope sent by this version reaches a recipient that
+  runs no sync, whatever the sender's client namespace.
+- fix: a key another enrollment conveys is kept, not lost, when it cannot be
+  filed at once.
 
 ## 4.3.1
 

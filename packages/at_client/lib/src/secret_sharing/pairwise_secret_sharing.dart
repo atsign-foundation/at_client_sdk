@@ -11,11 +11,18 @@ import 'package:at_client/src/client/request_options.dart'
 import 'package:at_client/src/response/at_notification.dart'
     show AtNotification;
 import 'package:at_client/src/service/notification_service.dart'
-    show NotificationParams;
+    show AtNotifyErrorReplyException, NotificationParams;
 import 'package:at_client/src/service/sync_service.dart'
     show SyncDirection, SyncProgress, SyncProgressListener, SyncService;
 import 'package:at_commons/at_commons.dart'
-    show AtKey, AtValue, StoppedException;
+    show
+        AtException,
+        AtExceptionManager,
+        AtExceptionUtils,
+        AtKey,
+        AtValue,
+        Response,
+        StoppedException;
 import 'package:at_client/src/secret_sharing/algo_ids.dart';
 import 'package:at_client/src/secret_sharing/enrollment_directory.dart'
     show KeyPackageStatus, NamespaceMember;
@@ -30,7 +37,7 @@ import 'package:at_client/src/util/at_key_grammar.dart'
     show isAtKeyNamespace, isIdShaped;
 import 'package:at_client/src/util/swallowed_error.dart';
 import 'package:uuid/uuid.dart' show Uuid;
-import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:meta/meta.dart' show internal, visibleForTesting;
 
 /// A decrypted, signature-verified payload received from another APKAM
 /// keypair of the same atSign.
@@ -167,15 +174,28 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// [startListening]'s initial and periodic sweeps read the atServer instead.
   bool clientRunsSync = true;
 
-  /// Whether [sendEnvelope] also fires a best-effort wake-up notification
-  /// (default on) after the put. Clients that run sync receive envelopes via
-  /// sync without it; sync-less clients rely on it (their [startListening]
-  /// monitors for it and does a remote sweep). It is best-effort: the
-  /// envelope is already on the atServer when this fires, so a failed wake-up
-  /// never fails the send and a wake-up that arrives never points at a value
-  /// that has not landed. A future atServer enhancement will emit this
-  /// notification itself on a put to an `__ssenv` key, at which point senders
-  /// can leave it off.
+  /// Whether [sendEnvelope] also sends a best-effort wake-up notification
+  /// (default on) with the envelope. Clients that run sync receive envelopes
+  /// via sync without it; sync-less clients rely on it (their [startListening]
+  /// monitors for it and does a remote sweep).
+  ///
+  /// The wake-up carries the stored envelope's own key name and no value.
+  /// When [storeWithWakeUp] is set, which the client does for the instance
+  /// `AtClientSecretSharing.forClient` returns, the envelope's store and the
+  /// wake-up go to the atServer as one `batch:` request, the store first, so
+  /// the atServer has handled the store before it handles the wake-up. It
+  /// answers each entry on its own: a refused store fails the send, and a
+  /// wake-up it accepts after refusing the store still reaches recipients,
+  /// whose sweep then finds nothing; a refused wake-up, or one that cannot be
+  /// built and so is not sent, is logged as a warning and the send succeeds.
+  /// When the client cannot send the two together (its notification service
+  /// is not the SDK's, or the batch is too long for the client's or the
+  /// atServer's limit), or on any other instance, the store is sent, then the
+  /// wake-up as a separate notification whose failure is logged and
+  /// swallowed.
+  ///
+  /// A future atServer enhancement will emit this notification itself on a
+  /// put to an `__ssenv` key, at which point senders can leave it off.
   bool sendWakeUpNotification = true;
 
   final StreamController<ReceivedEnvelope> _receivedController =
@@ -218,6 +238,20 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// it is deleted; a throw keeps the envelope, which is handled again at the
   /// next start.
   Future<void> Function(Secret secret)? fileReceivedSecret;
+
+  /// Sends storing `value` under `key`, built as `put` with `options` builds
+  /// it, and the notification `wakeUp` to the atServer as one request, the
+  /// store first, whatever routing `options` names. Returns the atServer's
+  /// answer to each, the store's first. A wake-up that cannot be built is not
+  /// sent, and its answer is an error saying why. Returns null, with nothing
+  /// stored, when the client cannot send the two together.
+  ///
+  /// Set by the client that owns this instance. While it is null, or when it
+  /// returns null, [sendEnvelope] stores with `put` and sends the wake-up as a
+  /// separate notification.
+  @internal
+  Future<List<Response>?> Function(AtKey key, String value,
+      PutRequestOptions options, NotificationParams wakeUp)? storeWithWakeUp;
 
   /// Anti-storm floor: the same (requester, secret-name) is answered at most
   /// once per this interval. A burst of duplicate requests collapses to one
@@ -273,9 +307,13 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// [appNamespace] is lowercased, as every at-key namespace is, so the
   /// namespace the envelope signs is the one its key name carries.
   ///
+  /// With [sendWakeUpNotification] on, the store and its wake-up are sent
+  /// together; see there for what each outcome means.
+  ///
   /// Throws [ArgumentError] for an empty [appNamespace] or a [sealInfoFor]
-  /// component longer than 65535 bytes, and [StateError] if [to] advertises no
-  /// key with a mutually-supported algorithm.
+  /// component longer than 65535 bytes, [StateError] if [to] advertises no
+  /// key with a mutually-supported algorithm, and the atServer's refusal to
+  /// store the envelope.
   /// [inReplyTo] correlates this envelope with the request it answers, and is
   /// [EnvelopeAddressing.unsolicited] for a request or an unsolicited push.
   Future<void> sendEnvelope(
@@ -359,31 +397,34 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     // our own ciphertext. The value is raw JSON (never whole-value base64) so
     // that pre-fix readers' legacy decrypt fallback also returns it untouched.
     //
-    // useRemoteAtServer=true: the wake-up below is a direct remote call, so a
+    // useRemoteAtServer=true: the wake-up is a direct remote call, so a
     // local-first put would let it outrun the envelope and spend a one-shot
     // wake-up on an atServer that does not hold the value yet.
-    await atClient.put(
-      atKey,
-      signedJson,
-      putRequestOptions: PutRequestOptions()
-        ..shouldEncrypt = false
-        ..useRemoteAtServer = true,
-    );
-    logger.finer('Stored secret envelope $atKey for kpid ${recipientKey.kid}');
-
-    if (sendWakeUpNotification) {
-      await _sendWakeUp(atKey, namespace);
+    final putOptions = PutRequestOptions()
+      ..shouldEncrypt = false
+      ..useRemoteAtServer = true;
+    final together = sendWakeUpNotification ? storeWithWakeUp : null;
+    if (together == null ||
+        !await _storedWithWakeUp(
+            together, atKey, signedJson, putOptions, namespace)) {
+      await atClient.put(atKey, signedJson, putRequestOptions: putOptions);
+      if (sendWakeUpNotification) {
+        await _sendWakeUp(atKey, namespace);
+      }
     }
+    logger.finer('Stored secret envelope $atKey for kpid ${recipientKey.kid}');
   }
 
-  /// Fires a best-effort, value-less wake-up notification for [envelopeKey]
-  /// addressed to our own atSign (so every client's notification monitor
-  /// receives it). The key name carries the recipient kpid and the `__ssenv`
-  /// marker, so only the addressed APKAM keypair's [startListening]
-  /// subscription reacts. The notification is never the secret itself — it
-  /// only nudges a sync-less recipient to remote-sweep — so a failure here is
-  /// logged and swallowed.
-  Future<void> _sendWakeUp(AtKey envelopeKey, String appNamespace) async {
+  /// The wake-up for [envelopeKey]: a value-less notification to our own
+  /// atSign, so every client's notification monitor receives it. The key name
+  /// carries the recipient kpid and the `__ssenv` marker, so only the
+  /// addressed APKAM keypair's [startListening] subscription reacts. It is
+  /// never the secret itself, only a nudge for a sync-less recipient to
+  /// remote-sweep.
+  ///
+  /// It is not namespace-aware: the name it carries is the stored envelope's
+  /// exactly, whatever namespace this client's preference names.
+  NotificationParams _wakeUpFor(AtKey envelopeKey, String appNamespace) {
     final String me = atClient.getCurrentAtSign()!;
     final wakeKey = AtKey()
       ..key = envelopeKey.key
@@ -391,14 +432,78 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       ..sharedBy = me
       ..sharedWith = me
       ..metadata.isEncrypted = false
+      ..metadata.namespaceAware = false
       ..metadata.ttl = envelopeTtl.inMilliseconds;
+    return NotificationParams.forUpdate(wakeKey,
+        notificationExpiry: envelopeTtl);
+  }
+
+  /// Sends the envelope's store and its wake-up together through [together],
+  /// and returns false, with nothing stored, when it cannot.
+  ///
+  /// A refused store throws as a refused put does; a wake-up that is refused
+  /// or could not be built is logged once the store is answered, and the send
+  /// succeeds.
+  Future<bool> _storedWithWakeUp(
+      Future<List<Response>?> Function(
+              AtKey, String, PutRequestOptions, NotificationParams)
+          together,
+      AtKey envelopeKey,
+      String signedJson,
+      PutRequestOptions putOptions,
+      String appNamespace) async {
+    final List<Response>? answers;
     try {
-      await atClient.notificationService.notify(
-        NotificationParams.forUpdate(wakeKey, notificationExpiry: envelopeTtl),
+      answers = await together(envelopeKey, signedJson, putOptions,
+          _wakeUpFor(envelopeKey, appNamespace));
+    } on AtException catch (e) {
+      throw AtExceptionManager.createException(e);
+    }
+    if (answers == null) return false;
+    if (answers.first.isError) {
+      throw AtExceptionManager.createException(_refusalOf(answers.first));
+    }
+    if (answers.last.isError) {
+      _logWakeUpFailure(envelopeKey, _describe(answers.last));
+    }
+    return true;
+  }
+
+  void _logWakeUpFailure(AtKey envelopeKey, String why) => logger.warning(
+      'Wake-up notification for $envelopeKey failed (envelope is stored; '
+      'sync clients are unaffected): $why');
+
+  /// What the atServer refused a batch entry with.
+  AtException _refusalOf(Response answer) => answer.errorCode == null
+      ? AtException(answer.errorMessage ?? 'the atServer refused this entry')
+      : AtExceptionUtils.get(
+          answer.errorCode!, answer.errorMessage ?? answer.errorCode!);
+
+  String _describeFailure(AtException failure) =>
+      failure is AtNotifyErrorReplyException
+          ? '${failure.errorCode} ${failure.message}'
+          : failure.message;
+
+  String _describe(Response answer) => answer.errorCode == null
+      ? '${answer.errorMessage}'
+      : '${answer.errorCode} ${answer.errorMessage}';
+
+  /// Sends the wake-up for [envelopeKey] as a notification of its own, for a
+  /// client whose store and notify cannot be batched. A failure here, whether
+  /// `notify` reports it in its result or throws, is logged and swallowed: the
+  /// envelope is already stored.
+  Future<void> _sendWakeUp(AtKey envelopeKey, String appNamespace) async {
+    try {
+      final result = await atClient.notificationService.notify(
+        _wakeUpFor(envelopeKey, appNamespace),
         waitForFinalDeliveryStatus: false,
         checkForFinalDeliveryStatus: false,
         encryptValue: false,
       );
+      final failure = result.atClientException;
+      if (failure != null) {
+        _logWakeUpFailure(envelopeKey, _describeFailure(failure));
+      }
     } catch (e) {
       if (e is StoppedException) rethrow;
       _throwIfStopped();
