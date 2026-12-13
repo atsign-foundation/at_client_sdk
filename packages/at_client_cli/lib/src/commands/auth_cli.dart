@@ -955,10 +955,10 @@ Future<bool> enroll(ArgResults argResults,
 ///
 /// [approvalTimeout] bounds the wait for the decision, as
 /// `PendingEnrollment.client`'s does. When it passes, or the atServer cannot
-/// be reached to confirm live keys or for [maxRetries] polls in a row, this
-/// throws an error [reportRunAgain] answers [runAgainExitCode] for. A failure
-/// to send the request is thrown as it is, since the request may have reached
-/// the atServer.
+/// be reached to confirm live keys or for more than [maxRetries] polls in a
+/// row, this throws an error [reportRunAgain] answers [runAgainExitCode] for.
+/// A failure to send the request is thrown as it is, since the request may
+/// have reached the atServer.
 @visibleForTesting
 Future<AtClient> enrolDevice({
   required String atSign,

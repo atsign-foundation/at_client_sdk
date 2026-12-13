@@ -282,8 +282,8 @@ void main() {
   });
 
   test(
-      'enroll that cannot reach the atServer for --max-retries polls exits 75 '
-      'and keeps the request', () async {
+      'enroll that cannot reach the atServer for more than --max-retries polls '
+      'in a row exits 75 and keeps the request', () async {
     final wrapped = await ranOutOfTime();
     var polls = 0;
     final server = approvingAtServer(
