@@ -3134,14 +3134,18 @@ void main() {
           .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
 
       await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
-      await untilWarned('Could not read envelope');
+      await untilWarned('.${sharerA.kpid}.__ssenv.');
       await pumpEventQueue();
       expect(readsByA, [false, true]);
       fetchFails = false;
 
       tick();
 
-      expect(readsByA, [false, true, true]);
+      expect(readsByA, [false, true, true],
+          reason: 'a retry could fetch the envelope, so the read stays owed');
+      expect(warningsAbout('.${sharerA.kpid}.__ssenv.'),
+          [contains('Could not read envelope')],
+          reason: 'the premise: the first read could not fetch it');
       expect((await filed(filing, 'the private')).value, 'v1');
     });
 
@@ -3263,6 +3267,66 @@ void main() {
           type: EnvelopeType.secretEnvelope);
 
       await expectRefusedAndNotOwed(key, 'could not be opened', readsByA, tick);
+    });
+
+    test(
+        'an envelope stored as a value that does not decrypt does not keep the '
+        'atServer read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      getsAnswer(sharerA, (k) async {
+        if (k != key) return null;
+        throw AtDecryptionException(
+            'Decryption failed. Encrypted value is null');
+      });
+
+      await expectRefusedAndNotOwed(
+          key, 'is stored as a value that does not decrypt', readsByA, tick);
+    });
+
+    test(
+        'an envelope stored as a value that does not decode does not keep the '
+        'atServer read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      getsAnswer(sharerA, (k) async {
+        if (k != key) return null;
+        return AtValue()..value = utf8.decode(base64Decode('not base64!'));
+      });
+
+      await expectRefusedAndNotOwed(
+          key, 'is stored as a value that does not decode', readsByA, tick);
+    });
+
+    test(
+        'an envelope gone between the listing and its read neither keeps the '
+        'atServer read owed nor is refused', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      final read = Completer<void>();
+      getsAnswer(sharerA, (k) async {
+        if (k != key) return null;
+        expect(remoteData.remove(key), isNotNull,
+            reason: 'the premise: it was listed, and is gone before the get');
+        read.complete();
+        return null;
+      });
+
+      wakeUpFor(key);
+      await read.future.timeout(const Duration(seconds: 20));
+      await pumpEventQueue();
+      expect(readsByA, [false, true]);
+
+      tick();
+
+      expect(readsByA, [false, true, false],
+          reason: 'nothing is left to read, so no read of the atServer is '
+              'owed');
+      expect(warningsAbout(key), isEmpty,
+          reason: 'an envelope another read consumed is not a refusal');
     });
 
     test(

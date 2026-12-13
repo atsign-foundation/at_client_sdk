@@ -16,10 +16,12 @@ import 'package:at_client/src/service/sync_service.dart'
     show SyncDirection, SyncProgress, SyncProgressListener, SyncService;
 import 'package:at_commons/at_commons.dart'
     show
+        AtDecryptionException,
         AtException,
         AtExceptionManager,
         AtExceptionUtils,
         AtKey,
+        AtKeyNotFoundException,
         AtSigningVerificationException,
         AtValue,
         Response,
@@ -553,13 +555,13 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// a wake-up whose own read fails is retried within a [sweepInterval]. The
   /// mark clears once a read of the atServer that started after the latest
   /// wake-up has read every envelope it listed, and each one's signer's
-  /// `_apsk`; an envelope it refuses or cannot open, or whose handler fails,
-  /// does not keep the read owed. A read that cannot succeed, as for an
-  /// enrollment the atServer has revoked, is retried and logged every
-  /// [sweepInterval] while listening. The mark survives [stopListening]; the
-  /// sweep a later [startListening] runs at once still reads where
-  /// [clientRunsSync] says. With no wake-up received, a client that leaves
-  /// [clientRunsSync] true sweeps only its local store.
+  /// `_apsk`; an envelope it refuses or cannot open, whose handler fails, or
+  /// that is gone by the time it is read does not keep the read owed. A read
+  /// that cannot succeed, as for an enrollment the atServer has revoked, is
+  /// retried and logged every [sweepInterval] while listening. The mark
+  /// survives [stopListening]; the sweep a later [startListening] runs at
+  /// once still reads where [clientRunsSync] says. With no wake-up received,
+  /// a client that leaves [clientRunsSync] true sweeps only its local store.
   ///
   /// What this does not cover: a wake-up that never arrives (see
   /// [sendWakeUpNotification]), and a client whose monitor is not running.
@@ -849,13 +851,29 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   }
 
   /// Verifies and decrypts one envelope. Returns null (after logging) for
-  /// envelopes this client cannot or should not process; throws only when the
-  /// envelope or its signer's `_apsk` could not be read. [fromRemote] fetches
-  /// from the atServer rather than the local store (see [sweepOnce]).
+  /// envelopes this client cannot or should not process, and for one gone
+  /// since it was listed; throws only when the envelope or its signer's
+  /// `_apsk` could not be read. [fromRemote] fetches from the atServer rather
+  /// than the local store (see [sweepOnce]).
   Future<ReceivedEnvelope?> _consume(AtKey envelopeKey,
       {bool fromRemote = false}) async {
-    final AtValue av = await atClient.get(envelopeKey,
-        getRequestOptions: GetRequestOptions()..useRemoteAtServer = fromRemote);
+    final AtValue av;
+    try {
+      av = await atClient.get(envelopeKey,
+          getRequestOptions: GetRequestOptions()
+            ..useRemoteAtServer = fromRemote);
+    } on AtKeyNotFoundException {
+      logger.finer('Envelope $envelopeKey was gone when read; skipping');
+      return null;
+    } on AtDecryptionException catch (e) {
+      logger.warning('Envelope $envelopeKey is stored as a value that does '
+          'not decrypt; skipping: $e');
+      return null;
+    } on FormatException catch (e) {
+      logger.warning('Envelope $envelopeKey is stored as a value that does '
+          'not decode; skipping: $e');
+      return null;
+    }
     final SignedEnvelope signedEnvelope;
     try {
       signedEnvelope =
@@ -1541,8 +1559,9 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
 enum _Swept {
   consumed,
 
-  /// Not processed, and reading it again cannot change that: it was refused
-  /// or cannot be opened here, or its handler failed after it was emitted.
+  /// Not processed, and reading it again cannot change that: it was refused,
+  /// cannot be opened here or was gone when read, or its handler failed after
+  /// it was emitted.
   skipped,
 
   /// Not processed because it, or its signer's `_apsk`, could not be read,
