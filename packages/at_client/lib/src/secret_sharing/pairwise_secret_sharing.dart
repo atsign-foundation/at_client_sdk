@@ -890,8 +890,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     try {
       return await _open(envelopeKey, signedEnvelope);
     } catch (e) {
-      // NOTE: _open reads nothing remote, so whatever it throws is about the
-      // envelope itself.
+      // NOTE: _open must never read the atServer: its failures are refusals.
       logger.warning('Envelope $envelopeKey could not be opened; '
           'skipping: $e');
       return null;
