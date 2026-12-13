@@ -133,7 +133,7 @@ Feature: An app ends a pending enrollment's wait with stop() or cancel()
   Scenario: A cancel signal that fails ends the wait
     Given at_auth waiting for approval with a cancel signal
     When the signal completes with an error
-    Then the wait throws StoppedException at once, and no error escapes it
+    Then the wait throws StoppedException, at once during a pause and otherwise once the poll in flight has answered, and no error escapes it
 
   Scenario: Stop ends a wait and keeps the request
     Given a pending enrollment waiting in awaitApproval, on a connection it built

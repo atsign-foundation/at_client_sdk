@@ -18,8 +18,10 @@ Feature: A pending enrollment's wait for a decision can be given a limit
   first poll.
 
   Races: an approval that answers a poll started before the limit passed is
-  filed by that wait. A stop() or cancel() still ends the wait at once, with
-  no further poll.
+  filed by that wait. A stop() or cancel() still ends the wait with no further
+  poll: at once on a connection PendingEnrollment built, which it stops, and
+  on one the app supplied at once during a pause and otherwise once the poll
+  in flight has answered.
   Replay, forgery and impersonation: none arise; the limit is a local timer
   that sends nothing and changes nothing on the wire.
   DoS: none arises; a short limit lets the keyfile's holder poll their own

@@ -13,7 +13,8 @@
 - fix: `Atsign.enroll` refusing a keys store that already holds live keys
   names the enrollment, app, device and namespaces they were recorded under.
 - fix: `PendingEnrollment.stop()` and `cancel()` end every wait running on
-  that pending enrollment at once, even one in the middle of a poll.
+  that pending enrollment at once, even one in the middle of a poll, when
+  the pending enrollment built its connection.
 
 ## 4.4.0
 

@@ -115,8 +115,10 @@ class PendingEnrollment {
   /// passes is filed by this wait whenever the poll after it reaches the
   /// atServer, and the wait can run past the limit by the rest of the poll in
   /// flight and one poll more, or by up to [maxRetries] polls while the
-  /// atServer keeps refusing. [stop] or [cancel] ends the wait at once, with no
-  /// further poll, whatever the limit, and a limit of zero or less throws
+  /// atServer keeps refusing. [stop] or [cancel] ends the wait with no further
+  /// poll, whatever the limit: at once on a connection this built, which they
+  /// stop, and on one the caller supplied at once during a pause and otherwise
+  /// once the poll in flight has answered. A limit of zero or less throws
   /// before the first poll. On the web a timer waits at most 2^31 - 1
   /// milliseconds, about 24.8 days, and a longer limit passes at once.
   /// [maxRetries] budgets consecutive failures to reach the atServer, and

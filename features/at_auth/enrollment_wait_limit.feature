@@ -11,12 +11,15 @@ Feature: at_auth's wait for an enrollment decision can be given a limit
   maxRetries after the limit, as before it, so a lasting one ends the wait
   with AtEnrollmentException whether or not a limit was given. The pause
   before the first poll after the limit is shortened to end at the limit. An
-  approval made before the limit passes is returned whenever the poll after
-  it reaches the atServer, and the wait can run past the limit by the rest of
-  the poll in flight and one poll more, or, while the atServer keeps refusing,
-  by up to maxRetries polls; a poll that cannot reach the atServer can take
-  about a minute. A cancel still ends the wait at once, with no further poll,
-  whatever the limit.
+  approval made before the limit passes is returned whenever the poll after it
+  reaches the atServer, and the wait can run past the limit by the rest of the
+  poll in flight and one poll more, or, while the atServer keeps refusing, by
+  up to maxRetries polls; a poll that cannot reach the atServer can take about
+  a minute. A cancel still ends the wait with no further poll, whatever the
+  limit: at once during a pause, and otherwise once the poll in flight has
+  answered. Stopping the connection ends a poll in flight at once, which
+  at_client's PendingEnrollment does, on stop() or cancel(), for a connection
+  it built.
 
   Races: an approval answering a poll that started before the limit is
   returned; a cancel and the limit together end as a cancel.
