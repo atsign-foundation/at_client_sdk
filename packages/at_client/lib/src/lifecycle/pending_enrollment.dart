@@ -177,8 +177,8 @@ class PendingEnrollment {
         : Timer(approvalTimeout, () {
             limitPassed.complete();
             if (_atLookUp == null) {
-              unawaited(_stopHandshake(
-                  handshake, 'as its approval limit passed'));
+              unawaited(
+                  _stopHandshake(handshake, 'as its approval limit passed'));
             }
           });
     try {

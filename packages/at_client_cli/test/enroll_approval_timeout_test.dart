@@ -127,7 +127,10 @@ void main() {
               '--posture', 'legacy',
               '-s', 'ABC123', '-p', 'wavi', '-d', 'phone', '-n', 'wavi:rw',
               ...extra,
-            ], program: 'at_activate', programVersion: null, atLookUp: atLookUp),
+            ],
+                program: 'at_activate',
+                programVersion: null,
+                atLookUp: atLookUp),
         stdout: () => _Captured(),
         stderr: () => err);
     return (exit: exit, err: err.text);
@@ -171,7 +174,8 @@ void main() {
         () => command(['--approval-timeout', '5m'], atLookUp: server.lookUp));
     await polled.future;
     expect(timers.held, hasLength(1),
-        reason: 'the control: --approval-timeout reached the wait as its limit');
+        reason:
+            'the control: --approval-timeout reached the wait as its limit');
 
     timers.held.single.fire();
     final result = await running;
