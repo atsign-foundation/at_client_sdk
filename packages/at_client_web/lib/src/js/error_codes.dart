@@ -164,8 +164,9 @@ const collectionErrorCodes = <String>[
 ];
 
 /// The message JS sees for [error]: fixed here, or built from the exception's
-/// fields, each echoed field bounded to one line. A message names a parameter
-/// and never its value.
+/// fields, each echoed field bounded to one line. An argument message names the
+/// parameter, never the value it received; a collection refusal may quote its
+/// subject, cut to one bounded line.
 String atErrorMessage(Object error) => switch (error) {
       InvalidArgumentException() => _argumentMessage(error),
       JsCollectionsError() => _collectionMessage(error),
