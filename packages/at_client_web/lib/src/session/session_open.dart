@@ -64,10 +64,7 @@ Future<AtClient> openSession({
 /// The client's first connect and the authentication it waits for are bounded
 /// by the network timeout of [prefs] when it sets one (capped at
 /// `AtNetworkTimeouts.maxAllowed`), else by the network default
-/// (`AtNetworkTimeouts.effectiveDefault`), read as the open starts, so a
-/// handshake and a PKAM that finish late still fit and a socket that never
-/// answers fails at the budget; `AtConnection.defaultBudget` stays what every
-/// other caller gets.
+/// (`AtNetworkTimeouts.effectiveDefault`), read as the open starts.
 Future<AtClient> openOnline({
   required String atSign,
   required String app,
@@ -96,9 +93,7 @@ Future<AtClient> openOnline({
     atLookUp: atLookUp,
     lookUps: transport.lookUps,
     secondaryAddressFinder: transport.finder,
-    // Read here, at call time: the network default is a mutable static, and
-    // the client applies the preference's timeout to it only once built,
-    // after this budget is read.
+    // The network default is read here, as the open starts.
     connectBudget: preference.networkTimeout == null
         ? AtNetworkTimeouts.effectiveDefault
         : AtNetworkTimeouts.cap(preference.networkTimeout!),

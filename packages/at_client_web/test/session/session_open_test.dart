@@ -223,8 +223,9 @@ void main() {
   });
 
   group('the network default is the open budget', () {
-    test('an open whose authentication finishes after five seconds succeeds',
-        () async {
+    test(
+        'an open waits for an authentication that answers late within its '
+        'budget and comes online', () async {
       final clock = _VirtualClock();
       final held = Completer<bool>();
       wire.pkamScript.add(held);
@@ -235,15 +236,13 @@ void main() {
       });
 
       expect(client.connection.current.isOnline, isTrue,
-          reason: 'the open waited past the five second connection budget '
-              'for its PKAM');
+          reason: 'the open waited for its PKAM, which answered 5.2 s in');
       expect(clock.now, const Duration(milliseconds: 5200),
           reason: 'the open came online when its PKAM answered');
     });
 
-    test(
-        'an open passes the network default as its budget on both session '
-        'forms', () async {
+    test("an open's budget is the network default on both session forms",
+        () async {
       AtNetworkTimeouts.defaultTimeout = const Duration(seconds: 7);
       final forms = <(String, Future<AtClient> Function())>[
         ('passkey (openSession)', open),
@@ -267,12 +266,13 @@ void main() {
 
         expect(clock.now, const Duration(seconds: 7),
             reason: 'the $name open ended when the seven second network '
-                'default did, not at the five second connection budget');
+                'default did');
       }
     });
 
-    test('an open passes the network timeout of its preference as its budget',
-        () async {
+    test(
+        "a preference's network timeout replaces the network default as the "
+        "budget, capped at sixty seconds", () async {
       final cases = <(String, Duration?, Duration)>[
         ('45 s', const Duration(seconds: 45), const Duration(seconds: 45)),
         ('8 s', const Duration(seconds: 8), const Duration(seconds: 8)),
@@ -307,15 +307,13 @@ void main() {
             reason: 'the $name open waits its budget for its PKAM');
 
         expect(clock.now, budget,
-            reason: 'the $name open ended when its budget did, not at the '
-                'thirty second network default it read before the client '
-                'applied the preference');
+            reason: 'the $name open ended when its budget did');
       }
     });
 
     test(
-        'an open that never authenticates rejects offline when the network '
-        'default is spent', () async {
+        'an open that never authenticates rejects offline when its budget is '
+        'spent', () async {
       final clock = _VirtualClock();
       AtNetworkTimeouts.defaultTimeout = const Duration(seconds: 6);
       wire.pkamScript.add(Completer<bool>());
@@ -329,8 +327,7 @@ void main() {
                   AtConnectionCause.unreachable)));
 
       expect(clock.now, const Duration(seconds: 6),
-          reason: 'the open ended when the six second network default did, '
-              'not at the five second connection budget');
+          reason: 'the open ended when the six second network default did');
     });
   });
 

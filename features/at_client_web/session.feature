@@ -33,14 +33,13 @@ Feature: create opens a session and close ends it
   #   still rejects a bad option as invalid_argument instead of reporting the
   #   open as internal ("options are read without Object.hasOwn"). An open's
   #   connect and authentication are bounded by the network default, so a dead
-  #   atServer ends the open in thirty seconds by default, at most sixty and
-  #   never at the shorter connection budget, while one that answers late still succeeds ("an open
-  #   that never authenticates rejects offline when the network default is
-  #   spent", "an open passes the network default as its budget on both session
-  #   forms", "an open passes the network timeout of its preference as its
-  #   budget" (a preference that sets one replaces the default, capped at sixty
-  #   seconds), "an open whose authentication finishes after five seconds
-  #   succeeds").
+  #   atServer ends the open in thirty seconds by default and at most sixty,
+  #   while one that answers late within that budget still succeeds ("an open
+  #   waits for an authentication that answers late within its budget and comes
+  #   online", "an open that never authenticates rejects offline when its
+  #   budget is spent", "an open's budget is the network default on both session
+  #   forms", "a preference's network timeout replaces the network default as
+  #   the budget, capped at sixty seconds").
   # Forgery: options are read only as own plain properties and keys are parsed
   #   into AtKeys rather than trusted as strings ("keys may be an object as
   #   well as the document text").
@@ -207,31 +206,28 @@ Feature: create opens a session and close ends it
     Then it rejects with invalid_argument naming that option, not internal
     And no session is opened
 
-  Scenario: an open whose authentication finishes after five seconds succeeds
+  Scenario: an open waits for an authentication that answers late within its budget and comes online
     Given a session whose PKAM answers after five seconds
     When the session is opened
     Then the open waits for that answer and the session comes online
-    And it does not fail at the five second connection budget
 
-  Scenario: an open passes the network default as its budget on both session forms
+  Scenario: an open's budget is the network default on both session forms
     Given the network default timeout is set to seven seconds
     And a session whose PKAM never answers
     When the keys form is opened and the passkey form is opened
     Then each rejects offline when the seven second network default is spent
-    And neither rejects at the five second connection budget
 
-  Scenario: an open passes the network timeout of its preference as its budget
+  Scenario: a preference's network timeout replaces the network default as the budget, capped at sixty seconds
     Given a preference whose network timeout is eight seconds, forty-five seconds or ninety seconds, and one with none
     And a session whose PKAM never answers
     When the keys form is opened with each preference
     Then it rejects offline after eight seconds, forty-five seconds, sixty seconds and the network default
 
-  Scenario: an open that never authenticates rejects offline when the network default is spent
+  Scenario: an open that never authenticates rejects offline when its budget is spent
     Given the network default timeout is set to six seconds
     And a session whose PKAM never answers
     When the session is opened
-    Then it rejects offline once the network default is spent
-    And it did not reject at the five second connection budget
+    Then it rejects offline once the six second network default is spent
 
   @dos
   Scenario: a caller mistake at create opens no connection
