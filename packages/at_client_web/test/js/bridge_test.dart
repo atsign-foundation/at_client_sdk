@@ -1895,7 +1895,7 @@ void main() {
           (
             JsCollectionsError(CollectionFailure.notOwner,
                 id: 'i1', owner: '@bob', collectionOwner: '@alice'),
-            'item "i1" is owned by @bob, not @alice',
+            'item is owned by another atSign',
             '',
             null
           ),
@@ -2143,11 +2143,11 @@ void main() {
           ]));
           expect(r.code, collectionErrorCode(CollectionFailure.invalidArgument),
               reason: op);
-          expect(r.message, contains(op), reason: op);
+          expect(r.message, 'unknown where operator', reason: op);
         }
       });
 
-      test('an unknown operator message is bounded', () async {
+      test('an unknown operator message names no operator', () async {
         final longToken = 'x' * 200;
         final r = await rejected(invoke(c, 'query', [
           [
@@ -2156,8 +2156,7 @@ void main() {
         ]));
 
         expect(r.code, collectionErrorCode(CollectionFailure.invalidArgument));
-        expect(r.message.length, lessThanOrEqualTo(maxErrorMessageLength));
-        expect(r.message, contains('...'));
+        expect(r.message, 'unknown where operator');
       });
 
       test('collection data that is an array or too deep rejects naming data',
