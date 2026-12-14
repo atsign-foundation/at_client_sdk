@@ -7,9 +7,9 @@ import 'package:at_chops/src/algorithm/encryption/aes_ctr_factory.dart';
 import 'package:at_chops/src/algorithm/padding/types.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:better_cryptography/better_cryptography.dart';
-import 'package:encrypt/encrypt.dart';
 
 import '../padding/pkcs7.dart';
+import 'aes_sic_pkcs7.dart';
 
 /// A class that provides AES encryption and decryption for Uint8List,
 /// implementing the [SymmetricEncryptionAlgorithm] interface.
@@ -29,7 +29,7 @@ class AESEncryptionAlgo
     final secretKey = await encryptionAlgo
         .newSecretKeyFromBytes(base64Decode(_aesKey.toString()));
     var secretBox = await encryptionAlgo.encrypt(paddedData,
-        nonce: _getIVFromBytes(iv?.ivBytes)!.bytes, secretKey: secretKey);
+        nonce: _ivOrLegacy(iv), secretKey: secretKey);
     return Uint8List.fromList(secretBox.cipherText);
   }
 
@@ -39,7 +39,7 @@ class AESEncryptionAlgo
     final encryptionAlgo = AesCtrFactory.createEncryptionAlgo(_aesKey);
     var secretBox = SecretBox(
       encryptedData,
-      nonce: _getIVFromBytes(iv?.ivBytes)!.bytes,
+      nonce: _ivOrLegacy(iv),
       mac: Mac.empty,
     );
     final secretKey = await encryptionAlgo
@@ -50,13 +50,8 @@ class AESEncryptionAlgo
     return Uint8List.fromList(decryptedBytes);
   }
 
-  IV? _getIVFromBytes(Uint8List? ivBytes) {
-    if (ivBytes != null) {
-      return IV(ivBytes);
-    }
-    // From the bad old days when we weren't setting IVs
-    return IV(Uint8List(16));
-  }
+  Uint8List _ivOrLegacy(InitialisationVector? iv) =>
+      iv?.ivBytes ?? InitialisationVector.legacy().ivBytes;
 }
 
 /// A class that provides AES encryption and decryption for strings,
@@ -97,9 +92,7 @@ class StringAESEncryptor
       throw AtDecryptionException(
           'Initialisation Vector (IV) is required for decryption');
     }
-    var aesEncrypter = Encrypter(AES(Key.fromBase64(_aesKey.key)));
-    return aesEncrypter.decrypt(Encrypted.fromBase64(encryptedData),
-        iv: IV(iv.ivBytes));
+    return aesSicDecryptString(encryptedData, _aesKey.key, iv.ivBytes);
   }
 
   /// Encrypts the given [plainData] using AES encryption and an optional [iv].
@@ -118,8 +111,6 @@ class StringAESEncryptor
       throw AtEncryptionException(
           'Initialisation Vector (IV) is required for encryption');
     }
-    var aesEncrypter = Encrypter(AES(Key.fromBase64(_aesKey.key)));
-    final encrypted = aesEncrypter.encrypt(plainData, iv: IV(iv.ivBytes));
-    return encrypted.base64;
+    return aesSicEncryptString(plainData, _aesKey.key, iv.ivBytes);
   }
 }

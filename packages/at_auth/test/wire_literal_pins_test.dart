@@ -20,7 +20,6 @@ import 'package:at_chops/at_chops.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_demo_data/at_demo_data.dart';
 import 'package:at_lookup/at_lookup.dart';
-import 'package:crypton/crypton.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -46,9 +45,10 @@ void main() {
       final l = lookUp();
       // approve() RSA-decrypts the conveyed key before it builds the command,
       // so the decision must carry a genuinely encrypted one.
-      final encryptedApkamSymmetricKey =
-          RSAPublicKey.fromString(encryptionPublicKeyMap[atSign]!)
-              .encrypt(apkamSymmetricKeyMap[atSign]!);
+      final encryptedApkamSymmetricKey = base64Encode((RsaEncryptionAlgo()
+            ..atPublicKey =
+                AtPublicKey.fromString(encryptionPublicKeyMap[atSign]!))
+          .encrypt(utf8.encode(apkamSymmetricKeyMap[atSign]!)));
       final decision = EnrollmentRequestDecision.approved(
         enrollmentId: 'id-1',
         apkamSymmetricKey: AtBytes.fromString(encryptedApkamSymmetricKey),

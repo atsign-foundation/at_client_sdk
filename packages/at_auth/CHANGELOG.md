@@ -1,3 +1,16 @@
+## 4.2.0
+
+- feat: the one-off copy of a flat keyfile is now written as
+  `<keyfile>.pre-pq`; a `.pre-v1` copy written by an earlier version keeps its
+  name, and a keyfile that already has one gets no second copy. Both copies
+  hold key material, so anything that ignores or cleans up `.pre-v1` by name
+  needs `.pre-pq` too.
+- chore: no longer depends on `crypton`. Needs `at_chops` 3.9.0.
+- feat: `AtEnrollment.waitForApproval` can be given a limit,
+  `approvalTimeout`. When the first poll after it finds the request still
+  undecided, or cannot reach the atServer, it throws
+  `AtEnrollmentApprovalTimeoutException`, whose `lastPoll` says which.
+
 ## 4.1.0
 
 What changes for an app upgrading from 4.0.0. The 4.1.0-rc.1 and 4.1.0-rc.2

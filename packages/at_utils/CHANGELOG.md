@@ -1,3 +1,6 @@
+## 4.0.1
+- fix: `AtSignLogger.level` returns the level that was set (`info`, `finest`, ...); it used to return null.
+
 ## 4.0.0
 - fix: at_utils needs chalkdart 2.3.0 or later; the colours it uses are not
   in earlier versions.

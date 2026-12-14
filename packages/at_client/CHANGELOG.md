@@ -1,28 +1,53 @@
+## 4.5.0
+
+- chore: no longer depends on `crypton` or `encrypt`. Needs `at_chops` 3.9.0
+  and `at_auth` 4.2.0.
+- deprecated: `AtClientUtil.signChallenge`; sign with at_chops'
+  `RsaSignatureAlgo` instead.
+- removed: `AESCodec`, `AESEncrypter`, `AESDecrypter` and their sinks, and
+  `EncryptionUtil.encryptBytes` and `decryptBytes`, none of them exported;
+  `EncryptionUtil.getIV` returns at_chops' `InitialisationVector`.
+- feat: a wait for an enrollment's approval can be given a limit,
+  `approvalTimeout`; when it passes, `AtEnrollmentApprovalTimeoutException` is
+  thrown and the request stays pending, to be waited on again.
+- fix: `Atsign.enroll` refusing a keys store that already holds live keys
+  names the enrollment, app, device and namespaces they were recorded under.
+- fix: `PendingEnrollment.stop()` and `cancel()` end every wait running on
+  that pending enrollment at once, even one in the middle of a poll, when
+  the pending enrollment built its connection.
+
+Post-quantum only.
+
+- fix: when a client that runs no sync is notified that another enrollment
+  has sent it a key and cannot read the atServer, it reads again within a
+  minute instead of waiting for a restart.
+- fix: `sweepOnce` throws `StoppedException`, rather than returning, when
+  the client stops while it waits on an envelope another sweep is handling.
+
 ## 4.4.0
 
-- fix: `AtClient.collection` throws `ArgumentError` when a cached collection is
-  reopened with a different `defaultExpiration`.
-- fix: `AtCollection.create` with an explicit id checks the store, so an item
-  deleted or expired elsewhere can be created again.
-- fix: `AtCollection.create` writes nothing and rethrows when its existence
-  check fails.
-- fix: a collection read that times out or finds no atServer throws the
-  original exception instead of `CItemReadException`.
-- feat: `isTransportFailure` tells a transport failure from an unreadable
+- fix: `AtClient.collection` throws `ArgumentError` when an open collection is
+  reopened with another `defaultExpiration`.
+- fix: `AtCollection.create` with an id can create an item again after it was
+  deleted elsewhere or expired.
+- fix: `AtCollection.create` with an id throws, without writing, when it
+  cannot check whether the item exists, as happens offline.
+- fix: a collection read that cannot reach an atServer throws the original
+  exception, not `CItemReadException`.
+- feat: `isTransportFailure` tells a connection failure from an unreadable
   record.
-- fix: a stored item `type` that is not a string is reported unreadable; one
-  over 128 characters or holding a line break is read with a warning.
-- fix: a `writeTypeTag` or `typeTag` over 128 characters or holding a line
-  break is refused with `ArgumentError`.
-- fix: post-quantum only. A mint lock refusal says when to retry.
+- fix: a `typeTag` or `writeTypeTag` over 128 characters or with a line break
+  throws `ArgumentError`.
+- fix: `AtRpc` logs routine requests at info and names the Atsign that sent
+  them.
 
 Post-quantum only.
 
 - fix: a mint lock refusal says when to retry.
-- fix: a key another enrollment conveys is no longer lost when the key store
-  cannot save it, or when the published signing root cannot be read. The
-  client keeps it, and files it when a read needs it or at its next start
-  within seven days.
+- fix: a key-sharing envelope sent by this version reaches a recipient that
+  runs no sync, whatever the sender's client namespace.
+- fix: a key another enrollment conveys is kept, not lost, when it cannot be
+  filed at once.
 
 ## 4.3.1
 

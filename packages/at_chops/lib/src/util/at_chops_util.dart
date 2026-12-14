@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:at_chops/src/algorithm/at_iv.dart';
+import 'package:at_chops/src/algorithm/encryption/aes_sic_pkcs7.dart';
 import 'package:at_chops/src/algorithm/encryption/ml_kem_768_pure_dart.dart';
 import 'package:at_chops/src/algorithm/encryption/x25519_pure_dart_algo.dart';
 import 'package:at_chops/src/algorithm/encryption/x_wing_pure_dart.dart';
+import 'package:at_chops/src/algorithm/rsa_core.dart';
 import 'package:at_chops/src/algorithm/signing/ml_dsa_65_pure_dart.dart';
 import 'package:at_chops/src/key/impl/aes_key.dart';
 import 'package:at_chops/src/key/impl/at_encryption_key_pair.dart';
@@ -16,8 +18,6 @@ import 'package:at_chops/src/key/impl/at_x_wing_key_pair.dart';
 import 'package:at_chops/src/key/key_type.dart';
 import 'package:at_chops/src/key/keys.dart';
 import 'package:better_cryptography/better_cryptography.dart';
-import 'package:crypton/crypton.dart';
-import 'package:encrypt/encrypt.dart';
 
 @Deprecated(
     'Use key class static generate methods and algorithm classes directly '
@@ -27,45 +27,33 @@ class AtChopsUtil {
   /// Generates a random initialisation vector from a given length
   /// Length must be 0 to 16
   static InitialisationVector generateRandomIV(int length) {
-    final iv = IV.fromSecureRandom(length);
-    return InitialisationVector(iv.bytes);
+    return InitialisationVector(secureRandomBytes(length));
   }
 
   static InitialisationVector generateIVLegacy() {
-    return InitialisationVector(IV(Uint8List(16)).bytes);
+    return InitialisationVector(Uint8List(16));
   }
 
   static InitialisationVector generateIVFromBase64String(String ivBase64) {
-    final iv = IV.fromBase64(ivBase64);
-    return InitialisationVector(iv.bytes);
-  }
-
-  /// Generates RSA keypair with default size 2048 bits
-  static RSAKeypair generateRSAKeyPair({int keySize = 2048}) {
-    return RSAKeypair.fromRandom(keySize: keySize);
+    return InitialisationVector(base64Decode(ivBase64));
   }
 
   /// Generates AtEncryption asymmetric keypair with default size 2048 bits
   static AtEncryptionKeyPair generateAtEncryptionKeyPair({int keySize = 2048}) {
-    final rsaKeyPair = RSAKeypair.fromRandom(keySize: keySize);
+    final rsaKeyPair = generateRsaKeyPair(keySize);
     return AtEncryptionKeyPair.create(
-      rsaKeyPair.publicKey.toString(),
-      rsaKeyPair.privateKey.toString(),
+      rsaPublicKeyToBase64(rsaKeyPair.publicKey),
+      rsaPrivateKeyToBase64(rsaKeyPair.privateKey),
     );
   }
 
   /// Generates AtEncryption asymmetric keypair with default size 2048 bits
   static AtPkamKeyPair generateAtPkamKeyPair({int keySize = 2048}) {
-    final rsaKeyPair = RSAKeypair.fromRandom(keySize: keySize);
+    final rsaKeyPair = generateRsaKeyPair(keySize);
     return AtPkamKeyPair.create(
-      rsaKeyPair.publicKey.toString(),
-      rsaKeyPair.privateKey.toString(),
+      rsaPublicKeyToBase64(rsaKeyPair.publicKey),
+      rsaPrivateKeyToBase64(rsaKeyPair.privateKey),
     );
-  }
-
-  /// Generates EC keypair
-  static ECKeypair generateECKeyPair() {
-    return ECKeypair.fromRandom();
   }
 
   /// Generates an symmetric keypair for ED25519 elliptic curve signing and verification

@@ -136,7 +136,7 @@ void main() {
           reason: 'the update made the document typed, so the flat one was '
               'copied aside');
       expect(_modeOf(preUpgrade), '0600',
-          reason: 'the .pre-v1 copy holds key material, so it is readable '
+          reason: 'the .pre-pq copy holds key material, so it is readable '
               'and writable by its owner alone too');
     });
 

@@ -339,8 +339,7 @@ class EnrollmentSubmitter {
       atAuthKeys.apkamSymmetricKey = AtBytes.fromString(apkamSymmetricKey.key);
       // encrypting the following APKAM keys:
       // apkamSymmetricKey for the enroll verb
-      // RSA encrypt via at_chops (wraps crypton's RSAPublicKey.encrypt:
-      // base64(encryptData(utf8(msg)))).
+      // RSA encrypt via at_chops: base64 of the UTF-8 key, encrypted.
       encryptedAPKAMSymmetricKey = base64Encode((RsaEncryptionAlgo()
             ..atPublicKey = AtPublicKey.fromString(defaultEncryptionPublicKey))
           .encrypt(utf8.encode(apkamSymmetricKey.key)));
