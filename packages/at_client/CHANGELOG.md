@@ -1,6 +1,6 @@
 ## 4.5.0
 
-- fix: `NotificationService.send` reads `idAndNamespace`'s namespace as
+- breaking: `NotificationService.send` reads `idAndNamespace`'s namespace as
   its last segment, as `AtKey.fromString` does; pass `sealToNamespace` to seal
   a send to your own atSign at a deeper namespace.
 - chore: no longer depends on `crypton` or `encrypt`. Needs `at_chops` 3.9.0

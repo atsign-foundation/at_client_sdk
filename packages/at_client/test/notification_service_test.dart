@@ -833,6 +833,10 @@ void main() {
             reason: '"$bad" has a dot but leaves one half empty, and an empty '
                 'namespace declines exactly as a missing one does');
       }
+
+      expect(recorder.seen, isNull,
+          reason: 'and each is refused BEFORE anything is encrypted or sent');
+      verifyNever(() => remoteSecondary.executeCommand(any(), auth: true));
     });
   });
 
