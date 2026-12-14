@@ -70,6 +70,11 @@ Feature: create opens a session and close ends it
     Then it returns the session's atSign in @ form without dots
     And it still returns it after close
 
+  Scenario: a session atSign still answers after close
+    Given an open session
+    When the session is closed
+    Then atSign still returns the session's atSign
+
   Scenario: create resolves only once the session is open
     Given a bridge whose session opener has not yet returned
     When create is called
