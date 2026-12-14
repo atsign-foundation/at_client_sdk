@@ -45,13 +45,14 @@ int? _headingLevel(String line) {
   return match?.group(1)!.length;
 }
 
-/// The codes in the first column of the tables in [sectionText]. Every data
+/// The codes in the first column of the tables in [sectionText], in row
+/// order and with a repeated code repeated. Every data
 /// row must open with a single backquoted token, and any other row throws a
 /// [FormatException] naming it, so a row cannot list a code the test misses.
 /// The first row of each table is its header, a row of dashes its separator,
 /// and a line that does not start with '|' is not part of a table.
-Set<String> parseCodeTable(String sectionText) {
-  final codes = <String>{};
+List<String> parseCodeTable(String sectionText) {
+  final codes = <String>[];
   var inTable = false;
   for (final line in sectionText.split('\n')) {
     if (!line.trimLeft().startsWith('|')) {
@@ -78,18 +79,27 @@ Set<String> parseCodeTable(String sectionText) {
   return codes;
 }
 
-/// The codes in the tables under [heading] in js-api.md.
-Set<String> listedCodes(String heading) =>
+/// The codes in the tables under [heading] in js-api.md, in row order.
+List<String> listedCodes(String heading) =>
     parseCodeTable(section(readRepo('docs/projects/wasm/js-api.md'), heading));
 
-/// Fails with the codes [heading]'s table lacks and the ones it adds to the
-/// manifest's list under [manifestKey].
+/// Fails with the codes [heading]'s table lists more than once, the codes it
+/// lacks and the ones it adds to the manifest's list under [manifestKey].
 void expectTableMatchesManifest(String heading, String manifestKey) {
   final manifest = ((jsonDecode(readPkg('bridge-manifest.json'))
           as Map<String, dynamic>)[manifestKey] as List<dynamic>)
       .cast<String>()
       .toSet();
-  final listed = listedCodes(heading);
+  final rows = listedCodes(heading);
+  final duplicated = {
+    for (final code in rows)
+      if (rows.where((c) => c == code).length > 1) code
+  }.toList()
+    ..sort();
+  expect(duplicated, isEmpty,
+      reason: 'js-api.md "$heading" lists a code more than once: '
+          '${duplicated.join(', ')}');
+  final listed = rows.toSet();
   final missing = manifest.difference(listed).toList()..sort();
   final extra = listed.difference(manifest).toList()..sort();
   expect(missing, isEmpty,
