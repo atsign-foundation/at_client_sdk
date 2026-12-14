@@ -83,6 +83,13 @@ List<String> parseCodeTable(String sectionText) {
 List<String> listedCodes(String heading) =>
     parseCodeTable(section(readRepo('docs/projects/wasm/js-api.md'), heading));
 
+/// The codes that occur more than once in [codes], each once, sorted.
+List<String> duplicatedCodes(List<String> codes) => {
+      for (final code in codes)
+        if (codes.where((c) => c == code).length > 1) code
+    }.toList()
+      ..sort();
+
 /// Fails with the codes [heading]'s table lists more than once, the codes it
 /// lacks and the ones it adds to the manifest's list under [manifestKey].
 void expectTableMatchesManifest(String heading, String manifestKey) {
@@ -91,11 +98,7 @@ void expectTableMatchesManifest(String heading, String manifestKey) {
       .cast<String>()
       .toSet();
   final rows = listedCodes(heading);
-  final duplicated = {
-    for (final code in rows)
-      if (rows.where((c) => c == code).length > 1) code
-  }.toList()
-    ..sort();
+  final duplicated = duplicatedCodes(rows);
   expect(duplicated, isEmpty,
       reason: 'js-api.md "$heading" lists a code more than once: '
           '${duplicated.join(', ')}');
@@ -120,5 +123,52 @@ void main() {
       () {
     expectTableMatchesManifest(
         '### 6.1 Collection error codes', 'collectionErrorCodes');
+  });
+
+  group('duplicate codes', () {
+    test('a table with a repeated code reports that code once, sorted', () {
+      final codes = parseCodeTable([
+        '| Code | Meaning |',
+        '| --- | --- |',
+        '| `zeta` | first |',
+        '| `alpha` | first |',
+        '| `zeta` | again |',
+        '| `alpha` | again |',
+        '| `zeta` | and again |',
+        '| `once` | only |',
+      ].join('\n'));
+      expect(duplicatedCodes(codes), ['alpha', 'zeta']);
+    });
+
+    test('a table of distinct codes reports nothing', () {
+      final codes = parseCodeTable([
+        '| Code | Meaning |',
+        '| --- | --- |',
+        '| `alpha` | first |',
+        '| `beta` | second |',
+      ].join('\n'));
+      expect(duplicatedCodes(codes), isEmpty);
+    });
+
+    test('a code repeated across two tables of one section is reported', () {
+      // parseCodeTable reads every table in the text and a blank line ends
+      // one, so the second table's header row is skipped and its codes are
+      // appended to the first table's.
+      final codes = parseCodeTable([
+        '| Code | Meaning |',
+        '| --- | --- |',
+        '| `alpha` | first table |',
+        '| `beta` | first table |',
+        '',
+        'Some prose between the tables.',
+        '',
+        '| Code | Meaning |',
+        '| --- | --- |',
+        '| `beta` | second table |',
+        '| `gamma` | second table |',
+      ].join('\n'));
+      expect(codes, ['alpha', 'beta', 'beta', 'gamma']);
+      expect(duplicatedCodes(codes), ['beta']);
+    });
   });
 }
