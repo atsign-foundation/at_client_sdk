@@ -52,7 +52,7 @@ Feature: NotificationService.send reads a name's namespace as its last segment
     When alice sends order42.orders.my_app to alice with sealToNamespace orders.my_app
     Then the body is sealed with at/symmetric/AES/GCM at orders.my_app
 
-  Scenario: A name with no interior dot is refused
+  Scenario: A name without an id and a namespace on either side of its last dot is refused
     Given a client sending to bob
-    When it sends wavi, .wavi, wavi. or a.b.
+    When it sends wavi, .wavi, wavi., a.b. or .a.b
     Then it throws ArgumentError before anything is encrypted or sent

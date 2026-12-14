@@ -939,13 +939,14 @@ class NotificationServiceImpl extends NotificationService {
   ///
   /// Throws [ArgumentError] unless it has an interior dot: the namespace is
   /// the part after the last dot, and a name with none has nothing for the
-  /// notification to be encrypted under.
+  /// notification to be encrypted under. A name starting with a dot, or ending
+  /// in one, is refused too.
   static String _requireDottedName(String name) {
     final last = name.lastIndexOf('.');
     if (name.startsWith('.') || last <= 0 || last == name.length - 1) {
       throw ArgumentError(
           'idAndNamespace must be an id and a namespace joined by a dot, with '
-          'both non-empty — for example "order42.orders.my_app". Got "$name". '
+          'both non-empty and no leading dot — for example "order42.orders.my_app". Got "$name". '
           'The part after the last dot is the namespace, and it is what the '
           'notification is encrypted under.');
     }

@@ -738,7 +738,8 @@ void main() {
     const splitAtLastDot = 'The name is split at its last dot';
     const twoSegments = 'A two-segment name keeps its id and namespace';
     const wireUnchanged = 'The wire name is unchanged';
-    const noInteriorDot = 'A name with no interior dot is refused';
+    const noIdAndNamespace =
+        'A name without an id and a namespace on either side of its last dot is refused';
     late RecordingProvider recorder;
     late MockRemoteSecondary remoteSecondary;
 
@@ -806,7 +807,7 @@ void main() {
           ':@bob:a.b.c@alice:enc:hello\n');
     });
 
-    test(noInteriorDot, () async {
+    test(noIdAndNamespace, () async {
       final s = await service();
 
       await expectLater(
