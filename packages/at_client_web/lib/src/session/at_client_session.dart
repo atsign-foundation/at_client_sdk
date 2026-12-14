@@ -375,10 +375,12 @@ class AtClientSession implements Session {
       result = await _client.notificationService
           .notify(params, onSentToSecondary: (_) => sent = true);
     } on Object catch (e) {
-      // Only the final-status poll throws here: at_client files a failed send
-      // in the result. A send that reached the atServer may still be echoed,
-      // so its id stays; one that did not has no echo coming. Whatever the
-      // poll threw, the set is pruned to its bound.
+      // at_client files an AtException from the send in the result, so what
+      // reaches here is an error that is not an AtException, thrown while
+      // the send was checked, built or sent, or any error from the awaited
+      // final-status poll. A send that reached the atServer may still be
+      // echoed, so its id stays; one that did not has no echo coming. Either
+      // way, the set is pruned to its bound.
       if (!sent) _forget(id);
       _pruneSent();
       final kind = e is AtException ? _unreached(e) : null;
@@ -392,8 +394,8 @@ class AtClientSession implements Session {
     // NOTE: an undelivered send's id is forgotten, so it holds no slot and
     // suppresses no later notification reusing it. That includes one still
     // queued when at_client stopped asking, whose echo reaches subscribers if
-    // it is delivered later. Forgetting returns the set to the size it had
-    // before this send, so it needs no prune.
+    // it is delivered later. Forgetting only removes an id, so it cannot take
+    // the set past its bound and needs no prune.
     _forget(id);
     _open();
     if (result.atClientException != null) {
