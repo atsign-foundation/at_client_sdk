@@ -28,7 +28,7 @@ import 'package:at_commons/at_commons.dart'
         IllegalStateException,
         KeyNotFoundException;
 import 'package:at_commons/atsign.dart' show AtsignString;
-import 'package:meta/meta.dart' show experimental, visibleForTesting;
+import 'package:meta/meta.dart' show experimental, internal, visibleForTesting;
 
 /// The `_apsk` values each AtClient's verifiers have fetched, and when each
 /// expires: one cache per client, shared by every signer built on it.
@@ -71,6 +71,25 @@ Future<String?> withdrawnApskLocation(
   }
   return null;
 }
+
+/// [EnvelopeSigning.verifyEnvelopeSignature] for a reader that must tell an
+/// envelope it refuses from one it could not check.
+///
+/// Also throws [AtSigningVerificationException] when the signer's `_apsk` is
+/// at none of `.a.__e`, `.r.__e` and `.d.__e`, or is not a String, so
+/// anything else it throws is a failure to read the atServer.
+@internal
+Future<void> verifyEnvelopeSignatureOrRefuse(
+  EnvelopeSigning verifier,
+  SignedEnvelope envelope, {
+  required String signerAtSign,
+  required EnvelopeType expecting,
+}) =>
+    verifier._verifyEnvelopeSignature(envelope,
+        signerAtSign: signerAtSign,
+        signerEnrollmentId: null,
+        expecting: expecting,
+        refuseUnusableApsk: true);
 
 /// Wraps payloads in signed JSON envelopes, and verifies envelopes created by
 /// other clients of the same or another atSign.
@@ -177,6 +196,21 @@ mixin EnvelopeSigning on ApkamSigning {
     required String signerAtSign,
     String? signerEnrollmentId,
     EnvelopeType expecting = EnvelopeType.app,
+  }) =>
+      _verifyEnvelopeSignature(envelope,
+          signerAtSign: signerAtSign,
+          signerEnrollmentId: signerEnrollmentId,
+          expecting: expecting,
+          refuseUnusableApsk: false);
+
+  /// [verifyEnvelopeSignature]; [refuseUnusableApsk] as
+  /// [verifyEnvelopeSignatureOrRefuse] describes.
+  Future<void> _verifyEnvelopeSignature(
+    SignedEnvelope envelope, {
+    required String signerAtSign,
+    required String? signerEnrollmentId,
+    required EnvelopeType expecting,
+    required bool refuseUnusableApsk,
   }) async {
     final atSign = signerAtSign.toAtsign();
     requireIssuer(envelope, atSign);
@@ -200,7 +234,12 @@ mixin EnvelopeSigning on ApkamSigning {
       }
     }
 
-    final pk = await getApkamPublicKey(atSign, id);
+    // NOTE: the public path keeps calling getApkamPublicKey, which a subclass
+    // may override.
+    final pk = refuseUnusableApsk
+        ? await _fetchApsk(atSign, id,
+            readCache: true, refuseUnusableApsk: true)
+        : await getApkamPublicKey(atSign, id);
     try {
       await verifyEnvelope(envelope,
           signerPublicKey: pk, signerAtSign: atSign, expecting: expecting);
@@ -220,9 +259,10 @@ mixin EnvelopeSigning on ApkamSigning {
       _fetchApsk(atSign, enrollmentId, readCache: true);
 
   /// [getApkamPublicKey], reading the cache only when [readCache] is true; a
-  /// value it fetches is cached either way.
+  /// value it fetches is cached either way. [refuseUnusableApsk] as
+  /// [verifyEnvelopeSignatureOrRefuse] describes.
   Future<String> _fetchApsk(String atSign, String enrollmentId,
-      {required bool readCache}) async {
+      {required bool readCache, bool refuseUnusableApsk = false}) async {
     atSign = atSign.toAtsign();
     requireApskEnrollmentId(enrollmentId);
 
@@ -240,12 +280,17 @@ mixin EnvelopeSigning on ApkamSigning {
       );
     } on AtKeyNotFoundException {
       await _refuseIfWithdrawn(atSign, enrollmentId);
+      if (refuseUnusableApsk) throw _unpublished(atSign, enrollmentId);
       rethrow;
     } on KeyNotFoundException {
       await _refuseIfWithdrawn(atSign, enrollmentId);
       rethrow;
     }
     if (av.value is! String) {
+      if (refuseUnusableApsk) {
+        throw AtSigningVerificationException('The _apsk of $atSign enrollment '
+            '$enrollmentId is not a string, so nothing it signed verifies');
+      }
       throw IllegalStateException('Value of $s is not a String');
     }
 
@@ -267,6 +312,12 @@ mixin EnvelopeSigning on ApkamSigning {
           atSign: atSign,
           enrollmentId: enrollmentId,
           value: await _fetchApsk(atSign, enrollmentId, readCache: cached));
+
+  AtSigningVerificationException _unpublished(
+          String atSign, String enrollmentId) =>
+      AtSigningVerificationException('$atSign enrollment $enrollmentId has '
+          'no _apsk at .a.__e, .r.__e or .d.__e, so nothing it signed '
+          'verifies');
 
   /// Throws [WithdrawnSigningKeyException] when the atServer moved
   /// [enrollmentId]'s `_apsk` out of `.a.__e`, saying why.

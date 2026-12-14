@@ -20,9 +20,10 @@ abstract class AtEnrollment {
   /// interval of its own.
   static const Duration defaultRetryInterval = Duration(seconds: 2);
 
-  /// How many consecutive failures to reach the atServer [waitForApproval]
-  /// rides out when a caller states no budget of its own. It has never
-  /// bounded the wait for a decision — see [waitForApproval].
+  /// How many consecutive failures to reach the atServer, and refusals the
+  /// wait cannot resolve, [waitForApproval] rides out when a caller states no
+  /// budget of its own. Neither limits how long a request may stay undecided;
+  /// `approvalTimeout` does.
   static const int defaultMaxRetries = 15;
 
   /// Whether [waitForApproval] narrates itself on [progressStream] when a
@@ -139,19 +140,18 @@ abstract class AtEnrollment {
   /// Polls for the approval or denial of an enrollment request, and on
   /// approval collects and decrypts what the approval released.
   ///
-  /// **The wait for a decision is unbounded.** Somebody has to decide this
-  /// request, on their own schedule, so polling continues until the atServer
-  /// reports approval or denial — for as long as that takes. An enrollment
-  /// that has expired, or that the atServer has no record of, ends the wait
-  /// at once with an `AtEnrollmentExpiredException` carrying its answer. No
-  /// parameter here shortens it; a caller that needs to give up must race
-  /// this against its own timer.
+  /// Somebody has to decide this request on their own schedule, so with no
+  /// [approvalTimeout] polling continues until the atServer reports approval
+  /// or denial. An enrollment that has expired, or that the atServer has no
+  /// record of, ends the wait at once with an `AtEnrollmentExpiredException`
+  /// carrying its answer.
   ///
-  /// [maxRetries] is a budget for **consecutive failures to reach the
-  /// atServer**, and nothing else — the exit from an atServer that is
-  /// genuinely gone. An answer restores it, including a refusal, which is an
-  /// answer about the enrollment. Exhausting it propagates the underlying
-  /// connection failure.
+  /// [maxRetries] budgets consecutive failures to reach the atServer, which
+  /// any answer restores, and, separately, refusals the wait cannot resolve,
+  /// which an answer that the request is still pending restores. Unless a
+  /// limit has passed when the poll starts, exhausting the first propagates
+  /// the underlying connection failure; exhausting the second throws
+  /// [AtEnrollmentException] carrying the atServer's refusal, limit or none.
   ///
   /// [retryInterval] is the pause between polls, and [logProgress] narrates
   /// the wait on [progressStream] (which costs a brief additional pause per
@@ -185,6 +185,17 @@ abstract class AtEnrollment {
   /// starts and the wait throws [StoppedException]; a connection that is
   /// stopped ends it the same way.
   ///
+  /// With no [approvalTimeout] the wait for a decision has no bound. Given one,
+  /// the pause before the first poll to start once it has passed is shortened
+  /// to end as it passes, and that poll is the last unless the atServer refuses
+  /// it for a reason the wait cannot resolve: an approval is returned, and a
+  /// poll that finds the request still undecided, or cannot reach the atServer,
+  /// throws [AtEnrollmentApprovalTimeoutException] naming which, whatever is
+  /// left of [maxRetries]. A refusal the wait cannot resolve keeps counting
+  /// toward [maxRetries] after the limit, as before it. A limit of zero or less
+  /// has passed before the first poll. A cancel ends the wait as a cancel,
+  /// whatever the limit.
+  ///
   /// Throws [AtEnrollmentDeniedException] when the atServer denies the
   /// enrollment (AT0025).
   Future<void> waitForApproval(
@@ -194,5 +205,6 @@ abstract class AtEnrollment {
     Duration retryInterval = defaultRetryInterval,
     required AtLookupMuxable atLookup,
     Future<void>? cancelled,
+    Duration? approvalTimeout,
   });
 }

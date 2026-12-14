@@ -7454,6 +7454,10 @@ Phase 7 / 4.0:
   dialog leaves the loop polling until the process ends; a caller can race
   it with its own timer but cannot cancel it. A deadline or a cancellation
   token is new machinery with its own design questions, so it waits.
+- 2026-12-13: the deadline was built as `approvalTimeout` on
+  `PendingEnrollment.awaitApproval` and `client`, which throws
+  `AtEnrollmentApprovalTimeoutException` (architecture decision D-68), and as
+  at_activate enroll's `--approval-timeout`.
 
 ## 80. Phase 6: one set of enrollment defaults, and the divergence that never was (2026-08-10)
 

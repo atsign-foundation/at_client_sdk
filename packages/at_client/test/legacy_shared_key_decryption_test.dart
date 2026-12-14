@@ -5,7 +5,6 @@ import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/crypto/legacy/legacy_decryption.dart';
 import 'package:at_commons/at_builders.dart';
-import 'package:crypton/crypton.dart';
 import 'package:test/test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:at_client/at_client.dart';
@@ -114,9 +113,9 @@ void main() {
       'test to verify that decryption will always use sharedKeyEncrypted if it is present in the metadata',
       () async {
     var sharedKeyDecryption = SharedWithMeDecryption(mockAtClient);
-    RSAKeypair aliceKeypair = RSAKeypair.fromRandom();
-    var aliceEncryptionPublicKey = aliceKeypair.publicKey.toString();
-    var aliceEncryptionPrivateKey = aliceKeypair.privateKey.toString();
+    RsaKeyPair aliceKeypair = RsaKeyPair.generate();
+    var aliceEncryptionPublicKey = aliceKeypair.atPublicKey.publicKey;
+    var aliceEncryptionPrivateKey = aliceKeypair.atPrivateKey.privateKey;
 
     var aesSharedKey = AESKey.generate(32).key;
     var encryptedSharedKey =
@@ -145,9 +144,9 @@ void main() {
 
   test('test to check shared key decryption - with IV', () async {
     var sharedKeyDecryption = SharedWithMeDecryption(mockAtClient);
-    RSAKeypair aliceKeypair = RSAKeypair.fromRandom();
-    var aliceEncryptionPublicKey = aliceKeypair.publicKey.toString();
-    var aliceEncryptionPrivateKey = aliceKeypair.privateKey.toString();
+    RsaKeyPair aliceKeypair = RsaKeyPair.generate();
+    var aliceEncryptionPublicKey = aliceKeypair.atPublicKey.publicKey;
+    var aliceEncryptionPrivateKey = aliceKeypair.atPrivateKey.privateKey;
     var aesSharedKey = AESKey.generate(32).key;
     var encryptedSharedKey =
         EncryptionUtil.encryptKey(aesSharedKey, aliceEncryptionPublicKey);

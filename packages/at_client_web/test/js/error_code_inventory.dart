@@ -9,6 +9,7 @@ import 'package:at_auth/at_auth.dart'
     show
         AtAuthenticationException,
         AtAuthErrorReplyException,
+        AtEnrollmentApprovalTimeoutException,
         AtEnrollmentResponse,
         AtEnrollmentDeniedException,
         AtEnrollmentExpiredException,
@@ -219,6 +220,11 @@ final exceptionInventory = <({Object error, String code})>[
   ),
   (
     error: AtEnrollmentDeniedException(inventorySentinel),
+    code: 'enrollment_denied'
+  ),
+  (
+    error: AtEnrollmentApprovalTimeoutException(
+        '@alice', inventorySentinel, const Duration(seconds: 1)),
     code: 'enrollment_denied'
   ),
   (error: AtKeysFileOverwriteException(inventorySentinel), code: 'bad_key'),

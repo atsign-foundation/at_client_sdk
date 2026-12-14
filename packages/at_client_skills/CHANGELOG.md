@@ -2,6 +2,9 @@
 
 ## 1.4.0
 
+- `AtEnrollmentApprovalTimeoutException` (at_client 4.5.0): a wait for an
+  approval given `approvalTimeout` gave up, and can wait again
+  (`references/15`).
 - A write to the client's own Atsign from a narrower grant files its
   content key as a share does, and is refused the same way (`SKILL.md`,
   `references/02-atcollection-api.md`).

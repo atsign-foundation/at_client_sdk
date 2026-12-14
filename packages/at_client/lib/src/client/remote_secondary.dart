@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show jsonDecode, jsonEncode;
 
 import 'package:at_auth/at_auth.dart'
     show
@@ -186,6 +187,49 @@ class RemoteSecondary implements Secondary {
             ExceptionScenario.remoteVerbExecutionFailed, e.message));
     }
     return verbResult;
+  }
+
+  /// Sends the commands [builders] build to the atServer as one authenticated
+  /// `batch:` request, in order, and returns what it answered each with, at
+  /// the entry's own position.
+  ///
+  /// The atServer runs the entries one after another and answers each on its
+  /// own, so one entry's refusal says nothing of another's: an answer with no
+  /// `data` carries the entry's error code and message, and an entry the reply
+  /// does not mention carries neither.
+  ///
+  /// Throws what [executeCommand] throws when the batch itself fails.
+  @internal
+  Future<List<Response>> executeBatch(List<VerbBuilder> builders) async {
+    final requests = [
+      for (var i = 0; i < builders.length; i++)
+        BatchRequest(i + 1, VerbUtil.replaceNewline(_commandOf(builders[i])))
+    ];
+    final reply =
+        await executeCommand('batch:${jsonEncode(requests)}\n', auth: true);
+    final entries =
+        jsonDecode((reply ?? '').replaceFirst(RegExp('^data:'), '')) as List;
+    final answers = List.generate(
+        builders.length,
+        (_) => Response()
+          ..isError = true
+          ..errorMessage = 'the atServer gave no answer for this entry, so '
+              'whether it ran is unknown');
+    for (final entry in entries.cast<Map>()) {
+      final response = entry['response'] as Map;
+      answers[(entry['id'] as int) - 1] = Response.fromJson(response)
+        ..isError = response['data'] == null;
+    }
+    return answers;
+  }
+
+  /// [builder]'s command without its closing newline, as a batch entry is
+  /// written.
+  String _commandOf(VerbBuilder builder) {
+    final command = builder.buildCommand();
+    return command.endsWith('\n')
+        ? command.substring(0, command.length - 1)
+        : command;
   }
 
   Future<String?> executeCommand(String atCommand, {bool auth = false}) async {

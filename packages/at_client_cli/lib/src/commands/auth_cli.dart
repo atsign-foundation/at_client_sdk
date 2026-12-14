@@ -159,8 +159,13 @@ Future<int> main(List<String> arguments,
   );
 }
 
+/// Runs the command [arguments] name as [program], and answers its exit code.
+///
+/// [atLookUp] is a connection for `enroll` to enrol over, for a test.
 Future<int> wrappedMain(List<String> arguments,
-    {required String program, required String? programVersion}) async {
+    {required String program,
+    required String? programVersion,
+    @visibleForTesting AtLookupMuxable? atLookUp}) async {
   if (arguments.isEmpty) {
     stderr.writeln('Version: $packageVersion');
     stderr.writeln('You must supply a command.');
@@ -415,7 +420,9 @@ Future<int> wrappedMain(List<String> arguments,
         // Write keys to @atSign_keys.atKeys IFF it doesn't already exist; if
         // it does exist, then write to @atSign_appName_deviceName_keys.atKeys
         await enroll(commandArgResults,
-            program: program, programVersion: programVersion);
+            program: program,
+            programVersion: programVersion,
+            atLookUp: atLookUp);
 
       case AuthCliCommand.cancel:
         return await cancel(commandArgResults,
@@ -464,6 +471,8 @@ Future<int> wrappedMain(List<String> arguments,
     );
     aca.sharedArgsParser.printAllCommandsUsage();
     return 1;
+  } on _RunAgain catch (e) {
+    return reportRunAgain(e)!;
   } on AtKeysUnusableException catch (e) {
     reportKeysProblem(e,
         absentHint: e.cause == AtKeysUnusableCause.absent
@@ -870,6 +879,9 @@ Future<bool> _isActivated(
 ///     If it holds a request waiting for approval, whatever app or device it
 ///         was filed under, the wait resumes from it; a request the manager
 ///         denies, or that expires, is cleared from it by the next run
+///     If it holds live keys recorded under the app, device and namespaces
+///         asked for, the atServer is asked to confirm them, and no request
+///         is sent
 ///
 /// [atLookUp] is a connection to enrol over, for a test.
 @visibleForTesting
@@ -881,6 +893,7 @@ Future<bool> enroll(ArgResults argResults,
     throw ArgumentError('The --${AuthCliArgs.argNameAtKeys} option is'
         ' mandatory for the "enroll" command');
   }
+  final approvalTimeout = AuthCliArgs.approvalTimeoutIn(argResults);
   final settings = enrollerSettingsFrom(argResults,
       program: program, programVersion: programVersion);
   final atSign = AtUtils.fixAtSign(argResults[AuthCliArgs.argNameAtSign]);
@@ -908,6 +921,7 @@ Future<bool> enroll(ArgResults argResults,
     namespaces: namespaces,
     apkamKeysExpiry: parseDuration(apkamKeysExpiry),
     maxRetries: int.parse(argResults[AuthCliArgs.argNameMaxRetries]),
+    approvalTimeout: approvalTimeout,
     // NOTE: the minted key's algorithm has to agree with the posture the
     // enrolment is submitted under, or at_chops is handed a key of one
     // algorithm and a declaration of another.
@@ -932,8 +946,19 @@ Future<bool> enroll(ArgResults argResults,
 /// The keyfile [settings] names is the resume record: a request waiting for
 /// approval there is waited on again rather than repeated, whatever app or
 /// device it was filed under. A request the manager denies, or that expires,
-/// is cleared from the keyfile by the next run, and a keyfile already holding
-/// live keys is refused.
+/// is cleared from the keyfile by the next run. Live keys the keyfile records
+/// under [app], [device] and [namespaces], namespace names compared
+/// lowercased, are confirmed with the atServer by one PKAM, and no request is
+/// sent; the client then opened on them authenticates again. A refusal throws
+/// [AtEnrollmentException] naming its cause and changes nothing. Other live
+/// keys are refused.
+///
+/// [approvalTimeout] bounds the wait for the decision, as
+/// `PendingEnrollment.client`'s does. When it passes, or the atServer cannot
+/// be reached to confirm live keys or for more than [maxRetries] polls in a
+/// row, this throws an error [reportRunAgain] answers [runAgainExitCode] for.
+/// A failure to send the request is thrown as it is, since the request may
+/// have reached the atServer.
 @visibleForTesting
 Future<AtClient> enrolDevice({
   required String atSign,
@@ -947,11 +972,13 @@ Future<AtClient> enrolDevice({
   Duration? apkamKeysExpiry,
   int maxRetries = 5,
   Duration retryInterval = approvalPollInterval,
+  Duration? approvalTimeout,
   AtLookupMuxable? atLookUp,
 }) async {
   final preference = settings.preference;
   final atKeysFilePath = settings.atKeysFilePath;
   final keys = settings.keysFor(atSign);
+  final passphraseGiven = settings.passPhrase?.isNotEmpty ?? false;
   var pending = await Atsign(atSign).resumeEnrollment(
       keys: keys,
       preference: preference,
@@ -971,6 +998,27 @@ Future<AtClient> enrolDevice({
     stderr.writeln('${chalk.blue('[Information]')} Resuming enrollment '
         '${clipForMessage(pending.enrollmentId)}$filed');
   } else {
+    final live = await _liveEnrollmentAskedFor(keys, atSign,
+        app: app, device: device, namespaces: namespaces);
+    if (live != null) {
+      final confirmed = await _confirmLiveEnrollment(live,
+          atSign: atSign, settings: settings, keys: keys, atLookUp: atLookUp);
+      if (confirmed) {
+        final client = await Atsign(atSign).open(
+            keys: keys,
+            preference: preference,
+            storage: settings.storageFor(atSign),
+            atLookUp: atLookUp,
+            lookUps: settings.lookUps,
+            secondaryAddressFinder: settings.secondaryAddressFinder);
+        await AtFileUtil.setSecureFilePermissions(atKeysFilePath);
+        stdout.writeln('Enrollment ID: $live');
+        stdout.writeln('${chalk.green('[Success]')} $atSign is already '
+            'enrolled as ${clipForMessage(live)}, with its keys in '
+            '$atKeysFilePath\n');
+        return client;
+      }
+    }
     pending = await Atsign(atSign).enroll(
         otp: otp,
         app: app,
@@ -985,10 +1033,10 @@ Future<AtClient> enrolDevice({
         lookUps: settings.lookUps,
         secondaryAddressFinder: settings.secondaryAddressFinder);
   }
+  final id = clipForMessage(pending.enrollmentId);
   stdout.writeln('Enrollment ID: ${pending.enrollmentId}');
   final giveUp = cancelCommand(atSign,
-      keyfile: atKeysFilePath,
-      passphraseGiven: settings.passPhrase?.isNotEmpty ?? false);
+      keyfile: atKeysFilePath, passphraseGiven: passphraseGiven);
   stderr.writeln('To give the request up instead, stop this program and '
       'run $giveUp');
   final narration = pending.progress.listen(printProgress);
@@ -996,14 +1044,170 @@ Future<AtClient> enrolDevice({
     final client = await pending.client(preference,
         storage: settings.storageFor(atSign),
         retryInterval: retryInterval,
-        maxRetries: maxRetries);
+        maxRetries: maxRetries,
+        approvalTimeout: approvalTimeout);
     await AtFileUtil.setSecureFilePermissions(atKeysFilePath);
     stdout.writeln(
         '${chalk.green('[Success]')} Your .atKeys file saved at $atKeysFilePath\n');
     return client;
+  } on AtEnrollmentApprovalTimeoutException catch (e, stackTrace) {
+    Error.throwWithStackTrace(
+        _RunAgain([
+          'No approval of enrollment $id of $atSign was seen within '
+              '${_describeKeysExpiry(e.limit)}.',
+          if (_lastPollFound(e.lastPoll) case final found?) found,
+          'The request is still pending in the keyfile $atKeysFilePath. Run '
+              'the same command again to go on waiting for it.',
+          "To give the request up instead, run $giveUp, and ask the Atsign's "
+              'manager to deny or revoke it.',
+        ]),
+        stackTrace);
+  } catch (e, stackTrace) {
+    if (!_unreachable(e)) rethrow;
+    Error.throwWithStackTrace(
+        _RunAgain([
+          'The atServer of $atSign could not be reached while waiting for '
+              'enrollment $id: ${_causeOf(e)}',
+          'The request is still pending in the keyfile $atKeysFilePath. Run '
+              'the same command again to go on waiting for it.',
+        ]),
+        stackTrace);
   } finally {
     await narration.cancel();
   }
+}
+
+/// The exit code of an `enroll` that stopped without failing and can be run
+/// again as it was: its approval limit passed, or its atServer could not be
+/// reached while it waited for the approval or confirmed live keys.
+const int runAgainExitCode = 75;
+
+/// Prints to stderr what [error], thrown by [enrolDevice], says about an
+/// `enroll` to run again, and answers [runAgainExitCode]; answers null,
+/// printing nothing, for any other error.
+int? reportRunAgain(Object error) {
+  if (error is! _RunAgain) return null;
+  for (final line in error.lines) {
+    stderr.writeln(line);
+  }
+  return runAgainExitCode;
+}
+
+/// An `enroll` that stopped without failing, saying what happened in [lines]
+/// and to run it again.
+class _RunAgain extends AtException {
+  final List<String> lines;
+
+  _RunAgain(this.lines) : super(lines.join(' '));
+}
+
+/// What a wait's last poll found, as a line of ours says it; null when no
+/// poll was made.
+String? _lastPollFound(ApprovalWaitLastPoll lastPoll) => switch (lastPoll) {
+      ApprovalWaitLastPoll.none => null,
+      ApprovalWaitLastPoll.undecided => 'The request is still undecided.',
+      ApprovalWaitLastPoll.unreachable =>
+        'Its last poll could not reach the atServer.',
+    };
+
+/// Whether [failure] is the atServer not being reached.
+bool _unreachable(Object failure) =>
+    classifyConnectionFailure(failure)?.cause == AtConnectionCause.unreachable;
+
+/// The first line of [failure], clipped, as a line of ours ends with it.
+String _causeOf(Object failure) =>
+    clipForMessage('$failure'.split('\n').first.trim());
+
+/// The enrollment whose live keys [keys] hold for [atSign], when the keyfile
+/// records it under [app] and [device] and the same namespaces as
+/// [namespaces], each namespace name compared lowercased; null otherwise.
+Future<String?> _liveEnrollmentAskedFor(AtKeysIo keys, String atSign,
+    {required String app,
+    required String device,
+    required Map<String, String> namespaces}) async {
+  final AtKeys stored;
+  try {
+    stored = await keys.read(atSign);
+  } on AtKeysSourceAbsentException {
+    return null;
+  }
+  final String id;
+  try {
+    id = stored.enrollmentToAuthenticateAs();
+  } on AtKeysEnrollmentException {
+    return null;
+  }
+  final info = stored.enrollmentInfo(id);
+  final recorded = info?.namespaces;
+  if (info == null ||
+      recorded == null ||
+      info.appName != app ||
+      info.deviceName != device) {
+    return null;
+  }
+  Set<(String, String)> grants(Map<String, String> of) =>
+      {for (final e in of.entries) (e.key.toLowerCase(), e.value)};
+  final asked = grants(namespaces);
+  final held = grants(recorded);
+  return asked.length == held.length && asked.containsAll(held) ? id : null;
+}
+
+/// Asks the atServer, by one PKAM, whether it accepts the live keys of
+/// enrollment [id] in [keys]: true when it does, false when the keyfile no
+/// longer authenticates as [id]. A refusal throws [AtEnrollmentException]
+/// naming its cause, and an atServer that cannot be reached throws an error
+/// [reportRunAgain] answers for.
+Future<bool> _confirmLiveEnrollment(String id,
+    {required String atSign,
+    required EnrollerSettings settings,
+    required AtKeysIo keys,
+    required AtLookupMuxable? atLookUp}) async {
+  final preference = settings.preference;
+  final shown = clipForMessage(id);
+  final keyfile = settings.atKeysFilePath;
+  final String confirmed;
+  try {
+    confirmed = await Atsign(atSign).authenticatesAs(
+        keys: keys,
+        rootDomain: AtRootDomain(preference.rootDomain, preference.rootPort),
+        lookUps: atLookUp == null
+            ? settings.lookUps
+            : (
+                    {required atSign,
+                    required rootDomain,
+                    required authenticator,
+                    secondaryAddressFinder}) =>
+                atLookUp,
+        secondaryAddressFinder: settings.secondaryAddressFinder,
+        particulars: preference.atClientParticulars);
+  } on AtCredentialRefusedException catch (e, stackTrace) {
+    final says = switch (e.state.cause) {
+      AtConnectionCause.revoked =>
+        "is revoked, and the Atsign's manager can unrevoke it",
+      AtConnectionCause.invalidEnrollment =>
+        'has expired or the atServer no longer holds it',
+      AtConnectionCause.unauthenticated => 'did not authenticate',
+      AtConnectionCause.enrollmentDenied => 'was denied',
+      AtConnectionCause.enrollmentNotApproved => 'is not approved',
+      final cause => 'was refused (${cause?.name})',
+    };
+    Error.throwWithStackTrace(
+        AtEnrollmentException('enrollment $shown $says; nothing in the '
+            'keyfile $keyfile of $atSign was changed, and a new enrollment '
+            'needs a keyfile of its own'),
+        stackTrace);
+  } catch (e, stackTrace) {
+    if (!_unreachable(e)) rethrow;
+    Error.throwWithStackTrace(
+        _RunAgain([
+          'The atServer of $atSign could not be reached to confirm enrollment '
+              '$shown, whose keys are in the keyfile $keyfile; nothing was '
+              'changed: ${_causeOf(e)}',
+          'Run the same command again.',
+        ]),
+        stackTrace);
+  }
+  return confirmed == id;
 }
 
 /// `at_activate cancel`: gives up the pending enrollment request the keyfile
@@ -1314,6 +1518,7 @@ String _describeKeysExpiry(Duration? expiry) {
     ('m', Duration(minutes: 1)),
     ('s', Duration(seconds: 1)),
     ('ms', Duration(milliseconds: 1)),
+    ('us', Duration(microseconds: 1)),
   ]) {
     final int count = rest.inMicroseconds ~/ size.inMicroseconds;
     if (count > 0) {
