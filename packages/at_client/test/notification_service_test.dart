@@ -731,10 +731,14 @@ void main() {
   });
 
   /// `send()`'s name is an id and a namespace joined by a dot, and the split is
-  /// at the FIRST dot. Splitting at the last one scopes the encryption to a
-  /// namespace the caller never named — or, for a two-segment name, to no
-  /// namespace at all, which sends the write to legacy.
+  /// at the LAST dot, as `AtKey.fromString` and the atServer read a key's name.
+  ///
+  /// Catalogue: features/at_client/send_namespace_split.feature
   group('send() splits its name into an id and a namespace', () {
+    const splitAtLastDot = 'The name is split at its last dot';
+    const twoSegments = 'A two-segment name keeps its id and namespace';
+    const wireUnchanged = 'The wire name is unchanged';
+    const noInteriorDot = 'A name with no interior dot is refused';
     late RecordingProvider recorder;
     late MockRemoteSecondary remoteSecondary;
 
@@ -759,26 +763,30 @@ void main() {
                 secondaryAddressFinder: mockSecondaryAddressFinder)
             as NotificationServiceImpl;
 
-    test('everything after the first dot is the namespace', () async {
+    test(splitAtLastDot, () async {
       await (await service())
           .send(to: '@bob'.toAtsign(), idAndNamespace: 'a.b.c', body: 'hello');
 
-      expect(recorder.seen!.key, 'a');
-      expect(recorder.seen!.namespace, 'b.c',
-          reason: 'the last-dot split would say "c" here, and would encrypt '
-              'under a namespace the caller never named');
+      expect(recorder.seen!.key, 'a.b');
+      expect(recorder.seen!.namespace, 'c');
 
       final command =
           verify(() => remoteSecondary.executeCommand(captureAny(), auth: true))
               .captured
               .where(_isNotify)
               .single as String;
-      // NOTE: the wire name is frozen — the recipient derives the ciphertext's
-      // binding from this string, so moving it computes different bytes.
       expect(command, contains(':@bob:a.b.c@alice'));
     });
 
-    test('the built command, pinned', () async {
+    test(twoSegments, () async {
+      await (await service()).send(
+          to: '@bob'.toAtsign(), idAndNamespace: 'note.wavi', body: 'hello');
+
+      expect(recorder.seen!.key, 'note');
+      expect(recorder.seen!.namespace, 'wavi');
+    });
+
+    test(wireUnchanged, () async {
       final id = await (await service())
           .send(to: '@bob'.toAtsign(), idAndNamespace: 'a.b.c', body: 'hello');
 
@@ -798,7 +806,7 @@ void main() {
           ':@bob:a.b.c@alice:enc:hello\n');
     });
 
-    test('a name with no dot is refused at the call site', () async {
+    test(noInteriorDot, () async {
       final s = await service();
 
       await expectLater(
@@ -817,7 +825,7 @@ void main() {
 
     test('an empty id or an empty namespace is refused too', () async {
       final s = await service();
-      for (final bad in ['.wavi', 'wavi.']) {
+      for (final bad in ['.wavi', 'wavi.', 'a.b.', '.a.b']) {
         await expectLater(
             () => s.send(to: '@bob'.toAtsign(), idAndNamespace: bad),
             throwsA(isA<ArgumentError>()),

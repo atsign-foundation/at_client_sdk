@@ -937,15 +937,16 @@ class NotificationServiceImpl extends NotificationService {
 
   /// [name], the record's name below the owner.
   ///
-  /// Throws [ArgumentError] unless it has an interior dot: a name with no
-  /// namespace has nothing for the notification to be encrypted under.
+  /// Throws [ArgumentError] unless it has an interior dot: the namespace is
+  /// the part after the last dot, and a name with none has nothing for the
+  /// notification to be encrypted under.
   static String _requireDottedName(String name) {
-    final dot = name.indexOf('.');
-    if (dot <= 0 || dot == name.length - 1) {
+    final last = name.lastIndexOf('.');
+    if (name.startsWith('.') || last <= 0 || last == name.length - 1) {
       throw ArgumentError(
           'idAndNamespace must be an id and a namespace joined by a dot, with '
           'both non-empty — for example "order42.orders.my_app". Got "$name". '
-          'The part after the first dot is the namespace, and it is what the '
+          'The part after the last dot is the namespace, and it is what the '
           'notification is encrypted under.');
     }
     return name;
@@ -976,16 +977,6 @@ class NotificationServiceImpl extends NotificationService {
     final String key = '$to:$name$atSign';
     final AtKey atKey = AtKey.fromString(key);
     atKey.metadata.namespaceAware = false;
-    // NOTE: the split has to be at the FIRST dot, because everything after it
-    // is the namespace and the namespace is what scopes the encryption key.
-    // `AtKey.fromString` cuts at the LAST dot instead, handing back `a.b` +
-    // `c` where the caller said `a` + `b.c`, and leaving a two-segment name
-    // with no namespace at all. Rewriting the two fields does not disturb the
-    // ciphertext binding, which is computed over them rejoined.
-    final int dot = name.indexOf('.');
-    atKey
-      ..key = name.substring(0, dot)
-      ..namespace = name.substring(dot + 1);
     final String notifPayload;
     body = body.trim();
     if (sealToNamespace != null && (body.isEmpty || !shouldEncrypt)) {
