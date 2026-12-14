@@ -265,7 +265,54 @@ void main() {
         }
       });
 
-      test('a second upgrade does not overwrite the first copy', () async {
+      /// Catalogue: features/at_auth/released_keyfile.feature
+      test('the one-off copy of a flat keyfile is named <keyfile>.pre-pq',
+          () async {
+        final dir = await Directory.systemTemp.createTemp('pre_pq_name_test');
+        try {
+          final flat = await flatKeyfile(dir);
+          final keys = await flat.io.read(atsign);
+          keys.addKey(symmetricKey('typed'));
+          await flat.io.flush(atsign.toAtsign(), keys);
+
+          expect(File('${flat.path}.pre-pq').existsSync(), isTrue,
+              reason: 'this is the name a user finds beside the keyfile');
+          expect(File('${flat.path}.pre-v1').existsSync(), isFalse,
+              reason: 'the earlier name is no longer written');
+        } finally {
+          await dir.delete(recursive: true);
+        }
+      });
+
+      /// Catalogue: features/at_auth/released_keyfile.feature
+      test('a .pre-pq copy already beside the keyfile is not overwritten',
+          () async {
+        final dir = await Directory.systemTemp.createTemp('pre_pq_kept_test');
+        try {
+          final flat = await flatKeyfile(dir);
+          final copy = File('${flat.path}.pre-pq');
+          const held = 'a file already at the copy path';
+          copy.writeAsStringSync(held);
+          final keys = await flat.io.read(atsign);
+          keys.addKey(symmetricKey('typed'));
+          await flat.io.flush(atsign.toAtsign(), keys);
+
+          expect(
+              jsonDecode(await File(flat.path).readAsString())
+                  as Map<String, dynamic>,
+              contains('version'),
+              reason: 'the flat keyfile became typed, the transition that '
+                  'would have written the copy');
+          expect(copy.readAsStringSync(), held,
+              reason: 'a copy already there is left as it was, never '
+                  'replaced by the flat document');
+        } finally {
+          await dir.delete(recursive: true);
+        }
+      });
+
+      test('a later write to the upgraded keyfile leaves the copy as it was',
+          () async {
         final dir = await Directory.systemTemp.createTemp('pre_v1_test');
         try {
           final flat = await flatKeyfile(dir);

@@ -1,3 +1,16 @@
+## 1.2.0
+
+- feat: `at_activate enroll` run again on a keyfile whose enrollment has
+  completed, for the same app, device and namespaces, confirms it with the
+  atServer and exits 0.
+- feat: `at_activate enroll --approval-timeout 5m` stops waiting for the
+  approval after that long and exits 75; the same command run again goes on
+  waiting.
+- feat: `at_activate enroll` exits 75, saying to run it again, when its
+  atServer cannot be reached while it waits for the approval or confirms
+  live keys.
+- chore: needs at_client 4.5.0 and at_auth 4.2.0.
+
 ## 1.1.0
 
 No code change since 1.1.0-rc.1, which lists every change. What changes for

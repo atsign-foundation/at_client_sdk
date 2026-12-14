@@ -30,6 +30,13 @@ void main() {
       expect(e.ckKid, 'kid');
     });
 
+    test("a pending enrollment's approval limit exception is nameable", () {
+      final e = AtEnrollmentApprovalTimeoutException(
+          '@alice', 'e-1', const Duration(minutes: 5));
+      expect(e, isA<AtEnrollmentException>());
+      expect(e.limit, const Duration(minutes: 5));
+    });
+
     test('the provider ids and family prefix are nameable', () {
       expect(nskeyCryptoProviderId, startsWith(nskeyProviderFamily));
       expect(legacyCryptoProviderId, isNotEmpty);

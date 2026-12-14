@@ -291,6 +291,294 @@ void main() {
     });
   });
 
+  /// Catalogue: features/at_auth/enrollment_wait_limit.feature
+  group('a wait given a limit', () {
+    const limit = Duration(seconds: 25);
+    const pause = Duration(seconds: 10);
+
+    /// A wait given [approvalTimeout] on a rig whose atServer approves once
+    /// [approvesAt] has passed, answers each poll with [failure] once
+    /// [failsFrom] has passed, whose lookup answers false once [falseFrom]
+    /// has passed, and leaves the request undecided otherwise, each poll
+    /// taking [pollTakes]. Answers the wait, run on [clock], and the
+    /// time each poll started.
+    Future<(Future<void>, List<Duration>)> limitedWait(_HeldClock clock,
+        {Duration? approvesAt,
+        Duration? failsFrom,
+        Exception Function()? failure,
+        Duration? falseFrom,
+        Future<void>? cancelled,
+        int maxRetries = AtEnrollment.defaultMaxRetries,
+        Duration approvalTimeout = limit,
+        Duration pollTakes = Duration.zero}) async {
+      final (response, lookup, _) = await rig(const []);
+      final polledAt = <Duration>[];
+      when(() => lookup.pkamAuthenticate()).thenAnswer((_) async {
+        polledAt.add(clock.now);
+        if (pollTakes > Duration.zero) await Future<void>.delayed(pollTakes);
+        if (approvesAt != null && clock.now >= approvesAt) return true;
+        if (failsFrom != null && clock.now >= failsFrom) throw failure!();
+        if (falseFrom != null && clock.now >= falseFrom) return false;
+        throw AtAuthErrorReplyException(
+            'Failed connecting to $atSign. error:AT0401-enrollment is pending',
+            errorCode: 'AT0401');
+      });
+      final waiting = clock.run(() => AtEnrollmentImpl().waitForApproval(
+          response,
+          atLookup: lookup,
+          retryInterval: pause,
+          logProgress: false,
+          maxRetries: maxRetries,
+          cancelled: cancelled,
+          approvalTimeout: approvalTimeout));
+      return (waiting, polledAt);
+    }
+
+    test(
+        'a wait whose limit passes with the request undecided throws the '
+        'limit', () async {
+      final clock = _HeldClock();
+      final (waiting, polledAt) = await limitedWait(clock);
+      final ended = expectLater(
+          waiting,
+          throwsA(isA<AtEnrollmentApprovalTimeoutException>()
+              .having((e) => e.limit, 'limit', limit)
+              .having((e) => e.enrollmentId, 'enrollmentId', '123')
+              .having((e) => e.atSign, 'atSign', atSign)
+              .having((e) => e.lastPoll, 'lastPoll',
+                  ApprovalWaitLastPoll.undecided)));
+
+      await clock.elapse(const Duration(minutes: 1));
+      await ended;
+
+      expect(polledAt, const [
+        Duration.zero,
+        Duration(seconds: 10),
+        Duration(seconds: 20),
+        Duration(seconds: 25),
+      ]);
+    });
+
+    /// Runs a wait whose atServer answers every poll from 22 seconds in with
+    /// [failure], and checks it ends with the limit after the poll at 25
+    /// seconds, naming [found] and saying [says].
+    Future<void> endsOnLimitAfter(Exception Function() failure,
+        {required ApprovalWaitLastPoll found, required String says}) async {
+      final clock = _HeldClock();
+      final (waiting, polledAt) = await limitedWait(clock,
+          failsFrom: const Duration(seconds: 22), failure: failure);
+      final ended = expectLater(
+          waiting,
+          throwsA(isA<AtEnrollmentApprovalTimeoutException>()
+              .having((e) => e.lastPoll, 'lastPoll', found)
+              .having((e) => e.message, 'message', contains(says))));
+
+      await clock.elapse(const Duration(minutes: 1));
+
+      expect(
+          polledAt,
+          const [
+            Duration.zero,
+            Duration(seconds: 10),
+            Duration(seconds: 20),
+            Duration(seconds: 25),
+          ],
+          reason: 'no poll after the one at the limit');
+      await ended;
+    }
+
+    test(
+        'a wait whose poll after the limit cannot reach the atServer ends on '
+        'the limit', () async {
+      await endsOnLimitAfter(
+          () => AtLookUpException('AT0021', 'the atServer is unreachable'),
+          found: ApprovalWaitLastPoll.unreachable,
+          says: 'the atServer could not be reached');
+    });
+
+    test(
+        'a poll after the limit that the lookup answers false ends on the '
+        'limit', () async {
+      final clock = _HeldClock();
+      final (waiting, polledAt) =
+          await limitedWait(clock, falseFrom: const Duration(seconds: 22));
+      final ended = expectLater(
+          waiting,
+          throwsA(isA<AtEnrollmentApprovalTimeoutException>().having(
+              (e) => e.lastPoll, 'lastPoll', ApprovalWaitLastPoll.undecided)));
+
+      await clock.elapse(const Duration(minutes: 1));
+
+      expect(
+          polledAt,
+          const [
+            Duration.zero,
+            Duration(seconds: 10),
+            Duration(seconds: 20),
+            Duration(seconds: 25),
+          ],
+          reason: 'no poll after the one at the limit');
+      await ended;
+    });
+
+    test(
+        'a refusal the wait cannot resolve keeps counting after the limit and '
+        'ends the wait as without one', () async {
+      final clock = _HeldClock();
+      final (waiting, polledAt) = await limitedWait(clock,
+          failsFrom: const Duration(seconds: 22),
+          failure: () => AtAuthErrorReplyException(
+              'Failed connecting to $atSign. error:AT0027:enrollment_id: 123 '
+              'is revoked',
+              errorCode: 'AT0027'),
+          maxRetries: 2);
+      final ended = expectLater(
+          waiting,
+          throwsA(isA<AtEnrollmentException>()
+              .having((e) => e, 'type',
+                  isNot(isA<AtEnrollmentApprovalTimeoutException>()))
+              .having((e) => e.message, 'message',
+                  contains('error:AT0027:enrollment_id: 123 is revoked'))));
+
+      await clock.elapse(const Duration(minutes: 1));
+
+      expect(
+          polledAt,
+          const [
+            Duration.zero,
+            Duration(seconds: 10),
+            Duration(seconds: 20),
+            Duration(seconds: 25),
+            Duration(seconds: 35),
+            Duration(seconds: 45),
+          ],
+          reason:
+              'refused at 25, 35 and 45 seconds, the third in a row ends it');
+      await ended;
+    });
+
+    for (final zeroOrLess in const [Duration.zero, Duration(seconds: -1)]) {
+      test(
+          'a wait given a limit of $zeroOrLess polls once and ends on the '
+          'limit', () async {
+        final clock = _HeldClock();
+        final (waiting, polledAt) =
+            await limitedWait(clock, approvalTimeout: zeroOrLess);
+        final ended = expectLater(
+            waiting,
+            throwsA(isA<AtEnrollmentApprovalTimeoutException>()
+                .having((e) => e.limit, 'limit', zeroOrLess)
+                .having((e) => e.lastPoll, 'lastPoll',
+                    ApprovalWaitLastPoll.undecided)));
+
+        await clock.elapse(const Duration(minutes: 1));
+        await ended;
+
+        expect(polledAt, const [Duration.zero]);
+      });
+    }
+
+    test(
+        'a limit that passes during a poll starts the last poll as that poll '
+        'ends', () async {
+      final clock = _HeldClock();
+      final (waiting, polledAt) =
+          await limitedWait(clock, pollTakes: const Duration(seconds: 8));
+      final ended = expectLater(
+          waiting,
+          throwsA(isA<AtEnrollmentApprovalTimeoutException>().having(
+              (e) => e.lastPoll, 'lastPoll', ApprovalWaitLastPoll.undecided)));
+
+      await clock.elapse(const Duration(minutes: 1));
+      await ended;
+
+      expect(
+          polledAt,
+          const [
+            Duration.zero,
+            Duration(seconds: 18),
+            Duration(seconds: 26),
+          ],
+          reason: 'the poll from 18 to 26 seconds was under way as the limit '
+              'passed at 25, so the next starts at 26 with no pause');
+    });
+
+    test(
+        'a last poll that uses up the budget for reaching the atServer ends '
+        'on the limit', () async {
+      final clock = _HeldClock();
+      final (waiting, polledAt) = await limitedWait(clock,
+          failsFrom: const Duration(seconds: 15),
+          failure: () =>
+              AtLookUpException('AT0021', 'the atServer is unreachable'),
+          maxRetries: 1);
+      final ended = expectLater(
+          waiting,
+          throwsA(isA<AtEnrollmentApprovalTimeoutException>().having(
+              (e) => e.lastPoll,
+              'lastPoll',
+              ApprovalWaitLastPoll.unreachable)));
+
+      await clock.elapse(const Duration(minutes: 1));
+      await ended;
+
+      expect(
+          polledAt,
+          const [
+            Duration.zero,
+            Duration(seconds: 10),
+            Duration(seconds: 20),
+            Duration(seconds: 25),
+          ],
+          reason: 'the polls at 20 and 25 seconds failed, two in a row with '
+              'maxRetries 1');
+    });
+
+    test("the limit's message names its parts below a second", () {
+      expect(
+          AtEnrollmentApprovalTimeoutException(atSign, '123',
+                  const Duration(seconds: 1, milliseconds: 2, microseconds: 3),
+                  lastPoll: ApprovalWaitLastPoll.undecided)
+              .message,
+          'no approval of enrollment "123" of $atSign was seen within '
+          '1s,2ms,3us (it is still undecided)');
+    });
+
+    test('an approval made before the limit is returned', () async {
+      final clock = _HeldClock();
+      final (waiting, polledAt) =
+          await limitedWait(clock, approvesAt: const Duration(seconds: 22));
+      var returned = false;
+      final ended = waiting.then((_) => returned = true);
+
+      await clock.elapse(const Duration(minutes: 1));
+      await ended;
+
+      expect(returned, isTrue);
+      expect(polledAt.last, const Duration(seconds: 25),
+          reason: 'the poll at the limit saw the approval');
+      expect(polledAt, hasLength(4));
+    });
+
+    test('a cancel ends a wait given a limit at once', () async {
+      final clock = _HeldClock();
+      final cancel = Completer<void>();
+      clock.run(() => Timer(const Duration(seconds: 5), cancel.complete));
+      final (waiting, polledAt) =
+          await limitedWait(clock, cancelled: cancel.future);
+      Duration? endedAt;
+      final ended = expectLater(waiting.whenComplete(() => endedAt = clock.now),
+          throwsA(isA<StoppedException>()));
+
+      await clock.elapse(const Duration(minutes: 1));
+      await ended;
+
+      expect(polledAt, const [Duration.zero],
+          reason: 'no poll after the cancel');
+      expect(endedAt, const Duration(seconds: 5));
+    });
+  });
+
   group('the retry budget', () {
     test('is never spent by an enrollment nobody has decided yet', () async {
       // Whoever approves this does so on their own schedule, so a pending
@@ -570,4 +858,66 @@ void main() {
           reason: 'a wait that states no preference narrates itself');
     });
   });
+}
+
+/// Holds every timer of a positive duration made inside [run], so each runs
+/// only as [elapse] moves this clock past it.
+///
+/// The code these tests run does no I/O, so once the event queue has been
+/// pumped it has nothing left to run but the timers held here.
+class _HeldClock {
+  Duration now = Duration.zero;
+  final List<_HeldTimer> _held = [];
+
+  T run<T>(T Function() body) =>
+      runZoned(body, zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+        if (duration <= Duration.zero) {
+          return parent.createTimer(zone, duration, callback);
+        }
+        final timer = _HeldTimer(now + duration, callback);
+        _held.add(timer);
+        return timer;
+      }));
+
+  /// Moves the clock on to [until], running each held timer that falls due
+  /// on the way in the order they fall due, the one made first among those
+  /// due at once.
+  Future<void> elapse(Duration until) async {
+    while (true) {
+      await pumpEventQueue();
+      _HeldTimer? next;
+      for (final timer in _held) {
+        if (!timer.isActive || timer.dueAt > until) continue;
+        if (next == null || timer.dueAt < next.dueAt) next = timer;
+      }
+      if (next == null) break;
+      now = next.dueAt;
+      next.fire();
+    }
+    now = until;
+  }
+}
+
+class _HeldTimer implements Timer {
+  _HeldTimer(this.dueAt, this._callback);
+
+  final Duration dueAt;
+  final void Function() _callback;
+  bool _active = true;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => _active ? 0 : 1;
+
+  @override
+  void cancel() => _active = false;
+
+  void fire() {
+    if (!_active) return;
+    _active = false;
+    _callback();
+  }
 }

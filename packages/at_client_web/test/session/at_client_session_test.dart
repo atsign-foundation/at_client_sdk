@@ -1033,6 +1033,71 @@ void main() {
     });
   });
 
+  group('subscribe screens an incoming key by a fixed accept and drop table',
+      () {
+    String named(String name) => '@alice:$name.wavi@bob';
+    final limit = '@alice:${'k' * 232}.wavi@bob';
+    final cachedLimit = 'cached:$limit';
+    final cases = <(String, String, bool)>[
+      ('shared', '@alice:name.wavi@bob', true),
+      ('public', 'public:name.wavi@bob', true),
+      ('cached shared', 'cached:@alice:name.wavi@bob', true),
+      ('cached public', 'cached:public:name.wavi@bob', true),
+      ('no namespace', '@alice:name@bob', true),
+      ('another recipient', '@carol:name.wavi@bob', false),
+      ('empty', '', false),
+      ('space', named('na me'), false),
+      ('tab', named('na\tme'), false),
+      ('newline', named('na\nme'), false),
+      ('carriage return', named('na\rme'), false),
+      ('no-break space', named('na me'), false),
+      ('ideographic space', named('na　me'), false),
+      ('en quad', named('na me'), false),
+      ('nul', named('na\u0000me'), false),
+      ('bell', named('na\u0007me'), false),
+      ('delete', named('na\u007fme'), false),
+      ('next line', named('na\u0085me'), false),
+      ('arabic letter mark', named('na؜me'), false),
+      ('left-to-right mark', named('na‎me'), false),
+      ('right-to-left mark', named('na‏me'), false),
+      ('line separator', named('na me'), false),
+      ('paragraph separator', named('na me'), false),
+      for (final c in [0x202a, 0x202b, 0x202c, 0x202d, 0x202e])
+        (
+          'bidi U+${c.toRadixString(16)}',
+          named('na${String.fromCharCode(c)}me'),
+          false
+        ),
+      for (final c in [0x2066, 0x2067, 0x2068, 0x2069])
+        (
+          'isolate U+${c.toRadixString(16)}',
+          named('na${String.fromCharCode(c)}me'),
+          false
+        ),
+      (
+        'control in the cached recipient',
+        'cached:@al\u0007ice:name.wavi@bob',
+        false
+      ),
+      ('248 characters', limit, true),
+      ('249 characters', '@alice:${'k' * 233}.wavi@bob', false),
+      ('cached, 255 characters', cachedLimit, true),
+      ('cached, 256 characters', 'cached:@alice:${'k' * 233}.wavi@bob', false),
+    ];
+
+    for (final (label, key, accepted) in cases) {
+      test('${accepted ? 'delivers' : 'drops'} $label', () async {
+        final received = <ReceivedNotification>[];
+        session.subscribe('.*', received.add, onError: (_) {});
+
+        service.events.add(_event('n', key: key));
+        await pumpEventQueue();
+
+        expect(received.map((n) => n.id), accepted ? ['n'] : isEmpty);
+      });
+    }
+  });
+
   group('subscribe errors and drops', () {
     test('a stream error reaches onError and the subscription survives',
         () async {

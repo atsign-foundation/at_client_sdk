@@ -1078,6 +1078,8 @@ class AtClientImpl implements AtClient {
           .sweepUnanchoredEnrollments(),
     );
 
+    _pqBootstrap!.sharing.storeWithWakeUp = _storeWithWakeUp;
+
     _adoptEraCryptoDefault();
 
     _announceLegacyEncryptionPosture();
@@ -1912,6 +1914,57 @@ class AtClientImpl implements AtClient {
     dynamic value,
     PutRequestOptions? putRequestOptions,
   ) async {
+    final prepared = await _preparePut(atKey, value, putRequestOptions);
+    var putResponse =
+        await executeUpdateOrDelete(prepared.builder, prepared.routing);
+
+    // If putResponse is null or empty, return AtResponse with isError set to true
+    if (putResponse == null || putResponse.isEmpty) {
+      return AtResponse()..isError = true;
+    }
+    return await PutResponseTransformer().transform(putResponse);
+  }
+
+  /// This client's `PairwiseSecretSharing.storeWithWakeUp`: the `update:`
+  /// that putting [text] under [atKey] with [options] builds, and the
+  /// `notify:` for [wakeUp], sent to the atServer in one batch whatever
+  /// routing [options] names. Returns null, with nothing stored, when this
+  /// client's notification service is not the SDK's, when the batch is longer
+  /// than the client's limit allows, or when the atServer refuses it as too
+  /// long; a batch whose refusal never arrives fails as a lost connection does.
+  Future<List<Response>?> _storeWithWakeUp(AtKey atKey, String text,
+      PutRequestOptions options, NotificationParams wakeUp) async {
+    final notifications = _notificationService;
+    if (notifications is! NotificationServiceImpl) return null;
+    final store = (await _preparePut(atKey, text, options)).builder;
+    NotifyVerbBuilder? notify;
+    Response? unbuilt;
+    try {
+      notify = await notifications.prepareNotify(wakeUp, encryptValue: false);
+    } catch (e) {
+      unbuilt = Response()
+        ..isError = true
+        ..errorMessage = '$e';
+    }
+    final List<Response> answers;
+    try {
+      answers = await getRemoteSecondary()!
+          .executeBatch([store, if (notify != null) notify]);
+    } on BufferOverFlowException {
+      // NOTE: a batch too long for either limit is refused before any entry
+      // in it runs.
+      return null;
+    }
+    return [answers.first, unbuilt ?? answers.last];
+  }
+
+  /// Everything a put does before it sends: validation, the crypto provider's
+  /// preparation, the transformers and the size check.
+  Future<({UpdateVerbBuilder builder, RemoteLocalPref routing})> _preparePut(
+    AtKey atKey,
+    dynamic value,
+    PutRequestOptions? putRequestOptions,
+  ) async {
     final routing =
         _routingFor(atKey, useRemoteAtServerIfSet(putRequestOptions));
     _refuseNoCommitWithoutRemote(putRequestOptions?.noCommit ?? false, routing);
@@ -2011,13 +2064,7 @@ class AtClientImpl implements AtClient {
       );
     }
 
-    var putResponse = await executeUpdateOrDelete(putBuilder, routing);
-
-    // If putResponse is null or empty, return AtResponse with isError set to true
-    if (putResponse == null || putResponse.isEmpty) {
-      return AtResponse()..isError = true;
-    }
-    return await PutResponseTransformer().transform(putResponse);
+    return (builder: putBuilder, routing: routing);
   }
 
   @override

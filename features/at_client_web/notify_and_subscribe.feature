@@ -244,6 +244,12 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     When notifications arrive with keys holding a space, a tab, a newline, a no-break space or nothing at all alongside a plain key
     Then the notifications with such a key are dropped and the plain-key notification is delivered
 
+  @dos
+  Scenario: subscribe screens an incoming key by a fixed accept and drop table
+    Given a subscription on every key
+    When notifications arrive with each valid key shape, a key for another recipient, and keys holding whitespace, control or bidirectional formatting characters, an empty key, or a length at or over the limit
+    Then only the valid shapes, and the keys at the length limit, are delivered
+
   Scenario: subscribe with invalid regex rejects naming regex
     Given an open session
     When subscribe is called with an invalid regular expression

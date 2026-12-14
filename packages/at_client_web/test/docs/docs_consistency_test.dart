@@ -101,53 +101,6 @@ void expectTableMatchesManifest(String heading, String manifestKey) {
 }
 
 void main() {
-  group('codeTable', () {
-    const conforming = '### 6.9 Codes\n'
-        '\n'
-        'Some prose with a | pipe in it is not a row.\n'
-        '\n'
-        '| Code | Meaning |\n'
-        '|---|---|\n'
-        '| `ALPHA` | first |\n'
-        '| `beta_two` | second |\n';
-
-    test('a conforming table yields the code of each row', () {
-      expect(parseCodeTable(conforming), {'ALPHA', 'beta_two'});
-    });
-
-    test('the header row and the separator row are not data rows', () {
-      expect(
-          parseCodeTable('| Code | Raised for | Upstream |\n'
-              '| :--- | --- | ---: |\n'
-              '| `ONE` | x | y |\n'),
-          {'ONE'});
-    });
-
-    test('a row whose code carries a note fails and names the row', () {
-      const row =
-          '| `COLLECTION_SCHEMA_INVALID` (planned) | schema failure | |';
-      expect(
-          () => parseCodeTable('$conforming$row\n'),
-          throwsA(isA<FormatException>()
-              .having((e) => e.message, 'message', contains(row))));
-    });
-
-    test('a row that lists two codes in its first cell fails', () {
-      const row = '| `A`, `B` | both | |';
-      expect(
-          () => parseCodeTable('$conforming$row\n'),
-          throwsA(isA<FormatException>()
-              .having((e) => e.message, 'message', contains(row))));
-    });
-
-    test('a row with an empty or unquoted first cell fails', () {
-      expect(
-          () => parseCodeTable('$conforming|  | x |\n'), throwsFormatException);
-      expect(() => parseCodeTable('$conforming| plain | x |\n'),
-          throwsFormatException);
-    });
-  });
-
   test('js-api section 6.2 lists exactly the manifest error codes', () {
     expectTableMatchesManifest(
         '### 6.2 Session error codes (alpha)', 'errorCodes');

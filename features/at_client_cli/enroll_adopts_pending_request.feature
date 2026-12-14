@@ -11,7 +11,8 @@ Feature: at_activate enroll resumes the request its keyfile already holds
 
   Races: a request another process on this device completes or abandons
   first is found as it then is: a completed one leaves live keys, which
-  enroll refuses, and an abandoned one leaves nothing to resume, so a new
+  enroll confirms when they are recorded under the names it asks for and
+  refuses otherwise, and an abandoned one leaves nothing to resume, so a new
   request is submitted.
   Replay: none arises; resuming sends no new request, and the wait polls the
   request it resumed as before.

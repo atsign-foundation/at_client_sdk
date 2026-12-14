@@ -65,9 +65,9 @@ class PendingEnrollment {
   /// The [client] calls in flight, each completing once its call has ended.
   final Set<Future<void>> _clientCalls = {};
 
-  /// The handshake connection [awaitApproval] built, while it waits; null for
-  /// one the caller supplied.
-  AtLookupMuxable? _ownHandshake;
+  /// The handshake connections [awaitApproval] built, one for each wait still
+  /// running; none for one the caller supplied.
+  final Set<AtLookupMuxable> _ownHandshakes = Set.identity();
 
   /// What the wait is doing, as it does it.
   Stream<ProgressEvent> get progress => _enrollment.progressStream;
@@ -102,9 +102,33 @@ class PendingEnrollment {
   /// Waits for the manager's decision, and on approval completes the keys in
   /// [keys] and moves them to active.
   ///
-  /// The wait for a decision has no bound: somebody decides on their own
-  /// schedule. [maxRetries] budgets consecutive failures to reach the atServer,
-  /// and [retryInterval] is the pause between polls. A denial, or the request's
+  /// Somebody decides on their own schedule, so with no [approvalTimeout] the
+  /// wait for a decision has no bound. Given one, at_auth's wait applies it, as
+  /// `AtEnrollment.waitForApproval` says: the pause before the first poll to
+  /// start once it has passed is shortened to end as it passes, and that poll
+  /// is the last unless the atServer refuses it for a reason the wait cannot
+  /// resolve. A poll that finds the request still undecided, or cannot reach
+  /// the atServer, throws [AtEnrollmentApprovalTimeoutException], whose
+  /// `lastPoll` says which, having written nothing, and the request can be
+  /// waited on again; a refusal the wait cannot resolve keeps counting toward
+  /// [maxRetries], as before the limit. An approval made before the limit
+  /// passes is filed by this wait whenever the poll after it reaches the
+  /// atServer, and the wait can run past the limit by the rest of the poll in
+  /// flight and one poll more, or, while the atServer keeps refusing, by up to
+  /// [maxRetries] polls after that one, each a full pause apart. [stop] or
+  /// [cancel] ends the wait with no further poll, whatever the limit: at once
+  /// during a pause, and otherwise once the poll in flight has answered; on a
+  /// connection this built they stop it, which ends a poll in flight at once.
+  /// A limit of zero or less throws before the first poll. On the web a timer
+  /// waits at most 2^31 - 1 milliseconds, about 24.8 days, and a longer limit
+  /// passes at once.
+  /// [maxRetries] budgets consecutive failures to reach the atServer, which
+  /// any answer restores, and, separately, refusals the wait cannot resolve,
+  /// which an answer that the request is still pending restores. Unless a
+  /// limit has passed when the poll starts, exhausting the first throws the
+  /// connection failure; exhausting the second throws [AtEnrollmentException]
+  /// carrying the atServer's refusal, limit or none. [retryInterval] is the
+  /// pause between polls. A denial, or the request's
   /// expiry, removes this enrollment from [keys] and throws
   /// [AtEnrollmentDeniedException] or [AtEnrollmentExpiredException], both
   /// [AtEnrollmentException]s; when [keys] cannot remove it, the same type is
@@ -118,6 +142,7 @@ class PendingEnrollment {
   Future<void> awaitApproval({
     Duration retryInterval = AtEnrollment.defaultRetryInterval,
     int maxRetries = AtEnrollment.defaultMaxRetries,
+    Duration? approvalTimeout,
   }) async {
     await _refuseIfEnded();
     final stored = await keys.read(atSign);
@@ -125,6 +150,9 @@ class PendingEnrollment {
       throw AtEnrollmentException(
           '$atSign holds nothing pending for enrollment $enrollmentId: it was '
           'already completed, or removed after a denial');
+    }
+    if (approvalTimeout != null && approvalTimeout <= Duration.zero) {
+      throw _limitPassed(approvalTimeout);
     }
 
     // The handshake proves possession of the keypair filed at submission, so
@@ -156,16 +184,21 @@ class PendingEnrollment {
             rootDomain: rootDomain,
             authenticator: null,
             secondaryAddressFinder: _secondaryAddressFinder);
-    if (_atLookUp == null) _ownHandshake = handshake;
+    if (_atLookUp == null) _ownHandshakes.add(handshake);
     try {
       await _refuseIfEnded();
       await _enrollment.waitForApproval(response,
           retryInterval: retryInterval,
           maxRetries: maxRetries,
           atLookup: handshake,
-          cancelled: _ended.future);
+          cancelled: _ended.future,
+          approvalTimeout: approvalTimeout);
     } on Exception catch (e, stackTrace) {
       if (_ended.isCompleted) throw await _endedOnceCancelled();
+      if (e is AtEnrollmentApprovalTimeoutException) {
+        Error.throwWithStackTrace(
+            _limitPassed(approvalTimeout!, lastPoll: e.lastPoll), stackTrace);
+      }
       final decided = e is AtEnrollmentExpiredException
           ? 'expired'
           : e is AtEnrollmentDeniedException
@@ -190,7 +223,7 @@ class PendingEnrollment {
       }
       rethrow;
     } finally {
-      _ownHandshake = null;
+      _ownHandshakes.remove(handshake);
       if (_atLookUp == null) await handshake.close();
     }
 
@@ -233,19 +266,24 @@ class PendingEnrollment {
   ///
   /// The client is the caller's to stop. See `Atsign.open` for [preference],
   /// [namespace], [storage] and [connectBudget]; see [awaitApproval] for
-  /// [retryInterval] and [maxRetries] and for what a denial does.
+  /// [retryInterval], [maxRetries] and [approvalTimeout], which bounds the
+  /// wait for the decision only, and for what a denial does.
   Future<AtClient> client(
     AtClientPreference preference, {
     String? namespace,
     required AtClientStorage storage,
     Duration retryInterval = AtEnrollment.defaultRetryInterval,
     int maxRetries = AtEnrollment.defaultMaxRetries,
+    Duration? approvalTimeout,
     Duration connectBudget = AtConnection.defaultBudget,
   }) {
     final ended = Completer<void>();
     _clientCalls.add(ended.future);
     return runZoned(() async {
-      await awaitApproval(retryInterval: retryInterval, maxRetries: maxRetries);
+      await awaitApproval(
+          retryInterval: retryInterval,
+          maxRetries: maxRetries,
+          approvalTimeout: approvalTimeout);
       final client = await atSign.open(
           keys: keys,
           preference: preference,
@@ -298,25 +336,51 @@ class PendingEnrollment {
   /// [StoppedException], and keeps this enrollment's pending keys in [keys], so
   /// `Atsign.resumeEnrollment` picks the request up again. Sends nothing.
   ///
-  /// The handshake connection [awaitApproval] built is closed, and one the
-  /// caller supplied is left open. An approval not yet written to [keys] is not
-  /// written, and the next resume finds the request approved. A [client] call
-  /// in flight has ended before this returns, having stopped any client it
-  /// opened on an approval already written, except for a call made inside
-  /// the work that [client] awaits, as with [cancel]. A later [cancel] still
-  /// abandons the request. Once the wait has ended, by this or by [cancel],
-  /// this does nothing more, waiting as the first did.
+  /// Every handshake connection [awaitApproval] built for a wait still running
+  /// is closed, and one the caller supplied is left open. An approval not yet
+  /// written to [keys] is not written, and the next resume finds the request
+  /// approved. A [client] call in flight has ended before this returns,
+  /// having stopped any client it opened on an approval already written,
+  /// except for a call made inside the work that [client] awaits, as with
+  /// [cancel]. A later [cancel] still abandons the request. Once the wait has
+  /// ended, by this or by [cancel], this does nothing more, waiting as the
+  /// first did.
   Future<void> stop() async {
     if (!_ended.isCompleted) {
       _ended.complete();
-      try {
-        await _ownHandshake?.stop();
-      } on Exception catch (e) {
-        _logger.warning('Could not close the handshake connection of '
-            'enrollment $enrollmentId of $atSign while stopping its wait: $e');
-      }
+      await _stopOwnHandshakes('while stopping its wait');
     }
     await _clientCallsEnded();
+  }
+
+  /// Stops each handshake connection [awaitApproval] built for a wait still
+  /// running, logging a failure to stop one, labelled with [when].
+  Future<void> _stopOwnHandshakes(String when) async {
+    for (final handshake in _ownHandshakes.toList()) {
+      try {
+        await handshake.stop();
+      } on Exception catch (e) {
+        _logger.warning('Could not close a handshake connection of '
+            'enrollment $enrollmentId of $atSign $when: $e');
+      }
+    }
+  }
+
+  /// What a wait given [limit] throws when it saw no approval within it,
+  /// its last poll having found [lastPoll]: at_auth's account of what it
+  /// saw, after what to do and before where the request stays.
+  AtEnrollmentApprovalTimeoutException _limitPassed(Duration limit,
+      {ApprovalWaitLastPoll lastPoll = ApprovalWaitLastPoll.none}) {
+    final seen = AtEnrollmentApprovalTimeoutException(
+            '$atSign', enrollmentId, limit,
+            lastPoll: lastPoll)
+        .message;
+    // NOTE: the instruction comes first, so a message clipped at 180
+    // characters still says what to do.
+    return AtEnrollmentApprovalTimeoutException('$atSign', enrollmentId, limit,
+        lastPoll: lastPoll,
+        message: 'wait again, or call resumeEnrollment: $seen, and its '
+            'request stays in ${theAtKeysStore(keys.describeSource(atSign))}');
   }
 
   /// Waits for every [client] call in flight to end, except one this runs
@@ -333,11 +397,8 @@ class PendingEnrollment {
     _abandoned = true;
     if (!_ended.isCompleted) _ended.complete();
     try {
-      await _ownHandshake?.stop();
-    } on Exception catch (e) {
-      _logger.warning('Could not close the handshake connection of '
-          'enrollment $enrollmentId of $atSign while cancelling its wait; its '
-          'pending keys are removed all the same: $e');
+      await _stopOwnHandshakes('while cancelling its wait; its pending keys '
+          'are removed all the same');
     } finally {
       try {
         await _discard('cancelled');

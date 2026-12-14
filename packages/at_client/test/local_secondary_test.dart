@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/local_secondary.dart';
@@ -9,7 +10,6 @@ import 'package:at_client/src/util/encryption_util.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart';
 import 'package:at_persistence_secondary_server/hive.dart';
-import 'package:crypton/crypton.dart';
 import 'package:hive/hive.dart';
 import 'package:test/test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -148,7 +148,7 @@ void main() {
       final localSecondary = LocalSecondary(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
-      final pkamPrivateKey = RSAKeypair.fromRandom().privateKey.toString();
+      final pkamPrivateKey = RsaKeyPair.generate().atPrivateKey.privateKey;
       final success = await localSecondary.putValue(
           AtConstants.atPkamPrivateKey, pkamPrivateKey);
       expect(success, true);
@@ -168,7 +168,7 @@ void main() {
       final localSecondary = LocalSecondary(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
-      final pkamPublicKey = RSAKeypair.fromRandom().publicKey.toString();
+      final pkamPublicKey = RsaKeyPair.generate().atPublicKey.publicKey;
       final success = await localSecondary.putValue(
           AtConstants.atPkamPublicKey, pkamPublicKey);
       expect(success, true);
@@ -189,7 +189,7 @@ void main() {
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
       final encryptionPrivateKey =
-          RSAKeypair.fromRandom().privateKey.toString();
+          RsaKeyPair.generate().atPrivateKey.privateKey;
       final success = await localSecondary.putValue(
           AtConstants.atEncryptionPrivateKey, encryptionPrivateKey);
       expect(success, true);
@@ -210,7 +210,7 @@ void main() {
       final localSecondary = LocalSecondary(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
-      final encryptionPublicKey = RSAKeypair.fromRandom().publicKey.toString();
+      final encryptionPublicKey = RsaKeyPair.generate().atPublicKey.publicKey;
       final success = await localSecondary.putValue(
           '${AtConstants.atEncryptionPublicKey}$atSign', encryptionPublicKey);
       expect(success, true);

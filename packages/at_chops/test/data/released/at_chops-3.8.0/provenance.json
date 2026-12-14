@@ -1,0 +1,44 @@
+{
+  "writer": {
+    "package": "at_chops",
+    "version": "3.8.0",
+    "archiveSha256": "a8e0dad534ff115c75e9f379a2d674c36c54b0fbf05ddd60936e0f06faf6ce11"
+  },
+  "lockfile": {
+    "path": "tests/at_chops_vectors/released/3.8.0/pubspec.lock",
+    "sha256": "375d8899d6f828689260efed9c6c605bf48be10d980e6b867494de7247c0399d"
+  },
+  "dart": "3.14.3 (stable) (Tue Dec 8 00:01:08 2026 -0800) on \"macos_arm64\"",
+  "command": "cd tests/at_chops_vectors/released/3.8.0 && dart pub get --enforce-lockfile && dart run bin/capture.dart <empty output directory>",
+  "capturedAt": "2026-12-12T18:57:30.028354Z",
+  "fixtures": [
+    {
+      "name": "keys.json",
+      "sha256": "fc8a9f12bb3375444d77e1f45f1bf111b7f3f3aa71a2dd036d9a2dca5f34c666"
+    },
+    {
+      "name": "signatures.json",
+      "sha256": "232c18e1a37a8ef1f0add5826ef68ec6a30893e587510ec506700af1e18af54f"
+    },
+    {
+      "name": "rsa_ciphertexts.json",
+      "sha256": "f95c094dd233cb13edd58454f198706a13cc265ff0604e120745d8270808ddf6"
+    },
+    {
+      "name": "aes.json",
+      "sha256": "279662e585a9b41bfee0557595822ae82be68e973aed5c052f603de8525920fe"
+    },
+    {
+      "name": "refusals.json",
+      "sha256": "37892f794a9f515c0e30776328beff730271ddf0fd98d06da330aa3432764f18"
+    },
+    {
+      "name": "edges.json",
+      "sha256": "116534d5367907d9dd37c38d699251aa56bcfafb30a4b4a49e25e54db2cdfeda"
+    }
+  ],
+  "edges": {
+    "command": "cd tests/at_chops_vectors/released/3.8.0 && dart pub get --enforce-lockfile && dart run bin/capture_edges.dart <fixture directory>",
+    "capturedAt": "2026-12-12T20:39:10.458279Z"
+  }
+}
