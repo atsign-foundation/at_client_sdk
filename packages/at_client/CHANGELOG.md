@@ -16,6 +16,14 @@
   that pending enrollment at once, even one in the middle of a poll, when
   the pending enrollment built its connection.
 
+Post-quantum only.
+
+- fix: when a client that runs no sync is notified that another enrollment
+  has sent it a key and cannot read the atServer, it reads again within a
+  minute instead of waiting for a restart.
+- fix: `sweepOnce` throws `StoppedException`, rather than returning, when
+  the client stops while it waits on an envelope another sweep is handling.
+
 ## 4.4.0
 
 - fix: `AtClient.collection` throws `ArgumentError` when an open collection is
