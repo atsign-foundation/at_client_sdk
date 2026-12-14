@@ -333,16 +333,16 @@ Feature: The JS collections adapter translates onto AtCollection
 
   Scenario: an unknown where operator rejects a collection refusal
     When a caller queries with "like", "~" or "=<"
-    Then each rejects with COLLECTION_INVALID_ARGUMENT, a message that names no operator
+    Then each rejects with COLLECTION_INVALID_ARGUMENT naming the operator
 
   Scenario: A bad path or value rejects with COLLECTION_INVALID_ARGUMENT
     When the adapter queries with an empty path segment or a map value for "<"
-    Then each rejects with COLLECTION_INVALID_ARGUMENT and a fixed message that names no path or operator
+    Then each rejects with COLLECTION_INVALID_ARGUMENT naming the problem
 
   Scenario: equality on an object or array value is refused
     When the adapter queries with "==" and "!=" over an object value and over an array value
     Then each rejects with COLLECTION_INVALID_ARGUMENT, the refusal "whereStructuredValue" and the operator's name as its subject
-    And the message is 'where operator does not compare an object or array value'
+    And the message is 'where "<operator>" does not compare an object or array value'
     And a scalar value still matches
 
   Scenario: a where operator the adapter has no path form for is refused
@@ -443,4 +443,4 @@ Feature: The JS collections adapter translates onto AtCollection
     Given AtCollection throws an ArgumentError for an item id, a reopened typeTag or a where clause
     When the adapter operation that reached it rejects
     Then the bridge mapping gives COLLECTION_INVALID_ARGUMENT with kind "ArgumentError"
-    And the message is 'invalid item id' for an item id, 'collection is already open with a different type' for a reopened typeTag, 'collection is already open with a different expiration' for a default expiration and 'invalid argument' otherwise
+    And the message is AtCollection's own bounded text for an item id, 'collection is already open with a different type' for a reopened typeTag, 'collection is already open with a different expiration' for a default expiration and 'invalid argument' otherwise

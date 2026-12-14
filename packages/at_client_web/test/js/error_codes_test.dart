@@ -605,17 +605,17 @@ void main() {
           {'op': 'put'}
         ]): '2 key-level write(s) failed',
         JsCollectionsError(CollectionFailure.notOwner,
-            id: 'A1',
-            owner: '@bob',
-            collectionOwner: '@alice'): 'item is owned by another atSign',
+                id: 'A1', owner: '@bob', collectionOwner: '@alice'):
+            'item "a1" is owned by @bob, not @alice',
         JsCollectionsError(CollectionFailure.wrongType,
             id: 'a1',
             foundType: 'Note',
-            expectedType: 'Todo'): 'item has another type',
+            expectedType: 'Todo'): 'item "a1" is a "Note", not a "Todo"',
         JsCollectionsError(CollectionFailure.unreadable, id: 'a1'):
-            'item could not be read',
+            'item "a1" could not be read',
         JsCollectionsError(CollectionFailure.unreadable,
-            id: 'a1', owner: '@bob'): 'item could not be read',
+            id: 'a1',
+            owner: '@bob'): 'item "a1" owned by @bob could not be read',
         JsCollectionsError(CollectionFailure.invalidArgument):
             'invalid argument',
         JsCollectionsError(CollectionFailure.invalidArgument,
@@ -634,25 +634,25 @@ void main() {
             'collection is already open with a different expiration',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.eventSource,
-            subject: 'x'): 'unknown eventSource',
+            subject: 'x'): 'unknown eventSource "x"',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.wherePath,
-            subject: 'a..b'): 'empty segment in where path',
+            subject: 'a..b'): 'empty segment in where path "a..b"',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.whereOperator,
-            subject: '=<'): 'unknown where operator',
+            subject: '=<'): 'unknown where operator "=<"',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.whereValue,
-            subject: 'lt'): 'where operator needs a number or string value',
+            subject: 'lt'): 'where "<" needs a number or string value',
         JsCollectionsError(CollectionFailure.invalidArgument,
                 refusal: CollectionRefusal.whereStructuredValue,
                 subject: 'neq'):
-            'where operator does not compare an object or array value',
+            'where "!=" does not compare an object or array value',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.atSign): 'invalid atSign',
         JsCollectionsError(CollectionFailure.invalidArgument,
             refusal: CollectionRefusal.itemId,
-            subject: 'id must not be empty'): 'invalid item id',
+            subject: 'id must not be empty'): 'id must not be empty',
         JsCollectionsError(CollectionFailure.invalidArgument,
                 refusal: CollectionRefusal.typeTag):
             'collection is already open with a different type',
@@ -665,35 +665,20 @@ void main() {
           reason: 'every refusal, and the unrefused default, needs a case');
     });
 
-    test('a collection message names no id, owner, type or subject', () {
-      const hostile = 'sentinel\n\u202e';
-      for (final error in [
-        JsCollectionsError(CollectionFailure.notOwner,
-            id: 'sentinel-id',
-            owner: '@sentinel-owner',
-            collectionOwner: '@sentinel-collection'),
-        JsCollectionsError(CollectionFailure.unreadable,
-            id: 'sentinel-id', owner: '@sentinel-owner'),
-        JsCollectionsError(CollectionFailure.wrongType,
-            id: 'sentinel-id',
-            foundType: 'sentinel-found',
-            expectedType: 'sentinel-expected'),
-        for (final refusal in CollectionRefusal.values)
-          JsCollectionsError(CollectionFailure.invalidArgument,
-              refusal: refusal, subject: '${hostile}sentinel-subject'),
-      ]) {
-        final message = text(error);
-        expect(message, isNot(contains('sentinel')), reason: message);
-        expect(message, isNot(contains('\n')));
-        expect(message, isNot(contains('\u202e')));
-        expect(message.length, lessThanOrEqualTo(maxErrorMessageLength));
-      }
+    test('a subject the bridge echoes is cut to one bounded line', () {
+      final message = text(JsCollectionsError(CollectionFailure.invalidArgument,
+          refusal: CollectionRefusal.whereOperator,
+          subject: '${'x\u202e' * 500}\n'));
+      expect(message.length, lessThanOrEqualTo(maxErrorMessageLength));
+      expect(message, isNot(contains('\n')));
+      expect(message, isNot(contains('\u202e')));
     });
 
-    test('an item id refusal is worded by the bridge, not by AtCollection', () {
+    test('an item id refusal carries the text AtCollection gave, bounded', () {
       final message = text(JsCollectionsError(CollectionFailure.invalidArgument,
           refusal: CollectionRefusal.itemId, subject: 'id\n${'z' * 400}'));
-      expect(message, 'invalid item id');
+      expect(message, startsWith('id '));
+      expect(message.length, lessThanOrEqualTo(maxErrorMessageLength));
     });
 
     test('a Dart caller still reads a message on each exception', () {

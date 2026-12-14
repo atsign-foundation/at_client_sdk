@@ -2,9 +2,8 @@ Feature: Every failure carries a code the caller branches on
 
   A call rejects with a plain {code, message} object, which the npm package
   wraps in an AtError. A {code, message} the bridge reports keeps its code when
-  it is a known one; anything else is internal. A message names the parameter or
-  the failure, never a value, id, owner or subject; a collection rejection
-  carries the item in its id and owner fields.
+  it is a known one; anything else is internal. An argument the bridge rejects
+  names the parameter, never the value it received.
 
   These scenarios describe the Dart bridge that @atsign/at_client_web wraps; the
   npm package turns {code, message} into AtError and the callbacks into async
@@ -21,8 +20,7 @@ Feature: Every failure carries a code the caller branches on
   #   message reveals no reusable material.
   # DoS: error messages omit raw values and truncate untrusted tokens ("an
   #   unmapped exception rejects internal with a fixed message", "session calls
-  #   name the parameter without its value", "a collection message names no id,
-  #   owner, type or subject").
+  #   name the parameter without its value").
   # Forgery: rejections are constructed as plain objects carrying only fixed
   #   codes and parameter-only or sanitized messages ("a rejection is a plain
   #   object with only code and message").
@@ -155,9 +153,3 @@ Feature: Every failure carries a code the caller branches on
     Given one exception of each type the bridge words with a message several types share, such as the unusable-keys family or the signing pair
     When the bridge words each
     Then every type gets the shared message and none falls to the generic one
-
-  @dos
-  Scenario: a collection message names no id, owner, type or subject
-    Given collection errors whose item id, owner, types or refusal subject carry newlines, bidi characters and 1000 characters
-    When the bridge words each rejection
-    Then every message is fixed text that names none of them and holds no newline or direction character
