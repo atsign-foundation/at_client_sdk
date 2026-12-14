@@ -532,6 +532,12 @@ void main() {
       await expectLater(future, throwsA(isA<SessionClosedException>()));
     });
 
+    test('a session atSign still answers after close', () async {
+      await session.close();
+
+      expect(session.atSign, '@alice');
+    });
+
     test(
         'a notify whose final-status poll throws after its send keeps its id '
         'within the bound', () async {
@@ -762,6 +768,17 @@ void main() {
       await pumpEventQueue();
 
       expect(received.single.keyParts.namespace, isNull);
+    });
+
+    test('key parts carry the name and namespace in lower case', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events.add(_event('case', key: '@alice:Note.WAVI@bob'));
+      await pumpEventQueue();
+
+      expect(received.single.keyParts.name, 'note');
+      expect(received.single.keyParts.namespace, 'wavi');
     });
 
     test('names a delete notification a delete, anything else an update',

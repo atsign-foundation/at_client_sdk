@@ -512,7 +512,7 @@ class AtClientSession implements Session {
     return (
       from: from,
       keyParts: (
-        name: parsed.key,
+        name: parsed.key.toLowerCase(),
         namespace: parsed.namespace,
         sharedWith: recipient,
         sharedBy: owner,

@@ -221,6 +221,11 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     When a notification arrives with the key @alice:attalk@bob
     Then its parts carry a null namespace
 
+  Scenario: key parts carry the name and namespace in lower case
+    Given a subscription on every key
+    When a notification arrives with the key @alice:Note.WAVI@bob
+    Then its parts carry the name note and the namespace wavi
+
   Scenario: subscribe drops notifications with malformed keys or wrong sharedWith
     Given a subscription on every key
     When notifications arrive with multiple @s, a bare @name.ns key, cached: without recipient, wrong sharedWith, or injected text keys
