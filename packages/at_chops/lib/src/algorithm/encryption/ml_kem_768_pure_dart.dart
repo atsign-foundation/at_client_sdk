@@ -2,8 +2,7 @@ import 'dart:typed_data';
 
 import 'package:at_chops/src/algorithm/encryption/ml_kem_pure_dart.dart';
 import 'package:at_chops/src/algorithm/spec/ml_kem_768_spec.dart';
-// ignore: implementation_imports
-import 'package:pqcrypto/src/algos/kyber/kem.dart' show KyberLevel;
+import 'package:pqcrypto/pqcrypto.dart' show KyberLevel;
 
 /// Raw secret key size for the pure-Dart backend only — deliberately not on
 /// [MlKem768Sizes], since the FFI backend's "secret key" is an opaque 8-byte

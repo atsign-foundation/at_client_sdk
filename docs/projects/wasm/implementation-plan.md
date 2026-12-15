@@ -1131,7 +1131,7 @@ Now verified **by execution** under T2.3 rather than by compile.
   **Argon2id is already settled** — no override in 2.9.0, and Argon2id is absent from the
   WebCrypto spec, so it always resolves to `DartArgon2id`. The deferred Argon2id UX work
   stands.
-- **C2 — `pqcrypto: ^0.3.0`.** Backs `ml_kem_768_pure_dart.dart` and
+- **C2 — `pqcrypto: ^0.4.6`.** Backs `ml_kem_768_pure_dart.dart` and
   `ml_dsa_65_pure_dart.dart` — the algorithms a WASM build must use. Note
   `ml_kem_768_pure_dart.dart` imports `package:pqcrypto/src/…` for `KyberLevel`, a
   private-path import that can break on any upstream release.

@@ -1,6 +1,5 @@
 import 'package:at_chops/src/algorithm/encryption/ml_kem_pure_dart.dart';
-// ignore: implementation_imports
-import 'package:pqcrypto/src/algos/kyber/kem.dart' show KyberLevel;
+import 'package:pqcrypto/pqcrypto.dart' show KyberLevel;
 
 /// ML-KEM-1024 (FIPS 203) KEM backed by pure-Dart (`package:pqcrypto`).
 ///

@@ -4,8 +4,6 @@ import 'dart:typed_data';
 import 'package:at_chops/src/algorithm/at_algorithm.dart';
 import 'package:at_chops/src/algorithm/spec/output_length.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
-// ignore: implementation_imports
-import 'package:pqcrypto/src/algos/kyber/kem.dart' show KyberLevel;
 import 'package:pqcrypto/pqcrypto.dart';
 
 /// ML-KEM (FIPS 203) backed by pure-Dart (`package:pqcrypto`), parameterised

@@ -1,3 +1,12 @@
+## 3.9.1
+
+- fix: requires `pqcrypto` 0.4.6 or later, below 0.5, which fixes
+  GHSA-j349-8cv6-8r5w (variable-time division in ML-KEM and ML-DSA) and
+  GHSA-r683-c652-7385 (ML-KEM decapsulation of an invalid ciphertext leaking
+  the shared secret under dart2js).
+- build: imports only pqcrypto's public library. No API change; keys,
+  signatures and ciphertext are unchanged.
+
 ## 3.9.0
 
 - build: no longer depends on `encrypt` or `crypton`; keys, signatures and
