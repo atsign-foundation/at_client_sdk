@@ -185,14 +185,12 @@ that here rather than letting it erode silently.
 2. **"No `dart:html` / `dart:js`" becomes self-imposed.** Under dart2wasm it was
    compiler-enforced. Under dart2js it is a policy kept in order to leave dart2wasm open
    — so it moves into [`acceptance.md`](acceptance.md) T0.1 as an explicit rule.
-3. **The Web Crypto path becomes reachable — for `better_cryptography`, not
-   `cryptography`.** *(Corrected 2026-08-30; the original claim here misattributed the
-   dependency.)* `cryptography` uses `dart:js_interop` and a **runtime**
-   `window.isSecureContext` probe, so its branch is selected under *both* web targets and
-   the compiler does not decide it. The package that genuinely requires `dart:html` is
-   **`better_cryptography`**, which backs the **default AES path** and selects its backend
-   at compile time via `dart.library.html`. So under dart2js, AES becomes Web
-   Crypto-backed; under dart2wasm it stays pure Dart.
+3. **The Web Crypto path is reachable under both web targets, for `cryptography`.**
+   `cryptography` uses `dart:js_interop` and a **runtime** `window.isSecureContext`
+   probe, so its branch is selected under *both* web targets and the compiler does not
+   decide it. It backs the **default AES path**, and no at_chops dependency requires
+   `dart:html`. So under dart2js and dart2wasm alike, AES-CTR with a 16- or 32-byte key
+   is Web Crypto-backed in a secure context and pure Dart otherwise.
    Argon2id is **not** affected either way: `cryptography` 2.9.0 has no Argon2id override
    and Argon2id is absent from the WebCrypto spec, so the deferred Argon2id work stands.
    See [`design.md`](design.md) §C1 and [§11](#11-open-questions).

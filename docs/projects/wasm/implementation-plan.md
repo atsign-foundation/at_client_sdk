@@ -49,7 +49,7 @@ for the trajectory see [`roadmap.md`](roadmap.md); for the non-Dart consumer sto
 > | --- | --- |
 > | Transport tasks | **unchanged, and now the critical path.** Also cheaper than assumed: the atServer already upgrades `/ws` on its own TLS port and the browser reaches it directly (D-15; the fixed-address factory is dev-only), so there is **no server-side transport work** |
 > | Storage / persistence / sync-queue tasks | **deferred to V2** *as browser-lane work*. Correct as written; not withdrawn. the VFS is settled by `decisions.md` D-26 (SimpleOPFS, one directory per atSign and enrollment) for when they resume. **The X series below is not deferred** — it is `at_client`-side and lands on its own merits; it is what makes the browser's remote-only bundle injectable at all |
-> | Crypto tasks | **re-specified** — see [`design.md`](design.md) §C1. The `dart:html` claim was right about `better_cryptography`, not `cryptography`, and the Argon2id question is now settled statically |
+> | Crypto tasks | **re-specified** — see [`design.md`](design.md) §C1. `cryptography` has no `dart:html`; it probes Web Crypto at run time, and the Argon2id question is now settled statically |
 > | Key-storage tasks | **unchanged, and now the whole storage story** |
 > | JS packaging tasks | **re-specified by D-23** — author the facade once in TypeScript; generate both `.js` and `.d.ts` |
 >
@@ -1126,8 +1126,8 @@ Now verified **by execution** under T2.3 rather than by compile.
   `window.isSecureContext` probe — so the browser branch is selected under *both* web
   targets and "resolves to pure Dart" is not a checkable property. The real question is
   which primitives that branch accelerates at runtime, which is a T3 measurement, not a
-  T0/T1 graph property. Still critical path: it backs X-Wing, X25519, AES-GCM, the X25519
-  key pair, Argon2id and `at_chops_util`.
+  T0/T1 graph property. Still critical path: it backs X-Wing, X25519, AES-GCM, AES-CTR,
+  Ed25519, the X25519 key pair, Argon2id and `at_chops_util`.
   **Argon2id is already settled** — no override in 2.9.0, and Argon2id is absent from the
   WebCrypto spec, so it always resolves to `DartArgon2id`. The deferred Argon2id UX work
   stands.
@@ -1135,14 +1135,12 @@ Now verified **by execution** under T2.3 rather than by compile.
   `ml_dsa_65_pure_dart.dart` — the algorithms a WASM build must use. Note
   `ml_kem_768_pure_dart.dart` imports `package:pqcrypto/src/…` for `KyberLevel`, a
   private-path import that can break on any upstream release.
-- **C3 — `better_cryptography`.** Backs `aes.dart`, `aes_ctr_factory.dart`,
-  `ed25519.dart`, `at_chops_util.dart`. ⚠️ **Status is no longer unknown, and this is the
-  higher-risk row of the two.** It is a `1.0.0+1` fork whose browser backend imports
-  **`dart:html` + `package:js`**, selected at compile time by `dart.library.html`, with
-  **no secure-context gate at all** — so outside a secure context the expected outcome is
-  a throw on every encrypt, not a fallback. It sits on the **default AES path**, i.e. the
-  hot path. Tracked separately from C1: the two packages resolve by different mechanisms
-  and fail differently, and must not be merged into one row.
+- **C3 — AES-CTR and Ed25519 under `cryptography`.** They back `aes.dart`,
+  `aes_ctr_factory.dart`, `ed25519.dart` and `at_chops_util.dart`, so they follow C1's
+  selection. AES-CTR with a 16- or 32-byte key runs through Web Crypto in a secure context
+  under both web targets, counting only the low 64 bits of the counter; a 24-byte key, or
+  a context without `crypto.subtle`, runs pure Dart. It sits on the **default AES path**,
+  i.e. the hot path. → T2.3
 - **C4 — Measure Argon2id in pure Dart under WASM.** The number is the deferred UX
   input for `.atKeys` passphrase decryption. → X3
 
