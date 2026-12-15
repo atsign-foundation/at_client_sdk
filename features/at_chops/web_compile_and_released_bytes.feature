@@ -2,7 +2,7 @@ Feature: at_chops builds for the browser on Dart 3.15 and keeps its released byt
 
   at_chops takes AES-CTR and Ed25519 from package:cryptography. Nothing on the wire or at rest moves.
   Races: none added; each call builds its own cipher. Replay: IVs and nonces stay with at_chops' callers.
-  DoS: pure-Dart AES-CTR costs about a quarter more CPU per byte; a sender could already send those bytes.
+  DoS: pure-Dart AES-CTR costs about a third more CPU per byte; a sender could already send those bytes.
   Forgery: Ed25519 signatures and public keys are byte-identical to at_chops 3.8.0; AES-CTR stays
   unauthenticated as before. Impersonation: no key, identity or authentication flow changes. An app that
   replaces Cryptography.instance supplies at_chops' AES-CTR; only the app can, and it already holds the keys.
