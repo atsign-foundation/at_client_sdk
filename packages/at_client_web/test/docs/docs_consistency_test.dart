@@ -45,13 +45,14 @@ int? _headingLevel(String line) {
   return match?.group(1)!.length;
 }
 
-/// The codes in the first column of the tables in [sectionText]. Every data
+/// The codes in the first column of the tables in [sectionText], in row
+/// order and with a repeated code repeated. Every data
 /// row must open with a single backquoted token, and any other row throws a
 /// [FormatException] naming it, so a row cannot list a code the test misses.
 /// The first row of each table is its header, a row of dashes its separator,
 /// and a line that does not start with '|' is not part of a table.
-Set<String> parseCodeTable(String sectionText) {
-  final codes = <String>{};
+List<String> parseCodeTable(String sectionText) {
+  final codes = <String>[];
   var inTable = false;
   for (final line in sectionText.split('\n')) {
     if (!line.trimLeft().startsWith('|')) {
@@ -78,18 +79,30 @@ Set<String> parseCodeTable(String sectionText) {
   return codes;
 }
 
-/// The codes in the tables under [heading] in js-api.md.
-Set<String> listedCodes(String heading) =>
+/// The codes in the tables under [heading] in js-api.md, in row order.
+List<String> listedCodes(String heading) =>
     parseCodeTable(section(readRepo('docs/projects/wasm/js-api.md'), heading));
 
-/// Fails with the codes [heading]'s table lacks and the ones it adds to the
-/// manifest's list under [manifestKey].
+/// The codes that occur more than once in [codes], each once, sorted.
+List<String> duplicatedCodes(List<String> codes) => {
+      for (final code in codes)
+        if (codes.where((c) => c == code).length > 1) code
+    }.toList()
+      ..sort();
+
+/// Fails with the codes [heading]'s table lists more than once, the codes it
+/// lacks and the ones it adds to the manifest's list under [manifestKey].
 void expectTableMatchesManifest(String heading, String manifestKey) {
   final manifest = ((jsonDecode(readPkg('bridge-manifest.json'))
           as Map<String, dynamic>)[manifestKey] as List<dynamic>)
       .cast<String>()
       .toSet();
-  final listed = listedCodes(heading);
+  final rows = listedCodes(heading);
+  final duplicated = duplicatedCodes(rows);
+  expect(duplicated, isEmpty,
+      reason: 'js-api.md "$heading" lists a code more than once: '
+          '${duplicated.join(', ')}');
+  final listed = rows.toSet();
   final missing = manifest.difference(listed).toList()..sort();
   final extra = listed.difference(manifest).toList()..sort();
   expect(missing, isEmpty,
@@ -110,5 +123,52 @@ void main() {
       () {
     expectTableMatchesManifest(
         '### 6.1 Collection error codes', 'collectionErrorCodes');
+  });
+
+  group('duplicate codes', () {
+    test('a table with a repeated code reports that code once, sorted', () {
+      final codes = parseCodeTable([
+        '| Code | Meaning |',
+        '| --- | --- |',
+        '| `zeta` | first |',
+        '| `alpha` | first |',
+        '| `zeta` | again |',
+        '| `alpha` | again |',
+        '| `zeta` | and again |',
+        '| `once` | only |',
+      ].join('\n'));
+      expect(duplicatedCodes(codes), ['alpha', 'zeta']);
+    });
+
+    test('a table of distinct codes reports nothing', () {
+      final codes = parseCodeTable([
+        '| Code | Meaning |',
+        '| --- | --- |',
+        '| `alpha` | first |',
+        '| `beta` | second |',
+      ].join('\n'));
+      expect(duplicatedCodes(codes), isEmpty);
+    });
+
+    test('a code repeated across two tables of one section is reported', () {
+      // parseCodeTable reads every table in the text and a blank line ends
+      // one, so the second table's header row is skipped and its codes are
+      // appended to the first table's.
+      final codes = parseCodeTable([
+        '| Code | Meaning |',
+        '| --- | --- |',
+        '| `alpha` | first table |',
+        '| `beta` | first table |',
+        '',
+        'Some prose between the tables.',
+        '',
+        '| Code | Meaning |',
+        '| --- | --- |',
+        '| `beta` | second table |',
+        '| `gamma` | second table |',
+      ].join('\n'));
+      expect(codes, ['alpha', 'beta', 'beta', 'gamma']);
+      expect(duplicatedCodes(codes), ['beta']);
+    });
   });
 }
