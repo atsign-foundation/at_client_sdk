@@ -60,6 +60,11 @@ Future<AtClient> openSession({
 /// client for [atSign] as the enrollment [keys] name is already live. Callers
 /// hold the open lock of that enrollment, so no close or open can slip in
 /// between this check and the build.
+///
+/// The client's first connect and the authentication it waits for are bounded
+/// by the network timeout of [prefs] when it sets one (capped at
+/// `AtNetworkTimeouts.maxAllowed`), else by the network default
+/// (`AtNetworkTimeouts.effectiveDefault`), read as the open starts.
 Future<AtClient> openOnline({
   required String atSign,
   required String app,
@@ -88,6 +93,10 @@ Future<AtClient> openOnline({
     atLookUp: atLookUp,
     lookUps: transport.lookUps,
     secondaryAddressFinder: transport.finder,
+    // The network default is read here, as the open starts.
+    connectBudget: preference.networkTimeout == null
+        ? AtNetworkTimeouts.effectiveDefault
+        : AtNetworkTimeouts.cap(preference.networkTimeout!),
   );
   try {
     final state = client.connection.current;
