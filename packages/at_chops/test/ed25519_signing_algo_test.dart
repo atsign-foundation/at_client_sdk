@@ -2,7 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:at_chops/at_chops.dart';
-import 'package:better_cryptography/better_cryptography.dart';
+import 'package:cryptography/cryptography.dart';
 import 'package:test/test.dart';
 
 void main() {

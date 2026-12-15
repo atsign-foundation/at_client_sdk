@@ -1,7 +1,7 @@
 name: at_chops_vectors_3_8_0
 publish_to: none
 description: >-
-  Writes the RSA and AES fixtures with at_chops 3.8.0, as pub.dev ships it.
+  Writes the RSA, AES and Ed25519 fixtures with at_chops 3.8.0, as pub.dev ships it.
 version: 1.0.0
 
 # Deliberately NOT a workspace member, and deliberately WITHOUT
