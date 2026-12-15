@@ -19,7 +19,10 @@ void main() {
       expect(reached.libraries.intersection(platform), isEmpty,
           reason: '$barrel reaches no dart:io, directly or through another '
               'package');
-      expect(reached.files.where((f) => f.contains('/at_lookup/')), isNotEmpty,
+      expect(
+          reached.files
+              .where((f) => f.contains(RegExp(r'/at_lookup(-[^/]+)?/'))),
+          isNotEmpty,
           reason: 'the control: the walk left at_client for the packages '
               '$barrel imports');
     }

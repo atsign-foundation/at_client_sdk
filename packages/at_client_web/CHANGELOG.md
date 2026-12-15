@@ -1,6 +1,7 @@
 ## Unreleased
 
 - Requires `at_client` `^4.4.0`, `at_auth` `^4.1.0`, `at_chops` `^3.8.0`, `at_commons` `^5.26.0` and `at_lookup` `^4.3.0`.
+- A session open waits up to 30 s for its first connect and authentication (a passkey sign-in authenticates once before that, under per-operation timeouts).
 - A collection `type` of `binary`, or one over 128 characters or holding a line break, rejects `COLLECTION_INVALID_ARGUMENT`.
 - An item's `type` reaches JS on one line of at most 128 characters.
 - `subscribe` adds `keyParts` to each notification, and drops one whose key has whitespace, control characters or an over-long key.
