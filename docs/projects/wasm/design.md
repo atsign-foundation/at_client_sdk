@@ -487,45 +487,47 @@ right shape (§0.3), and T0 holds them.
 The real risk is the **pure-Dart path itself**, because a WASM build has no fallback —
 these are the algorithms it must use:
 
-| Package               | Backs                                                                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `cryptography`        | `x_wing_pure_dart.dart`, `x25519_pure_dart_algo.dart`, `aes_gcm.dart`, `x25519_key_pair.dart`, `argon2id.dart`, `at_chops_util.dart` |
-| `pqcrypto`            | `ml_kem_768_pure_dart.dart`, `ml_dsa_65_pure_dart.dart`                                                                              |
-| `better_cryptography` | `aes.dart`, `aes_ctr_factory.dart`, `ed25519.dart`, `at_chops_util.dart`                                                             |
+| Package               | Backs                                                                                                                                                                                  |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cryptography`        | `x_wing_pure_dart.dart`, `x25519_pure_dart_algo.dart`, `aes_gcm.dart`, `x25519_key_pair.dart`, `argon2id.dart`, `at_chops_util.dart`, `aes.dart`, `aes_ctr_factory.dart`, `ed25519.dart` |
+| `pqcrypto`            | `ml_kem_768_pure_dart.dart`, `ml_dsa_65_pure_dart.dart`                                                                                                                                |
 
-> **Corrected 2026-08-30.** The two claims previously in this block — that `cryptography`
-> reaches Web Crypto "via `dart:html`", and that `better_cryptography` has "unknown web
-> status" — were both wrong. They are replaced below. The `dart:html` claim was inherited
-> verbatim from the predecessor `plan.md`; it is right about a package, but **the wrong
-> package**.
+`cryptography` reaches Web Crypto through `dart:js_interop`, not `dart:html`, and no
+at_chops dependency requires `dart:html`.
 
 `pqcrypto` is fragile in its own way: `ml_kem_768_pure_dart.dart` reaches into
 `package:pqcrypto/src/…` for `KyberLevel`, a private-path import that can break on any
 upstream release. That risk is unchanged.
 
-**The two crypto packages resolve their browser backends by different mechanisms and fail
-differently. They must be tracked as separate rows, never merged.**
+**`cryptography` resolves its browser backend in two steps.** A compile-time import
+selects `BrowserCryptography` under both web targets, and a runtime probe then decides
+whether each primitive uses Web Crypto.
 
-| | `cryptography` 2.9.0 | `better_cryptography` 1.0.0+1 |
+| | `cryptography` 2.9.0 |
+| --- | --- |
+| Selection mechanism | compile-time `if (dart.library.js_interop)` picks `BrowserCryptography`; then a **runtime probe** — `isWebCryptoAvailable = crypto.subtle.isDefinedAndNotNull && window.isSecureContext` |
+| Web interop | `dart:js_interop` — **no `dart:html` anywhere in `lib/`** |
+| Secure-context gate | yes — the `window.isSecureContext` probe above |
+| Behaviour outside a secure context | falls back to pure Dart |
+| In a dedicated Worker | ⚠️ the gate is a literal `window` dereference, so it fails |
+
+**AES-CTR is on the hot path, and `cryptography` is the package that backs it.**
+`AESEncryptionAlgo` → `aes.dart` → `aes_ctr_factory.dart` → `package:cryptography`.
+`BrowserCryptography` returns a pure-Dart `AesCtr` for 24-byte keys, and for any key when
+the probe fails; 16- and 32-byte keys otherwise get `BrowserAesCtr`, which counts only the
+low 64 bits of the counter. So under both web targets every data encrypt/decrypt with a
+16- or 32-byte key in a secure context goes through `crypto.subtle`.
+
+**What decides AES-CTR's backend:**
+
+| Context | AES-CTR resolves to | Consequence |
 | --- | --- | --- |
-| Selection mechanism | **runtime probe** — `isWebCryptoAvailable = crypto.subtle.isDefinedAndNotNull && window.isSecureContext` | **compile-time** — `if (dart.library.html)` in `lib/browser.dart:24` |
-| Web interop | `dart:js_interop` — **no `dart:html` anywhere in `lib/`** | **`dart:html` + `package:js`** (`src/browser/javascript_bindings.dart:19,24`; `src/browser/aes_ctr.dart:18`) |
-| Secure-context gate | yes — the `window.isSecureContext` probe above | **none.** `BrowserCryptography extends DartCryptography` performs no availability check |
-| Behaviour outside a secure context | falls back to pure Dart | **expected to throw on every operation** — `BrowserAesMixin` calls `crypto.subtle` unconditionally, with no try/catch and no `Dart*` delegate |
-| In a dedicated Worker | ⚠️ the gate is a literal `window` dereference, so it fails | 🔴 `dart:html` is unusable in a Worker at all |
+| Secure context on the main thread, 16- or 32-byte key (dart2js or dart2wasm) | `BrowserAesCtr` → `crypto.subtle` | accelerated, **main thread only** |
+| 24-byte key, or no `crypto.subtle` (plain http), either target | `DartAesCtr`, pure Dart | not accelerated |
 
-**`better_cryptography` is on the default AES path — the hot path.** `AESEncryptionAlgo` →
-`aes.dart` → `aes_ctr_factory.dart` → `package:better_cryptography`. `BrowserCryptography`
-returns a pure-Dart `AesCtr` only for 24-byte keys; 16- and 32-byte keys get
-`BrowserAesCtr`. So every data encrypt/decrypt in a dart2js browser build goes through
-`dart:html`.
-
-**What the compile target actually decides:**
-
-| Compiler | `dart.library.html` | AES-CTR resolves to | Consequence |
-| --- | --- | --- | --- |
-| **dart2js** (D-7's shipping artifact) | true | `BrowserAesCtr` → `crypto.subtle` | accelerated, **main thread only** |
-| **dart2wasm** | false | `DartAesCtr`, pure Dart | **never accelerated**, any context |
+Ed25519 (`ed25519.dart`, `at_chops_util.dart`) is pure Dart on the VM. In a browser,
+`cryptography` 2.9.0 or later signs and verifies through Web Crypto and falls back to pure
+Dart when Web Crypto is unavailable or fails.
 
 ### C1 is re-specified
 
@@ -550,11 +552,9 @@ accelerates at runtime, which is a T3 measurement, not a T0/T1 graph property.
 
 A dependency silently relying on the deprecated `dart:html` remains a risk to track, not a
 licence for our own code to use it (T0.1 keeps it on the forbidden list for package-owned
-sources). `better_cryptography` is additionally a **`1.0.0+1` fork on the hot path** — a
-maintenance cliff, and the strongest argument for replacing it with a WebCrypto AES-CTR
-implementation we own.
+sources).
 
-All three packages are verifiable **by execution** rather than by compile — the at_chops
+Both packages are verifiable **by execution** rather than by compile — the at_chops
 suite runs under [`acceptance.md`](acceptance.md) T2.3. That is a strictly better answer
 than the predecessor doc's compile check, and it closes the same questions.
 

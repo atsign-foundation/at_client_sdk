@@ -1,6 +1,6 @@
 import 'package:at_chops/at_chops.dart';
 import 'package:at_commons/at_commons.dart';
-import 'package:better_cryptography/better_cryptography.dart';
+import 'package:cryptography/cryptography.dart';
 
 /// A factory class to create AES-CTR encryption algorithms based on the key length.
 ///
@@ -16,7 +16,7 @@ class AesCtrFactory {
   /// The counter width differs per backend: the VM and FFI paths increment the
   /// full 128-bit counter block, carrying into the IV's high half when the low
   /// 64 bits overflow; the browser (WebCrypto) path counts only the low 64
-  /// bits (`counterBits`, better_cryptography's browser default), wrapping
+  /// bits (`counterBits`, `package:cryptography`'s browser default), wrapping
   /// within the low half instead. The backends agree until the carry.
   ///
   /// Throws an [AtEncryptionException] if the provided key length is invalid.

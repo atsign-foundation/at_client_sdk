@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:at_chops/src/algorithm/at_algorithm.dart';
 import 'package:at_commons/at_commons.dart';
-import 'package:better_cryptography/better_cryptography.dart';
+import 'package:cryptography/cryptography.dart';
 
 /// Data signing and verification for Ed25519 - elliptic curve algorithm
 /// Keypair for the algorithm has to generated using [AtChopsUtil.generateEd25519KeyPair()]

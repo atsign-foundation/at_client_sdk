@@ -17,7 +17,7 @@ import 'package:at_chops/src/key/impl/at_x25519_key_pair.dart';
 import 'package:at_chops/src/key/impl/at_x_wing_key_pair.dart';
 import 'package:at_chops/src/key/key_type.dart';
 import 'package:at_chops/src/key/keys.dart';
-import 'package:better_cryptography/better_cryptography.dart';
+import 'package:cryptography/cryptography.dart';
 
 @Deprecated(
     'Use key class static generate methods and algorithm classes directly '
