@@ -241,11 +241,10 @@ void main() {
           reason: 'the open came online when its PKAM answered');
     });
 
-    test("an open's budget is the network default on both session forms",
-        () async {
+    test("an open's budget is the network default on both openers", () async {
       AtNetworkTimeouts.defaultTimeout = const Duration(seconds: 7);
-      final forms = <(String, Future<AtClient> Function())>[
-        ('passkey (openSession)', open),
+      final openers = <(String, Future<AtClient> Function())>[
+        ('openSession', open),
         (
           'keys (portalSession)',
           () => portalSession(
@@ -256,7 +255,7 @@ void main() {
         ),
       ];
 
-      for (final (name, start) in forms) {
+      for (final (name, start) in openers) {
         final clock = _VirtualClock();
         wire.pkamScript.add(Completer<bool>());
 
@@ -308,6 +307,47 @@ void main() {
 
         expect(clock.now, budget,
             reason: 'the $name open ended when its budget did');
+      }
+    });
+
+    test(
+        'a zero or negative network timeout in a preference ends the open '
+        'offline at once', () async {
+      expect(AtNetworkTimeouts.cap(const Duration(seconds: -5)), Duration.zero,
+          reason: 'cap clamps a negative timeout to zero');
+
+      for (final (name, timeout) in <(String, Duration)>[
+        ('zero', Duration.zero),
+        ('negative', const Duration(seconds: -5)),
+      ]) {
+        AtNetworkTimeouts.defaultTimeout = const Duration(seconds: 30);
+        AtClientImpl.atClientInstanceMap.clear();
+        final root = transport().root;
+        final prefs = AtClientPreference()
+          ..namespace = _app
+          ..rootDomain = root.rootDomain
+          ..rootPort = root.rootPort
+          ..remoteLocalPref = RemoteLocalPref.remoteOnly
+          ..monitorAutoStart = false
+          ..networkTimeout = timeout;
+        final clock = _VirtualClock();
+        wire.pkamScript.add(Completer<bool>());
+
+        await expectLater(
+            clock.run(() => portalSession(
+                atSign: _atSign,
+                app: _app,
+                keys: classicalAtKeys(enrollmentId: 'eid1'),
+                transport: transport(),
+                prefs: prefs)),
+            throwsA(isA<PortalSessionOfflineException>().having(
+                (e) => e.state.outcome,
+                'outcome',
+                AtConnectionOutcome.offline)),
+            reason: 'the $name timeout leaves the open no time for its PKAM');
+
+        expect(clock.now, Duration.zero,
+            reason: 'the $name open ended without waiting');
       }
     });
 

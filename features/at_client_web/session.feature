@@ -33,13 +33,16 @@ Feature: create opens a session and close ends it
   #   still rejects a bad option as invalid_argument instead of reporting the
   #   open as internal ("options are read without Object.hasOwn"). An open's
   #   connect and authentication are bounded by the network default, so a dead
-  #   atServer ends the open in thirty seconds by default and at most sixty,
-  #   while one that answers late within that budget still succeeds ("an open
-  #   waits for an authentication that answers late within its budget and comes
+  #   atServer ends the open by thirty seconds by default and at most sixty (a
+  #   socket that never opens ends within the 12.5 s retry ladder; the full
+  #   budget applies when the socket opens and from:/pkam: never answer), while
+  #   one that answers late within that budget still succeeds ("an open waits
+  #   for an authentication that answers late within its budget and comes
   #   online", "an open that never authenticates rejects offline when its
-  #   budget is spent", "an open's budget is the network default on both session
-  #   forms", "a preference's network timeout replaces the network default as
-  #   the budget, capped at sixty seconds").
+  #   budget is spent", "an open's budget is the network default on both
+  #   openers", "a preference's network timeout replaces the network default as
+  #   the budget, capped at sixty seconds", "a zero or negative network timeout
+  #   in a preference ends the open offline at once").
   # Forgery: options are read only as own plain properties and keys are parsed
   #   into AtKeys rather than trusted as strings ("keys may be an object as
   #   well as the document text").
@@ -211,17 +214,23 @@ Feature: create opens a session and close ends it
     When the session is opened
     Then the open waits for that answer and the session comes online
 
-  Scenario: an open's budget is the network default on both session forms
+  Scenario: an open's budget is the network default on both openers
     Given the network default timeout is set to seven seconds
     And a session whose PKAM never answers
-    When the keys form is opened and the passkey form is opened
+    When the keys opener and the passkey opener are run
     Then each rejects offline when the seven second network default is spent
 
   Scenario: a preference's network timeout replaces the network default as the budget, capped at sixty seconds
     Given a preference whose network timeout is eight seconds, forty-five seconds or ninety seconds, and one with none
     And a session whose PKAM never answers
-    When the keys form is opened with each preference
+    When the keys opener is run with each preference
     Then it rejects offline after eight seconds, forty-five seconds, sixty seconds and the network default
+
+  Scenario: a zero or negative network timeout in a preference ends the open offline at once
+    Given a preference whose network timeout is zero, and one whose network timeout is negative
+    And a session whose PKAM never answers
+    When the keys opener is run with each preference
+    Then each rejects offline with no wait, and no session opens
 
   Scenario: an open that never authenticates rejects offline when its budget is spent
     Given the network default timeout is set to six seconds
