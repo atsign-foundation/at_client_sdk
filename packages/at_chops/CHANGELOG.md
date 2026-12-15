@@ -1,9 +1,8 @@
 ## 3.10.0
 
 - fix: builds for the web on Dart 3.15. AES-CTR and Ed25519 now come from
-  `package:cryptography` 2.9.0 or later, not `better_cryptography`; 2.9.0 is
-  the first release with the browser Ed25519 implementation. Keys, signatures
-  and ciphertext are unchanged.
+  `package:cryptography` 2.9.0 or later, not `better_cryptography`. Keys,
+  signatures and ciphertext are unchanged.
 - build: pure-Dart AES-CTR is slower. Throughput is a quarter to a third
   lower, and an encrypt or decrypt of more than 1 MiB now pauses for 1 ms
   between each MiB. The OpenSSL path is unaffected.
