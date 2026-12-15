@@ -1,3 +1,15 @@
+## 3.10.0
+
+- fix: builds for the web on Dart 3.15. AES-CTR and Ed25519 now come from
+  `package:cryptography` 2.8.0 or later, not `better_cryptography`. Keys,
+  signatures and ciphertext are unchanged.
+- perf: pure-Dart AES-CTR throughput is about a quarter lower. The OpenSSL
+  path is unaffected.
+- feat: `AtChopsUtil.generateEd25519KeyPair()` and
+  `Ed25519SigningAlgo.ed25519KeyPair` use `package:cryptography`'s
+  `SimpleKeyPair`. Only code that imported `better_cryptography` to name that
+  type needs to change its import.
+
 ## 3.9.0
 
 - build: no longer depends on `encrypt` or `crypton`; keys, signatures and
