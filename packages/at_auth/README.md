@@ -346,6 +346,18 @@ one process as well as separate processes. For the same reason `update`
 must never be nested, and `flush` must not be called from inside one: the
 lock is not reentrant.
 
+The lock has one known limit. A writer refreshes the lock once a second while
+it holds it, and a waiting writer takes over a lock that has not been
+refreshed for 5 seconds, so that a crashed writer does not block the others.
+A writer that is alive but frozen for longer than that part way through a
+write (a suspended process, a `docker pause`, a long blocking call) is
+therefore taken for crashed. If a second writer is waiting on the same keyfile
+at that moment it writes, and when the first resumes, its write replaces the
+second's without an error. This needs two programs writing one keyfile at the
+same time and a freeze of more than 5 seconds inside a write that normally
+takes milliseconds. Programs that must rule it out give each long-running
+writer its own keyfile.
+
 All three verbs write atomically (write-to-temp + rename), so a crash
 mid-write can never truncate the keyfile, and a rewrite over an existing
 file first preserves the previous state as `<file>.bak` alongside it, less
