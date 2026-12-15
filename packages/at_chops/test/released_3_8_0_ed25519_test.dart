@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:at_chops/at_chops.dart';
-import 'package:better_cryptography/better_cryptography.dart';
+import 'package:cryptography/cryptography.dart';
 import 'package:test/test.dart';
 
 const _fixture = 'test/data/released/at_chops-3.8.0/ed25519.json';

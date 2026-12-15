@@ -18,9 +18,8 @@ dependencies:
   pointycastle: '>=3.9.1 <5.0.0'
   at_commons: ^5.6.0
   at_utils: ">=3.0.19 <5.0.0"
-  cryptography: ^2.7.0
+  cryptography: ^2.8.0
   meta: ^1.9.0
-  better_cryptography: ^1.0.0+1
   ffi: ^2.1.0
   pqcrypto: ^0.3.0
 
