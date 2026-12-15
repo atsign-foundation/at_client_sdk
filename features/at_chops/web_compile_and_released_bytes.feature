@@ -25,3 +25,35 @@ Feature: at_chops builds for the browser on Dart 3.15 and keeps its released byt
     When Ed25519SigningAlgo signs the message with the key pair from that seed
     Then the signature and the public key equal the 3.8.0 values
     And Ed25519SigningAlgo verifies the 3.8.0 signature
+
+  Scenario Outline: AES-CTR encrypts to the pinned ciphertext and decrypts it back
+    Given a <bits>-bit key, a 16-byte IV and a 70-byte plaintext
+    When AESEncryptionAlgo encrypts the plaintext
+    Then the output is the pinned 80-byte ciphertext
+    And AESEncryptionAlgo decrypts that ciphertext back to the 70-byte plaintext
+
+    Examples:
+      | bits |
+      | 128  |
+      | 192  |
+      | 256  |
+
+  Scenario: AtChopsUtil.generateEd25519KeyPair returns package:cryptography's SimpleKeyPair
+    Given a key pair from AtChopsUtil.generateEd25519KeyPair, held as a package:cryptography SimpleKeyPair
+    When Ed25519SigningAlgo, with that key pair set, signs a message
+    Then the signature verifies against the public key extracted from that key pair
+
+  Scenario Outline: In a browser, AES-CTR and Ed25519 run on package:cryptography's browser implementation and keep their bytes
+    Given a browser test run under <compiler>
+    When package:cryptography builds AesCtr.with128bits, with192bits and with256bits, the constructors at_chops' AES-CTR factory calls, and Ed25519()
+    Then Cryptography.instance is a BrowserCryptography and Web Crypto is available
+    And with128bits and with256bits build BrowserAesCtr, and with192bits builds DartAesCtr
+    And Ed25519() builds BrowserEd25519
+    And AESEncryptionAlgo encrypts the 70-byte plaintext to the pinned AES-128, AES-192 and AES-256 ciphertexts and decrypts them back
+    And the public key derived from the fixed seed equals at_chops 3.8.0's for that seed
+    And Ed25519SigningAlgo, with that key pair set, signs a message with a signature equal to at_chops 3.8.0's for that seed and message, and the signature verifies
+
+    Examples:
+      | compiler  |
+      | dart2js   |
+      | dart2wasm |
