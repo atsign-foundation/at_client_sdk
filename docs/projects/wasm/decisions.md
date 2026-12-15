@@ -761,8 +761,9 @@ nothing while there is no VFS.
 | Cross-origin isolation (COOP/COEP) | no `SharedArrayBuffer` |
 | `postMessage` marshalling to the JS facade | the facade calls Dart directly |
 
-⚠️ **This does not make crypto acceleration free.** It holds under **dart2js** only; under
-dart2wasm the default AES path resolves to pure Dart regardless of thread. See
+⚠️ **This does not make crypto acceleration free.** The default AES path uses Web Crypto
+under both web targets when `crypto.subtle` exists in a secure context on the main
+thread, and pure Dart otherwise. See
 [`design.md`](design.md) §C1.
 
 > **Amended 2026-11-02 (browser notifications).** The V1 monitor runs on the main thread of one **leader tab**. The leader is elected by a Web Lock named `at-monitor:<atSign>:<enrollmentId>` (the canonical atSign, K-18), and it forwards the raw `notification:` lines (still ciphertext) to the other tabs over a `BroadcastChannel` of the same name. Each tab decrypts on its own. Moving the monitor into a worker or SharedWorker is a **path to explore** in V2, not a commitment, because the whole AtClient and its keys would have to move into the worker too. Tracked in [#2439](https://github.com/atsign-foundation/at_client_sdk/issues/2439); rulings recorded [there](https://github.com/atsign-foundation/at_client_sdk/issues/2439#issuecomment-6659633840).

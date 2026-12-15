@@ -1140,7 +1140,8 @@ Now verified **by execution** under T2.3 rather than by compile.
   selection. AES-CTR with a 16- or 32-byte key runs through Web Crypto in a secure context
   under both web targets, counting only the low 64 bits of the counter; a 24-byte key, or
   a context without `crypto.subtle`, runs pure Dart. It sits on the **default AES path**,
-  i.e. the hot path. → T2.3
+  i.e. the hot path. Ed25519 runs through Web Crypto with a pure-Dart fallback in a
+  browser on `cryptography` 2.9.0 or later, and pure Dart on the VM. → T2.3
 - **C4 — Measure Argon2id in pure Dart under WASM.** The number is the deferred UX
   input for `.atKeys` passphrase decryption. → X3
 

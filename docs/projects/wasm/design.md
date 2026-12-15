@@ -525,6 +525,10 @@ low 64 bits of the counter. So under both web targets every data encrypt/decrypt
 | Secure context on the main thread, 16- or 32-byte key (dart2js or dart2wasm) | `BrowserAesCtr` → `crypto.subtle` | accelerated, **main thread only** |
 | 24-byte key, or no `crypto.subtle` (plain http), either target | `DartAesCtr`, pure Dart | not accelerated |
 
+Ed25519 (`ed25519.dart`, `at_chops_util.dart`) is pure Dart on the VM. In a browser,
+`cryptography` 2.9.0 or later signs and verifies through Web Crypto and falls back to pure
+Dart when Web Crypto is unavailable or fails.
+
 ### C1 is re-specified
 
 Two of its three questions are now answerable **from source, with no browser**:
