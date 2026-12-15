@@ -25,6 +25,7 @@ void main() {
     }
   }
 
+  /// Catalogue: features/at_chops/web_compile_and_released_bytes.feature
   test(
       'both at_client_web entry points compile under dart2js with deprecated '
       'JS interop turned off', () async {

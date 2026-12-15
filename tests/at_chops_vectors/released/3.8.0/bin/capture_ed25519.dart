@@ -7,8 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-// at_chops 3.8.0's Ed25519SigningAlgo takes this package's key pair type; the
-// arm's lockfile already holds the version that release resolves.
+// NOTE: undeclared so that the arm's released lockfile stays as captured.
 // ignore: depend_on_referenced_packages
 import 'package:better_cryptography/better_cryptography.dart';
 import 'package:at_chops/at_chops.dart';
