@@ -1,13 +1,14 @@
 # at_chops vector capture
 
-Writes RSA and AES vectors with a published release of at_chops, so that
-`packages/at_chops/test/released_3_8_0_vectors_test.dart` checks today's code
+Writes RSA, AES and Ed25519 vectors with a published release of at_chops, so
+that `packages/at_chops/test/released_3_8_0_vectors_test.dart` and
+`packages/at_chops/test/released_3_8_0_ed25519_test.dart` check today's code
 against what that release produced, not against what this tree computes. The
 fixtures live in `packages/at_chops/test/data/released/at_chops-<version>/`.
 
 | Arm                | Resolves              | Writes                                                                                         |
 | ------------------ | --------------------- | ---------------------------------------------------------------------------------------------- |
-| `released/3.8.0/`  | hosted at_chops 3.8.0 | `bin/capture.dart`: `keys.json`, `signatures.json`, `rsa_ciphertexts.json`, `aes.json`, `refusals.json`, `provenance.json`; `bin/capture_edges.dart`: `edges.json` |
+| `released/3.8.0/`  | hosted at_chops 3.8.0 | `bin/capture.dart`: `keys.json`, `signatures.json`, `rsa_ciphertexts.json`, `aes.json`, `refusals.json`, `provenance.json`; `bin/capture_edges.dart`: `edges.json`; `bin/capture_ed25519.dart`: `ed25519.json` |
 
 `bin/capture.dart` uses only at_chops's public API. It generates four RSA key
 pairs (1024, 2048, 2048 and 4096 bits) and two AES-256 keys, signs three fixed
@@ -37,6 +38,18 @@ It adds `edges.json` and a second command to `provenance.json` and changes no
 other field. `packages/at_chops/test/released_3_8_0_edges_test.dart` replays
 the outcomes.
 
+`bin/capture_ed25519.dart` runs third and makes no keys of its own either. For
+four fixed seeds (the all-zero, ascending and all-0xff seeds and RFC 8032's
+first test seed) and three fixed messages (the empty one included), it builds
+the key pair with better_cryptography's `Ed25519().newKeyPairFromSeed`, the
+type that release's `Ed25519SigningAlgo` takes, signs through
+`Ed25519SigningAlgo`, and records the seed, message, public key and signature.
+It refuses a signature that does not verify. It adds `ed25519.json` and a third
+command to `provenance.json` and changes no other field.
+`packages/at_chops/test/released_3_8_0_ed25519_test.dart` replays the vectors.
+The arm imports better_cryptography without declaring it, so that its lockfile
+stays as captured.
+
 **The arm is not a workspace member.** Anything inside the workspace resolves
 at_chops by path, and the arm has to run what pub.dev ships. Its
 `pubspec.lock` is committed, exempted from the repo-wide ignore by name; it
@@ -62,6 +75,13 @@ dart run bin/capture_edges.dart <fixture directory holding keys.json and aes.jso
 ```
 
 The second program refuses a directory that already has an `edges.json`.
+
+```bash
+cd tests/at_chops_vectors/released/3.8.0
+dart run bin/capture_ed25519.dart <fixture directory>
+```
+
+The third program refuses a directory that already has an `ed25519.json`.
 
 ## Checking the deterministic vectors without at_chops
 

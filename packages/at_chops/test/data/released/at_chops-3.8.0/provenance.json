@@ -35,10 +35,18 @@
     {
       "name": "edges.json",
       "sha256": "116534d5367907d9dd37c38d699251aa56bcfafb30a4b4a49e25e54db2cdfeda"
+    },
+    {
+      "name": "ed25519.json",
+      "sha256": "3d44024f1c0bab74711814b20321b4c5ceec2284687bdf8abaa1d9e2bd489b97"
     }
   ],
   "edges": {
     "command": "cd tests/at_chops_vectors/released/3.8.0 && dart pub get --enforce-lockfile && dart run bin/capture_edges.dart <fixture directory>",
     "capturedAt": "2026-12-12T20:39:10.458279Z"
+  },
+  "ed25519": {
+    "command": "cd tests/at_chops_vectors/released/3.8.0 && dart pub get --enforce-lockfile && dart run bin/capture_ed25519.dart <fixture directory>",
+    "capturedAt": "2026-12-15T16:03:08.724786Z"
   }
 }
