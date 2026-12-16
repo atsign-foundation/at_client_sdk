@@ -33,6 +33,18 @@ Feature: A read that never got a reply is classified as the atServer being unrea
     When the connection goes away after the scan is sent and before any reply
     Then getAtKeys throws, and isTransportFailure is true for what it throws
 
+  Scenario: a command sent with executeCommand whose connection goes away is classified unreachable
+    # test: packages/at_client/test/lifecycle/connection_failure_cause_test.dart:a command sent with executeCommand whose connection goes away is classified unreachable
+    Given @alice's client sending a command to her atServer with RemoteSecondary.executeCommand
+    When the connection goes away after the command is sent and before any reply
+    Then executeCommand throws the ConnectionInvalidException at_lookup threw, and isTransportFailure is true for it
+
+  Scenario: a command sent with executeCommand and answered with an error reply keeps the reply as its original error
+    # test: packages/at_client/test/lifecycle/connection_failure_cause_test.dart:a command sent with executeCommand and answered with an error reply keeps the reply as its original error
+    Given @alice's client sending a command to her atServer with RemoteSecondary.executeCommand
+    When her atServer answers error:AT0015
+    Then executeCommand throws a KeyNotFoundException whose originalError is the error reply, and isTransportFailure is false for it
+
   Scenario: a get answered with an error reply is classified as it was before
     # test: packages/at_client/test/lifecycle/connection_failure_cause_test.dart:a get answered with an error reply is classified as it was before
     Given @alice's client reading a key from her atServer with useRemoteAtServer

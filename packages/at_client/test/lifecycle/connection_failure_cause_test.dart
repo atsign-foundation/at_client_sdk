@@ -133,6 +133,44 @@ void main() {
     expect(isTransportFailure(thrown), isTrue);
   });
 
+  test(
+      'a command sent with executeCommand whose connection goes away is '
+      'classified unreachable', () async {
+    answering((verb) {
+      if (verb != lookup) return null;
+      unawaited(Future<void>(() => dropConnectionOf(verb)));
+      return FakeAtServer.silence;
+    });
+
+    final thrown = await thrownBy(() =>
+        client.getRemoteSecondary()!.executeCommand('$lookup\n', auth: true));
+
+    expect(verbs.last, lookup);
+    expect(thrown, isA<ConnectionInvalidException>());
+    expect(isTransportFailure(thrown), isTrue);
+  });
+
+  test(
+      'a command sent with executeCommand and answered with an error reply '
+      'keeps the reply as its original error', () async {
+    answering((verb) => verb == lookup
+        ? errorReply('AT0015', 'phone.wavi@alice does not exist')
+        : null);
+
+    final thrown = await thrownBy(() => client
+        .getRemoteSecondary()!
+        .executeCommand('$lookup\n', auth: true)) as AtException;
+
+    expect(verbs.last, lookup);
+    expect(thrown, isA<KeyNotFoundException>());
+    expect(
+        thrown.originalError,
+        isA<AtLookUpException>()
+            .having((e) => e.isErrorReply, 'isErrorReply', isTrue)
+            .having((e) => e.errorCode, 'errorCode', 'AT0015'));
+    expect(isTransportFailure(thrown), isFalse);
+  });
+
   test('a get answered with an error reply is classified as it was before',
       () async {
     const text = 'Timeout waiting for response';

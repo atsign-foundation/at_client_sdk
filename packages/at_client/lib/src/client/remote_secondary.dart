@@ -254,7 +254,8 @@ class RemoteSecondary implements Secondary {
       rethrow;
     } on AtLookUpException catch (e) {
       _reportFailure(e);
-      final exception = AtExceptionUtils.get(e.errorCode, e.errorMessage);
+      final exception = AtExceptionUtils.get(e.errorCode, e.errorMessage)
+        ..originalError = e;
       throw exception
         ..stack(AtChainedException(Intent.fetchData,
             ExceptionScenario.remoteVerbExecutionFailed, exception.message));
