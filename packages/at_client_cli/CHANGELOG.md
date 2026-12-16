@@ -1,3 +1,16 @@
+## 1.2.1
+
+- fix: `at_activate enroll` on a keyfile already enrolled under the same app,
+  device and namespaces says when an `--expiry` or `--key-exchange` you typed
+  was ignored, and how to use it: enroll with a new keyfile (-k) and device
+  name (-d).
+- fix: `at_activate enroll` on a keyfile whose keys are recorded under other
+  names now says which app, device and namespaces they are recorded under,
+  and how to go on: run again with those values, or use a new keyfile (-k),
+  with another device name (-d) when the app and device are the same.
+- fix: `at_activate enroll` resuming a request filed with other namespaces
+  says which namespaces it was filed with.
+
 ## 1.2.0
 
 - feat: `at_activate enroll` run again on a keyfile whose enrollment has

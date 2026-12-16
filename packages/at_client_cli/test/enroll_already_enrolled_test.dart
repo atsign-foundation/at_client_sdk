@@ -5,6 +5,7 @@ import 'package:at_client_cli/src/commands/auth_cli.dart'
     show
         EnrollerSettings,
         awaitStartupTail,
+        enroll,
         enrolDevice,
         reportRunAgain,
         runAgainExitCode,
@@ -159,6 +160,46 @@ void main() {
   Iterable<String> requests(List<String> sent) =>
       sent.where((c) => c.startsWith('enroll:'));
 
+  /// One run of the `enroll` command for app "buzz" on device "phone" with
+  /// namespaces "buzz:rw", with [options] typed after those, ending the
+  /// client it opened: whether it finished, what it threw, and what it
+  /// printed, its colour codes taken out.
+  Future<({bool? finished, Object? error, String out, String err})> command(
+      MockAtLookupImpl lookUp, List<String> options) async {
+    final out = _Captured();
+    final err = _Captured();
+    final args = AuthCliArgs().createEnrollCommandParser().parse([
+      '-a', atSign, '-k', keysPath, //
+      '-r', '127.0.0.1:${await refusedPort()}',
+      '--posture', 'legacy',
+      '-s', 'ABC123', '-p', 'buzz', '-d', 'phone', '-n', 'buzz:rw',
+      ...options,
+    ]);
+    bool? finished;
+    Object? error;
+    await IOOverrides.runZoned(() async {
+      try {
+        finished = await enroll(args,
+            program: 'at_activate',
+            programVersion: null,
+            atLookUp: lookUp,
+            storagePath: '${dir.path}/storage');
+      } catch (e) {
+        error = e;
+      }
+    }, stdout: () => out, stderr: () => err);
+    AtClientImpl.atClientInstanceMap.clear();
+    AtClientManager.getInstance().reset();
+    String plain(String text) =>
+        text.replaceAll(RegExp(r'\u001b\[[0-9;]*m'), '');
+    return (
+      finished: finished,
+      error: error,
+      out: plain(out.text),
+      err: plain(err.text),
+    );
+  }
+
   test(
       'enroll on a keyfile holding the live keys it asks for confirms them '
       'and exits 0', () async {
@@ -186,6 +227,46 @@ void main() {
         reason: 'the client is open on the confirmed keys');
     await awaitStartupTail(client);
     await client.stop();
+  });
+
+  test(
+      'enroll on live keys that also passes --expiry or --key-exchange says '
+      'they change nothing and exits 0', () async {
+    await enrolled();
+    final control = await command(atServer(() async => true).lookUp, const []);
+    expect(control.finished, isTrue,
+        reason: 'the control: with neither option typed, the same run '
+            'confirms the keys');
+    expect(control.out, contains('is already enrolled as $enrollmentId'));
+    expect(control.err, isNot(contains('ignored')),
+        reason: 'the control: it says nothing of ignored options');
+    for (final (options, says) in const [
+      (['--expiry', '30d'], '--expiry was ignored. To use it'),
+      (['-e', '30d'], '--expiry was ignored. To use it'),
+      (['--key-exchange', 'pq'], '--key-exchange was ignored. To use it'),
+      (
+        ['--expiry', '30d', '--key-exchange', 'pq'],
+        '--expiry and --key-exchange were ignored. To use them'
+      ),
+    ]) {
+      final row = options.join(' ');
+      final server = atServer(() async => true);
+
+      final second = await command(server.lookUp, options);
+
+      expect(second.error, isNull, reason: row);
+      expect(second.finished, isTrue, reason: '$row: it exits 0');
+      expect(requests(server.sent), isEmpty,
+          reason: '$row: it sends no enrollment request');
+      expect(server.pkams, isNotEmpty,
+          reason: '$row: the control: the atServer confirmed the keys');
+      expect(
+          second.err,
+          contains('[Information] Already enrolled as $enrollmentId, so '
+              '$says, enroll with a new keyfile (-k) and device name (-d).\n'),
+          reason: row);
+      expect(second.out, isNot(contains('ignored')), reason: row);
+    }
   });
 
   test('enroll compares namespace names lowercased', () async {
@@ -348,15 +429,20 @@ void main() {
   }, testOn: 'mac-os || linux');
 
   test(
-      'enroll on live keys recorded under other names refuses the keyfile as '
-      'before', () async {
+      'enroll on live keys recorded under other names refuses the keyfile, '
+      'naming how to go on with either', () async {
     await enrolled();
     final before = File(keysPath).readAsStringSync();
-    for (final (app, device, namespaces) in const [
-      ('wavi', 'phone', {'buzz': 'rw'}),
-      ('buzz', 'tablet', {'buzz': 'rw'}),
-      ('buzz', 'phone', {'buzz': 'r'}),
-      ('buzz', 'phone', {'buzz': 'rw', 'wavi': 'rw'}),
+    for (final (app, device, namespaces, ending) in const [
+      ('wavi', 'phone', {'buzz': 'rw'}, '(-k).'),
+      ('buzz', 'tablet', {'buzz': 'rw'}, '(-k).'),
+      ('buzz', 'phone', {'buzz': 'r'}, '(-k) and device name (-d).'),
+      (
+        'buzz',
+        'phone',
+        {'buzz': 'rw', 'wavi': 'rw'},
+        '(-k) and device name (-d).'
+      ),
     ]) {
       final row = '$app on $device with $namespaces';
       final server = atServer(() async => true);
@@ -374,15 +460,107 @@ void main() {
           isA<AtEnrollmentException>().having(
               (e) => e.message,
               'message',
-              allOf(
-                  startsWith(
-                      'Give a new enrollment an AtKeys store of its own'),
-                  contains('those of enrollment "$enrollmentId" for "buzz" '
-                      'on "phone" with namespaces "buzz:rw"'))),
-          reason: '$row: it names what the keyfile records');
+              '$keysPath holds $atSign\'s keys for app "buzz", device '
+                  '"phone", namespaces "buzz:rw". To use them, run again with '
+                  'those values. To enroll as asked, use a new keyfile '
+                  '$ending'),
+          reason: '$row: it names what the keyfile records and the ways on');
       expect(second.exit, 1, reason: row);
       expect(File(keysPath).readAsStringSync(), before, reason: row);
     }
+  });
+
+  /// Rewrites the keyfile's one enrollment with [change] applied to its
+  /// entry.
+  Future<void> rewriteEnrollment(void Function(Map entry) change) async {
+    final keyfile = FileAtKeysIo(filePath: (_) => keysPath);
+    final json = (await keyfile.read(atSign)).toJson();
+    change((json['enrollments'] as List).single as Map);
+    File(keysPath).deleteSync();
+    await keyfile.write(atSign, AtKeys.fromJson(json));
+  }
+
+  test(
+      'enroll shows the names a keyfile records escaped and clipped in its '
+      'refusal', () async {
+    await enrolled();
+    await rewriteEnrollment((entry) => entry
+      ..['appName'] = 'bu\u001bzz"q'
+      ..['deviceName'] = 'ph"one'
+      ..['namespaces'] = {'na\rme': 'r"w'});
+    final server = atServer(() async => true);
+
+    final second = await run(lookUp: server.lookUp, app: 'wavi');
+
+    expect(
+        second.error,
+        isA<AtEnrollmentException>().having(
+            (e) => e.message,
+            'message',
+            contains('for app "bu\\u001bzz\\"q", device "ph\\"one", namespaces '
+                '"na\\u000dme:r\\"w". To use them')));
+
+    final longPath = '${dir.path}/${'k' * 200}.atKeys';
+    File(keysPath).copySync(longPath);
+    keysPath = longPath;
+
+    final long = await run(lookUp: server.lookUp, app: 'wavi');
+
+    expect(
+        long.error,
+        isA<AtEnrollmentException>().having(
+            (e) => e.message,
+            'message',
+            allOf(startsWith('${clipForMessage(longPath)} holds'),
+                isNot(contains(longPath)))),
+        reason: 'a path past 180 characters is clipped');
+  });
+
+  test(
+      'enroll on keys that hold no authentication material, recorded under '
+      'other names, goes on to file a request', () async {
+    await enrolled();
+    final keyfile = FileAtKeysIo(filePath: (_) => keysPath);
+    final json = (await keyfile.read(atSign)).toJson()
+      ..remove('aesPkamPrivateKey')
+      ..remove('aesPkamPublicKey')
+      ..remove('apkamSymmetricKey');
+    File(keysPath).deleteSync();
+    await keyfile.write(atSign, AtKeys.fromJson(json));
+    final held = await keyfile.read(atSign);
+    final info = held.enrollmentInfo(enrollmentId);
+    expect((held.holdsAuthenticationMaterial, info?.appName), (false, 'buzz'),
+        reason: 'the control: names recorded, no authentication material');
+    final server = atServer(() async => true);
+
+    final second = await run(lookUp: server.lookUp, app: 'wavi');
+
+    expect(second.error, isNull);
+    expect(requests(server.sent), isNotEmpty,
+        reason: 'it files a request, as for a keyfile holding no keys');
+    await second.client?.stop();
+  });
+
+  test(
+      'enroll on keys that hold no authentication material, recorded under '
+      'the names asked for, is refused for having no credential and sends no '
+      'request', () async {
+    await enrolled();
+    final keyfile = FileAtKeysIo(filePath: (_) => keysPath);
+    final json = (await keyfile.read(atSign)).toJson()
+      ..remove('aesPkamPrivateKey')
+      ..remove('aesPkamPublicKey')
+      ..remove('apkamSymmetricKey');
+    File(keysPath).deleteSync();
+    await keyfile.write(atSign, AtKeys.fromJson(json));
+    expect((await keyfile.read(atSign)).holdsAuthenticationMaterial, isFalse,
+        reason: 'the control: no authentication material');
+    final server = atServer(() async => true);
+
+    final second = await run(lookUp: server.lookUp);
+
+    expect(second.error, isA<AtNoCredentialException>());
+    expect(requests(server.sent), isEmpty, reason: 'it files no request');
   });
 
   test(
