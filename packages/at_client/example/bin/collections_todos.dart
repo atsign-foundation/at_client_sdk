@@ -274,14 +274,18 @@ class _TodosAppState extends State<TodosApp> {
     // Mark unseen parents + children as read and prime readBy so
     // detail-pane snapshots render the latest reader list.
     for (final r in snapshot) {
-      if (!(await r.parent.wasMarkedReadByMe())) {
-        await r.parent.markReadByMe();
-      }
-      await r.parent.readBy;
-      for (final note in r.children) {
-        if (!(await note.wasMarkedReadByMe())) {
-          await note.markReadByMe();
+      try {
+        if (!(await r.parent.wasMarkedReadByMe())) {
+          await r.parent.markReadByMe();
         }
+        await r.parent.readBy;
+        for (final note in r.children) {
+          if (!(await note.wasMarkedReadByMe())) {
+            await note.markReadByMe();
+          }
+        }
+      } catch (e) {
+        log('Could not update read receipts: $e', error: true);
       }
     }
     if (!mounted) return;
