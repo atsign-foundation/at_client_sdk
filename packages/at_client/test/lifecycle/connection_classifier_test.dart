@@ -204,8 +204,8 @@ void main() {
     });
 
     test(
-        'at_lookup\'s timeout and no-atServer messages, rethrown by '
-        'AtClient.get as a plain AtClientException', () {
+        'at_lookup\'s timeout and no-atServer messages, on an '
+        'AtClientException that keeps no originalError', () {
       for (final message in [
         atLookupResponseOverdue(5000),
         atLookupServerQuiet(5000, '1000 millis'),
@@ -273,6 +273,35 @@ void main() {
       expect(classifyConnectionFailure(AtException('something else')), isNull,
           reason: 'an AtException carrying neither a code nor connectivity '
               'text is not read as either');
+    });
+  });
+
+  group('an exception rebuilt from an at_lookup failure', () {
+    String shape(AtConnectionState? state) =>
+        state == null ? 'null' : '${state.outcome.name}/${state.cause?.name}';
+
+    test(
+        'is not classified by an original that does not read as offline, '
+        'which classifies as it does without originalError', () {
+      for (final original in [
+        AtLookUpException('AT0022', 'bad argument',
+            cause: IllegalArgumentException('bad argument')),
+        AtLookUpException('AT0027', 'enrollment revoked'),
+      ]) {
+        final control = classifyConnectionFailure(original);
+        expect(control, isNotNull, reason: '$original');
+        expect(control!.isOffline, isFalse,
+            reason: 'the control: the original alone is not offline');
+        final rebuilt =
+            AtExceptionUtils.get(original.errorCode, original.errorMessage);
+        final without = shape(classifyConnectionFailure(rebuilt));
+
+        rebuilt.originalError = original;
+
+        expect(shape(classifyConnectionFailure(rebuilt)), without,
+            reason: original.errorCode);
+        expect(isTransportFailure(rebuilt), isFalse);
+      }
     });
   });
 

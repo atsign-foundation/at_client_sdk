@@ -1,3 +1,14 @@
+## 4.5.1
+
+- fix: a read whose connection drops or times out is reported as the
+  atServer being unreachable. Needs at_commons 5.27.0.
+- fix: a collection listing whose read loses its connection or times out ends
+  with that error; it no longer reports the item as unreadable and carries on.
+- fix: `CItem.readBy`, `wasMarkedReadByMe` and `markReadByMe` throw when a read
+  loses its connection or times out, and read again on the next call.
+- fix: invitations calls throw when a listing loses its connection or times
+  out; they no longer act on a short list.
+
 ## 4.5.0
 
 - chore: no longer depends on `crypton` or `encrypt`. Needs `at_chops` 3.9.0

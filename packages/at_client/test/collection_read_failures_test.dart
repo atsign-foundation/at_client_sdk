@@ -10,23 +10,24 @@ import 'package:test/test.dart';
 
 import 'lifecycle/at_lookup_messages.dart';
 import 'test_utils/fake_at_server.dart';
+import 'test_utils/get_failures.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/no_keys.dart';
 import 'test_utils/recorded_logs.dart';
 import 'test_utils/transport.dart';
 
 /// Catalogue: features/at_client/collection_read_failures.feature
-/// An [AtLookUp] whose atServer answers a `scan:` with one key and fails
-/// every other verb with [failure].
+/// An [AtLookUp] whose atServer answers a `scan:` with the [scanned] keys and
+/// fails every other verb with [failure].
 class _FailingLookUp extends Mock implements AtLookUp {
-  _FailingLookUp(String scanned, Object failure) {
+  _FailingLookUp(List<String> scanned, Object failure) {
     when(() => executeCommand(any(), auth: any(named: 'auth')))
         .thenAnswer((_) async => 'data:ok');
     when(stop).thenAnswer((_) async {});
     when(close).thenAnswer((_) async {});
     when(() => executeVerb(any())).thenAnswer((invocation) async {
       if (invocation.positionalArguments.single is ScanVerbBuilder) {
-        return 'data:["$scanned"]';
+        return 'data:${jsonEncode(scanned)}';
       }
       throw failure;
     });
@@ -149,7 +150,7 @@ void main() {
             ..monitorAutoStart = false,
           secondaryAddressFinder: defaultAtDirectory,
           atKeysIo: noKeysFor(at),
-          atLookUp: _FailingLookUp('id1.$ns$at', failure),
+          atLookUp: _FailingLookUp(['id1.$ns$at'], failure),
           lookUps: FakeAtServer(atSign: at).lookUps,
           storage: InMemoryAtClientStorage(atSign: at, closedByClient: true));
       addTearDown(client.stop);
@@ -166,6 +167,39 @@ void main() {
       expect((errors.single as AtException).message, failure.message);
       await client.stop();
     }
+  });
+
+  test(
+      'a listing whose read loses its connection ends with that failure, '
+      'as AtClient.get rethrows it', () async {
+    const at = '@dropped';
+    const ns = 'tasks.dropped';
+    final client = await buildAtClient(
+        atSign: at,
+        namespace: 'dropped',
+        preference: AtClientPreference()
+          ..namespace = 'dropped'
+          ..remoteLocalPref = RemoteLocalPref.remoteOnly
+          ..monitorAutoStart = false,
+        secondaryAddressFinder: defaultAtDirectory,
+        atKeysIo: noKeysFor(at),
+        atLookUp: _FailingLookUp(['id1.$ns$at', 'id2.$ns$at'],
+            wrappedByAtLookUp(ConnectionInvalidException(connectionWentAway))),
+        lookUps: FakeAtServer(atSign: at).lookUps,
+        storage: InMemoryAtClientStorage(atSign: at, closedByClient: true));
+    addTearDown(client.stop);
+    final collection = await client.collection<String>(
+        ns, const Duration(days: 1),
+        eventSource: EventSource.data);
+
+    final errors = await readErrors(collection);
+
+    expect(errors, hasLength(1),
+        reason: 'the listing ends at the first read instead of going on to '
+            'the second item');
+    expect(errors.single.runtimeType, AtClientException);
+    expect((errors.single as AtException).message,
+        'Exception: $connectionWentAway');
   });
 
   test('a timeout message with no number in it is not a transport failure',

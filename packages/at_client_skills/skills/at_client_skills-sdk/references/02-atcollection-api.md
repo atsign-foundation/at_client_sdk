@@ -230,9 +230,14 @@ therefore skips a record that was never read: handle
 transport failure, a read that got no answer from an atServer: true for
 `AtTimeoutException`, `TimeoutException` and an exception that
 `classifyConnectionFailure` reads as an unreachable atServer or no atServer
-(an atSign with no atServer), including a plain `AtClientException` that
-carries at_lookup's timeout or no-atServer message; false for a refusal, which
-the atServer answered.
+(an atSign with no atServer), including the plain `AtClientException`
+`AtClient.get` throws when its connection goes away or times out; false for a
+refusal, which the atServer answered.
+
+A listing whose read loses its connection or times out ends with that error,
+not a `CItemReadException` for the item. `CItem.readBy`, `wasMarkedReadByMe`
+and `markReadByMe` throw it too and keep nothing, so the next call reads again;
+the invitations calls throw when a listing does.
 
 A stored item's `type` must be a string; one whose stored `type` is not a
 string is unreadable: `CItemReadException`, like any record that does not
