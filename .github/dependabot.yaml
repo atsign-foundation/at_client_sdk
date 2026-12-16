@@ -21,3 +21,13 @@ updates:
       pip:
         patterns:
           - "*"
+  - package-ecosystem: "pub"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 7
+    groups:
+      pub:
+        patterns:
+          - "*"
