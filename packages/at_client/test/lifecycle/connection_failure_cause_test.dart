@@ -256,6 +256,30 @@ void main() {
         reason: 'the control: a load that succeeds keeps its subscription');
   });
 
+  test('a failure in the sent-receipt scan clears the cache and rethrows',
+      () async {
+    final fixture =
+        await _ReceiptsFixture.make(dropSecondRead: false, ownedByBob: true);
+    final scanFailure = StateError('the owner-anchored scan failed');
+    var scans = 0;
+    when(() => fixture.atClient.getAtKeys(regex: any(named: 'regex')))
+        .thenAnswer((invocation) async {
+      scans++;
+      if (scans == 2) throw scanFailure;
+      final regex = RegExp(invocation.namedArguments[#regex] as String);
+      return [
+        for (final reader in _ReceiptsFixture.readers)
+          AtKey.fromString('@bob:r.__rr.idr.${_ReceiptsFixture._ns}$reader'),
+      ].where((k) => regex.hasMatch(k.toString())).toList();
+    });
+
+    final thrown = await thrownBy(() => fixture.item.readBy);
+
+    expect(scans, 2);
+    expect(thrown, same(scanFailure));
+    expect(fixture.item.readBySnapshot, isEmpty);
+  });
+
   test('an unreadable receipt is skipped and the rest are returned', () async {
     final fixture = await _ReceiptsFixture.make(
         dropSecondRead: false, unreadable: {'@carol'});
