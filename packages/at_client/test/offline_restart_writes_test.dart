@@ -26,6 +26,7 @@ import 'package:test/test.dart';
 
 import 'test_utils/envelope_signers.dart' show resigned;
 import 'test_utils/fake_at_server.dart';
+import 'test_utils/get_failures.dart';
 import 'test_utils/mocks.dart'
     show MockAtLookUp, MockLocalSecondary, MockRemoteSecondary;
 import 'test_utils/ml_dsa_keyfile.dart' show keysHoldingApkam;
@@ -48,8 +49,14 @@ class _AtServer {
   /// What the atServer answers a read of each key with instead of its value.
   final Map<String, Exception> refusing = {};
 
-  void requireReachable() {
-    if (!reachable) throw SecondaryConnectException('atServer unreachable');
+  /// What a read through `AtClient.get` throws while it cannot be reached,
+  /// when not the default.
+  Exception? getFailure;
+
+  void requireReachable({bool viaGet = false}) {
+    if (reachable) return;
+    throw (viaGet ? getFailure : null) ??
+        SecondaryConnectException('atServer unreachable');
   }
 }
 
@@ -174,7 +181,7 @@ _Client _clientFor(_Device d) {
         inv.namedArguments[#getRequestOptions] as GetRequestOptions?;
     if (options?.useRemoteAtServer == true) {
       d.asked.add('remote $key');
-      d.server.requireReachable();
+      d.server.requireReachable(viaGet: true);
       final refusal = d.server.refusing[key];
       if (refusal != null) throw refusal;
       final value = d.server.records[key];
@@ -295,6 +302,22 @@ void main() {
     expect(await writeAsStarted(device, selfKey(_namespace)), _namespace,
         reason: 'the write itself succeeds, its pre-pass asking the rotation '
             'policy as start-up wires it');
+  });
+
+  test(
+      'A client restarted whose reads lose their connection, as AtClient.get '
+      'throws it, uses the advertisement it verified', () async {
+    final (:device, :kid) = await mintedAndVerified();
+    device.server
+      ..reachable = false
+      ..getFailure =
+          await thrownByGetFor(ConnectionInvalidException(connectionWentAway));
+
+    final advertised = await device.start().currentPublic(_atSign, _namespace);
+
+    expect(advertised?.nskeyKid, kid);
+    expect(device.asked, contains('remote $_advertisementKey'),
+        reason: 'the control: the read went to the atServer and failed');
   });
 
   test(

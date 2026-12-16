@@ -1,6 +1,6 @@
 name: at_client_flutter
 description: A Flutter extension to the at_client library which adds support for mobile, desktop and IoT devices.
-version: 2.2.0
+version: 2.2.1
 repository: https://github.com/atsign-foundation/at_client_sdk/tree/trunk/packages/at_client_flutter
 homepage: https://atsign.com
 documentation: https://docs.atsign.com/
@@ -25,9 +25,10 @@ dependencies:
   # once for an enrollment that has expired. Resolution in this workspace is by
   # path, so only a consumer resolving from pub.dev feels a floor set too low.
   # at_auth 4.2.0 and at_client 4.5.0 no longer depend on crypton or encrypt,
-  # so an app can use pointycastle 4.
+  # so an app can use pointycastle 4. A dialog's words for a read that lost
+  # its connection, as AtClient.get throws it, need at_client 4.5.1.
   at_auth: ^4.2.0
-  at_client: ^4.5.0
+  at_client: ^4.5.1
   intl: ^0.20.2
   file_picker: ^11.0.2
   path: ^1.9.1

@@ -1817,12 +1817,14 @@ interface class AtCollection<T> {
 
   /// True if the current atSign has already sent a read receipt for
   /// [item]. Delegates to [CItem.wasMarkedReadByMe], which returns
-  /// true for self-owned items without any I/O.
+  /// true for self-owned items without any I/O. Throws what [CItem.readBy]
+  /// throws when a read fails.
   Future<bool> wasMarkedReadByMe(CItem<T> item) => item.wasMarkedReadByMe();
 
   /// Sends a read receipt to the owner of [item]. Idempotent — if a
   /// receipt already exists for this atSign, the call is a no-op.
-  /// No-op on self-owned items.
+  /// No-op on self-owned items. Throws what [CItem.readBy] throws when a read
+  /// fails, and writes nothing.
   Future<void> markReadByMe(CItem<T> item) => item.markReadByMe();
 
   /// Returns (creating and caching if necessary) the reserved `__rr`
@@ -5417,6 +5419,10 @@ final class CItem<T> {
   ///
   /// For synchronous UI rendering after an `await readBy` prime, see
   /// [readBySnapshot].
+  ///
+  /// An unreadable receipt is skipped. A read that fails otherwise, a lost
+  /// connection included, throws that failure and keeps nothing, so the next
+  /// call reads again.
   Future<Set<Atsign>> get readBy async {
     await _readersLoadMutex.protect(() async {
       if (_readers != null) return;
@@ -5446,11 +5452,19 @@ final class CItem<T> {
       final rr = _collection.readReceiptsFor(this);
       final tolerant = rr.getItemsAsStream().handleError((Object e) {
         _collection._logger.warning('readBy: skipping __rr decode error: $e');
-      });
-      await for (final receipt in tolerant) {
-        readers.add(receipt.owner);
+      }, test: (e) => e is CItemReadException);
+      try {
+        await for (final receipt in tolerant) {
+          readers.add(receipt.owner);
+        }
+        if (owner != self && await rr._sentReceiptTo(owner)) readers.add(self);
+      } catch (_) {
+        _subFinalizer.detach(this);
+        await _readReceiptSub?.cancel();
+        _readReceiptSub = null;
+        _readers = null;
+        rethrow;
       }
-      if (owner != self && await rr._sentReceiptTo(owner)) readers.add(self);
     });
     return UnmodifiableSetView(_readers!);
   }
@@ -5465,6 +5479,8 @@ final class CItem<T> {
   /// True iff the current atSign ([self]) has already posted a read
   /// receipt for this item. Returns true for self-owned items (the
   /// owner is trivially "caught up" on their own record).
+  ///
+  /// Throws what [readBy] throws when a read fails.
   Future<bool> wasMarkedReadByMe() async {
     if (owner == self) return true;
     return (await readBy).contains(self);
@@ -5490,6 +5506,8 @@ final class CItem<T> {
   /// without writing. Cross-instance races (two CItem instances for
   /// the same logical record) resolve to the same recipient key so
   /// the second `put` overwrites the first idempotently.
+  ///
+  /// Throws what [readBy] throws when a read fails, and writes nothing.
   Future<void> markReadByMe() async {
     if (owner == self) return;
     await _markReadByMeMutex.protect(() async {

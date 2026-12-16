@@ -17,12 +17,14 @@ class AtExceptionManager {
       return AtKeyNotFoundException(atException.message,
           intent: atException.intent,
           exceptionScenario: atException.exceptionScenario)
-        ..fromException(atException);
+        ..fromException(atException)
+        ..originalError = atException.originalError;
     }
     // Else wrap the atException into AtClientException and return.
     return (AtClientException.message(atException.message,
         intent: atException.intent,
         exceptionScenario: atException.exceptionScenario))
-      ..fromException(atException);
+      ..fromException(atException)
+      ..originalError = atException.originalError;
   }
 }

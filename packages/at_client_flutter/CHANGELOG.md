@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2.2.1
+
+- fix: the dialog for a read whose connection dropped says the atServer could
+  not be reached, and for one that timed out shows the dialog's timed-out text,
+  instead of that something went wrong. Needs `at_client` 4.5.1.
+
 ## 2.2.0
 
 - chore: no longer depends on `encrypt`. Needs `at_client` 4.5.0, `at_auth`

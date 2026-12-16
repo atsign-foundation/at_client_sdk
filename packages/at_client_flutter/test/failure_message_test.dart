@@ -27,10 +27,32 @@ void main() {
       'AtTimeoutException': AtTimeoutException('no answer'),
       'TimeoutException': TimeoutException('no answer'),
       'AtLookUpException AT0023': AtLookUpException('AT0023', 'no answer'),
+      'a timed-out read as AtClient.get throws it': _asGetThrows(
+        AtTimeoutException('Waited for 5000 millis. No response'),
+        'AT0023',
+      ),
     };
     for (final MapEntry(key: name, value: error) in cases.entries) {
       test(name, () => expect(shown(error), timedOut));
     }
+
+    test(
+      'but not an error reply the atServer sent, as AtClient.get throws it',
+      () {
+        final reply = AtExceptionManager.createException(
+          AtExceptionUtils.get('AT0023', 'Timeout waiting for response')
+            ..originalError = AtLookUpException.errorReply(
+              'AT0023',
+              'Timeout waiting for response',
+            ),
+        );
+
+        expect(
+          shown(reply),
+          'Something went wrong with @alice: Timeout waiting for response',
+        );
+      },
+    );
   });
 
   group(
@@ -51,6 +73,12 @@ void main() {
               'refused (OS Error: Connection refused, errno = 61)',
         ),
         'AtLookUpException AT0021': AtLookUpException('AT0021', 'refused'),
+        'a lost connection as AtClient.get throws it': _asGetThrows(
+          ConnectionInvalidException(
+            'The connection went away before a response arrived',
+          ),
+          'AT0004',
+        ),
       };
       for (final MapEntry(key: name, value: error) in cases.entries) {
         test(name, () => expect(shown(error), unreachable));
@@ -171,4 +199,14 @@ void main() {
       reason: 'the error text is clipped, not shown in full',
     );
   });
+}
+
+/// What `AtClient.get` throws when at_lookup fails with [failure], which it
+/// gives [code]: at_lookup's wrapping, rebuilt by its code with that wrapping
+/// as its original error, and rethrown by [AtExceptionManager.createException].
+AtClientException _asGetThrows(AtException failure, String code) {
+  final wrapped = AtLookUpException(code, '$failure', cause: failure);
+  return AtExceptionManager.createException(
+    AtExceptionUtils.get(code, wrapped.errorMessage)..originalError = wrapped,
+  );
 }

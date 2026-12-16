@@ -318,9 +318,16 @@ const String _noAtServerText = 'No entry in atDirectory for ';
 /// [AtAuthErrorReplyException.errorCode] is the atServer's own code.
 /// No code is read out of a message's text.
 ///
+/// An [AtException] that keeps an `AtLookUpException` as its
+/// [AtException.originalError], as the one `RemoteSecondary` rebuilds and the
+/// `AtClientException` `AtClient.get` rethrows do, is classified as that
+/// failure when it reads as offline and is not an error reply that at_lookup
+/// marks as one (`AtLookUpException.isErrorReply`): the connection went away,
+/// no answer came in time, or there was no connection to make. An error reply
+/// that at_lookup marks as one is not read this way.
+///
 /// An [AtException] with no code is read from its message alone for the
-/// connectivity text its type lost in a wrapper, `AtClient.get`'s rethrown
-/// `AtClientException` among them: no answer in time is
+/// connectivity text its type lost in a wrapper: no answer in time is
 /// [AtConnectionCause.unreachable], and an atDirectory with no entry for the
 /// atSign is [AtConnectionCause.noAtServer].
 AtConnectionState? classifyConnectionFailure(Object error) {
@@ -330,6 +337,11 @@ AtConnectionState? classifyConnectionFailure(Object error) {
       return _classifyAuthentication(cause.message, _replyCode(cause), error);
     }
     return _classifyCode(error.errorCode, error.errorMessage, error);
+  }
+  final original = error is AtException ? error.originalError : null;
+  if (original is AtLookUpException && !original.isErrorReply) {
+    final state = classifyConnectionFailure(original);
+    if (state != null && state.isOffline) return state;
   }
   if (error is UnAuthenticatedException) {
     return _classifyAuthentication(error.message, _replyCode(error), error);

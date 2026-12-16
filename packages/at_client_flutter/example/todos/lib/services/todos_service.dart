@@ -163,10 +163,14 @@ class TodosService {
   /// one todo.
   Stream<List<CItem<TodoNote>>> watchNotes(CItem<Todo> todo) =>
       _notesSubFor(todo).query().watch().asyncMap((notes) async {
-        for (final n in notes) {
-          if (!(await n.wasMarkedReadByMe())) {
-            await n.markReadByMe();
+        try {
+          for (final n in notes) {
+            if (!(await n.wasMarkedReadByMe())) {
+              await n.markReadByMe();
+            }
           }
+        } catch (e) {
+          _log('could not update read receipts: $e');
         }
         return notes;
       });
@@ -179,17 +183,21 @@ class TodosService {
     List<TodoWithNotes> rows,
   ) async {
     for (final r in rows) {
-      if (!(await r.parent.wasMarkedReadByMe())) {
-        await r.parent.markReadByMe();
-        _log(
-          'sent read receipt to ${r.parent.owner} for "${r.parent.obj.title}"',
-        );
-      }
-      await r.parent.readBy;
-      for (final note in r.children) {
-        if (!(await note.wasMarkedReadByMe())) {
-          await note.markReadByMe();
+      try {
+        if (!(await r.parent.wasMarkedReadByMe())) {
+          await r.parent.markReadByMe();
+          _log(
+            'sent read receipt to ${r.parent.owner} for "${r.parent.obj.title}"',
+          );
         }
+        await r.parent.readBy;
+        for (final note in r.children) {
+          if (!(await note.wasMarkedReadByMe())) {
+            await note.markReadByMe();
+          }
+        }
+      } catch (e) {
+        _log('could not update read receipts: $e');
       }
     }
     return rows;
