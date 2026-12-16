@@ -1,3 +1,7 @@
+## 4.2.1
+
+- fix: requires `at_chops` 3.10.0 or later.
+
 ## 4.2.0
 
 - feat: the one-off copy of a flat keyfile is now written as

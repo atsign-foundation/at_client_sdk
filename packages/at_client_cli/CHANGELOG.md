@@ -1,5 +1,6 @@
 ## 1.2.1
 
+- fix: requires `at_chops` 3.10.0 or later.
 - fix: `at_activate enroll` on a keyfile already enrolled under the same app,
   device and namespaces says when an `--expiry` or `--key-exchange` you typed
   was ignored, and how to use it: enroll with a new keyfile (-k) and device

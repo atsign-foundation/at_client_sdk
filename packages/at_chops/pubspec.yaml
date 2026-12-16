@@ -21,7 +21,7 @@ dependencies:
   cryptography: ^2.9.0
   meta: ^1.9.0
   ffi: ^2.1.0
-  pqcrypto: ^0.3.0
+  pqcrypto: ^0.4.6
 
 dev_dependencies:
   # Used only by example/zariot — FFI-based, and keeping it out of
