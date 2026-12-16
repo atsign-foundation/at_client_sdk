@@ -1,5 +1,8 @@
 ## 3.10.0
 
+- fix: requires `pqcrypto` 0.4.6 or later, below 0.5. Keys and ciphertext are
+  unchanged.
+- build: imports only pqcrypto's public library.
 - fix: builds for the web on Dart 3.15. AES-CTR and Ed25519 now come from
   `package:cryptography` 2.9.0 or later, not `better_cryptography`. Keys,
   signatures and ciphertext are unchanged.

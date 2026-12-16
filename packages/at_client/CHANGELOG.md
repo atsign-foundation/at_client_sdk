@@ -1,5 +1,6 @@
 ## 4.5.1
 
+- fix: requires `at_chops` 3.10.0 or later.
 - fix: a read whose connection drops or times out is reported as the
   atServer being unreachable. Needs at_commons 5.27.0.
 - fix: a collection listing whose read loses its connection or times out ends

@@ -495,9 +495,8 @@ these are the algorithms it must use:
 `cryptography` reaches Web Crypto through `dart:js_interop`, not `dart:html`, and no
 at_chops dependency requires `dart:html`.
 
-`pqcrypto` is fragile in its own way: `ml_kem_768_pure_dart.dart` reaches into
-`package:pqcrypto/src/…` for `KyberLevel`, a private-path import that can break on any
-upstream release. That risk is unchanged.
+at_chops imports only `pqcrypto`'s public library, which exports `KyberLevel` and
+`KyberParams` since 0.4.3, so no upstream release can break it by moving a private file.
 
 **`cryptography` resolves its browser backend in two steps.** A compile-time import
 selects `BrowserCryptography` under both web targets, and a runtime probe then decides
