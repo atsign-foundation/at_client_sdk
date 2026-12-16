@@ -1,11 +1,22 @@
-## 3.9.1
+## 3.10.0
 
 - fix: requires `pqcrypto` 0.4.6 or later, below 0.5, which fixes
   GHSA-j349-8cv6-8r5w (variable-time division in ML-KEM and ML-DSA) and
   GHSA-r683-c652-7385 (ML-KEM decapsulation of an invalid ciphertext leaking
   the shared secret under dart2js).
-- build: imports only pqcrypto's public library. No API change; keys,
+- build: imports only pqcrypto's public library.
+- fix: builds for the web on Dart 3.15. AES-CTR and Ed25519 now come from
+  `package:cryptography` 2.9.0 or later, not `better_cryptography`. Keys,
   signatures and ciphertext are unchanged.
+- build: pure-Dart AES-CTR is slower. Throughput is a quarter to a third
+  lower, and an encrypt or decrypt of more than 1 MiB now pauses for 1 ms
+  between each MiB. The OpenSSL path is unaffected.
+- build: `AtChopsUtil.generateEd25519KeyPair()` and
+  `Ed25519SigningAlgo.ed25519KeyPair` use `package:cryptography`'s
+  `SimpleKeyPair`. Only code that imported `better_cryptography` to name that
+  type needs to change its import.
+- build: `Ed25519SigningAlgo.verify` given a signature that is not 64 bytes
+  throws `StateError`, where it threw `ArgumentError`.
 
 ## 3.9.0
 

@@ -9,7 +9,7 @@ environment:
 
 dependencies:
   at_auth: ^4.1.0
-  at_chops: ^3.8.0
+  at_chops: ^3.10.0
   at_client: ^4.4.0
   at_commons: ^5.26.0
   at_lookup: ^4.3.0
@@ -17,6 +17,7 @@ dependencies:
 
 dev_dependencies:
   at_utils: ^4.0.0
+  cryptography: ^2.9.0
   lints: ^6.0.0
   mocktail: 1.0.5
   stream_channel: ^2.1.0

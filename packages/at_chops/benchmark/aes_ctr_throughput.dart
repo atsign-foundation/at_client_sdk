@@ -14,9 +14,9 @@
 /// - **DartAesCtr (stream)** — `encryptStream`, throttle and all:
 ///   `Cipher.encryptStream` sleeps 1 ms every 4 MB to yield the event loop,
 ///   and stripping it would flatter the FFI number. This arm is
-///   `package:cryptography`, not the `better_cryptography` fork behind
-///   [AESEncryptionAlgo] — it models the streaming consumer being replaced,
-///   not at_chops's own one-shot fallback.
+///   `package:cryptography`'s `DartAesCtr`, the primitive behind
+///   [AESEncryptionAlgo]'s one-shot path — it models the streaming consumer
+///   being replaced.
 /// - **DartAesCtr (raw)** — the same primitive driven chunk by chunk with no
 ///   stream machinery, so the primitive-vs-primitive comparison stays visible.
 ///

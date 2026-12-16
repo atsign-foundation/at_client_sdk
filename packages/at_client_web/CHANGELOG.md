@@ -1,12 +1,15 @@
 ## Unreleased
 
-- Requires `at_client` `^4.4.0`, `at_auth` `^4.1.0`, `at_chops` `^3.8.0`, `at_commons` `^5.26.0` and `at_lookup` `^4.3.0`.
+- Requires `at_client` `^4.4.0`, `at_auth` `^4.1.0`, `at_chops` `^3.10.0`, `at_commons` `^5.26.0` and `at_lookup` `^4.3.0`.
 - A session open waits up to 30 s for its first connect and authentication (a passkey sign-in authenticates once before that, under per-operation timeouts).
 - A collection `type` of `binary`, or one over 128 characters or holding a line break, rejects `COLLECTION_INVALID_ARGUMENT`.
 - An item's `type` reaches JS on one line of at most 128 characters.
 - `subscribe` adds `keyParts` to each notification, and drops one whose key has whitespace, control characters or an over-long key.
 - The bridge session adds `atSign()`, the session's atSign in canonical form.
 - `notify` remembers its id before it sends, so an echo that arrives early is still dropped.
+- `create` rejects `keys` given as JSON text that is not an object with `bad_key`, not `invalid_argument`.
+- The warning for a dropped notification says its key failed the sender check and names the notification id, never the key.
+- Log text cut to 3 or fewer units has no ellipsis; a negative bound counts as 0.
 - A session's teardown now runs inside the same per-(atSign, enrollment) open queue as its open, so a `create` issued after an unawaited `close()` of the same atSign waits for the old client to leave the queue instead of racing it and failing.
 - A collection item data member whose JS value is `undefined` is dropped when the data crosses to Dart, as `JSON.stringify` drops it, while an `undefined` array element stays null.
 - A `where` comparison clause with no `value`, or an `undefined` one, rejects `invalid_argument`.
