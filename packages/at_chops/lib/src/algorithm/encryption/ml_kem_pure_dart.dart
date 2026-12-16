@@ -38,26 +38,26 @@ abstract base class MlKemPureDart with KemSeedMixin implements AtKemAlgorithm {
   String get algorithmName;
 
   /// Raw public (encapsulation) key size at this level.
-  int get publicKeyBytes;
+  int get publicKeyBytes => _kem.params.publicKeyBytes;
 
   /// Raw secret (expanded decapsulation) key size at this level.
   ///
   /// A pure-Dart-only figure: the FFI backend's "secret key" is an opaque
   /// process-lifetime handle rather than key material, which is why the
   /// shared spec classes deliberately omit a secret-key size.
-  int get secretKeyBytes;
+  int get secretKeyBytes => _kem.params.secretKeyBytes;
 
   /// Ciphertext size at this level.
-  int get ciphertextBytes;
+  int get ciphertextBytes => _kem.params.ciphertextBytes;
 
   /// Shared secret size — 32 bytes at every ML-KEM level.
   int get sharedSecretBytes => 32;
 
   /// Throws [ArgumentError] unless [value] is exactly [expected] bytes.
   ///
-  /// `pqcrypto` validates internally too; this is the check that does not
-  /// depend on a private API reached through an `implementation_imports`
-  /// ignore, so it stays correct if a future `pqcrypto` release moves it.
+  /// `pqcrypto` validates lengths too; checking first means the error a
+  /// caller gets names this algorithm and argument, whatever `pqcrypto`
+  /// throws.
   void _requireLength(
       Uint8List value, int expected, String argName, String label) {
     if (value.length != expected) {

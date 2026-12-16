@@ -4,11 +4,6 @@ import 'package:at_chops/src/algorithm/encryption/ml_kem_pure_dart.dart';
 import 'package:at_chops/src/algorithm/spec/ml_kem_768_spec.dart';
 import 'package:pqcrypto/pqcrypto.dart' show KyberLevel;
 
-/// Raw secret key size for the pure-Dart backend only — deliberately not on
-/// [MlKem768Sizes], since the FFI backend's "secret key" is an opaque 8-byte
-/// handle rather than raw key material (see that class's dartdoc).
-const int _pureDartSecretKeyBytes = 2400;
-
 /// ML-KEM-768 (FIPS 203) KEM backed by pure-Dart (`package:pqcrypto`).
 ///
 /// Key pairs are raw `(publicKey: 1184 bytes, secretKey: 2400 bytes)`.
@@ -30,15 +25,6 @@ final class MlKem768PureDartAlgo extends MlKemPureDart {
 
   @override
   String get algorithmName => 'ML-KEM-768';
-
-  @override
-  int get publicKeyBytes => MlKem768Sizes.publicKeyBytes;
-
-  @override
-  int get secretKeyBytes => _pureDartSecretKeyBytes;
-
-  @override
-  int get ciphertextBytes => MlKem768Sizes.ciphertextBytes;
 
   @override
   int get sharedSecretBytes => MlKem768Sizes.sharedSecretBytes;
