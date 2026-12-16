@@ -25,6 +25,30 @@ void main() {
   });
 
   test(
+      'truncateText keeps the first maxLength units, with no ellipsis, at 3 or fewer',
+      () {
+    expect(truncateText('abcdef', 0), '');
+    expect(truncateText('abcdef', 1), 'a');
+    expect(truncateText('abcdef', 3), 'abc');
+    expect(truncateText('abcdef', 4), 'a...');
+    expect(truncateText('abc', 3), 'abc');
+    expect(truncateText('', 0), '');
+  });
+
+  test('truncateText clamps a negative bound to 0', () {
+    expect(truncateText('abcdef', -1), '');
+    expect(truncateText('abcdef', -100), '');
+    expect(truncateText('', -1), '');
+  });
+
+  test('truncateText splits no surrogate pair at a bound of 3 or fewer', () {
+    expect(truncateText('\u{1F600}x', 1), '');
+    expect(truncateText('ab\u{1F600}', 3), 'ab');
+    expect(truncateText('a\u{1F600}bcd', 5), 'a...');
+    expect(truncateText('\u{1F600}\u{1F600}', 2), '\u{1F600}');
+  });
+
+  test(
       'the shared log text sanitizer escapes, bounds and flattens untrusted '
       'text', () {
     // Eleven units; the bound of ten cuts at seven, between the emoji halves.

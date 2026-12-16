@@ -555,9 +555,8 @@ class AtClientSession implements Session {
           final verified = _verified(n, own: own);
           if (verified == null) {
             // Never the value: it is the sender's, decrypted for this client.
-            _warn('Dropped notification ${sanitizeLogText(n.id)}: its key is '
-                'malformed, is for another atSign, or is not owned by its '
-                'sender');
+            _warn('Dropped notification ${sanitizeLogText(n.id)}: its key '
+                'failed the sender check');
             return null;
           }
           final (:from, :keyParts) = verified;
