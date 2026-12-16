@@ -1,7 +1,7 @@
 ## 3.10.0
 
 - fix: builds for the web on Dart 3.15. AES-CTR and Ed25519 now come from
-  `package:cryptography` 2.8.0 or later, not `better_cryptography`. Keys,
+  `package:cryptography` 2.9.0 or later, not `better_cryptography`. Keys,
   signatures and ciphertext are unchanged.
 - build: pure-Dart AES-CTR is slower. Throughput is a quarter to a third
   lower, and an encrypt or decrypt of more than 1 MiB now pauses for 1 ms
@@ -11,8 +11,7 @@
   `SimpleKeyPair`. Only code that imported `better_cryptography` to name that
   type needs to change its import.
 - build: `Ed25519SigningAlgo.verify` given a signature that is not 64 bytes
-  throws `StateError` with `cryptography` 2.9.0 or later, where it threw
-  `ArgumentError`.
+  throws `StateError`, where it threw `ArgumentError`.
 
 ## 3.9.0
 

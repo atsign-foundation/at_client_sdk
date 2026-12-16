@@ -17,6 +17,7 @@ dependencies:
 
 dev_dependencies:
   at_utils: ^4.0.0
+  cryptography: ^2.9.0
   lints: ^6.0.0
   mocktail: 1.0.5
   stream_channel: ^2.1.0
