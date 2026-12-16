@@ -5,7 +5,7 @@
 - fix: a collection listing whose read loses its connection or times out ends
   with that error; it no longer reports the item as unreadable and carries on.
 - fix: `CItem.readBy`, `wasMarkedReadByMe` and `markReadByMe` throw when a read
-  loses its connection or times out, and read again on the next call.
+  fails, a lost connection or timeout included, and read again on the next call.
 - fix: invitations calls throw when a listing loses its connection or times
   out; they no longer act on a short list.
 
