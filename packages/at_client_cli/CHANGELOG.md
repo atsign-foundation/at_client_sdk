@@ -1,3 +1,7 @@
+## 1.2.1
+
+- fix: requires `at_chops` 3.10.0 or later.
+
 ## 1.2.0
 
 - feat: `at_activate enroll` run again on a keyfile whose enrollment has
