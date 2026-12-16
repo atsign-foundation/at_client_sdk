@@ -12,6 +12,11 @@ class AtException implements Exception {
 
   ExceptionScenario? exceptionScenario;
 
+  /// The error this exception was rebuilt from, set by the code that rebuilt
+  /// it, or null. [AtExceptionManager.createException] carries it to the
+  /// exception it returns.
+  Object? originalError;
+
   AtExceptionStack _traceStack = AtExceptionStack();
 
   AtException(this.message, {this.intent, this.exceptionScenario}) {

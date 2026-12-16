@@ -163,7 +163,8 @@ class RemoteSecondary implements Secondary {
   /// What [e] is thrown to this secondary's callers as: the
   /// [UnAuthenticatedException] it wraps, as the authenticator threw it; when
   /// [typedReply], the atServer's reply naming a code as an
-  /// [AtNotifyErrorReplyException]; or the exception [e]'s code stands for.
+  /// [AtNotifyErrorReplyException]; or the exception [e]'s code stands for,
+  /// with [e] as its original error.
   AtException _thrownFor(AtLookUpException e, {required bool typedReply}) {
     final cause = e.cause;
     if (cause is UnAuthenticatedException) return cause;
@@ -172,7 +173,7 @@ class RemoteSecondary implements Secondary {
           ? _KeyNotFoundReply(e.errorMessage)
           : AtNotifyErrorReplyException(e.errorMessage, errorCode: e.errorCode);
     }
-    return AtExceptionUtils.get(e.errorCode, e.errorMessage);
+    return AtExceptionUtils.get(e.errorCode, e.errorMessage)..originalError = e;
   }
 
   Future<String> executeAndParse(VerbBuilder builder) async {
@@ -253,7 +254,8 @@ class RemoteSecondary implements Secondary {
       rethrow;
     } on AtLookUpException catch (e) {
       _reportFailure(e);
-      final exception = AtExceptionUtils.get(e.errorCode, e.errorMessage);
+      final exception = AtExceptionUtils.get(e.errorCode, e.errorMessage)
+        ..originalError = e;
       throw exception
         ..stack(AtChainedException(Intent.fetchData,
             ExceptionScenario.remoteVerbExecutionFailed, exception.message));

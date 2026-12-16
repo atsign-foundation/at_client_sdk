@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:at_client/at_client.dart';
 import 'package:test/test.dart';
 
+import '../test_utils/get_failures.dart';
 import 'at_lookup_messages.dart';
 
 /// Catalogue: features/at_client/collection_read_failures.feature
@@ -24,24 +25,29 @@ void main() {
     });
 
     test(
-        'is true for at_lookup\'s timeout and no-atServer messages once '
-        'AtClient.get has rethrown them as a plain AtClientException', () {
-      for (final message in <String>[
-        atLookupResponseOverdue(5000),
-        atLookupServerQuiet(5000, '1000 millis'),
-        atLookupNoDirectoryEntry('alice'),
+        'is true for at_lookup\'s lost connection, timeouts and missing '
+        'atDirectory entry as AtClient.get rethrows them', () async {
+      for (final failure in <AtException>[
+        ConnectionInvalidException(connectionWentAway),
+        AtTimeoutException(atLookupResponseOverdue(5000)),
+        AtTimeoutException(
+            atLookupServerQuiet(5000, '2026-12-07 10:00:00.000 ')),
+        SecondaryNotFoundException(atLookupNoDirectoryEntry('alice')),
       ]) {
-        final failure = AtClientException.message(message);
-        expect(isTransportFailure(failure), isTrue, reason: message);
+        final thrown = await thrownByGetFor(failure);
+        expect(thrown.runtimeType, AtClientException, reason: '$failure');
+        expect(thrown.message, 'Exception: ${failure.message}',
+            reason: 'the message get throws, with at_lookup\'s prefix');
+        expect(isTransportFailure(thrown), isTrue, reason: '$failure');
       }
       expect(
-          classifyConnectionFailure(
-                  AtClientException.message(atLookupNoDirectoryEntry('bob')))!
+          classifyConnectionFailure(await thrownByGetFor(
+                  SecondaryNotFoundException(atLookupNoDirectoryEntry('bob'))))!
               .cause,
           AtConnectionCause.noAtServer);
       expect(
-          classifyConnectionFailure(AtClientException.message(
-                  atLookupServerQuiet(5000, '1000 millis')))!
+          classifyConnectionFailure(await thrownByGetFor(AtTimeoutException(
+                  atLookupServerQuiet(5000, '1000 millis'))))!
               .cause,
           AtConnectionCause.unreachable);
     });
