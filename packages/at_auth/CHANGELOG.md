@@ -1,6 +1,6 @@
 ## 4.2.1
 
-- fix: requires `at_chops` 3.9.1 or later, so an app on this version cannot
+- fix: requires `at_chops` 3.10.0 or later, so an app on this version cannot
   resolve a `pqcrypto` affected by GHSA-j349-8cv6-8r5w or
   GHSA-r683-c652-7385.
 

@@ -24,7 +24,7 @@ dependencies:
   # enroll:link, which pq_signing_chain.dart sends, needs 5.23.0.
   at_commons: ^5.26.0
   at_utils: ^4.0.0
-  at_chops: ^3.9.1
+  at_chops: ^3.10.0
   # AtLookUpException.isErrorReply, which RemoteSecondary relies on to tell
   # the atServer's reply to a notify, needs 4.2.0. A command not written
   # while a reply nobody has read is still queued, so no caller reads
