@@ -3,6 +3,14 @@
 - fix: requires `at_chops` 3.10.0 and `at_auth` 4.2.1 or later, so an app on
   this version cannot resolve a `pqcrypto` affected by GHSA-j349-8cv6-8r5w or
   GHSA-r683-c652-7385.
+- fix: a read whose connection drops or times out is reported as the
+  atServer being unreachable. Needs at_commons 5.27.0.
+- fix: a collection listing whose read loses its connection or times out ends
+  with that error; it no longer reports the item as unreadable and carries on.
+- fix: `CItem.readBy`, `wasMarkedReadByMe` and `markReadByMe` throw when a read
+  fails, a lost connection or timeout included, and read again on the next call.
+- fix: invitations calls throw when a listing loses its connection or times
+  out; they no longer act on a short list.
 
 ## 4.5.0
 

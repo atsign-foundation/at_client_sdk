@@ -6,6 +6,9 @@ import 'package:at_client/at_client_mixins.dart';
 import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:test/test.dart';
 
+import 'test_utils/get_failures.dart';
+import 'test_utils/recorded_logs.dart';
+
 const _ns = 'my_app';
 
 /// The atServers of several atSigns, in memory. Each holds its own records,
@@ -22,6 +25,16 @@ class _Servers {
 
   /// Every key name put, in order.
   final puts = <String>[];
+
+  /// Key-name fragments whose reads fail with [lostConnection], as on a
+  /// connection that went away.
+  final lostReads = <String>[];
+
+  /// Regex fragments whose key scan fails with [lostConnection], as for a
+  /// listing whose connection went away.
+  final lostScans = <String>[];
+
+  late Object lostConnection;
 
   Map<String, _Record> of(String atSign) =>
       _stores.putIfAbsent(atSign, () => {});
@@ -139,6 +152,7 @@ class _Client extends Fake implements AtClient {
   @override
   Future<AtValue> get(AtKey key, {GetRequestOptions? getRequestOptions}) async {
     final name = key.toString();
+    if (servers.lostReads.any(name.contains)) throw servers.lostConnection;
     var record = servers.find(me, name);
     if (record == null && name.startsWith('public:') && key.sharedBy != null) {
       record = servers.find(_at(key.sharedBy!), name);
@@ -178,6 +192,9 @@ class _Client extends Fake implements AtClient {
     bool showHiddenKeys = false,
     bool useRemoteAtServer = false,
   }) async {
+    if (servers.lostScans.any((f) => (regex ?? '').contains(f))) {
+      throw servers.lostConnection;
+    }
     final matches = RegExp(regex ?? '.*');
     return [
       for (final entry in servers.of(me).entries)
@@ -192,7 +209,9 @@ class _Client extends Fake implements AtClient {
       atSign.startsWith('@') ? atSign : '@$atSign';
 }
 
+/// Catalogue: features/at_client/invitations_lost_connection.feature
 void main() {
+  final logs = RecordedLogs();
   late _Servers servers;
   late AtClientInvitations alice;
   late AtClientInvitations bob;
@@ -207,6 +226,27 @@ void main() {
 
   Future<List<InvitationOutcome>> pass() async =>
       [for (final d in await alice.processAcceptances()) d.outcome];
+
+  Map<String, Map<String, String>> stores() => {
+        for (final atSign in ['@alice', '@bob'])
+          atSign: {
+            for (final e in servers.of(atSign).entries) e.key: e.value.value
+          },
+      };
+
+  Future<void> loseConnection() async => servers.lostConnection =
+      await thrownByGetFor(ConnectionInvalidException(connectionWentAway));
+
+  Future<Object> thrownBy(Future<Object?> Function() call) async {
+    try {
+      await call();
+    } catch (e) {
+      return e;
+    }
+    fail('the call returned instead of throwing');
+  }
+
+  setUpAll(logs.installOn);
 
   setUp(() {
     servers = _Servers();
@@ -379,6 +419,107 @@ void main() {
       expect(finished.acceptedBy, '@dave'.toAtsign());
     });
 
+    test(
+        'a lost connection while listing the acceptances throws before any is '
+        'handled', () async {
+      final created = await alice.invite();
+      await bob.accept(created.link, created.code);
+      final before = stores();
+      await loseConnection();
+      servers.lostReads.add('.acceptances.');
+
+      final thrown = await thrownBy(alice.processAcceptances);
+
+      expect(isTransportFailure(thrown), isTrue);
+      expect(stores(), before);
+      servers.lostReads.clear();
+      expect(await pass(), [InvitationOutcome.accepted]);
+    });
+
+    test(
+        'a lost connection while listing the sent invitations throws before '
+        'any acceptance is handled', () async {
+      final created = await alice.invite();
+      await bob.accept(created.link, created.code);
+      final before = stores();
+      await loseConnection();
+      servers.lostScans.add(r'[^.]+\.sent\.invitations');
+
+      final thrown = await thrownBy(alice.processAcceptances);
+
+      expect(isTransportFailure(thrown), isTrue);
+      expect(stores(), before);
+      servers.lostScans.clear();
+      expect(await pass(), [InvitationOutcome.accepted]);
+    });
+
+    test('writes the records of an invitation it decided once', () async {
+      final created = await alice.invite();
+      await bob.accept(created.link, created.code);
+      servers.puts.clear();
+
+      expect(await pass(), [InvitationOutcome.accepted]);
+
+      final written = servers.puts.where((k) => k.contains('.connections.'));
+      expect(written, isNotEmpty);
+      expect(written.toSet(), hasLength(written.length),
+          reason: 'the clean-up must not finish it a second time');
+    });
+
+    test('decides an acceptance naming the invitation in upper case once',
+        () async {
+      final created = await alice.invite();
+      final id = created.link.id;
+      servers.plant(
+          '@alice',
+          'cached:@alice:upper1.acceptances.invitations.$_ns@bob',
+          'at_client.InvitationAcceptance',
+          {'invitationId': id.toUpperCase(), 'code': created.code});
+      servers.puts.clear();
+      final before = logs.records.length;
+
+      expect(await pass(), [InvitationOutcome.accepted]);
+
+      expect((await sent(id)).status, SentInvitationStatus.accepted);
+      final written = servers.puts.where((k) => k.contains('.connections.'));
+      expect(written.toSet(), hasLength(written.length),
+          reason: 'the clean-up must not finish it a second time');
+      expect(
+          logs.records
+              .skip(before)
+              .where((r) => r.message.contains('no acceptance from')),
+          isEmpty);
+    });
+
+    test(
+        'finishes an invitation that was revoked but not finished, however '
+        'its acceptance fares', () async {
+      final created = await alice.invite();
+      final id = created.link.id;
+      await bob.accept(created.link, created.code);
+      servers.plantLock('@alice', 'outcome.$id', 'revoked');
+
+      expect(await pass(), [InvitationOutcome.alreadyDecided]);
+
+      expect((await sent(id)).status, SentInvitationStatus.revoked);
+    });
+
+    test('writes the record of an invitation it burned once', () async {
+      final created = await alice.invite();
+      final id = created.link.id;
+      for (var slot = 1; slot < Invitations.attemptLimit; slot++) {
+        servers.plantLock('@alice', 'attempt$slot.$id', 'wrong');
+      }
+      await bob.accept(created.link, wrongCode(created.code));
+      servers.puts.clear();
+
+      expect(await pass(), [InvitationOutcome.burned]);
+
+      expect((await sent(id)).status, SentInvitationStatus.burned);
+      expect(servers.puts.where((k) => k.contains('.sent.invitations.')),
+          hasLength(1));
+    });
+
     test('finishes a revoke that stopped part way', () async {
       final created = await alice.invite();
       final id = created.link.id;
@@ -468,6 +609,24 @@ void main() {
             reason: status);
       }
       expect(servers.puts.where((k) => k.contains('.acceptances.')), isEmpty);
+    });
+
+    test(
+        'an invitations listing whose read loses its connection throws and '
+        'changes nothing', () async {
+      final created = await alice.invite();
+      await bob.accept(created.link, created.code);
+      final before = stores();
+      await loseConnection();
+      servers.lostReads.add('.acceptances.');
+
+      final thrown = await thrownBy(() => bob.decline(created.link.id));
+
+      expect(isTransportFailure(thrown), isTrue);
+      expect(stores(), before);
+      expect(before['@bob']!.keys.where((k) => k.contains('.acceptances.')),
+          isNotEmpty,
+          reason: 'the control: there was an acceptance to withdraw');
     });
 
     test('declining after accepting withdraws the acceptance', () async {
@@ -607,6 +766,24 @@ void main() {
       expect(await bob.processConnections(), isEmpty,
           reason: 'an inviter who knows the invitee must not make them a '
               'contact without their acceptance');
+    });
+
+    test(
+        'a lost connection while listing the confirmations throws and '
+        'completes nothing', () async {
+      final created = await alice.invite();
+      await bob.accept(created.link, created.code);
+      await alice.processAcceptances();
+      final before = stores();
+      await loseConnection();
+      servers.lostReads.add('.connections.');
+
+      final thrown = await thrownBy(bob.processConnections);
+
+      expect(isTransportFailure(thrown), isTrue);
+      expect(stores(), before);
+      servers.lostReads.clear();
+      expect(await bob.processConnections(), hasLength(1));
     });
 
     test('skips a confirmation it cannot complete, and completes the others',

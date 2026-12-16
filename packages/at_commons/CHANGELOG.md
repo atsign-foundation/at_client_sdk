@@ -1,3 +1,8 @@
+## 5.27.0
+
+- feat: `AtException.originalError` keeps the error an exception was rebuilt
+  from, and `AtExceptionManager.createException` passes it on.
+
 ## 5.26.0
 
 - feat: `clipForMessage` escapes text from outside the process so it stays

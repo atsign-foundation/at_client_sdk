@@ -84,7 +84,13 @@ const _timedOutCode = 'AT0023';
 bool _isTimeout(Object error) =>
     error is AtTimeoutException ||
     error is TimeoutException ||
-    (error is AtLookUpException && error.errorCode == _timedOutCode);
+    (error is AtLookUpException && error.errorCode == _timedOutCode) ||
+    (error is AtException && _isTimedOutLookUp(error.originalError));
+
+bool _isTimedOutLookUp(Object? error) =>
+    error is AtLookUpException &&
+    !error.isErrorReply &&
+    error.errorCode == _timedOutCode;
 
 /// The first line of [error]'s text, without the type it starts with,
 /// escaped and clipped.
