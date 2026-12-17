@@ -8,24 +8,35 @@ import 'package:ffi/ffi.dart';
 
 const String _envVar = 'AT_CHOPS_LIBCRYPTO_PATH';
 
-/// Try to open libcrypto from the path in [_envVar], then from the system
-/// names for this OS.
+/// The id of the code asset openssl3 bundles its libcrypto under.
+const String _openssl3CodeAssetId =
+    'package:openssl3/src/third_party/openssl.g.dart';
+
+/// Try to open libcrypto from the path in [_envVar], then from the library an
+/// app bundles through the `openssl3` package, then from the system names for
+/// this OS.
 ///
 /// Returns a [DynamicLibrary] on the first successful load, or `null` if none
 /// opens. Never throws.
 ///
+/// at_chops does not depend on `openssl3`: an app opts in to the bundled
+/// library by depending on `openssl3` 3.5.10+1 or later, directly or through
+/// another package, and building with `dart build`. An app that does not goes
+/// straight to the system names, with no warning.
+///
 /// The system names are the two Homebrew paths on macOS, and `libcrypto.so.3`
-/// then `libcrypto.so` on Linux and Android. Every other OS has none, so there
-/// it finds a library only at `AT_CHOPS_LIBCRYPTO_PATH`, which should be an
-/// absolute path.
+/// then `libcrypto.so` on Linux and Android. Every other OS has none: there an
+/// app gets OpenSSL by depending on `openssl3`, or at `AT_CHOPS_LIBCRYPTO_PATH`,
+/// which should be an absolute path.
 ///
 /// [AtPqc] calls this once, when it first chooses its backends. Other callers
 /// can pass the returned library to an FFI-backed algorithm's `.fromLib`
 /// constructor (e.g. [MlKem768FfiAlgo.fromLib], [X25519FfiAlgo.fromLib],
 /// [AesGcm256FfiAlgo.fromLib]).
 ///
-/// If [loadedPath] is provided, the env-var path or the system name that
-/// opened is written to it, so callers can tell which was used.
+/// If [loadedPath] is provided, what opened is written to it: the env-var
+/// path, `package:openssl3/src/third_party/openssl.g.dart` for the bundled
+/// library, or the system name. Callers can tell which was used.
 DynamicLibrary? tryLoadLibCrypto({StringBuffer? loadedPath}) {
   final envPath = Platform.environment[_envVar];
   if (envPath != null) {
@@ -38,10 +49,16 @@ DynamicLibrary? tryLoadLibCrypto({StringBuffer? loadedPath}) {
     // the variable must name the real file.
     stderr.writeln(
       'at_chops warning: $_envVar="$envPath" is set but could not be opened. '
-      'Trying the system names for this OS, if it has any. '
+      'Trying the bundled library, then the system names for this OS, if it '
+      'has any. '
       'Tip: if the path is a versioned symlink, point to the real file instead: '
       'export $_envVar=\$(realpath "$envPath")',
     );
+  }
+  final bundled = _tryOpenCodeAsset(_openssl3CodeAssetId);
+  if (bundled != null) {
+    loadedPath?.write(_openssl3CodeAssetId);
+    return bundled;
   }
   return openSystemLibCrypto(
     Platform.operatingSystem,
@@ -154,6 +171,14 @@ bool _libCryptoSupportsCipher(DynamicLibrary lib, String cipherName) {
 DynamicLibrary? _tryOpen(String path) {
   try {
     return DynamicLibrary.open(path);
+  } catch (_) {
+    return null;
+  }
+}
+
+DynamicLibrary? _tryOpenCodeAsset(String assetId) {
+  try {
+    return DynamicLibrary.codeAsset(assetId);
   } catch (_) {
     return null;
   }
