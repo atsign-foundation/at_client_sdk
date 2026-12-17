@@ -27,6 +27,10 @@ updates:
       interval: "daily"
     cooldown:
       default-days: 7
+    ignore:
+      # NOTE pinput 7 needs material_ui; at_client_flutter builds on package:flutter/material.dart
+      - dependency-name: "pinput"
+        versions: [">=7.0.0"]
     groups:
       pub:
         patterns:
