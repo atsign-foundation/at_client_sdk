@@ -13,15 +13,15 @@ dependencies:
   args: ^2.6.0
   asn1lib: ^1.6.9
   crypto: ^3.0.5
-  ecdsa: ^0.1.0
-  elliptic: ^0.3.10
+  ecdsa: ^0.2.0
+  elliptic: ^0.4.0
   pointycastle: '>=3.9.1 <5.0.0'
   at_commons: ^5.6.0
   at_utils: ">=3.0.19 <5.0.0"
   cryptography: ^2.9.0
   meta: ^1.9.0
   ffi: ^2.1.0
-  pqcrypto: ^0.4.6
+  pqcrypto: ^0.5.0
 
 dev_dependencies:
   # Used only by example/zariot — FFI-based, and keeping it out of
