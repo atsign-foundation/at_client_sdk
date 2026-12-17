@@ -7,7 +7,7 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
-  at_chops: ^3.10.1
+  at_chops: ^3.11.0
   openssl3: ^3.5.10+1
 
 dev_dependencies:
