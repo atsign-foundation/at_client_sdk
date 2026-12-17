@@ -1,28 +1,22 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:at_chops/src/algorithm/ffi/libcrypto_candidates.dart';
 import 'package:at_chops/src/algorithm/ffi/openssl_ffi_bindings.dart';
 import 'package:at_chops/src/algorithm/ffi/openssl_version.dart';
 import 'package:ffi/ffi.dart';
 
-/// Candidate libcrypto paths tried in order when [_envVar] is unset or fails.
-const List<String> _candidates = [
-  // macOS — Homebrew Apple Silicon
-  '/opt/homebrew/lib/libcrypto.dylib',
-  // macOS — Homebrew Intel
-  '/usr/local/lib/libcrypto.dylib',
-  // Linux — OpenSSL 3
-  'libcrypto.so.3',
-  // Linux — generic fallback
-  'libcrypto.so',
-];
-
 const String _envVar = 'AT_CHOPS_LIBCRYPTO_PATH';
 
-/// Try to open libcrypto from the path in [_envVar], then from [_candidates].
+/// Try to open libcrypto from the path in [_envVar], then from the system
+/// names for this OS.
 ///
 /// Returns a [DynamicLibrary] on the first successful load, or `null` if every
 /// candidate fails. Never throws.
+///
+/// The system names are the two Homebrew paths on macOS, and `libcrypto.so.3`
+/// then `libcrypto.so` on Linux and Android. Every other OS has none: there an
+/// app gets OpenSSL by setting `AT_CHOPS_LIBCRYPTO_PATH`.
 ///
 /// at_chops does not call this automatically — consumers decide their own
 /// fallback strategy. Pass the returned library to an FFI-backed algorithm's
@@ -53,7 +47,7 @@ DynamicLibrary? tryLoadLibCrypto({StringBuffer? loadedPath}) {
       'export $_envVar=\$(realpath "$envPath")',
     );
   }
-  for (final path in _candidates) {
+  for (final path in libCryptoCandidates(Platform.operatingSystem)) {
     final lib = _tryOpen(path);
     if (lib != null) {
       loadedPath?.write(path);
