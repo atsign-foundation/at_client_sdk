@@ -244,6 +244,27 @@ jobs:
             test/pairwise_secret_sharing_test.dart \
             test/enrollment_symmetric_key_test.dart test/wire_literal_pins_test.dart
 
+  # openssl3's build hook downloads its libcrypto from GitHub, and `dart compile
+  # exe` refuses a package with a build hook, so only this member depends on it.
+  at_chops_openssl3:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./actions/setup-flutter-and-dart
+
+      - name: Install dependencies in at_chops_openssl3
+        working-directory: tests/at_chops_openssl3
+        run: dart pub get
+
+      - name: Analyze at_chops_openssl3
+        working-directory: tests/at_chops_openssl3
+        run: dart analyze --fatal-warnings
+
+      - name: Test at_chops_openssl3
+        working-directory: tests/at_chops_openssl3
+        run: dart test --concurrency=1
+
   # The gate tooling's own tests. wasm_ratchet needs this, so a broken walk
   # reports here once rather than as a failure in every gated package.
   wasm_shakedown:
