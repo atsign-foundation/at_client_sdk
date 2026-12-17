@@ -1,0 +1,15 @@
+name: at_chops_openssl3
+description: Proves at_chops finds the OpenSSL an app bundles through the openssl3 package.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  at_chops: ^3.10.1
+  openssl3: ^3.5.10+1
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

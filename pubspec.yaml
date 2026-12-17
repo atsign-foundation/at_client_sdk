@@ -24,6 +24,7 @@ workspace:
   - tests/at_functional_test
   - tests/at_client_cli_functional_tests
   - tests/at_client_cli_functional_tests_proxy
+  - tests/at_chops_openssl3
   - tools/wasm_shakedown
 
 dependencies:
