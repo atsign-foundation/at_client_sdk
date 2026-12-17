@@ -15,13 +15,13 @@ const String _envVar = 'AT_CHOPS_LIBCRYPTO_PATH';
 /// candidate fails. Never throws.
 ///
 /// The system names are the two Homebrew paths on macOS, and `libcrypto.so.3`
-/// then `libcrypto.so` on Linux and Android. Every other OS has none: there an
-/// app gets OpenSSL by setting `AT_CHOPS_LIBCRYPTO_PATH`.
+/// then `libcrypto.so` on Linux and Android. Every other OS has none, so there
+/// it finds a library only at `AT_CHOPS_LIBCRYPTO_PATH`.
 ///
-/// at_chops does not call this automatically — consumers decide their own
-/// fallback strategy. Pass the returned library to an FFI-backed algorithm's
-/// `.fromLib` constructor (e.g. [MlKem768FfiAlgo.fromLib],
-/// [X25519FfiAlgo.fromLib], [AesGcm256FfiAlgo.fromLib]).
+/// [AtPqc] calls this once, when it first chooses its backends. Other callers
+/// can pass the returned library to an FFI-backed algorithm's `.fromLib`
+/// constructor (e.g. [MlKem768FfiAlgo.fromLib], [X25519FfiAlgo.fromLib],
+/// [AesGcm256FfiAlgo.fromLib]).
 ///
 /// If [loadedPath] is provided it will be set to the path that was
 /// successfully opened, which callers can use to verify whether the env-var
@@ -42,19 +42,16 @@ DynamicLibrary? tryLoadLibCrypto({StringBuffer? loadedPath}) {
     //   export $_envVar=$(realpath /your/openssl/lib/libcrypto.so.3)
     stderr.writeln(
       'at_chops warning: $_envVar="$envPath" is set but could not be opened. '
-      'Falling back to system candidates. '
+      'Trying the system names for this OS, if it has any. '
       'Tip: if the path is a versioned symlink, point to the real file instead: '
       'export $_envVar=\$(realpath "$envPath")',
     );
   }
-  for (final path in libCryptoCandidates(Platform.operatingSystem)) {
-    final lib = _tryOpen(path);
-    if (lib != null) {
-      loadedPath?.write(path);
-      return lib;
-    }
-  }
-  return null;
+  return openSystemLibCrypto(
+    Platform.operatingSystem,
+    _tryOpen,
+    loadedPath: loadedPath,
+  );
 }
 
 /// Returns `true` when [lib] is OpenSSL 3.5.1 or later and supports the

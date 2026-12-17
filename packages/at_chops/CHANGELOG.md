@@ -1,7 +1,8 @@
 ## 3.10.2
 
 - fix: `tryLoadLibCrypto` tries system library names only on macOS (the two
-  Homebrew paths), Linux and Android. Elsewhere, set `AT_CHOPS_LIBCRYPTO_PATH`.
+  Homebrew paths), Linux and Android. Elsewhere it opens a library only at
+  `AT_CHOPS_LIBCRYPTO_PATH`.
 
 ## 3.10.1
 

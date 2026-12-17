@@ -5,40 +5,71 @@ import 'package:at_chops/at_chops_ffi.dart';
 import 'package:at_chops/src/algorithm/ffi/libcrypto_candidates.dart';
 import 'package:test/test.dart';
 
+/// Opens [succeedAt] only, recording every name it is asked for.
+({List<String> asked, DynamicLibrary? Function(String) open}) _recorder({
+  String? succeedAt,
+}) {
+  final asked = <String>[];
+  return (
+    asked: asked,
+    open: (name) {
+      asked.add(name);
+      return name == succeedAt ? DynamicLibrary.executable() : null;
+    },
+  );
+}
+
 void main() {
-  group('Given the OS tryLoadLibCrypto runs on', () {
-    test('when it is macos, then it tries only the two Homebrew paths', () {
-      expect(libCryptoCandidates('macos'), [
+  group('Given no system libcrypto name opens', () {
+    const expectedNames = {
+      'macos': [
         '/opt/homebrew/lib/libcrypto.dylib',
         '/usr/local/lib/libcrypto.dylib',
-      ]);
-    });
+      ],
+      'linux': ['libcrypto.so.3', 'libcrypto.so'],
+      'android': ['libcrypto.so.3', 'libcrypto.so'],
+      'windows': <String>[],
+      'ios': <String>[],
+      'fuchsia': <String>[],
+      'an os dart adds later': <String>[],
+    };
+    for (final MapEntry(key: os, value: names) in expectedNames.entries) {
+      test(
+          'when it runs on $os, then it tries exactly $names and returns '
+          'null', () {
+        final recorder = _recorder();
+        final loadedPath = StringBuffer();
 
-    test(
-      'when it is linux, then it tries libcrypto.so.3 then libcrypto.so',
-      () {
-        expect(libCryptoCandidates('linux'), [
-          'libcrypto.so.3',
-          'libcrypto.so',
-        ]);
-      },
-    );
+        final lib = openSystemLibCrypto(
+          os,
+          recorder.open,
+          loadedPath: loadedPath,
+        );
 
-    test(
-      'when it is android, then it tries libcrypto.so.3 then libcrypto.so',
-      () {
-        expect(libCryptoCandidates('android'), [
-          'libcrypto.so.3',
-          'libcrypto.so',
-        ]);
-      },
-    );
-
-    for (final os in ['windows', 'ios', 'fuchsia', 'an os dart adds later']) {
-      test('when it is $os, then it tries no system name', () {
-        expect(libCryptoCandidates(os), isEmpty);
+        expect(recorder.asked, names);
+        expect(lib, isNull);
+        expect(loadedPath.toString(), isEmpty);
       });
     }
+  });
+
+  group('Given the second Linux name opens', () {
+    test(
+        'when it runs on linux, then it returns that library, writes its name '
+        'to loadedPath and tries nothing after it', () {
+      final recorder = _recorder(succeedAt: 'libcrypto.so');
+      final loadedPath = StringBuffer();
+
+      final lib = openSystemLibCrypto(
+        'linux',
+        recorder.open,
+        loadedPath: loadedPath,
+      );
+
+      expect(lib, isNotNull);
+      expect(loadedPath.toString(), 'libcrypto.so');
+      expect(recorder.asked, ['libcrypto.so.3', 'libcrypto.so']);
+    });
   });
 
   group('Given AT_CHOPS_LIBCRYPTO_PATH is not set', () {
