@@ -11,8 +11,8 @@ const String _envVar = 'AT_CHOPS_LIBCRYPTO_PATH';
 /// Try to open libcrypto from the path in [_envVar], then from the system
 /// names for this OS.
 ///
-/// Returns a [DynamicLibrary] on the first successful load, or `null` if every
-/// candidate fails. Never throws.
+/// Returns a [DynamicLibrary] on the first successful load, or `null` if none
+/// opens. Never throws.
 ///
 /// The system names are the two Homebrew paths on macOS, and `libcrypto.so.3`
 /// then `libcrypto.so` on Linux and Android. Every other OS has none, so there
@@ -23,9 +23,8 @@ const String _envVar = 'AT_CHOPS_LIBCRYPTO_PATH';
 /// constructor (e.g. [MlKem768FfiAlgo.fromLib], [X25519FfiAlgo.fromLib],
 /// [AesGcm256FfiAlgo.fromLib]).
 ///
-/// If [loadedPath] is provided it will be set to the path that was
-/// successfully opened, which callers can use to verify whether the env-var
-/// path or a fallback candidate was used.
+/// If [loadedPath] is provided, the env-var path or the system name that
+/// opened is written to it, so callers can tell which was used.
 DynamicLibrary? tryLoadLibCrypto({StringBuffer? loadedPath}) {
   final envPath = Platform.environment[_envVar];
   if (envPath != null) {
