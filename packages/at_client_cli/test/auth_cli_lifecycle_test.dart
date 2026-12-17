@@ -449,9 +449,10 @@ void main() {
 
     /// A keyfile holding an undecided request filed as app "buzz" on device
     /// "phone" with namespaces "buzz:rw", whose one enrollment entry [change]
-    /// then rewrites; the run's lookup is returned beside the keyfile path.
-    Future<(String, AtClientPreference, MockAtLookupImpl)> pendingWith(
-        void Function(Map entry) change) async {
+    /// then rewrites; the run's lookup and what it sends the atServer are
+    /// returned beside the keyfile path.
+    Future<(String, AtClientPreference, MockAtLookupImpl, List<String>)>
+        pendingWith(void Function(Map entry) change) async {
       final wrapped = <String>[];
       final keysPath = '${dir.path}/${atSign}_buzz_key.atKeys';
       final keyfile = FileAtKeysIo(filePath: (_) => keysPath);
@@ -476,27 +477,31 @@ void main() {
       change((json['enrollments'] as List).single as Map);
       File(keysPath).deleteSync();
       await keyfile.write(atSign, AtKeys.fromJson(json));
-      return (
-        keysPath,
-        pref,
-        atServer(decide: (_) async => true, wrapped: wrapped).lookUp
-      );
+      // The filing run's `wrapped` carries the symmetric key the request
+      // sealed, which the resumed run's handshake needs; `sent` is the
+      // resumed run's own, so it holds only what that run sent.
+      final resume = atServer(decide: (_) async => true, wrapped: wrapped);
+      return (keysPath, pref, resume.lookUp, resume.sent);
     }
 
     /// What `enrol` prints to stderr when run as [app] on [device] with
-    /// [namespaces] on [keysPath], and the client it opens, stopped.
-    Future<String> resumeSays(
-        (String, AtClientPreference, MockAtLookupImpl) pending,
-        {String app = 'buzz',
-        String device = 'phone',
-        Map<String, String> namespaces = const {'sshnp': 'rw'}}) async {
+    /// [namespaces] on [keysPath], the enrollment the client it opened — and
+    /// stopped — authenticated as, and what the run sent the atServer.
+    Future<({String says, String? enrollmentId, List<String> sent})>
+        resumeSays(
+            (String, AtClientPreference, MockAtLookupImpl, List<String>)
+                pending,
+            {String app = 'buzz',
+            String device = 'phone',
+            Map<String, String> namespaces = const {'sshnp': 'rw'}}) async {
       final err = _Captured();
       final client = await IOOverrides.runZoned(
           () => enrol(pending.$2, pending.$1, pending.$3,
               app: app, device: device, namespaces: namespaces),
           stderr: () => err);
+      final opened = client.enrollmentId;
       await client.stop();
-      return err.text;
+      return (says: err.text, enrollmentId: opened, sent: pending.$4);
     }
 
     test(
@@ -505,14 +510,18 @@ void main() {
       final pending = await pendingWith(
           (entry) => entry['namespaces'] = {'bu\rzz': 'rw'});
 
-      final says = await resumeSays(pending,
+      final resumed = await resumeSays(pending,
           namespaces: const {'ss\u001bh': 'rw'});
 
       expect(
-          says,
+          resumed.says,
           contains('Resuming enrollment $enrollmentId, filed as buzz on '
               'phone. Its namespaces are bu\\u000dzz:rw, not '
               'ss\\u001bh:rw.\n'));
+      expect(resumed.sent.where((c) => c.startsWith('enroll:')), isEmpty,
+          reason: 'the wait resumed from the keyfile; no second request');
+      expect(resumed.enrollmentId, enrollmentId,
+          reason: 'the approval of the request it waited on opens the client');
     });
 
     test(
@@ -522,12 +531,17 @@ void main() {
         ..remove('appName')
         ..remove('deviceName'));
 
-      final says = await resumeSays(pending, namespaces: const {'wavi': 'rw'});
+      final resumed =
+          await resumeSays(pending, namespaces: const {'wavi': 'rw'});
 
       expect(
-          says,
+          resumed.says,
           contains('Resuming enrollment $enrollmentId. Its namespaces are '
               'buzz:rw, not wavi:rw.\n'));
+      expect(resumed.sent.where((c) => c.startsWith('enroll:')), isEmpty,
+          reason: 'the wait resumed from the keyfile; no second request');
+      expect(resumed.enrollmentId, enrollmentId,
+          reason: 'the approval of the request it waited on opens the client');
     });
 
     test(
@@ -536,14 +550,18 @@ void main() {
       final pending =
           await pendingWith((entry) => entry.remove('namespaces'));
 
-      final says = await resumeSays(pending);
+      final resumed = await resumeSays(pending);
 
       expect(
-          says,
+          resumed.says,
           allOf(
               contains('Resuming enrollment $enrollmentId, submitted earlier '
                   'from this keyfile\n'),
               isNot(contains('Its namespaces'))));
+      expect(resumed.sent.where((c) => c.startsWith('enroll:')), isEmpty,
+          reason: 'the wait resumed from the keyfile; no second request');
+      expect(resumed.enrollmentId, enrollmentId,
+          reason: 'the approval of the request it waited on opens the client');
     });
 
     test(
