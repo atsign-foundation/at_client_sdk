@@ -1,3 +1,8 @@
+## 3.10.1
+
+- chore: no code change. Requires `pqcrypto` 0.5.0 or later, below 0.6, as
+  3.10.0 does; its entry below gives the wrong range.
+
 ## 3.10.0
 
 - fix: requires `pqcrypto` 0.4.6 or later, below 0.5. Keys and ciphertext are
