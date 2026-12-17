@@ -466,6 +466,8 @@ void main() {
                   '$ending'),
           reason: '$row: it names what the keyfile records and the ways on');
       expect(second.exit, 1, reason: row);
+      expect(second.err, isNot(contains('ignored')),
+          reason: '$row: the refusal says nothing of options it would ignore');
       expect(File(keysPath).readAsStringSync(), before, reason: row);
     }
   });

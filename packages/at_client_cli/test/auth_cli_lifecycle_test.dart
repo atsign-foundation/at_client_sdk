@@ -522,6 +522,8 @@ void main() {
           reason: 'the wait resumed from the keyfile; no second request');
       expect(resumed.enrollmentId, enrollmentId,
           reason: 'the approval of the request it waited on opens the client');
+      expect(resumed.says, isNot(contains('ignored')),
+          reason: 'the resume branch says nothing of options it ignores');
     });
 
     test(
@@ -542,6 +544,8 @@ void main() {
           reason: 'the wait resumed from the keyfile; no second request');
       expect(resumed.enrollmentId, enrollmentId,
           reason: 'the approval of the request it waited on opens the client');
+      expect(resumed.says, isNot(contains('ignored')),
+          reason: 'the resume branch says nothing of options it ignores');
     });
 
     test(
@@ -562,6 +566,8 @@ void main() {
           reason: 'the wait resumed from the keyfile; no second request');
       expect(resumed.enrollmentId, enrollmentId,
           reason: 'the approval of the request it waited on opens the client');
+      expect(resumed.says, isNot(contains('ignored')),
+          reason: 'the resume branch says nothing of options it ignores');
     });
 
     test(
