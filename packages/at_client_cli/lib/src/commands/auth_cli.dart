@@ -881,21 +881,28 @@ Future<bool> _isActivated(
 ///         denies, or that expires, is cleared from it by the next run
 ///     If it holds live keys recorded under the app, device and namespaces
 ///         asked for, the atServer is asked to confirm them, and no request
-///         is sent
+///         is sent; an --expiry or --key-exchange typed with them is said to
+///         be ignored
+///     If it holds live keys recorded under other names, the keyfile is
+///         refused, naming the names it records
 ///
-/// [atLookUp] is a connection to enrol over, for a test.
+/// [atLookUp] is a connection to enrol over, and [storagePath] the client's
+/// store, for a test.
 @visibleForTesting
 Future<bool> enroll(ArgResults argResults,
     {required String program,
     required String? programVersion,
-    AtLookupMuxable? atLookUp}) async {
+    AtLookupMuxable? atLookUp,
+    String? storagePath}) async {
   if (!argResults.wasParsed(AuthCliArgs.argNameAtKeys)) {
     throw ArgumentError('The --${AuthCliArgs.argNameAtKeys} option is'
         ' mandatory for the "enroll" command');
   }
   final approvalTimeout = AuthCliArgs.approvalTimeoutIn(argResults);
   final settings = enrollerSettingsFrom(argResults,
-      program: program, programVersion: programVersion);
+      program: program,
+      programVersion: programVersion,
+      storagePath: storagePath);
   final atSign = AtUtils.fixAtSign(argResults[AuthCliArgs.argNameAtSign]);
 
   Map<String, String> namespaces = {};
@@ -933,12 +940,23 @@ Future<bool> enroll(ArgResults argResults,
     // cannot convey approves an enrollment that can decrypt nothing, and only
     // the caller knows which approver will pick the request up.
     keyExchangeMode: AuthCliArgs.keyExchangeIn(argResults),
+    ignoredOnLiveKeys: _typedOptionsLiveKeysIgnore(argResults),
     atLookUp: atLookUp,
   );
   await awaitStartupTail(client);
   await client.stop();
   return true;
 }
+
+/// The options [argResults] typed that a run on live keys ignores, as `--name`,
+/// in the order they are said.
+List<String> _typedOptionsLiveKeysIgnore(ArgResults argResults) => [
+      for (final name in [
+        AuthCliArgs.argNameExpiry,
+        AuthCliArgs.argNameKeyExchange
+      ])
+        if (argResults.wasParsed(name)) '--$name',
+    ];
 
 /// Enrols this device as [app] on [device], waits for the approval, and
 /// opens a client on the keys it completes, which the caller stops.
@@ -949,9 +967,12 @@ Future<bool> enroll(ArgResults argResults,
 /// is cleared from the keyfile by the next run. Live keys the keyfile records
 /// under [app], [device] and [namespaces], namespace names compared
 /// lowercased, are confirmed with the atServer by one PKAM, and no request is
-/// sent; the client then opened on them authenticates again. A refusal throws
-/// [AtEnrollmentException] naming its cause and changes nothing. Other live
-/// keys are refused.
+/// sent; the client then opened on them authenticates again, and each of
+/// [ignoredOnLiveKeys], the options the caller was given that confirming live
+/// keys does not use, is said on stderr to be ignored. A refusal throws
+/// [AtEnrollmentException] naming its cause and changes nothing. Live keys
+/// recorded under other names are refused, with the names they record, before
+/// any request is sent; other live keys are refused.
 ///
 /// [approvalTimeout] bounds the wait for the decision, as
 /// `PendingEnrollment.client`'s does. When it passes, or the atServer cannot
@@ -973,6 +994,7 @@ Future<AtClient> enrolDevice({
   int maxRetries = 5,
   Duration retryInterval = approvalPollInterval,
   Duration? approvalTimeout,
+  List<String> ignoredOnLiveKeys = const [],
   AtLookupMuxable? atLookUp,
 }) async {
   final preference = settings.preference;
@@ -990,16 +1012,28 @@ Future<AtClient> enrolDevice({
     final filedDevice = clipForMessage(pending.device);
     final recorded = '${filedApp.isEmpty ? '' : ' as $filedApp'}'
         '${filedDevice.isEmpty ? '' : ' on $filedDevice'}';
-    final filed = pending.app == app && pending.device == device
-        ? ', submitted earlier from this keyfile'
-        : recorded.isEmpty
-            ? ''
-            : ', filed$recorded';
+    final otherNamespaces = pending.namespaces.isNotEmpty &&
+        !_sameNamespaces(pending.namespaces, namespaces);
+    final filed =
+        pending.app == app && pending.device == device && !otherNamespaces
+            ? ', submitted earlier from this keyfile'
+            : recorded.isEmpty
+                ? ''
+                : ', filed$recorded';
+    final filedNamespaces = otherNamespaces
+        ? '. Its namespaces are ${_listNamespaces(pending.namespaces)}, not '
+            '${_listNamespaces(namespaces)}.'
+        : '';
     stderr.writeln('${chalk.blue('[Information]')} Resuming enrollment '
-        '${clipForMessage(pending.enrollmentId)}$filed');
+        '${clipForMessage(pending.enrollmentId)}$filed$filedNamespaces');
   } else {
-    final live = await _liveEnrollmentAskedFor(keys, atSign,
-        app: app, device: device, namespaces: namespaces);
+    final held = await _liveEnrollmentHeld(keys, atSign);
+    final live = held != null &&
+            held.app == app &&
+            held.device == device &&
+            _sameNamespaces(held.namespaces, namespaces)
+        ? held.id
+        : null;
     if (live != null) {
       final confirmed = await _confirmLiveEnrollment(live,
           atSign: atSign, settings: settings, keys: keys, atLookUp: atLookUp);
@@ -1016,8 +1050,19 @@ Future<AtClient> enrolDevice({
         stdout.writeln('${chalk.green('[Success]')} $atSign is already '
             'enrolled as ${clipForMessage(live)}, with its keys in '
             '$atKeysFilePath\n');
+        if (ignoredOnLiveKeys.isNotEmpty) {
+          final many = ignoredOnLiveKeys.length > 1;
+          stderr.writeln('${chalk.blue('[Information]')} Already enrolled as '
+              '${clipForMessage(live)}, so ${ignoredOnLiveKeys.join(' and ')} '
+              '${many ? 'were' : 'was'} ignored. To use '
+              '${many ? 'them' : 'it'}, enroll with a new keyfile (-k) and '
+              'device name (-d).');
+        }
         return client;
       }
+    } else if (held != null && held.authenticates) {
+      throw AtEnrollmentException(_otherNamesRefusal(held, atSign,
+          keyfile: atKeysFilePath, app: app, device: device));
     }
     pending = await Atsign(atSign).enroll(
         otp: otp,
@@ -1118,13 +1163,11 @@ bool _unreachable(Object failure) =>
 String _causeOf(Object failure) =>
     clipForMessage('$failure'.split('\n').first.trim());
 
-/// The enrollment whose live keys [keys] hold for [atSign], when the keyfile
-/// records it under [app] and [device] and the same namespaces as
-/// [namespaces], each namespace name compared lowercased; null otherwise.
-Future<String?> _liveEnrollmentAskedFor(AtKeysIo keys, String atSign,
-    {required String app,
-    required String device,
-    required Map<String, String> namespaces}) async {
+/// The enrollment whose live keys [keys] hold for [atSign], with the app,
+/// device and namespaces the keyfile records for it, and whether the keyfile
+/// holds authentication material; null when it does not record all three.
+Future<_HeldEnrollment?> _liveEnrollmentHeld(
+    AtKeysIo keys, String atSign) async {
   final AtKeys stored;
   try {
     stored = await keys.read(atSign);
@@ -1138,19 +1181,62 @@ Future<String?> _liveEnrollmentAskedFor(AtKeysIo keys, String atSign,
     return null;
   }
   final info = stored.enrollmentInfo(id);
-  final recorded = info?.namespaces;
-  if (info == null ||
-      recorded == null ||
-      info.appName != app ||
-      info.deviceName != device) {
-    return null;
-  }
+  final app = info?.appName;
+  final device = info?.deviceName;
+  final namespaces = info?.namespaces;
+  if (app == null || device == null || namespaces == null) return null;
+  return (
+    id: id,
+    app: app,
+    device: device,
+    namespaces: namespaces,
+    authenticates: stored.holdsAuthenticationMaterial,
+  );
+}
+
+/// An enrollment a keyfile holds live keys for, and what it records for it.
+typedef _HeldEnrollment = ({
+  String id,
+  String app,
+  String device,
+  Map<String, String> namespaces,
+  bool authenticates
+});
+
+/// Whether [a] and [b] grant the same access to the same namespaces, names
+/// compared lowercased.
+bool _sameNamespaces(Map<String, String> a, Map<String, String> b) {
   Set<(String, String)> grants(Map<String, String> of) =>
       {for (final e in of.entries) (e.key.toLowerCase(), e.value)};
-  final asked = grants(namespaces);
-  final held = grants(recorded);
-  return asked.length == held.length && asked.containsAll(held) ? id : null;
+  final left = grants(a);
+  final right = grants(b);
+  return left.length == right.length && left.containsAll(right);
 }
+
+/// [namespaces] as `name:access,...`, each part escaped and clipped by
+/// [clipForMessage], with [quote] escaped too when given.
+String _listNamespaces(Map<String, String> namespaces, {String? quote}) =>
+    namespaces.entries
+        .map((e) => '${clipForMessage(e.key, quote: quote)}:'
+            '${clipForMessage(e.value, quote: quote)}')
+        .join(',');
+
+/// What `enroll` says of live keys recorded under other names than it was
+/// asked for: the names the keyfile records, and the two ways on. The
+/// atServer refuses a new request for an app and device that are already
+/// enrolled, so when [app] and [device] are the recorded ones, a new keyfile
+/// needs another device name too.
+String _otherNamesRefusal(_HeldEnrollment held, String atSign,
+        {required String keyfile,
+        required String app,
+        required String device}) =>
+    '${clipForMessage(keyfile)} holds ${clipForMessage(atSign)}\'s keys for '
+    'app "${clipForMessage(held.app, quote: '"')}", device '
+    '"${clipForMessage(held.device, quote: '"')}", namespaces '
+    '"${_listNamespaces(held.namespaces, quote: '"')}". To use them, run '
+    'again with those values. To enroll as asked, use a new keyfile (-k)'
+    '${held.app == app && held.device == device ? ' and device name (-d)' : ''}'
+    '.';
 
 /// Asks the atServer, by one PKAM, whether it accepts the live keys of
 /// enrollment [id] in [keys]: true when it does, false when the keyfile no
@@ -1870,12 +1956,14 @@ Future<void> passPhraseDecryptAtKeys(ArgResults ar) async {
 /// What `onboard` and `enroll` are told, under the posture an enroller
 /// command runs at; the posture is final on a preference, so it is fixed at
 /// construction. With [announcePosture] false, at_client's default is taken
-/// without saying so, for a command no posture changes.
+/// without saying so, for a command no posture changes. [storagePath] is the
+/// client's store, where not at_activate's own.
 @visibleForTesting
 EnrollerSettings enrollerSettingsFrom(ArgResults ar,
     {required String program,
     required String? programVersion,
-    bool announcePosture = true}) {
+    bool announcePosture = true,
+    String? storagePath}) {
   final atSign = AtUtils.fixAtSign(ar[AuthCliArgs.argNameAtSign]);
 
   // rootServer is now an alias of root-server, ArgParser handles both automatically
@@ -1905,7 +1993,8 @@ EnrollerSettings enrollerSettingsFrom(ArgResults ar,
               getHomeDirectory(throwIfNull: true)!, atSign),
       passPhrase: ar[AuthCliArgs.argNamePassPhrase],
       registrarUrl: ar[AuthCliArgs.argNameRegistrarFqdn],
-      registrarApiKey: Platform.environment[registrarApiKeyVariable]);
+      registrarApiKey: Platform.environment[registrarApiKeyVariable],
+      storagePath: storagePath);
 }
 
 /// What `onboard` and `enroll` are told: the preference the client runs
