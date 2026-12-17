@@ -277,7 +277,8 @@ the system names for the OS: the two Homebrew paths
 (`/opt/homebrew/lib/libcrypto.dylib`, `/usr/local/lib/libcrypto.dylib`) on
 macOS, and `libcrypto.so.3` then `libcrypto.so` on Linux and Android. Other
 platforms have no system names, so there it finds a library only at
-`AT_CHOPS_LIBCRYPTO_PATH`.
+`AT_CHOPS_LIBCRYPTO_PATH`. Give that variable an absolute path to the real file,
+not a versioned symlink.
 
 ## Running Tests
 

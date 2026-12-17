@@ -16,7 +16,8 @@ const String _envVar = 'AT_CHOPS_LIBCRYPTO_PATH';
 ///
 /// The system names are the two Homebrew paths on macOS, and `libcrypto.so.3`
 /// then `libcrypto.so` on Linux and Android. Every other OS has none, so there
-/// it finds a library only at `AT_CHOPS_LIBCRYPTO_PATH`.
+/// it finds a library only at `AT_CHOPS_LIBCRYPTO_PATH`, which should be an
+/// absolute path.
 ///
 /// [AtPqc] calls this once, when it first chooses its backends. Other callers
 /// can pass the returned library to an FFI-backed algorithm's `.fromLib`
@@ -33,12 +34,8 @@ DynamicLibrary? tryLoadLibCrypto({StringBuffer? loadedPath}) {
       loadedPath?.write(envPath);
       return lib;
     }
-    // The env var was set but the path failed to open. The most common cause
-    // is pointing at a versioned symlink (e.g. libcrypto.so.3): the dynamic
-    // linker resolves its baked-in SONAME against system paths and may find an
-    // older system OpenSSL instead of the intended one.
-    // Fix: set $_envVar to the real .so file — resolve symlinks first:
-    //   export $_envVar=$(realpath /your/openssl/lib/libcrypto.so.3)
+    // NOTE: a versioned symlink such as libcrypto.so.3 can fail to open here;
+    // the variable must name the real file.
     stderr.writeln(
       'at_chops warning: $_envVar="$envPath" is set but could not be opened. '
       'Trying the system names for this OS, if it has any. '
