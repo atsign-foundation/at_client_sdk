@@ -35,7 +35,7 @@ void main() {
     final build = await Process.run(Platform.resolvedExecutable, [
       'compile',
       'exe',
-      'test/tool/report_system_libcrypto.dart',
+      'bin/report_system_libcrypto.dart',
       '-o',
       executable,
     ]);
@@ -70,5 +70,24 @@ void main() {
       isNot(contains('at_chops warning')),
       reason: 'an app without openssl3 must fall through silently',
     );
+  });
+
+  test('dart compile exe refuses a bin/ entry whose package depends on '
+      'openssl3', () async {
+    final build = await Process.run(Platform.resolvedExecutable, [
+      'compile',
+      'exe',
+      'bin/report_libcrypto.dart',
+      '-o',
+      '${buildDir.path}/report_libcrypto',
+    ], workingDirectory: '../at_chops_openssl3');
+    expect(
+      build.exitCode,
+      isNot(0),
+      reason:
+          'dart compile exe no longer refuses a package with a build hook, '
+          'so the build check above proves nothing',
+    );
+    expect(build.stderr, contains('does not support build hooks'));
   });
 }

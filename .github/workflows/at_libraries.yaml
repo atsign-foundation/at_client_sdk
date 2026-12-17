@@ -245,7 +245,8 @@ jobs:
             test/enrollment_symmetric_key_test.dart test/wire_literal_pins_test.dart
 
   # openssl3's build hook downloads its libcrypto from GitHub, and `dart compile
-  # exe` refuses a package with a build hook, so only this member depends on it.
+  # exe` refuses a package with a build hook, so only this member depends on it;
+  # at_chops_system_openssl proves an app without it still compiles.
   at_chops_openssl3:
     runs-on: ubuntu-latest
     steps:
@@ -263,6 +264,14 @@ jobs:
 
       - name: Test at_chops_openssl3
         working-directory: tests/at_chops_openssl3
+        run: dart test --concurrency=1
+
+      - name: Analyze at_chops_system_openssl
+        working-directory: tests/at_chops_system_openssl
+        run: dart analyze --fatal-warnings
+
+      - name: Test at_chops_system_openssl
+        working-directory: tests/at_chops_system_openssl
         run: dart test --concurrency=1
 
   # The gate tooling's own tests. wasm_ratchet needs this, so a broken walk
