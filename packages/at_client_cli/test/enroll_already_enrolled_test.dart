@@ -43,11 +43,17 @@ void main() {
     keysPath = '${dir.path}/${atSign}_buzz_key.atKeys';
   });
 
-  tearDown(() async {
+  /// Stops every client an earlier run left in the instance map, so nothing
+  /// opens a second one against a connection nothing owns.
+  Future<void> stopClients() async {
     for (final client
         in List<AtClient>.from(AtClientImpl.atClientInstanceMap.values)) {
       await client.stop();
     }
+  }
+
+  tearDown(() async {
+    await stopClients();
     AtClientImpl.atClientInstanceMap.clear();
     AtClientManager.getInstance().reset();
     dir.deleteSync(recursive: true);
@@ -188,6 +194,10 @@ void main() {
         error = e;
       }
     }, stdout: () => out, stderr: () => err);
+    // A run that threw after opening its client leaves it in the map; the
+    // helper ends every client it is about to drop the reference to, as
+    // tearDown does, so the next row opens against nothing still live.
+    await stopClients();
     AtClientImpl.atClientInstanceMap.clear();
     AtClientManager.getInstance().reset();
     String plain(String text) =>
