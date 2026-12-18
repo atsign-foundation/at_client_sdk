@@ -1,37 +1,31 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:at_chops/src/algorithm/ffi/libcrypto_candidates.dart';
 import 'package:at_chops/src/algorithm/ffi/openssl_ffi_bindings.dart';
 import 'package:at_chops/src/algorithm/ffi/openssl_version.dart';
 import 'package:ffi/ffi.dart';
 
-/// Candidate libcrypto paths tried in order when [_envVar] is unset or fails.
-const List<String> _candidates = [
-  // macOS — Homebrew Apple Silicon
-  '/opt/homebrew/lib/libcrypto.dylib',
-  // macOS — Homebrew Intel
-  '/usr/local/lib/libcrypto.dylib',
-  // Linux — OpenSSL 3
-  'libcrypto.so.3',
-  // Linux — generic fallback
-  'libcrypto.so',
-];
-
 const String _envVar = 'AT_CHOPS_LIBCRYPTO_PATH';
 
-/// Try to open libcrypto from the path in [_envVar], then from [_candidates].
+/// Try to open libcrypto from the path in [_envVar], then from the system
+/// names for this OS.
 ///
-/// Returns a [DynamicLibrary] on the first successful load, or `null` if every
-/// candidate fails. Never throws.
+/// Returns a [DynamicLibrary] on the first successful load, or `null` if none
+/// opens. Never throws.
 ///
-/// at_chops does not call this automatically — consumers decide their own
-/// fallback strategy. Pass the returned library to an FFI-backed algorithm's
-/// `.fromLib` constructor (e.g. [MlKem768FfiAlgo.fromLib],
-/// [X25519FfiAlgo.fromLib], [AesGcm256FfiAlgo.fromLib]).
+/// The system names are the two Homebrew paths on macOS, and `libcrypto.so.3`
+/// then `libcrypto.so` on Linux and Android. Every other OS has none, so there
+/// it finds a library only at `AT_CHOPS_LIBCRYPTO_PATH`, which should be an
+/// absolute path.
 ///
-/// If [loadedPath] is provided it will be set to the path that was
-/// successfully opened, which callers can use to verify whether the env-var
-/// path or a fallback candidate was used.
+/// [AtPqc] calls this once, when it first chooses its backends. Other callers
+/// can pass the returned library to an FFI-backed algorithm's `.fromLib`
+/// constructor (e.g. [MlKem768FfiAlgo.fromLib], [X25519FfiAlgo.fromLib],
+/// [AesGcm256FfiAlgo.fromLib]).
+///
+/// If [loadedPath] is provided, the env-var path or the system name that
+/// opened is written to it, so callers can tell which was used.
 DynamicLibrary? tryLoadLibCrypto({StringBuffer? loadedPath}) {
   final envPath = Platform.environment[_envVar];
   if (envPath != null) {
@@ -40,27 +34,20 @@ DynamicLibrary? tryLoadLibCrypto({StringBuffer? loadedPath}) {
       loadedPath?.write(envPath);
       return lib;
     }
-    // The env var was set but the path failed to open. The most common cause
-    // is pointing at a versioned symlink (e.g. libcrypto.so.3): the dynamic
-    // linker resolves its baked-in SONAME against system paths and may find an
-    // older system OpenSSL instead of the intended one.
-    // Fix: set $_envVar to the real .so file — resolve symlinks first:
-    //   export $_envVar=$(realpath /your/openssl/lib/libcrypto.so.3)
+    // NOTE: a versioned symlink such as libcrypto.so.3 can fail to open here;
+    // the variable must name the real file.
     stderr.writeln(
       'at_chops warning: $_envVar="$envPath" is set but could not be opened. '
-      'Falling back to system candidates. '
+      'Trying the system names for this OS, if it has any. '
       'Tip: if the path is a versioned symlink, point to the real file instead: '
       'export $_envVar=\$(realpath "$envPath")',
     );
   }
-  for (final path in _candidates) {
-    final lib = _tryOpen(path);
-    if (lib != null) {
-      loadedPath?.write(path);
-      return lib;
-    }
-  }
-  return null;
+  return openSystemLibCrypto(
+    Platform.operatingSystem,
+    _tryOpen,
+    loadedPath: loadedPath,
+  );
 }
 
 /// Returns `true` when [lib] is OpenSSL 3.5.1 or later and supports the

@@ -272,6 +272,14 @@ main `at_chops.dart` barrel, so pure-Dart-only consumers aren't forced to
 carry FFI bindings. Use [AtPqc](#atpqc-auto-resolved-pq-backends) instead of
 picking an FFI/pure-Dart backend directly when possible.
 
+`tryLoadLibCrypto` opens the file `AT_CHOPS_LIBCRYPTO_PATH` names first, then
+the system names for the OS: the two Homebrew paths
+(`/opt/homebrew/lib/libcrypto.dylib`, `/usr/local/lib/libcrypto.dylib`) on
+macOS, and `libcrypto.so.3` then `libcrypto.so` on Linux and Android. Other
+platforms have no system names, so there it finds a library only at
+`AT_CHOPS_LIBCRYPTO_PATH`. Give that variable an absolute path to the real file,
+not a versioned symlink.
+
 ## Running Tests
 
 Some tests require `libcrypto.so` to be installed. Running `dart test` without it will fail those tests.
