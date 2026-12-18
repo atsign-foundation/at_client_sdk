@@ -156,7 +156,11 @@ void refuseStandardInputSecret(ArgResults args, {required String reads}) {
 /// for a value on the command line, and not at all when it was typed at the
 /// prompt or not given.
 PassPhraseHint passPhraseHintIn(ArgResults args, SecretOption secret) {
-  if (_given(args, secret.fileOption)) return PassPhraseHint.file;
+  if (_given(args, secret.fileOption)) {
+    return args[secret.fileOption] == '-' && standardInputIsTerminal()
+        ? PassPhraseHint.none
+        : PassPhraseHint.file;
+  }
   final value = _given(args, secret.option) ? args[secret.option] : null;
   return (value as String?)?.isNotEmpty ?? false
       ? PassPhraseHint.option
@@ -263,9 +267,14 @@ Future<String> _prompt(SecretOption secret, ArgResults args) async {
   try {
     // NOTE: another isolate cannot see a zone's IOOverrides, so a zone that
     // supplies stdin is read in place.
-    final line = IOOverrides.current == null
-        ? await Isolate.run(_readLine)
-        : terminal.readLineSync(encoding: utf8);
+    final String? line;
+    try {
+      line = IOOverrides.current == null
+          ? await Isolate.run(_readLine)
+          : terminal.readLineSync(encoding: utf8);
+    } on FormatException {
+      throw ArgumentError('The ${secret.what} typed is not UTF-8 text.');
+    }
     stderr.writeln();
     if (line == null || line.isEmpty) {
       throw ArgumentError('No ${secret.what} was entered.');

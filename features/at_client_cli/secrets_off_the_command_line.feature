@@ -93,6 +93,11 @@ Feature: at_client_cli takes its secrets from a file, standard input or a hidden
     When it names the at_activate cancel command
     Then that command carries --pass-phrase-file <file>, never the pass phrase or -P
 
+  Scenario: the cancel command named for a pass phrase typed at the prompt names no pass phrase option
+    Given at_activate enroll waits on a request, its keyfile's pass phrase typed at the hidden prompt
+    When it names the at_activate cancel command
+    Then that command carries neither -P nor --pass-phrase-file, since at_activate cancel asks for the pass phrase again
+
   Scenario: a pass phrase given two ways is refused
     When an at_activate command runs with both -P and --pass-phrase-file
     Then it exits 1 saying the pass phrase was given twice

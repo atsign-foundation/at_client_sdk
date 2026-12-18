@@ -385,6 +385,14 @@ void main() {
           PassPhraseHint.file);
       expect(await hintFor(['-P', phrase]), PassPhraseHint.option);
       expect(await hintFor([]), PassPhraseHint.none);
+
+      await encryptedKeyfile(randomLegacyKeys());
+      final typed = await IOOverrides.runZoned(() => hintFor([]),
+          stdin: () => FakeStdin(hasTerminal: true, input: '$phrase\n'),
+          stderr: () => CapturedOutput());
+      expect(typed, PassPhraseHint.none,
+          reason: 'a pass phrase typed at the prompt is asked for again, '
+              'never put back on the command line');
     });
 
     test(
@@ -474,6 +482,48 @@ void main() {
     expect(saidWhileWaiting, contains('--pass-phrase-file <file>'));
     expect(saidWhileWaiting, isNot(contains('-P ')));
     expect(saidWhileWaiting, isNot(contains('from a file')));
+    await client.stop();
+  });
+
+  test(
+      'the cancel command named for a pass phrase typed at the prompt names '
+      'no pass phrase option', () async {
+    final err = CapturedOutput();
+    String? saidWhileWaiting;
+    final server = approvingAtServer(
+        decide: (_) async {
+          saidWhileWaiting ??= err.text;
+          return true;
+        },
+        wrapped: []);
+    final preference = AuthCliArgs.preferenceUnder(PqPosture.legacy)
+      ..rootDomain = InternetAddress.loopbackIPv4.address
+      ..rootPort = await refusedPort()
+      ..namespace = 'at_activate';
+
+    final client = await IOOverrides.runZoned(
+        () => enrolDevice(
+            atSign: atSign,
+            settings: EnrollerSettings(preference,
+                atKeysFilePath: keysPath,
+                passPhrase: 'typed at the prompt',
+                passPhraseHint: PassPhraseHint.none,
+                storagePath: '${dir.path}/storage'),
+            app: 'wavi',
+            device: 'phone',
+            otp: () async => 'ABC123',
+            namespaces: {'wavi': 'rw'},
+            signingAlgo: SigningAlgoType.rsa2048,
+            retryInterval: const Duration(milliseconds: 10),
+            atLookUp: server.lookUp),
+        stdout: () => CapturedOutput(),
+        stderr: () => err);
+
+    expect(saidWhileWaiting, contains('at_activate cancel -a $atSign'),
+        reason: 'the control: it named the cancel command while it waited');
+    expect(saidWhileWaiting, isNot(contains('-P ')));
+    expect(saidWhileWaiting, isNot(contains('--pass-phrase-file')));
+    expect(saidWhileWaiting, isNot(contains('typed at the prompt')));
     await client.stop();
   });
 
