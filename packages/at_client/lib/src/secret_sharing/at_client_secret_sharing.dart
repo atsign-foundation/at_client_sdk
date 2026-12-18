@@ -6,6 +6,7 @@ import 'package:at_client/src/secret_sharing/key_package_minting.dart'
 import 'package:at_client/src/secret_sharing/key_package_registration.dart';
 import 'package:at_client/src/secret_sharing/pairwise_secret_sharing.dart';
 import 'package:at_client/src/secret_sharing/secret_store.dart';
+import 'package:at_commons/at_commons.dart' show StoppedException;
 import 'package:at_utils/at_utils.dart' show AtSignLogger;
 import 'package:meta/meta.dart' show internal;
 
@@ -99,9 +100,10 @@ class AtClientSecretSharing
   /// and only the instance [AtClientSecretSharing.forClient] returns for a
   /// client the SDK started waits: one built with the plain constructor acts
   /// at once, and leaves the client's own instance holding the key active
-  /// until its next periodic sweep. A timeout on the returned future does not stop the retirement,
-  /// which still acts once start-up finishes; asking again is safe. When the
-  /// client stops first, the call throws a [StoppedException] having written
+  /// until its next periodic sweep. A timeout on the returned future does not
+  /// stop the retirement, which still acts once start-up finishes; asking
+  /// again is safe. When the client has stopped, or stops while the call
+  /// waits for start-up, the call throws a [StoppedException] having written
   /// and published nothing.
   ///
   /// The retired key stays in the key package marked retired, so nothing new
@@ -110,9 +112,10 @@ class AtClientSecretSharing
   /// retired in the keyfile, and asking again publishes the key package
   /// again; asking when no key of [algorithm] is active publishes the key
   /// package only when the published one differs from the keyfile or cannot
-  /// be checked. Once the publish succeeds the call does not throw: a client
-  /// that cannot then load its keys again is warned about, and goes on
-  /// holding the key active until its periodic sweep loads them.
+  /// be checked. Once the publish succeeds the call waits for any reload of
+  /// the keys already running, then makes the client hold what is filed, and
+  /// does not throw: a client that cannot load its keys again is warned about,
+  /// and goes on holding the key active until its periodic sweep loads them.
   ///
   /// Throws a [StateError], having written and published nothing, when this
   /// client's own `keyEstablishmentAlgorithms` names [algorithm], when the key
@@ -127,5 +130,13 @@ class AtClientSecretSharing
       KeyPackageMinting(atClient, holder: this).retireKeyEstablishmentAlgorithm(
           algorithm,
           startupComplete: clientStartupComplete,
-          refuseIfStopped: throwIfStopped);
+          refuseIfStopped: _throwIfClientStopped);
+
+  void _throwIfClientStopped() {
+    throwIfStopped();
+    if (atClient.isStopped) {
+      throw StoppedException('the client of ${atClient.getCurrentAtSign()} '
+          'has stopped');
+    }
+  }
 }

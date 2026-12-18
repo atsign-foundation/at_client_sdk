@@ -724,6 +724,7 @@ void main() {
     when(() => client.atKeysIo).thenReturn(keysIo);
     when(() => client.enrollmentId).thenReturn(enrollmentId);
     when(() => client.getRemoteSecondary()).thenReturn(remote);
+    when(() => client.isStopped).thenReturn(false);
     when(() => client.getPreferences()).thenReturn(
         AtClientPreference(keyEstablishmentAlgorithms: algorithms)
           ..namespace = 'buzz');
@@ -1190,6 +1191,31 @@ void main() {
           reason: 'it acts once start-up has finished');
       expect(sent.single, startsWith('enroll:update:'),
           reason: 'and publishes the key package');
+    });
+
+    test(
+        'Given an instance built with the plain constructor, when its client '
+        'has stopped, then the retire call throws StoppedException, and the '
+        'keyfile and the published key package are left as they were',
+        () async {
+      await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
+      await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+      await publishWhatIsFiled();
+      final filed = await inKeyfile();
+      final published = inPublished();
+      final writes = counting.writes;
+      final client = clientListing(const [SecretSharingAlgos.mlKem1024]);
+      when(() => client.isStopped).thenReturn(true);
+
+      await expectLater(
+          AtClientSecretSharing(client)
+              .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing),
+          throwsA(isA<StoppedException>()));
+
+      expect(await inKeyfile(), filed, reason: 'the keyfile is as it was');
+      expect(counting.writes, writes);
+      expect(inPublished(), published, reason: 'and so is the published one');
+      expect(updates, isEmpty, reason: 'nothing is published');
     });
 
     test('The retire call refuses the enrollment\'s last active key', () async {

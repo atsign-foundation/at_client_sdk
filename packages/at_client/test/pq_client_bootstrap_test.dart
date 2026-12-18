@@ -107,6 +107,7 @@ void main() {
     client = MockAtClient();
     when(() => client.getCurrentAtSign()).thenReturn('@bootstrap🛠');
     when(() => client.enrollmentId).thenReturn(null);
+    when(() => client.isStopped).thenReturn(false);
     when(() => client.getPreferences()).thenReturn(null);
     final syncService = MockSyncService();
     when(() => client.syncService).thenReturn(syncService);
