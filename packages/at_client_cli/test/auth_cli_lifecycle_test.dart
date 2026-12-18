@@ -96,7 +96,8 @@ void main() {
         throw StateError('the mocked atServer has no answer for: '
             '${builder.buildCommand()}');
       });
-      when(() => lookUp.pkamAuthenticate()).thenAnswer((_) async => true);
+      when(() => lookUp.pkamAuthenticate())
+          .thenAnswer((_) async => true);
       when(() => lookUp.close()).thenAnswer((_) async {});
       when(lookUp.stop).thenAnswer((_) async {});
       when(() => lookUp.dropConnection()).thenAnswer((_) async {});
