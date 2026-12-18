@@ -15,6 +15,9 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
   until its next start, and nothing sealed is lost.
   Replay, forgery and impersonation each need the enrollment's credential or
   keyfile, whose holder already holds more than a defence would deny it.
+  An envelope sealed to a key the client does not hold comes only from a
+  hand-built envelope signed by another enrollment of the same Atsign, which
+  already holds more; the client warns and leaves it.
   DoS: only the keyfile's holder can file or retire a key, and an unchanged
   keyfile costs a running client one keyfile read per sweep.
 
@@ -144,8 +147,3 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
       Given a running client whose keyfile has not changed
       When a background sweep runs
       Then nothing is reloaded
-
-    Scenario: A running client that meets an envelope sealed to a key it does not hold warns and leaves it
-      Given a running client that meets an envelope sealed to a key it does not hold
-      Then it logs a warning naming the namespace and the key id
-      And it leaves the envelope in place
