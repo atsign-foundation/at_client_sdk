@@ -387,13 +387,6 @@ mixin KeyPackageRegistration on ApkamSigning, EnvelopeSigning {
   /// Changing the preference therefore takes effect on the next enrollment, not
   /// on this one.
   Future<_HeldEncKey> _expandEncKey(PersistedEncKey entry) async {
-    if (entry.offeredForNewOperations && entry.keyAlgo != configuredKeyAlgo) {
-      logger.info(
-          'This enrollment holds a ${entry.keyAlgo} key package and the '
-          'preference asks for $configuredKeyAlgo. Keeping the '
-          '${entry.keyAlgo} one: the kpid is the address peers already seal '
-          'to. A new enrollment will mint $configuredKeyAlgo.');
-    }
     return _heldFrom(base64Decode(entry.encSeed), entry.keyAlgo, entry.status);
   }
 

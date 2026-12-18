@@ -139,6 +139,13 @@ class KeyPackageMinting with ApkamSigning {
 
     final AtKeys keys = await io.read(atSign);
     final held = advertisedKeysIn(keys, enrolment);
+    for (final key in held) {
+      if (key.offeredForNewOperations && !wanted.contains(key.alg)) {
+        logger.info('$enrolment holds an active ${key.alg} key that '
+            'keyEstablishmentAlgorithms omits. It stays advertised: a start '
+            'retires nothing, and retireKeyEstablishmentAlgorithm retires it.');
+      }
+    }
     final missing = _withoutActiveKey(wanted, held);
     if (missing.isEmpty) {
       await _holdAndRepublishIfStale(io, atSign, enrolment, atLookUp!, held);

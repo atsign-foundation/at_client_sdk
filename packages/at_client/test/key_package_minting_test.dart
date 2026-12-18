@@ -819,6 +819,37 @@ void main() {
     });
 
     test(
+        'A client whose KEM list omits an algorithm the enrollment holds '
+        'active logs, once for that key, that it stays and how to retire it',
+        () async {
+      await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
+      await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+      await fileHeldKey(SecretSharingAlgos.xWing,
+          tagged: true, status: CryptographicMaterialStatus.retired);
+      await publishWhatIsFiled();
+      Iterable<String> omitted() => logs
+          .at('INFO')
+          .where((m) => m.contains('keyEstablishmentAlgorithms omits'));
+      logs.records.clear();
+
+      await start(const [SecretSharingAlgos.mlKem1024]);
+
+      expect(omitted(), hasLength(1),
+          reason: 'one line, for the one active key whose algorithm the list '
+              'omits');
+      expect(omitted().single, contains('x-wing'));
+      expect(omitted().single, contains('stays advertised'));
+      expect(omitted().single, contains('retireKeyEstablishmentAlgorithm'));
+
+      logs.records.clear();
+      await start(
+          const [SecretSharingAlgos.mlKem1024, SecretSharingAlgos.xWing]);
+      expect(omitted(), isEmpty,
+          reason: 'the control: a list that names every active key\'s '
+              'algorithm logs none');
+    });
+
+    test(
         'A client whose KEM list names an algorithm the enrollment lacks adds '
         'a key for it', () async {
       final mlKem =
