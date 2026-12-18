@@ -918,9 +918,10 @@ What each posture switches on:
   client shares is replaced by a fresh one on its first write after it holds
   the new generation.
 - **OpenSSL.** On macOS (Homebrew) and Linux, where OpenSSL 3's libcrypto is
-  installed, or wherever `AT_CHOPS_LIBCRYPTO_PATH` points, value AES-256-GCM
-  runs through it, and X-Wing does too with OpenSSL 3.5.1 or later. Elsewhere
-  both are pure Dart, and each opens what the other wrote.
+  installed, wherever `AT_CHOPS_LIBCRYPTO_PATH` points, or on any platform
+  when the app depends on `openssl3` (at_chops 3.11.0 or later), value
+  AES-256-GCM runs through it, and X-Wing does too with OpenSSL 3.5.1 or later.
+  Elsewhere both are pure Dart, and each opens what the other wrote.
 - **Post-quantum enrollment.** Under `pqReady` or `pqActive`,
   `Atsign.enroll` submits a request that advertises a key package, and the
   approving client (`client.enrollments.approve`) seals the atSign's secrets
