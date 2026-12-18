@@ -1,6 +1,7 @@
 import 'dart:async'
     show
         Completer,
+        FutureOr,
         StreamController,
         TimeoutException,
         Timer,
@@ -2897,8 +2898,10 @@ void main() {
 
     /// Starts [sharer] listening with its sweep timer held rather than
     /// scheduled, and returns what fires it once, so no periodic sweep runs
-    /// unless the test fires one.
-    Future<void Function()> listenWithHeldTimer(TestSharer sharer) async {
+    /// unless the test fires one. What it returns completes once the event
+    /// queue has run past the keyfile read that precedes the sweep.
+    Future<Future<void> Function()> listenWithHeldTimer(
+        TestSharer sharer) async {
       sharer.sweepInterval = const Duration(days: 1);
       final held = <({Duration period, void Function() fire})>[];
       await runZoned(sharer.startListening, zoneSpecification:
@@ -2916,7 +2919,10 @@ void main() {
       expect(held.map((t) => t.period), [sharer.sweepInterval],
           reason: 'the precondition: the sweep timer is the one periodic '
               'timer listening creates, and it is held');
-      return held.single.fire;
+      return () async {
+        held.single.fire();
+        await pumpEventQueue();
+      };
     }
 
     /// Completes with each secret [sharer] files, in order.
@@ -2967,14 +2973,14 @@ void main() {
     /// meets it to read the local store, and that read to have warned
     /// [warned] about it and nothing else.
     Future<void> expectRefusedAndNotOwed(String key, String warned,
-        List<bool> readsByA, void Function() tick) async {
+        List<bool> readsByA, Future<void> Function() tick) async {
       wakeUpFor(key);
       await untilWarned(key);
       await pumpEventQueue();
       expect(readsByA, [false, true],
           reason: 'the wake-up\'s read of the atServer met the envelope');
 
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, false],
           reason: 'reading the atServer again would only refuse it again, '
@@ -3050,7 +3056,7 @@ void main() {
       expect(filing.isCompleted, isFalse);
 
       atServerListable = true;
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, true],
           reason: 'the wake-up left a read of the atServer owed, so the '
@@ -3064,9 +3070,7 @@ void main() {
       final readsByA = runsNoSync(sharerA);
       final tick = await listenWithHeldTimer(sharerA);
 
-      tick();
-      tick();
-      await pumpEventQueue();
+      await Future.wait([tick(), tick()]);
 
       expect(readsByA, [false, false, false],
           reason: 'a start-up sweep and two periodic sweeps, every one of the '
@@ -3128,7 +3132,7 @@ void main() {
       expect(second.isCompleted, isFalse,
           reason: 'it listed before the second answer was stored');
 
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, true, true],
           reason: 'the first read started before the second wake-up, so its '
@@ -3156,7 +3160,7 @@ void main() {
       expect(readsByA, [false, true],
           reason: 'the wake-up\'s read of the atServer met the envelope');
 
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, false],
           reason: 'reading the atServer again would only refuse it again, '
@@ -3196,7 +3200,7 @@ void main() {
       await pumpEventQueue();
       expect(readsByA, [false, true]);
 
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, false]);
     });
@@ -3215,7 +3219,7 @@ void main() {
       await pumpEventQueue();
       expect(readsByA, [false, true]);
 
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, false],
           reason: 'the envelope is kept for the next start, which no read '
@@ -3252,7 +3256,7 @@ void main() {
       expect(readsByA, [false, true]);
       fetchFails = false;
 
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, true],
           reason: 'a retry could fetch the envelope, so the read stays owed');
@@ -3297,7 +3301,7 @@ void main() {
         expect(readsByA, [false, true]);
         getFails = false;
 
-        tick();
+        await tick();
 
         expect(readsByA, [false, true, true],
             reason: 'the introduction of late_holder_key_pickup.feature: '
@@ -3362,7 +3366,7 @@ void main() {
       expect(remoteData.containsKey(firstKey), isTrue);
       expect(first.isCompleted, isFalse);
 
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, true, true],
           reason: 'the second read handled its own envelope but not the '
@@ -3456,7 +3460,7 @@ void main() {
       final tick = await listenWithHeldTimer(sharerA);
       expect(readsByA, [true], reason: 'the start-up sweep reads the atServer');
 
-      tick();
+      await tick();
 
       expect(readsByA, [true, true],
           reason: 'with no wake-up received, the periodic sweep of a client '
@@ -3483,7 +3487,7 @@ void main() {
       await pumpEventQueue();
       expect(readsByA, [false, true]);
 
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, false],
           reason: 'nothing is left to read, so no read of the atServer is '
@@ -3519,7 +3523,7 @@ void main() {
       expect(filing.isCompleted, isFalse);
       apskReachable = true;
 
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, true],
           reason: 'a retry could fetch the _apsk, so the read stays owed');
@@ -3543,7 +3547,7 @@ void main() {
           reason: 'the app\'s own read of the local store completes');
       expect(readsByA, [false, true, false]);
 
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, false, true],
           reason: 'a read of the local store answers no wake-up');
@@ -3568,7 +3572,7 @@ void main() {
       expect(readsByA, [false, true, false],
           reason: 'the start-up sweep reads where clientRunsSync says');
 
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, false, true],
           reason: 'the read the wake-up left owed is still owed');
@@ -3594,7 +3598,7 @@ void main() {
       firstListing.complete();
       await pumpEventQueue();
 
-      tick();
+      await tick();
 
       expect(readsByA, [false, true, true, false],
           reason: 'the second read answered both wake-ups, and the first, '
@@ -3706,6 +3710,204 @@ void main() {
           reason: 'the replayed wake-up started the read that filed it');
     });
   });
+
+  /// Catalogue: features/at_client/kem_keys_add_only.feature, rule "A running
+  /// client holds what another process filed".
+  group('A running client holds what another process filed', () {
+    const enrollmentId = 'enroll-r';
+    late _ReadCountingKeysIo keysIo;
+    late _ReloadCountingSharer running;
+
+    setUp(() async {
+      keysIo = _ReadCountingKeysIo();
+      await keysIo.write(
+          atSign,
+          await keysHoldingApkam(
+                  atSign, enrollmentId, pkamKeyPairFor(atSign, enrollmentId))
+              .read(atSign));
+    });
+
+    tearDown(() => running.stopListening());
+
+    /// A client of the enrollment on [keysIo], whose KEM list is
+    /// [algorithms].
+    MockAtClient clientOnKeyfile(List<String> algorithms) {
+      final client = buildMockClient(enrollmentId);
+      when(() => client.atKeysIo).thenReturn(keysIo);
+      when(() => client.getPreferences()).thenReturn(
+          AtClientPreference(keyEstablishmentAlgorithms: algorithms));
+      return client;
+    }
+
+    /// Files both halves of a fresh [algorithm] keypair for the enrollment,
+    /// and returns its kid.
+    Future<String> fileKey(String algorithm) async {
+      final kem = SecretSharingAlgos.kemFor(algorithm)!;
+      final seed = kem.newSeed();
+      final publicKey = (await kem.keyPairFromSeed(seed)).publicKey;
+      final kid = PackageKey.computeKid(base64Encode(publicKey));
+      await keysIo.update(atSign.toAtsign(), (keys) {
+        for (final (role, bytes) in [
+          (CryptographicMaterialRole.publicEncapsulation, publicKey),
+          (CryptographicMaterialRole.privateDecapsulation, seed),
+        ]) {
+          keys.addKey(CryptographicMaterial(
+              enrollmentId: enrollmentId,
+              keyId: kid,
+              role: role,
+              algorithm: SecretSharingAlgos.materialAlgoFor(algorithm)!,
+              bytes: AtBytes(bytes),
+              createdAt: DateTime.now().toUtc()));
+        }
+        return true;
+      });
+      return kid;
+    }
+
+    /// Another process of the enrollment on the same keyfile, whose KEM list
+    /// is [algorithms]; each key package it publishes is added to
+    /// [published].
+    KeyPackageMinting anotherProcess(
+            List<String> algorithms, List<KeyPackage> published) =>
+        KeyPackageMinting(clientOnKeyfile(algorithms),
+            updater: _RecordingUpdater((request) async => published.add(
+                KeyPackage.fromPayload(
+                    SignedEnvelope.fromJson(request.metadata!['keyPackage']
+                            as Map<String, dynamic>)
+                        .payload,
+                    enrollmentId: enrollmentId))),
+            directory: directory);
+
+    /// Starts [running] on the keyfile, listening with its sweep timers held
+    /// rather than scheduled, and returns what fires the live one.
+    Future<void Function()> startRunning() async {
+      running = _ReloadCountingSharer(
+          clientOnKeyfile(const [SecretSharingAlgos.mlKem1024]))
+        ..directory = directory
+        ..requestAnswerJitter = Duration.zero
+        ..sweepInterval = const Duration(days: 1);
+      bindKeyPackageToAtKeys(running,
+          keysIo: keysIo, atSign: atSign, enrollmentId: enrollmentId);
+      directory.seed(enrollmentId, await running.register());
+      final held = <({_HeldTimer timer, void Function() fire})>[];
+      await runZoned(running.startListening, zoneSpecification:
+          ZoneSpecification(
+              createPeriodicTimer: (self, parent, zone, period, callback) {
+        final timer = _HeldTimer();
+        held.add((
+          timer: timer,
+          fire: () {
+            if (timer.isActive) zone.runUnary(callback, timer);
+          }
+        ));
+        return timer;
+      }));
+      return () => held.lastWhere((t) => t.timer.isActive).fire();
+    }
+
+    /// Fires the periodic sweep through [tick], and returns once that sweep,
+    /// or the reload ahead of it, has listed the envelopes it reads.
+    Future<void> backgroundSweep(void Function() tick) async {
+      final listings = scanRoutedRemote.length;
+      tick();
+      for (var i = 0; i < 200 && scanRoutedRemote.length == listings; i++) {
+        await pumpEventQueue();
+      }
+      expect(scanRoutedRemote.length, greaterThan(listings),
+          reason: 'the precondition: the background sweep listed envelopes');
+    }
+
+    test(
+        'A running client holds a key another process added, at its next '
+        'background sweep', () async {
+      final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      expect(running.heldStatuses, {mlKem: KeyEntryStatus.active},
+          reason: 'the precondition: it holds the ML-KEM-1024 key alone');
+      final published = <KeyPackage>[];
+      await anotherProcess(
+              const [SecretSharingAlgos.mlKem1024, SecretSharingAlgos.xWing],
+              published)
+          .reconcileKeyPackage();
+      final xWing = published.single.keys
+          .singleWhere((key) => key.alg == SecretSharingAlgos.xWing)
+          .kid;
+      expect(running.heldKpids, isNot(contains(xWing)),
+          reason: 'the precondition: the other process filed and advertised '
+              'an X-Wing key this client does not hold yet');
+
+      await backgroundSweep(tick);
+
+      expect(running.heldStatuses,
+          {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.active},
+          reason: 'it holds the X-Wing key');
+      final arrived =
+          running.receivedEnvelopes.first.timeout(const Duration(seconds: 5));
+      await sharerA.sendEnvelope(published.single, 'myapp', {'x': 'new key'});
+      expect(remoteData.keys.where((k) => k.contains('.$xWing.__ssenv.')),
+          hasLength(1),
+          reason: 'the precondition: the sender sealed to the X-Wing key');
+      expect((await arrived).payload, {'x': 'new key'},
+          reason: 'it opens an envelope sealed to that key, without a '
+              'restart: the wake-up reaches it at the address it now holds');
+    });
+
+    test(
+        'A running client holds as retired a key another process retired, at '
+        'its next background sweep', () async {
+      final xWing = await fileKey(SecretSharingAlgos.xWing);
+      final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      sharerA.sendWakeUpNotification = false;
+      await sharerA
+          .sendEnvelope(running.myKeyPackage, 'myapp', {'x': 'sealed before'});
+      expect(remoteData.keys.where((k) => k.contains('.$xWing.__ssenv.')),
+          hasLength(1),
+          reason: 'the precondition: an envelope sealed to the X-Wing key '
+              'waits for the next sweep');
+      await anotherProcess(const [SecretSharingAlgos.mlKem1024], [])
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+      expect(running.heldStatuses[xWing], KeyEntryStatus.active,
+          reason: 'the precondition: another process retired the key this '
+              'client holds active');
+      final opened = <({Object? payload, KeyEntryStatus? xWingHeldAs})>[];
+      final sub = running.receivedEnvelopes.listen((received) => opened.add((
+            payload: received.payload,
+            xWingHeldAs: running.heldStatuses[xWing]
+          )));
+      addTearDown(sub.cancel);
+
+      await backgroundSweep(tick);
+      for (var i = 0; i < 200 && opened.isEmpty; i++) {
+        await pumpEventQueue();
+      }
+
+      expect(running.heldStatuses,
+          {xWing: KeyEntryStatus.retired, mlKem: KeyEntryStatus.active},
+          reason: 'it holds that key as retired');
+      expect(
+          opened.map((o) => o.payload),
+          [
+            {'x': 'sealed before'}
+          ],
+          reason: 'and still opens what was sealed to it');
+      expect(opened.single.xWingHeldAs, KeyEntryStatus.retired,
+          reason: 'holding it retired as it opens it');
+    });
+
+    test('A running client whose keyfile has not changed reloads nothing',
+        () async {
+      await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      final reads = keysIo.reads;
+
+      await backgroundSweep(tick);
+
+      expect(running.reloads, 0, reason: 'nothing is reloaded');
+      expect(keysIo.reads - reads, 1,
+          reason: 'an unchanged keyfile costs one read of it per sweep');
+    });
+  });
 }
 
 /// An atServer accepting every `enroll:update`, handing each to [onUpdate]
@@ -3721,5 +3923,29 @@ class _RecordingUpdater extends Fake implements EnrollmentUpdater {
     await onUpdate(request);
     return AtEnrollmentResponse(
         request.enrollmentId, EnrollmentStatus.approved);
+  }
+}
+
+/// An in-memory keyfile that counts every read of it.
+class _ReadCountingKeysIo extends InMemoryAtKeysIo {
+  int reads = 0;
+
+  @override
+  FutureOr<AtKeys> read(String atsign) {
+    reads++;
+    return super.read(atsign);
+  }
+}
+
+/// A [TestSharer] that counts how often it reloads its held keys.
+class _ReloadCountingSharer extends TestSharer {
+  _ReloadCountingSharer(super.atClient);
+
+  int reloads = 0;
+
+  @override
+  Future<void> reloadApkamKeys() async {
+    reloads++;
+    await super.reloadApkamKeys();
   }
 }

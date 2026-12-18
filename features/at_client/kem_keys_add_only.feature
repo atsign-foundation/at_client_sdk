@@ -121,6 +121,8 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
   Rule: A running client holds what another process filed
 
     Scenario: A running client holds a key another process added, at its next background sweep
+      # packages/at_client/test/pairwise_secret_sharing_test.dart
+      #   test 'A running client holds a key another process added, at its next background sweep'
       Given a running client holding an ML-KEM-1024 key
       And another process that files and advertises an X-Wing key for the same enrollment
       When the running client's next background sweep runs
@@ -128,6 +130,8 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
       And it opens an envelope sealed to that key, without a restart
 
     Scenario: A running client holds as retired a key another process retired, at its next background sweep
+      # packages/at_client/test/pairwise_secret_sharing_test.dart
+      #   test 'A running client holds as retired a key another process retired, at its next background sweep'
       Given a running client, and another process that retires one of its keys with the retire call
       When the running client's next background sweep runs
       Then it holds that key as retired
@@ -135,6 +139,8 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
 
     @dos
     Scenario: A running client whose keyfile has not changed reloads nothing
+      # packages/at_client/test/pairwise_secret_sharing_test.dart
+      #   test 'A running client whose keyfile has not changed reloads nothing'
       Given a running client whose keyfile has not changed
       When a background sweep runs
       Then nothing is reloaded

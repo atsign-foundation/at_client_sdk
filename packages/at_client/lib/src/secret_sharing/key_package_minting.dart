@@ -22,7 +22,7 @@ import 'package:at_client/src/secret_sharing/algo_ids.dart'
 import 'package:at_client/src/secret_sharing/enrollment_directory.dart'
     show EnrollmentDirectory, KeyPackageStatus, VerbEnrollmentDirectory;
 import 'package:at_client/src/secret_sharing/key_package_persistence.dart'
-    show keyPackageMaterials;
+    show holdsOtherThanFiled;
 import 'package:at_client/src/secret_sharing/key_package_registration.dart'
     show KeyPackageRegistration;
 import 'package:at_client/src/secret_sharing/key_package.dart'
@@ -106,6 +106,12 @@ class KeyPackageMinting with ApkamSigning {
   /// the keyfile and in the published package. With nothing to add, it makes
   /// the client hold what is filed, and publishes the package again when the
   /// published one differs from the keyfile.
+  ///
+  /// What to add is decided again inside the keyfile's update, from the keys
+  /// that update reads, so a start overlapping another on one keyfile adds
+  /// only what the other has not filed, and a key minted for an algorithm the
+  /// other filed first is discarded. What it publishes is what that update
+  /// read, with what it added.
   Future<({List<String> minted})> reconcileKeyPackage() async {
     const nothing = (minted: <String>[]);
 
@@ -134,22 +140,9 @@ class KeyPackageMinting with ApkamSigning {
 
     final AtKeys keys = await io.read(atSign);
     final held = advertisedKeysIn(keys, enrolment);
-    final active = [
-      for (final key in held)
-        if (key.offeredForNewOperations) key
-    ];
-
-    final missing = [
-      for (final algorithm in wanted)
-        if (!active.any((key) => key.alg == algorithm)) algorithm
-    ];
+    final missing = _withoutActiveKey(wanted, held);
     if (missing.isEmpty) {
-      await _holdWhatIsFiled(io, atSign, enrolment);
-      final stale = await _publishedPackageStale(enrolment, held);
-      if (stale != null) {
-        await _publish(enrolment, atLookUp!, held);
-        logger.info('Published the key package for $enrolment again: $stale');
-      }
+      await _holdAndRepublishIfStale(io, atSign, enrolment, atLookUp!, held);
       return nothing;
     }
 
@@ -163,8 +156,17 @@ class KeyPackageMinting with ApkamSigning {
     // hand-rolled read → mutate → write: a concurrent start files conveyed key
     // material through this same keyfile, and whichever flushed second would
     // drop the other's addition.
+    var filed = held;
+    var added = <_MintedEncKey>[];
     await io.update(AtUtils.fixAtSign(atSign).toAtsign(), (keys) {
-      for (final key in minted) {
+      filed = advertisedKeysIn(keys, enrolment);
+      final still =
+          _withoutActiveKey([for (final key in minted) key.alg], filed);
+      added = [
+        for (final key in minted)
+          if (still.contains(key.alg)) key
+      ];
+      for (final key in added) {
         keys.addKey(CryptographicMaterial(
           enrollmentId: enrolment,
           keyId: key.kpid,
@@ -184,9 +186,13 @@ class KeyPackageMinting with ApkamSigning {
           createdAt: key.createdAt,
         ));
       }
-      return true;
+      return added.isNotEmpty;
     });
 
+    if (added.isEmpty) {
+      await _holdAndRepublishIfStale(io, atSign, enrolment, atLookUp!, filed);
+      return nothing;
+    }
     // NOTE: published only after the filing, and after the holder holds what
     // was filed, so no advertisement ever names a key whose private half this
     // client does not already hold.
@@ -195,16 +201,38 @@ class KeyPackageMinting with ApkamSigning {
       enrolment,
       atLookUp!,
       [
-        for (final key in minted)
+        for (final key in added)
           PackageKey.fromBytes(
               use: SecretSharingAlgos.useEnc, alg: key.alg, pub: key.publicKey),
-        ...held,
+        ...filed,
       ],
     );
 
-    logger.info('Minted and advertised ${missing.join(', ')} '
+    final algorithms = [for (final key in added) key.alg];
+    logger.info('Minted and advertised ${algorithms.join(', ')} '
         'encapsulation key(s) for $enrolment');
-    return (minted: missing);
+    return (minted: algorithms);
+  }
+
+  /// The algorithms of [wanted] that no active key in [held] has.
+  static List<String> _withoutActiveKey(
+          List<String> wanted, List<PackageKey> held) =>
+      [
+        for (final algorithm in wanted)
+          if (!held.any(
+              (key) => key.alg == algorithm && key.offeredForNewOperations))
+            algorithm
+      ];
+
+  /// Makes the client hold what is filed, then publishes [filed] again when
+  /// the published key package differs from it.
+  Future<void> _holdAndRepublishIfStale(WrittenAtKeysIo io, String atSign,
+      String enrolment, AtLookUp atLookUp, List<PackageKey> filed) async {
+    await _holdWhatIsFiled(io, atSign, enrolment);
+    final stale = await _publishedPackageStale(enrolment, filed);
+    if (stale == null) return;
+    await _publish(enrolment, atLookUp, filed);
+    logger.info('Published the key package for $enrolment again: $stale');
   }
 
   /// Retires this enrollment's active encapsulation key of [algorithm] in the
@@ -494,24 +522,15 @@ class KeyPackageMinting with ApkamSigning {
   }
 
   /// Makes [_holder] hold the key package the keyfile holds for [enrolment],
-  /// when it holds anything else: other keys, or the same keys with another
-  /// status, as when another process retired one.
+  /// when it holds anything else (see [holdsOtherThanFiled]).
   Future<void> _holdWhatIsFiled(
       WrittenAtKeysIo io, String atSign, String enrolment) async {
     final holder = _holder;
     if (holder == null || holder.heldKpids.isEmpty) return;
-    final filed = {
-      for (final material in keyPackageMaterials(await io.read(atSign),
-          enrollmentId: enrolment))
-        material.keyId: KeyEntryStatus.of(material.status)
-    };
-    final held = holder.heldStatuses;
-    if (filed.isEmpty ||
-        (filed.length == held.length &&
-            filed.entries.every((e) => held[e.key] == e.value))) {
-      return;
+    if (holdsOtherThanFiled(holder, await io.read(atSign),
+        enrollmentId: enrolment)) {
+      await holder.reloadApkamKeys();
     }
-    await holder.reloadApkamKeys();
   }
 
   Future<_MintedEncKey> _mint(String algorithm) async {

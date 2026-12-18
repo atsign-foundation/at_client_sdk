@@ -3,6 +3,7 @@ import 'dart:math' show Random;
 import 'dart:convert' show base64Decode, jsonDecode, jsonEncode, utf8;
 import 'dart:typed_data' show BytesBuilder, Uint8List;
 
+import 'package:at_auth/at_auth.dart' show AtKeys;
 import 'package:at_chops/at_chops.dart' show AtKemAlgorithm, PqOpenException;
 import 'package:at_client/src/secret_sharing/pq_envelope.dart'
     show pqOpenFromBase64, pqSealToBase64;
@@ -32,6 +33,8 @@ import 'package:at_client/src/secret_sharing/enrollment_directory.dart'
     show KeyPackageStatus, NamespaceMember;
 import 'package:at_client/src/secret_sharing/envelope_addressing.dart';
 import 'package:at_client/src/secret_sharing/key_package.dart';
+import 'package:at_client/src/secret_sharing/key_package_persistence.dart'
+    show holdsOtherThanFiled;
 import 'package:at_client/src/secret_sharing/key_package_registration.dart';
 import 'package:at_client/src/secret_sharing/secret_envelope.dart';
 import 'package:at_client/src/signing/envelope_signature.dart'
@@ -549,6 +552,12 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// envelopes arrive — the local store when sync is running, the atServer
   /// when it is not. Requires [register] to have completed.
   ///
+  /// Before each sweep after the initial one, it reads the client's keyfile
+  /// and, when that files other encapsulation keys for its enrollment than
+  /// this holds, or the same keys at another status, holds what is filed (see
+  /// [reloadApkamKeys]), so a key another process added or retired is held
+  /// without a restart.
+  ///
   /// A wake-up also marks a read of the atServer as owed. While one is owed,
   /// the periodic sweep reads the atServer whatever [clientRunsSync] says, so
   /// a wake-up whose own read fails is retried within a [sweepInterval]. The
@@ -723,23 +732,69 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// [sweepOnce] for the three callers that cannot await it — the sync-progress
   /// listener, the wake-up subscription and the periodic timer.
   ///
+  /// First it holds what the client's keyfile files for its enrollment, when
+  /// that differs from what it holds (see [_holdWhatIsFiled]), so a key
+  /// another process added or retired is held, at that status, from this
+  /// sweep on. An unchanged keyfile costs one read of it and reloads nothing.
+  ///
   /// ⚠️ A sweep opens with a `getAtKeys` over the wire, so it throws on a
   /// transient network failure and on every trigger of a **revoked**
   /// enrollment for as long as the client runs. Bare `unawaited` would turn
   /// that into an unhandled async error in whichever zone the trigger fired
   /// in, which can take the isolate down, so failures are logged at `warning`
   /// and swallowed; what the sweep did not read waits for the next one (see
-  /// [startListening] for which store that reads).
+  /// [startListening] for which store that reads). A failure to hold what is
+  /// filed is logged the same way, and the sweep goes on with the keys held.
   void _sweepInBackground({bool fromRemote = false}) {
-    unawaited(sweepOnce(fromRemote: fromRemote).catchError((Object e) {
-      if (e is StoppedException) return 0;
+    unawaited(_holdThenSweep(fromRemote));
+  }
+
+  Future<void> _holdThenSweep(bool fromRemote) async {
+    try {
+      await _holdWhatIsFiled();
+    } catch (e) {
+      if (e is StoppedException) return;
+      logger.warning('Could not hold the keys filed for '
+          '${atClient.getCurrentAtSign()}$_enrollmentSuffix; this sweep reads '
+          'with the keys it held: $e');
+    }
+    try {
+      await sweepOnce(fromRemote: fromRemote);
+    } catch (e) {
+      if (e is StoppedException) return;
       logger.warning(
           'Background envelope sweep failed for ${atClient.getCurrentAtSign()}'
-          '${atClient.enrollmentId == null ? '' : ' (enrollment '
-              '${atClient.enrollmentId})'} reading the '
+          '$_enrollmentSuffix reading the '
           '${fromRemote ? 'atServer' : 'local store'}: $e');
-      return 0;
-    }));
+    }
+  }
+
+  String get _enrollmentSuffix => atClient.enrollmentId == null
+      ? ''
+      : ' (enrollment ${atClient.enrollmentId})';
+
+  /// Reloads the held keys (see [reloadApkamKeys]) when the client's keyfile
+  /// files other encapsulation keys for its enrollment than it holds, by kid
+  /// or by status. A keyfile that cannot be read is logged, and nothing is
+  /// reloaded.
+  Future<void> _holdWhatIsFiled() async {
+    final io = atClient.atKeysIo;
+    final atSign = atClient.getCurrentAtSign();
+    if (_stopped || io == null || atSign == null) return;
+    final AtKeys keys;
+    try {
+      keys = await io.read(atSign);
+    } catch (e) {
+      if (e is StoppedException) rethrow;
+      logger.warning('Could not read the keys of $atSign$_enrollmentSuffix to '
+          'see whether another process filed or retired a key; this sweep '
+          'reads with the keys it holds: $e');
+      return;
+    }
+    if (!holdsOtherThanFiled(this, keys, enrollmentId: atClient.enrollmentId)) {
+      return;
+    }
+    await reloadApkamKeys();
   }
 
   /// Scans for envelopes addressed to this client; verifies, decrypts, emits

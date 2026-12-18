@@ -7,6 +7,9 @@
 - fix: a client's start-up no longer retires a KEM key its
   `keyEstablishmentAlgorithms` omits; it only adds keys. The key stays in
   the enrollment's key package, and peers can go on sealing to it.
+- fix: a running client picks up a KEM key that another program on the same
+  keyfile adds or retires, so it opens envelopes sealed to a new key without a
+  restart.
 
 ## 4.5.1
 

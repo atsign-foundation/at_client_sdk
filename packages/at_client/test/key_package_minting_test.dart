@@ -23,6 +23,8 @@ import 'package:at_client/src/secret_sharing/key_package.dart'
     show KeyPackage, PackageKey;
 import 'package:at_client/src/secret_sharing/key_package_minting.dart'
     show KeyPackageMinting;
+import 'package:at_client/src/secret_sharing/key_package_persistence.dart'
+    show bindKeyPackageToAtKeys;
 import 'package:at_client/src/signing/envelope_signature.dart'
     show EnvelopeType, SignedEnvelope, verifyEnvelope;
 import 'package:mocktail/mocktail.dart';
@@ -744,6 +746,16 @@ void main() {
           key.kid: '${key.alg} ${key.status}'
       };
 
+  /// A running client of this enrollment whose KEM list is [algorithms],
+  /// holding what the keyfile files for it.
+  Future<AtClientSecretSharing> holding(List<String> algorithms) async {
+    final holder = AtClientSecretSharing(clientListing(algorithms));
+    bindKeyPackageToAtKeys(holder,
+        keysIo: keysIo, atSign: atSign, enrollmentId: enrollmentId);
+    await holder.reloadApkamKeys();
+    return holder;
+  }
+
   group('Start-up only adds', () {
     setUp(countKeyfileWrites);
 
@@ -875,6 +887,45 @@ void main() {
           reason: 'the key package is published again from the keyfile as '
               'the start found it: every key it holds, at the status it '
               'holds it');
+    });
+  });
+
+  group('Given two starts on one keyfile whose lists both name x-wing', () {
+    setUp(countKeyfileWrites);
+
+    test(
+        'when the other files its X-Wing key between this start\'s read and '
+        'its update, then this start adds nothing, holds the other\'s key and '
+        'publishes nothing of its own', () async {
+      final mlKem =
+          await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+      await publishWhatIsFiled();
+      const both = [SecretSharingAlgos.mlKem1024, SecretSharingAlgos.xWing];
+      final holder = await holding(both);
+      expect(holder.heldStatuses, {mlKem: KeyEntryStatus.active},
+          reason: 'the precondition: it holds the ML-KEM-1024 key alone');
+      counting.beforeNextUpdate = () => start(const [SecretSharingAlgos.xWing]);
+      final sentBefore = updates.length;
+
+      final reconciled = await KeyPackageMinting(clientListing(both),
+              updater: enrollment, directory: listing, holder: holder)
+          .reconcileKeyPackage();
+
+      final filed = await inKeyfile();
+      final xWing = filed.keys.singleWhere((kid) => kid != mlKem);
+      expect(filed, {mlKem: 'ml-kem-1024 active', xWing: 'x-wing active'},
+          reason: 'one X-Wing key, the other start\'s: the key this start '
+              'minted is discarded, not filed beside it');
+      expect(reconciled.minted, isEmpty,
+          reason: 'it decided inside the update, from the keys that update '
+              'read, that there was nothing left to add');
+      expect(holder.heldStatuses,
+          {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.active},
+          reason: 'it holds what is filed, the other start\'s key included');
+      expect(updates.length, sentBefore + 1,
+          reason: 'the other start published once, and this one, finding '
+              'that publish up to date, publishes nothing');
+      expect(inPublished(), filed);
     });
   });
 
@@ -1087,6 +1138,39 @@ void main() {
           retire(const [SecretSharingAlgos.mlKem1024], 'kyber-512'),
           throwsArgumentError);
       expect(updates, isEmpty);
+    });
+
+    group('Given a running client whose retire fails to publish', () {
+      test(
+          'when the call throws, then the client still holds the key active, '
+          'as peers still see it', () async {
+        final xWing = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
+        final mlKem =
+            await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+        await publishWhatIsFiled();
+        final holder = await holding(const [SecretSharingAlgos.mlKem1024]);
+        when(() => enrollment.update(any(), any()))
+            .thenThrow(TimeoutException('enroll:update'));
+
+        await expectLater(
+            KeyPackageMinting(
+                    clientListing(const [SecretSharingAlgos.mlKem1024]),
+                    updater: enrollment,
+                    directory: listing,
+                    holder: holder)
+                .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing),
+            throwsA(isA<TimeoutException>()));
+
+        expect((await inKeyfile())[xWing], 'x-wing retired',
+            reason: 'the precondition: the keyfile holds the retirement');
+        expect(inPublished()[xWing], 'x-wing active',
+            reason: 'and the published key package does not');
+        expect(holder.heldStatuses,
+            {xWing: KeyEntryStatus.active, mlKem: KeyEntryStatus.active},
+            reason: 'the client holds what is filed only after the publish, '
+                'so a publish that fails leaves it holding what it held, as '
+                'the published key package still says');
+      });
     });
   });
 }

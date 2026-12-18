@@ -86,6 +86,23 @@ Future<PersistedApkamKeys?> _load(
   return PersistedApkamKeys(encKeys: entries);
 }
 
+/// Whether [holder] holds other encapsulation keys than [keys] files for
+/// [enrollmentId], the keys [keyPackageMaterials] selects, compared by kid
+/// and status: another key, or the same key at another status, as when
+/// another process added or retired one. False while either holds none.
+bool holdsOtherThanFiled(KeyPackageRegistration holder, AtKeys keys,
+    {String? enrollmentId}) {
+  final held = holder.heldStatuses;
+  final filed = {
+    for (final material
+        in keyPackageMaterials(keys, enrollmentId: enrollmentId))
+      material.keyId: KeyEntryStatus.of(material.status)
+  };
+  if (held.isEmpty || filed.isEmpty) return false;
+  return filed.length != held.length ||
+      filed.entries.any((e) => held[e.key] != e.value);
+}
+
 /// The live private half of a key package in [keys], or null — the first entry
 /// of [keyPackageMaterials], which is where the selection rule lives.
 CryptographicMaterial? keyPackageMaterial(AtKeys keys,

@@ -1079,7 +1079,9 @@ final preference = AtClientPreference(
   `keyEstablishmentAlgorithms` names X-Wing, and for the enrollment's last
   active key. Any program on the same keyfile whose list names X-Wing adds an
   X-Wing key again at its next start, so the key stays retired only while
-  every program on the keyfile omits X-Wing.
+  every program on the keyfile omits X-Wing. A client already running on the
+  same keyfile holds a key another program retires or adds there from its
+  next background envelope sweep, without a restart.
 - To stop offering X-Wing before a namespace key's year is up, rotate it
   from a client with these lists, once every enrollment of the Atsign has
   started with them, since a namespace key's private reaches none whose key
