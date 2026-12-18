@@ -275,6 +275,7 @@ Future<int> wrappedMain(List<String> arguments,
 
   // Execute the command
   try {
+    defaults.kemsIn(commandArgResults);
     if (hostCommand != null) {
       return await hostCommand.run(commandArgResults, open);
     }
@@ -328,7 +329,7 @@ Future<int> wrappedMain(List<String> arguments,
         refuseStandardInputSecret(commandArgResults,
             reads: 'interactive reads its commands');
         await interactive(commandArgResults, await open(),
-            args: args, programVersion: programVersion);
+            args: argsFor(defaults, const []), programVersion: programVersion);
 
       case AuthCliCommand.list:
         await list(commandArgResults, await open());
@@ -362,9 +363,7 @@ Future<int> wrappedMain(List<String> arguments,
 
       case AuthCliCommand.cancel:
         return await cancel(commandArgResults,
-            program: program,
-            programVersion: programVersion,
-            defaults: defaults);
+            program: program, programVersion: programVersion);
 
       case AuthCliCommand.unrevoke:
         await unrevoke(
@@ -850,10 +849,15 @@ Future<bool> enroll(ArgResults argResults,
 /// The namespaces and access `--namespaces` names in [list], a comma-separated
 /// list of `namespace:access`.
 ///
-/// Throws [ArgumentError] naming an item that names no access.
+/// Throws [ArgumentError] naming an item that names no access, or saying one
+/// is empty.
 Map<String, String> _namespacesIn(String list) {
   final namespaces = <String, String>{};
   for (final item in list.split(',')) {
+    if (item.trim().isEmpty) {
+      throw ArgumentError('--${AuthCliArgs.argNameNamespaceAccessList} has an '
+          'empty item; give each item as namespace:access');
+    }
     final parts = item.split(':');
     if (parts.length < 2) {
       final shown = clipForMessage(item.trim(), quote: '"');
@@ -1218,9 +1222,7 @@ Future<bool> _confirmLiveEnrollment(String id,
 /// `-k` names holds, as [cancelPending] does, and answers the exit code.
 @visibleForTesting
 Future<int> cancel(ArgResults argResults,
-    {required String program,
-    required String? programVersion,
-    ProgramDefaults defaults = ProgramDefaults.none}) async {
+    {required String program, required String? programVersion}) async {
   if (!argResults.wasParsed(AuthCliArgs.argNameAtKeys)) {
     throw ArgumentError('The -k option is mandatory for the "cancel" command');
   }
@@ -1229,7 +1231,6 @@ Future<int> cancel(ArgResults argResults,
       settings: await enrollerSettingsFrom(argResults,
           program: program,
           programVersion: programVersion,
-          defaults: defaults,
           announcePosture: false));
 }
 
@@ -1319,8 +1320,9 @@ Future<void> outputOtp(ArgResults argResults, AtClient atClient) async {
 /// Only usable if there are atKeys already available.
 /// All commands available same as the CLI as a whole, except for those that
 /// run without the session's client: 'onboard', 'enroll', 'cancel',
-/// 'status', 'decrypt' and 'interactive' itself. [args] parses each line,
-/// and `version` prints [programVersion] as [versionLine] does.
+/// 'status', 'decrypt' and 'interactive' itself, and a host's own commands.
+/// [args] parses each line, and `version` prints [programVersion] as
+/// [versionLine] does.
 Future<void> interactive(ArgResults argResults, AtClient atClient,
     {required AuthCliArgs args, required String? programVersion}) async {
   const String exitHint =

@@ -142,13 +142,19 @@ class AuthCliArgs {
   static const argNameApprovalTimeout = 'approval-timeout';
   static const argNameKems = 'kems';
 
-  /// The KEMs a `--kems` argument may name, each mapped to at_client's name
-  /// for it.
-  static const Map<String, String> kemNames = {
-    'ml-kem-1024': SecretSharingAlgos.mlKem1024,
-    'x-wing': SecretSharingAlgos.xWing,
+  /// The spellings a `--kems` argument may name a KEM by, each mapped to
+  /// at_client's name for it: every KEM at_client mints by its own name, and
+  /// `xwing` for `x-wing`.
+  static final Map<String, String> kemNames = {
+    for (final kem in SecretSharingAlgos.keyAlgos) kem: kem,
     'xwing': SecretSharingAlgos.xWing,
   };
+
+  /// The KEMs `--kems` accepts as its help and refusals list them, in
+  /// at_client's order of preference.
+  static String get _acceptedKems => SecretSharingAlgos.keyAlgos
+      .map((kem) => kem == SecretSharingAlgos.xWing ? '$kem (or xwing)' : kem)
+      .join(', ');
 
   /// The postures a `--posture` argument may name.
   static const Map<String, PqPosture> postureNames = {
@@ -190,10 +196,13 @@ class AuthCliArgs {
     );
   }
 
-  /// The posture an **approver** command runs at: whatever `--posture` named,
-  /// else at_client's default. A legacy posture configures none of the
-  /// post-quantum providers, so approving a post-quantum enrolment under it
-  /// is refused by at_client when the request is read, not here.
+  /// The posture an **approver** command runs at under at_activate's own
+  /// defaults: whatever `--posture` named, else at_client's default. A program
+  /// that gives at_activate a default posture has its commands run at that
+  /// instead of at_client's default, which this does not know. A legacy
+  /// posture configures none of the post-quantum providers, so approving a
+  /// post-quantum enrolment under it is refused by at_client when the request
+  /// is read, not here.
   static PqPosture postureForApprover(ArgResults results) =>
       postureIn(results) ?? AtClientPreference().posture;
 
@@ -504,11 +513,12 @@ class AuthCliArgs {
     // apply, which a typed list would narrow.
     p.addOption(argNameKems,
         help: 'The KEMs to mint keys for and seal to, preferred first: a '
-            'comma-separated list of ${kemNames.keys.join(', ')}'
+            'comma-separated list of $_acceptedKems'
             '${_requiredKem()}. Naming them narrows sealing too: a peer '
-            'offering none of them is refused. A legacy enrollment has no KEM '
-            'keys, so --kems changes nothing for a keyfile enrolled at '
-            '--posture legacy. Unset, every command uses ${_unsetKems()}',
+            'offering none of them is refused. A command\'s client brings its '
+            'enrollment\'s KEM keys into line with the list in force, minting '
+            'what the list names and retiring what it does not. Unset, every '
+            'command uses ${_unsetKems()}',
         mandatory: false,
         hide: hide);
     return p;
@@ -853,7 +863,7 @@ class AuthCliArgs {
 
 /// What a program running at_activate gives for what the command line
 /// leaves unset: the posture and the KEMs its commands run at, and the KEM
-/// every `--kems` list must hold.
+/// the list in force must hold.
 class ProgramDefaults {
   /// The posture when `--posture` is unset, or null for at_client's default.
   final PqPosture? posture;
@@ -862,7 +872,7 @@ class ProgramDefaults {
   /// the posture's own.
   final List<String>? kems;
 
-  /// The KEM, as at_client names it, that every `--kems` list must hold, or
+  /// The KEM, as at_client names it, that the list in force must hold, or
   /// null for none.
   final String? requiredKem;
 
@@ -879,10 +889,11 @@ class ProgramDefaults {
 
   /// The posture a command run with [results] runs at: the one `--posture`
   /// names, else [posture], else at_client's default, with the KEMs
-  /// [_kemsIn] reads applied to it. `notice` is non-null exactly when
+  /// [kemsIn] reads applied to it. `notice` is non-null exactly when
   /// at_client's default was taken, and is for an enroller command to print.
   ///
-  /// Throws [ArgumentError] when `--kems` is refused.
+  /// Throws [ArgumentError] when `--kems` is refused, or when the list in
+  /// force lacks [requiredKem].
   ({PqPosture posture, String? notice}) postureFor(ArgResults results) {
     final named = AuthCliArgs.postureIn(results) ?? posture;
     final inForce = named == null
@@ -894,14 +905,24 @@ class ProgramDefaults {
     );
   }
 
-  /// [posture] minting keys for, and sealing to, the KEMs [_kemsIn] reads
-  /// from [results], or [posture] as it is when they name none.
+  /// [posture] minting keys for, and sealing to, the KEMs [kemsIn] reads from
+  /// [results], or [posture] as it is when they name none.
+  ///
+  /// Throws [ArgumentError] when the list in force, [posture]'s own when no
+  /// other is named, lacks [requiredKem].
   PqPosture _withKems(PqPosture posture, ArgResults results) {
-    final named = _kemsIn(results);
-    return named == null
-        ? posture
-        : posture.copyWith(
-            keyEstablishmentAlgorithms: named, sealsToKeyAlgorithms: named);
+    final named = kemsIn(results);
+    if (named != null) {
+      return posture.copyWith(
+          keyEstablishmentAlgorithms: named, sealsToKeyAlgorithms: named);
+    }
+    final required = requiredKem;
+    final own = posture.keyEstablishmentAlgorithms;
+    if (required != null && !own.contains(required)) {
+      throw ArgumentError('the KEMs in force, ${own.join(',')}, must hold '
+          '$required; give --${AuthCliArgs.argNameKems} with it');
+    }
+    return posture;
   }
 
   /// The KEMs `--kems` names in [results], in its order and as at_client
@@ -911,7 +932,7 @@ class ProgramDefaults {
   ///
   /// Throws [ArgumentError] naming an entry that is not a KEM at_client
   /// mints, for a list that names none, or for one lacking [requiredKem].
-  List<String>? _kemsIn(ArgResults results) {
+  List<String>? kemsIn(ArgResults results) {
     final String? typed = results[AuthCliArgs.argNameKems];
     if (typed == null) return kems;
     final named = <String>[];
@@ -922,13 +943,13 @@ class ProgramDefaults {
       if (kem == null) {
         throw ArgumentError('--${AuthCliArgs.argNameKems}: '
             '"${clipForMessage(spelt, quote: '"')}" is not a KEM at_client '
-            'mints; give ${AuthCliArgs.kemNames.keys.join(', ')}');
+            'mints; give ${AuthCliArgs._acceptedKems}');
       }
       if (!named.contains(kem)) named.add(kem);
     }
     if (named.isEmpty) {
       throw ArgumentError('--${AuthCliArgs.argNameKems} names no KEM; give '
-          'one or more of ${AuthCliArgs.kemNames.keys.join(', ')}');
+          'one or more of ${AuthCliArgs._acceptedKems}');
     }
     if (requiredKem != null && !named.contains(requiredKem)) {
       throw ArgumentError('--${AuthCliArgs.argNameKems} '

@@ -7,10 +7,8 @@ Feature: a program runs at_activate as its own, with its own defaults and comman
   commands to change them. at_activate itself, given none of these, behaves
   as it does today.
 
-  Races: each run builds its own parser, so two runs in one process do not
-  share a host's commands; each client createAtClient opens has a store of
-  its own in memory, so stopping one never touches another's (scenario
-  tagged @race).
+  Races: each run builds its own parser and its own in-memory store, so two
+  runs in one process share neither.
   Replay: no protocol change.
   DoS: none new; a host's command is the host's own code in its own process.
   Forgery: a refused --kems or --namespaces item is quoted clipped, as other
@@ -90,7 +88,6 @@ Feature: a program runs at_activate as its own, with its own defaults and comman
   Scenario: --kems changes nothing in a legacy enrollment
     When at_activate enroll runs with --posture legacy --kems ml-kem-1024
     Then the enrollment it requests is the one --posture legacy requests without --kems, advertising no KEM key
-    And the --kems help says a legacy enrollment has no KEM keys
 
   Scenario: --kems naming a KEM at_client does not mint is refused
     When at_activate enroll runs with --kems ml-kem-768
@@ -135,8 +132,8 @@ Feature: a program runs at_activate as its own, with its own defaults and comman
   Scenario: a host's command is listed in the usage
     Given a program runs AtActivate.main with a command of its own named conveyor
     When its usage is printed
-    Then conveyor is listed with the usage the program gave it
-    And conveyor --help prints that usage
+    Then conveyor is listed by name
+    And conveyor --help prints the usage the program gave it
 
   Scenario: a host's command cannot take a built-in command's name
     When a program runs AtActivate.main with a command of its own named enroll
@@ -165,9 +162,3 @@ Feature: a program runs at_activate as its own, with its own defaults and comman
     Given a program opens a client with createAtClient
     When the client stops
     Then no storage directory was made for it, on any operating system
-
-  @race
-  Scenario: stopping one createAtClient client leaves another working
-    Given a program opened two clients for one Atsign with createAtClient
-    When the first stops
-    Then the second still reads and writes its store

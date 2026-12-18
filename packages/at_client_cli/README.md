@@ -135,11 +135,12 @@ will pick the request up; `pq` needs `--posture pqReady` or `pqActive`, since
 an rsa2048 enrollment with the pq key exchange is refused.
 
 `--kems` names the KEMs a command's client mints keys for and seals to,
-preferred first, from `ml-kem-1024` and `x-wing` (`xwing` is read as
+preferred first, from `x-wing` and `ml-kem-1024` (`xwing` is read as
 `x-wing`); an enrollment request advertises a key for the first. Naming them
-narrows sealing too: a peer offering none of them is refused. Unset, the
-posture's own lists apply. A legacy enrollment has no KEM keys, so `--kems`
-changes nothing for a keyfile enrolled at `--posture legacy`.
+narrows sealing too: a peer offering none of them is refused. A command's
+client brings its enrollment's KEM keys into line with the list in force,
+minting what the list names and retiring what it does not. Unset, the
+posture's own lists apply.
 
 On an atSign that has published any namespace key, enroll a device with
 `--posture pqReady` or above, so its approval conveys the namespace keys. A
@@ -318,11 +319,12 @@ A program that ships at_activate's commands under its own name runs
 `AtActivate.main(args, program: 'my_tool', programVersion: '1.2.3')`, so
 every connection its commands authenticate names `my_tool` at `1.2.3`
 rather than at_activate, and every `Version:` line reads
-`Version: 1.2.3 (at_client_cli <version>)`. With no `programVersion`, the
-version named is `unknown`.
+`Version: 1.2.3 (at_client_cli <version>)`. With no `programVersion`, every
+`Version:` line shows at_client_cli's version alone and the connections name
+`unknown`.
 
 It can also give the posture and KEMs its commands run at when `--posture`
-and `--kems` are unset, a KEM every `--kems` list must hold, and commands of
+and `--kems` are unset, a KEM the list in force must hold, and commands of
 its own, which take the arguments every command shares and open a client as
 at_activate's own commands do:
 

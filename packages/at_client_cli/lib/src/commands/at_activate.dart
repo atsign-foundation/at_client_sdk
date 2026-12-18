@@ -9,9 +9,9 @@ import 'package:at_client_cli/src/commands/auth_cli_args.dart';
 ///
 /// A [posture] named here is used exactly as given; with none, the client
 /// runs at the posture in force, `--posture` or the program's default, with
-/// `--kems` or the program's default KEMs applied to it. [waitForPqStartup]
-/// holds the call until the client's post-quantum startup has finished, for
-/// at most 30 seconds.
+/// `--kems` or the program's default KEMs applied to it. [waitForPqStartup],
+/// true unless given, holds the call until the client's post-quantum startup
+/// has finished, for at most 30 seconds. The caller stops the client it gets.
 typedef ClientOpener = Future<AtClient> Function(
     {PqPosture? posture, bool waitForPqStartup});
 
@@ -30,8 +30,10 @@ final class AtActivateCommand {
   /// the opener it is given, and answers the run's exit code.
   ///
   /// An [ArgumentError] it throws is reported with the command's usage, and
-  /// keys it cannot use with the report at_activate's own commands give;
-  /// either exits 1.
+  /// keys it cannot use with the report at_activate's own commands give. Any
+  /// other exception it throws is printed as `ERROR: <name> : <exception>`
+  /// followed by a line asking the user to try again or contact
+  /// support@atsign.com. Each exits 1.
   final Future<int> Function(ArgResults args, ClientOpener open) run;
 }
 
@@ -40,22 +42,26 @@ final class AtActivateCommand {
 /// clients send to authenticate.
 abstract final class AtActivate {
   /// Runs at_activate with [args] as [program] at [programVersion], and
-  /// answers its exit code. With no [programVersion], at_activate names
-  /// at_client_cli's version and any other [program] names `unknown`; with
-  /// one, every `Version:` line names it beside at_client_cli's.
+  /// answers its exit code. With no [programVersion], every `Version:` line
+  /// shows at_client_cli's version alone, and the `from:` its clients send
+  /// names at_client_cli's version for at_activate and `unknown` for any other
+  /// [program]; with one, every `Version:` line names it beside
+  /// at_client_cli's.
   ///
   /// With `--posture` unset, every command runs at [defaultPosture], without
   /// saying so, or at at_client's default when that is null. With `--kems`
   /// unset, the posture in force mints keys for, and seals to,
-  /// [defaultKems], or its own lists when that is null; every list `--kems`
-  /// names must hold [requiredKem] when it is given. KEMs are named as
-  /// at_client names them. [commands] are added after at_activate's own.
+  /// [defaultKems], or its own lists when that is null. The list in force,
+  /// `--kems`, else [defaultKems], else the posture's own, must hold
+  /// [requiredKem] when it is given: a run whose list lacks it exits 1,
+  /// naming it, before any client opens. KEMs are named as at_client names
+  /// them. [commands] are added after at_activate's own.
   ///
   /// Throws [ArgumentError], before anything runs, for a command named as
   /// one of at_activate's own or as another in [commands], for
-  /// [defaultKems] empty, naming a KEM at_client does not mint or lacking
-  /// [requiredKem], and for [requiredKem] naming a KEM at_client does not
-  /// mint.
+  /// [defaultKems] empty, naming a KEM twice, naming a KEM at_client does not
+  /// mint or lacking [requiredKem], and for [requiredKem] naming a KEM
+  /// at_client does not mint.
   static Future<int> main(List<String> args,
       {String program = 'at_activate',
       String? programVersion,
@@ -91,6 +97,10 @@ abstract final class AtActivate {
           throw ArgumentError.value(kem, 'defaultKems',
               'at_client mints ${minted.join(', ')}');
         }
+      }
+      if (defaultKems.toSet().length != defaultKems.length) {
+        throw ArgumentError.value(
+            defaultKems, 'defaultKems', 'names a KEM twice');
       }
       if (requiredKem != null && !defaultKems.contains(requiredKem)) {
         throw ArgumentError.value(

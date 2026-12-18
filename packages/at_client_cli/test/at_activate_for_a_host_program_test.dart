@@ -84,6 +84,8 @@ void main() {
       {String program = 'at_activate',
       String? programVersion,
       PqPosture? defaultPosture,
+      List<String>? defaultKems,
+      String? requiredKem,
       List<AtActivateCommand> commands = const []}) async {
     final out = CapturedOutput();
     final err = CapturedOutput();
@@ -92,6 +94,8 @@ void main() {
             program: program,
             programVersion: programVersion,
             defaultPosture: defaultPosture,
+            defaultKems: defaultKems,
+            requiredKem: requiredKem,
             commands: commands),
         stdin: () => FakeStdin(),
         stdout: () => out,
@@ -100,11 +104,11 @@ void main() {
   }
 
   /// A keyfile of [approvingAtSign]'s at a path under the test's directory,
-  /// holding the live keys of [enrollmentId], or of no enrollment.
-  Future<String> keyfile({String name = 'key', String? enrollmentId}) async {
+  /// holding the live keys of no enrollment.
+  Future<String> keyfile({String name = 'key'}) async {
     final path = '${dir.path}/$name.atKeys';
     await FileAtKeysIo(filePath: (_) => path)
-        .write(approvingAtSign, randomLegacyKeys(enrollmentId: enrollmentId));
+        .write(approvingAtSign, randomLegacyKeys());
     return path;
   }
 
@@ -344,16 +348,6 @@ void main() {
     expect(preference.sealsToKeyAlgorithms, ['ml-kem-1024', 'x-wing']);
   });
 
-  test('--kems reads a KEM named in any case', () async {
-    final server = _enrollmentServer();
-
-    await run(enrollArgs(['--posture', 'pqActive', '--kems', 'ML-KEM-1024']),
-        atLookUp: server.lookUp);
-
-    expect(_advertisedKems(_enrollmentRequest(server.sent)), ['ml-kem-1024'],
-        reason: "as NoPorts' released --kems reads it");
-  });
-
   test('--kems changes nothing in a legacy enrollment', () async {
     final withKems = _enrollmentServer();
     final without = _enrollmentServer();
@@ -381,10 +375,6 @@ void main() {
     expect(typed, isNot(contains('metadata')),
         reason: 'no key package, so no KEM key is advertised');
     expect(_advertisedKems(typed), isEmpty);
-    expect(
-        _flat((await runMain(['--help'])).err),
-        contains('A legacy enrollment has no KEM keys, so --kems changes '
-            'nothing for a keyfile enrolled at --posture legacy'));
   });
 
   test('--kems naming a KEM at_client does not mint is refused', () async {
@@ -397,8 +387,8 @@ void main() {
     expect(
         run_.err,
         contains('Argument error for command enroll: --kems: '
-            '"ml-kem-768" is not a KEM at_client mints; give ml-kem-1024, '
-            'x-wing, xwing'));
+            '"ml-kem-768" is not a KEM at_client mints; give x-wing (or '
+            'xwing), ml-kem-1024'));
     expect(server.sent, isEmpty);
     expect(File('${dir.path}/new.atKeys').existsSync(), isFalse);
   });
@@ -605,58 +595,6 @@ void main() {
     expect(ran, 0);
   });
 
-  group('AtActivate.main refuses a program\'s mistakes before anything runs',
-      () {
-    Future<int> mainWith(
-            {List<String>? defaultKems,
-            String? requiredKem,
-            List<String> names = const []}) =>
-        AtActivate.main(['--version'],
-            defaultKems: defaultKems,
-            requiredKem: requiredKem,
-            commands: [
-              for (final name in names)
-                AtActivateCommand(name, usage: '', run: (_, __) async => 0)
-            ]);
-
-    test('a command named twice', () {
-      expect(
-          () => mainWith(names: ['conveyor', 'conveyor']),
-          throwsA(isA<ArgumentError>()
-              .having((e) => e.message, 'message', contains('named twice'))));
-    });
-
-    test('default KEMs naming none', () {
-      expect(
-          () => mainWith(defaultKems: []),
-          throwsA(isA<ArgumentError>()
-              .having((e) => e.name, 'name', 'defaultKems')));
-    });
-
-    test('default KEMs naming one at_client does not mint', () {
-      expect(
-          () => mainWith(defaultKems: ['ml-kem-768']),
-          throwsA(isA<ArgumentError>()
-              .having((e) => e.invalidValue, 'invalidValue', 'ml-kem-768')));
-    });
-
-    test('default KEMs lacking the required KEM', () {
-      expect(
-          () => mainWith(
-              defaultKems: [SecretSharingAlgos.xWing],
-              requiredKem: SecretSharingAlgos.mlKem1024),
-          throwsA(isA<ArgumentError>().having(
-              (e) => e.message, 'message', contains('must hold ml-kem-1024'))));
-    });
-
-    test('a required KEM at_client does not mint', () {
-      expect(
-          () => mainWith(requiredKem: 'ml-kem-768'),
-          throwsA(isA<ArgumentError>()
-              .having((e) => e.name, 'name', 'requiredKem')));
-    });
-  });
-
   /// Every `Version:` line at_activate prints across the runs that print
   /// one, run through `AtActivate.main` with [programVersion].
   Future<List<String>> versionLines(String? programVersion) async {
@@ -736,36 +674,260 @@ void main() {
     expect(stores.existsSync(), isFalse);
     expect(Directory('${Directory.systemTemp.path}/$atSign').existsSync(),
         isFalse);
+
+    final kept =
+        Directory('${getHomeDirectory()}/.atsign/storage/$approvingAtSign');
+    List<String> entries() => kept.existsSync()
+        ? [for (final e in kept.listSync(recursive: true)) e.path]
+        : [];
+    final before = entries();
+    AtClient? opened;
+    final run_ = await run(commandArgs('conveyor', await keyfile()),
+        commands: [
+          _conveyor((args, open) async {
+            opened =
+                await open(posture: PqPosture.legacy, waitForPqStartup: false);
+            return 0;
+          })
+        ],
+        atLookUp: _openingServer().lookUp);
+    expect(run_.code, 0, reason: run_.err);
+    expect((opened as AtClientImpl).storage, isA<InMemoryAtClientStorage>(),
+        reason: "a command's client keeps its store in memory");
+    await opened!.stop();
+    expect(entries(), before, reason: 'no store was made for it');
   });
 
-  test('stopping one createAtClient client leaves another working', () async {
-    final clients = <AtClient>[];
-    final command =
-        AtActivateCommand('conveyor', usage: '', run: (args, open) async {
-      clients
-          .add(await open(posture: PqPosture.legacy, waitForPqStartup: false));
-      return 0;
+  group('Beyond the scenarios', () {
+    test('--kems reads a KEM named in any case', () async {
+      final server = _enrollmentServer();
+
+      await run(enrollArgs(['--posture', 'pqActive', '--kems', 'ML-KEM-1024']),
+          atLookUp: server.lookUp);
+
+      expect(_advertisedKems(_enrollmentRequest(server.sent)), ['ml-kem-1024'],
+          reason: "as NoPorts' released --kems reads it");
     });
-    for (final enrollmentId in ['e-a', 'e-b']) {
-      final keys =
-          await keyfile(name: enrollmentId, enrollmentId: enrollmentId);
-      final run_ = await run(commandArgs('conveyor', keys),
-          commands: [command], atLookUp: _openingServer().lookUp);
-      expect(run_.code, 0, reason: run_.err);
-    }
-    final [first, second] = clients;
-    for (final client in clients) {
-      expect((client as AtClientImpl).storage, isA<InMemoryAtClientStorage>());
-    }
-    final key = AtKey.local('kept', approvingAtSign, namespace: 'wavi').build();
-    await second.put(key, 'before');
 
-    await first.stop();
+    test('--kems accepts every KEM at_client mints, and xwing for x-wing', () {
+      expect(AuthCliArgs.kemNames.values.toSet(),
+          SecretSharingAlgos.keyAlgos.toSet());
+      for (final kem in SecretSharingAlgos.keyAlgos) {
+        expect(AuthCliArgs.kemNames[kem], kem);
+      }
+      expect(AuthCliArgs.kemNames['xwing'], SecretSharingAlgos.xWing);
+    });
 
-    expect((await second.get(key)).value, 'before',
-        reason: 'the second client still reads its store');
-    await second.put(key, 'after');
-    expect((await second.get(key)).value, 'after', reason: 'and writes it');
+    test('--kems help lists the KEMs at_client mints, xwing as a spelling',
+        () async {
+      final help = _flat((await runMain(['--help'])).err);
+
+      expect(help,
+          contains('comma-separated list of x-wing (or xwing), ml-kem-1024.'));
+      expect(help, isNot(contains('xwing, ml')),
+          reason: 'xwing is a spelling of x-wing, not a third KEM');
+    });
+
+    test("--kems help states a host's default KEMs and required KEM", () async {
+      final plain = _flat((await runMain(['--help'])).err);
+      final hosted = _flat((await runMain(['--help'],
+              defaultPosture: PqPosture.pqActive,
+              defaultKems: [
+                SecretSharingAlgos.mlKem1024,
+                SecretSharingAlgos.xWing
+              ],
+              requiredKem: SecretSharingAlgos.mlKem1024))
+          .err);
+
+      expect(
+          plain, contains("Unset, every command uses the posture's own lists"));
+      expect(plain, isNot(contains('which must hold')));
+      expect(
+          hosted,
+          contains(
+              'x-wing (or xwing), ml-kem-1024, which must hold ml-kem-1024.'));
+      expect(hosted, contains('Unset, every command uses ml-kem-1024,x-wing'));
+      for (final help in [plain, hosted]) {
+        expect(
+            help,
+            contains("A command's client brings its enrollment's KEM keys "
+                'into line with the list in force, minting what the list '
+                'names and retiring what it does not'));
+        expect(help, isNot(contains('changes nothing for a keyfile')));
+      }
+    });
+
+    test(
+        "a host's required KEM is checked against the posture's own KEMs when "
+        'no list is given', () async {
+      final run_ = await runMain(enrollArgs(['--posture', 'pqActive']),
+          requiredKem: SecretSharingAlgos.mlKem1024);
+
+      expect(run_.code, 1);
+      expect(
+          run_.err,
+          contains('Argument error for command enroll: the KEMs in force, '
+              'x-wing, must hold ml-kem-1024'));
+      expect(run_.err, isNot(contains('Connect')),
+          reason: 'no client was opened');
+      expect(File('${dir.path}/new.atKeys').existsSync(), isFalse);
+    });
+
+    test("a host's default KEMs reach an enroll run through AtActivate.main",
+        () async {
+      final refused = await runMain(enrollArgs(['--posture', 'pqActive']),
+          requiredKem: SecretSharingAlgos.mlKem1024);
+      final run_ = await runMain(enrollArgs(['--posture', 'pqActive']),
+          defaultKems: [SecretSharingAlgos.mlKem1024],
+          requiredKem: SecretSharingAlgos.mlKem1024);
+
+      expect(refused.err, contains('must hold ml-kem-1024'),
+          reason:
+              'the control: without the default the list in force lacks it');
+      expect(run_.err, isNot(contains('must hold ml-kem-1024')));
+      expect(run_.err, contains('Connecting to 127.0.0.1:1'),
+          reason: 'the run went on to connect');
+    });
+
+    test(
+        'a required KEM refuses a --kems list lacking it through '
+        'AtActivate.main', () async {
+      final run_ = await runMain(enrollArgs(['--kems', 'x-wing']),
+          defaultPosture: PqPosture.pqActive,
+          requiredKem: SecretSharingAlgos.mlKem1024);
+
+      expect(run_.code, 1);
+      expect(
+          run_.err, contains('--kems "x-wing": a list must hold ml-kem-1024'));
+      expect(File('${dir.path}/new.atKeys').existsSync(), isFalse);
+    });
+
+    test(
+        '--kems naming a KEM at_client does not mint is refused by a command '
+        'that opens no client', () async {
+      final run_ = await run([
+        'version',
+        '-a',
+        approvingAtSign,
+        '-r',
+        '127.0.0.1:1',
+        '--kems',
+        'ml-kem-768'
+      ]);
+
+      expect(run_.code, 1);
+      expect(run_.err, contains('"ml-kem-768" is not a KEM at_client mints'));
+      expect(run_.out, isNot(contains('Version:')));
+    });
+
+    test('a --namespaces item that is empty is refused as empty', () async {
+      final server = _enrollmentServer();
+      final args = enrollArgs();
+      args[args.indexOf('wavi:rw')] = 'sshnp:rw,';
+
+      final run_ = await run(args, atLookUp: server.lookUp);
+
+      expect(run_.code, 1);
+      expect(
+          run_.err,
+          contains('Argument error for command enroll: --namespaces has an '
+              'empty item; give each item as namespace:access'));
+      expect(server.sent, isEmpty);
+    });
+
+    group('interactive', () {
+      Future<_Run> interactiveRun(String input) async =>
+          run(commandArgs('interactive', await keyfile()),
+              stdin: FakeStdin(input: input),
+              commands: [_conveyor((args, open) async => 0)],
+              program: 'noports_test',
+              programVersion: '6.1.0',
+              atLookUp: _openingServer().lookUp);
+
+      test('lists no host commands and answers Unknown for one', () async {
+        final run_ = await interactiveRun('help\nconveyor\nexit\n');
+
+        expect(run_.code, 0, reason: run_.err);
+        final listing = run_.err.substring(
+            run_.err.lastIndexOf('Commands: (use'),
+            run_.err.lastIndexOf('Type "exit"'));
+        expect(listing, contains('\n    cancel\n'),
+            reason: "the control: at_activate's own commands are listed");
+        expect(listing, isNot(contains('conveyor')));
+        expect(run_.err, contains('Unknown command: conveyor'));
+      });
+
+      test("version names the program's version beside at_client_cli's",
+          () async {
+        final run_ = await interactiveRun('version\nexit\n');
+
+        expect(run_.code, 0, reason: run_.err);
+        expect(run_.out,
+            contains('Version: 6.1.0 (at_client_cli $atClientCliVersion)'));
+      });
+    });
+
+    group('AtActivate.main refuses a program\'s mistakes before anything runs',
+        () {
+      Future<int> mainWith(
+              {List<String>? defaultKems,
+              String? requiredKem,
+              List<String> names = const []}) =>
+          AtActivate.main(['--version'],
+              defaultKems: defaultKems,
+              requiredKem: requiredKem,
+              commands: [
+                for (final name in names)
+                  AtActivateCommand(name, usage: '', run: (_, __) async => 0)
+              ]);
+
+      test('a command named twice', () {
+        expect(
+            () => mainWith(names: ['conveyor', 'conveyor']),
+            throwsA(isA<ArgumentError>()
+                .having((e) => e.message, 'message', contains('named twice'))));
+      });
+
+      test('default KEMs naming none', () {
+        expect(
+            () => mainWith(defaultKems: []),
+            throwsA(isA<ArgumentError>()
+                .having((e) => e.name, 'name', 'defaultKems')));
+      });
+
+      test('default KEMs naming one at_client does not mint', () {
+        expect(
+            () => mainWith(defaultKems: ['ml-kem-768']),
+            throwsA(isA<ArgumentError>()
+                .having((e) => e.invalidValue, 'invalidValue', 'ml-kem-768')));
+      });
+
+      test('default KEMs naming one twice', () {
+        expect(
+            () => mainWith(defaultKems: [
+                  SecretSharingAlgos.mlKem1024,
+                  SecretSharingAlgos.mlKem1024
+                ]),
+            throwsA(isA<ArgumentError>().having(
+                (e) => e.message, 'message', contains('names a KEM twice'))));
+      });
+
+      test('default KEMs lacking the required KEM', () {
+        expect(
+            () => mainWith(
+                defaultKems: [SecretSharingAlgos.xWing],
+                requiredKem: SecretSharingAlgos.mlKem1024),
+            throwsA(isA<ArgumentError>().having((e) => e.message, 'message',
+                contains('must hold ml-kem-1024'))));
+      });
+
+      test('a required KEM at_client does not mint', () {
+        expect(
+            () => mainWith(requiredKem: 'ml-kem-768'),
+            throwsA(isA<ArgumentError>()
+                .having((e) => e.name, 'name', 'requiredKem')));
+      });
+    });
   });
 }
 

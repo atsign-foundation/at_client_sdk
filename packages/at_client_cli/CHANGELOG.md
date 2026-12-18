@@ -21,8 +21,8 @@
 - fix: `at_activate enroll --namespaces sshnp:rw,sshrvd` says `sshrvd` names
   no access, where it said only "Invalid value".
 - fix: `createAtClient`, and at_activate's commands other than `onboard` and
-  `enroll`, no longer leave a store under
-  `~/.atsign/storage/<atSign>/at_activate/` (or in `TEMP` on Windows).
+  `enroll`, keep their store in memory instead of making one on disk, under
+  `~/.atsign/storage/<atSign>/at_activate/`, that nothing read again.
 
 ## 1.2.1
 
