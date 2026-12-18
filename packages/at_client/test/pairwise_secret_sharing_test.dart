@@ -3788,6 +3788,9 @@ void main() {
     late _ReadCountingKeysIo keysIo;
     late _ReloadCountingSharer running;
 
+    /// The listener [running] registered with the client's sync service.
+    SyncProgressListener? syncListener;
+
     setUp(() async {
       keysIo = _ReadCountingKeysIo();
       await keysIo.write(
@@ -3806,6 +3809,10 @@ void main() {
       when(() => client.atKeysIo).thenReturn(keysIo);
       when(() => client.getPreferences()).thenReturn(
           AtClientPreference(keyEstablishmentAlgorithms: algorithms));
+      final sync = client.syncService;
+      when(() => sync.addProgressListener(any())).thenAnswer((inv) {
+        syncListener = inv.positionalArguments[0];
+      });
       return client;
     }
 
@@ -3896,7 +3903,7 @@ void main() {
 
     test(
         'A running client holds a key another process added, at its next '
-        'background sweep', () async {
+        'periodic sweep', () async {
       final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
       final tick = await startRunning();
       expect(running.heldStatuses, {mlKem: KeyEntryStatus.active},
@@ -3936,7 +3943,7 @@ void main() {
 
     test(
         'A running client holds as retired a key another process retired, at '
-        'its next background sweep', () async {
+        'its next periodic sweep', () async {
       final xWing = await fileKey(SecretSharingAlgos.xWing);
       final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
       final tick = await startRunning();
@@ -3992,6 +3999,96 @@ void main() {
     });
 
     test(
+        'A running client does not read its keyfile on a wake-up or sync sweep',
+        () async {
+      final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      expect(syncListener, isNotNull,
+          reason: 'the precondition: the client listens to sync');
+      final published = <KeyPackage>[];
+      await anotherProcess(
+              const [SecretSharingAlgos.mlKem1024, SecretSharingAlgos.xWing],
+              published)
+          .reconcileKeyPackage();
+      final xWing = published.single.keys
+          .singleWhere((key) => key.alg == SecretSharingAlgos.xWing)
+          .kid;
+      final reads = keysIo.reads;
+      final listings = scanRoutedRemote.length;
+      const bursts = 20;
+      final envelopeKey = 'x.$mlKem.__ssenv.myapp$atSign';
+
+      for (var i = 0; i < bursts; i++) {
+        notificationBus.add(AtNotification.empty()
+          ..id = 'wake-$i'
+          ..key = envelopeKey
+          ..from = atSign
+          ..to = atSign);
+        syncListener!.onSyncProgressEvent(SyncProgress()
+          ..keyInfoList = [
+            KeyInfo(envelopeKey, SyncDirection.remoteToLocal, CommitOp.UPDATE)
+          ]);
+      }
+      for (var i = 0;
+          i < 2000 && scanRoutedRemote.length < listings + 2 * bursts;
+          i++) {
+        await pumpEventQueue();
+      }
+
+      expect(keysIo.reads - reads, 0, reason: 'the keyfile is not read');
+      expect(scanRoutedRemote.length - listings, 2 * bursts,
+          reason: 'the precondition: every wake-up and every sync progress '
+              'event started a sweep that listed envelopes');
+      expect(running.heldKpids, isNot(contains(xWing)),
+          reason: 'and the key another process added is not yet held');
+
+      await backgroundSweep(tick);
+
+      expect(running.heldStatuses,
+          {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.active},
+          reason: 'the key is held from the next periodic sweep');
+      expect(keysIo.reads - reads, 1, reason: 'which reads the keyfile once');
+    });
+
+    test(
+        'Given a running client whose reload is still running, when the next '
+        'periodic sweep arrives, then it starts no second reload and still '
+        'sweeps', () async {
+      await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      final reads = keysIo.reads;
+      final listings = scanRoutedRemote.length;
+      final gate = Completer<void>();
+      keysIo.gate = gate;
+
+      tick();
+      await pumpEventQueue();
+      tick();
+      for (var i = 0; i < 200 && scanRoutedRemote.length == listings; i++) {
+        await pumpEventQueue();
+      }
+
+      expect(keysIo.reads - reads, 1,
+          reason: 'the first tick\'s reload is waiting on the keyfile, and '
+              'the second tick starts no reload of its own');
+      expect(scanRoutedRemote.length - listings, 1,
+          reason: 'the second tick still swept, with the keys held');
+
+      gate.complete();
+      for (var i = 0; i < 200 && scanRoutedRemote.length - listings < 2; i++) {
+        await pumpEventQueue();
+      }
+      keysIo.gate = null;
+      expect(scanRoutedRemote.length - listings, 2,
+          reason: 'the precondition: the first tick swept once its reload '
+              'finished');
+      await backgroundSweep(tick);
+
+      expect(keysIo.reads - reads, 2,
+          reason: 'a tick after the reload finished reloads again');
+    });
+
+    test(
         'Given a running client whose keys come from its own loadApkamKeys, '
         'when the keyfile files other keys, then its background sweeps reload '
         'nothing and its listener keeps listening', () async {
@@ -4016,7 +4113,7 @@ void main() {
 
     test(
         'Given a running client, when another process retires one of its '
-        'keys, then its next background sweep holds it retired without '
+        'keys, then its next periodic sweep holds it retired without '
         'restarting its listener', () async {
       final xWing = await fileKey(SecretSharingAlgos.xWing);
       final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
@@ -4036,7 +4133,7 @@ void main() {
 
     test(
         'Given a running client whose envelope reads fail, when another '
-        'process adds a key, then its next background sweep holds the key and '
+        'process adds a key, then its next periodic sweep holds the key and '
         'warns only that the sweep failed', () async {
       final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
       final tick = await startRunning();
@@ -4126,10 +4223,15 @@ class _ReadCountingKeysIo extends InMemoryAtKeysIo {
   int reads = 0;
   Object? failure;
 
+  /// While set, a read waits for it to complete.
+  Completer<void>? gate;
+
   @override
   FutureOr<AtKeys> read(String atsign) {
     reads++;
     if (failure != null) throw failure!;
+    final waiting = gate;
+    if (waiting != null) return waiting.future.then((_) => super.read(atsign));
     return super.read(atsign);
   }
 }

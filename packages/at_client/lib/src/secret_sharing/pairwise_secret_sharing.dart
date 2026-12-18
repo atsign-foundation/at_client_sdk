@@ -550,14 +550,19 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// envelopes arrive — the local store when sync is running, the atServer
   /// when it is not. Requires [register] to have completed.
   ///
-  /// Before each sweep after the initial one, it calls [reloadApkamKeys], so
-  /// a key its [loadApkamKeys] source gained or retired since is held without
-  /// a restart: for a client whose keys are its keyfile's, a key another
-  /// process on that keyfile added or retired. That is so for a file or
-  /// keychain keyfile, which each read reads again. `AtServerAtKeysIo` serves
-  /// reads from the document it last read or wrote, so a client on it holds
-  /// another writer's change only once it updates its keys itself or is
-  /// started again.
+  /// Before each periodic sweep, once every [sweepInterval], it calls
+  /// [reloadApkamKeys], so a key its [loadApkamKeys] source gained or retired
+  /// since is held within a minute and without a restart: for a client whose
+  /// keys are its keyfile's, a key another process on that keyfile added or
+  /// retired. That is so for a file or keychain keyfile, which each read reads
+  /// again. `AtServerAtKeysIo` serves reads from the document it last read or
+  /// wrote, so a client on it holds another writer's change only once it
+  /// updates its keys itself or is started again.
+  ///
+  /// The sweeps that a sync or a wake-up starts reload nothing, so a burst of
+  /// them costs no read of the keyfile, which on a pass-phrase keyfile is a
+  /// key derivation each. A periodic sweep that arrives while the previous
+  /// one's reload is still running sweeps with the keys held.
   ///
   /// A wake-up also marks a read of the atServer as owed. While one is owed,
   /// the periodic sweep reads the atServer whatever [clientRunsSync] says, so
@@ -611,8 +616,10 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     _listeningFor = addresses;
     attachToServices();
     final bool sweepRemote = !clientRunsSync;
-    _sweepTimer = Timer.periodic(sweepInterval,
-        (_) => _sweepInBackground(fromRemote: sweepRemote || _remoteSweepOwed));
+    _sweepTimer = Timer.periodic(
+        sweepInterval,
+        (_) => _sweepInBackground(
+            fromRemote: sweepRemote || _remoteSweepOwed, reload: true));
     return true;
   }
 
@@ -745,10 +752,15 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// [sweepOnce] for the three callers that cannot await it — the sync-progress
   /// listener, the wake-up subscription and the periodic timer.
   ///
-  /// First it calls [reloadApkamKeys], so a key another process added or
-  /// retired is held, at that status, from this sweep on. Keys that have not
-  /// changed cost one call of [loadApkamKeys], for a client on its keyfile
-  /// one read of it, and are not loaded again.
+  /// With [reload], which only the periodic timer sets, it first calls
+  /// [reloadApkamKeys], so a key another process added or retired is held, at
+  /// that status, from this sweep on. Keys that have not changed cost one call
+  /// of [loadApkamKeys], for a client on its keyfile one read of it, and are
+  /// not loaded again. A sweep started while an earlier one's reload still
+  /// runs skips its own reload and sweeps with the keys held. The sweeps that a
+  /// sync or a wake-up starts never reload: they fire for envelopes at
+  /// addresses already held, so a reload there could only catch a retirement,
+  /// which the periodic sweep catches within a minute.
   ///
   /// ⚠️ A sweep opens with a `getAtKeys` over the wire, so it throws on a
   /// transient network failure and on every trigger of a **revoked**
@@ -759,13 +771,34 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// [startListening] for which store that reads). A failure to load the
   /// keys again is logged at `warning` the first time, and at `finer` while
   /// it keeps failing, and the sweep goes on with the keys held.
-  void _sweepInBackground({bool fromRemote = false}) {
-    unawaited(_holdThenSweep(fromRemote));
+  void _sweepInBackground({bool fromRemote = false, bool reload = false}) {
+    unawaited(_holdThenSweep(fromRemote, reload));
   }
 
   bool _reloadFailing = false;
+  bool _reloading = false;
 
-  Future<void> _holdThenSweep(bool fromRemote) async {
+  Future<void> _holdThenSweep(bool fromRemote, bool reload) async {
+    if (reload && !_reloading) {
+      _reloading = true;
+      try {
+        await _reloadForSweep();
+      } finally {
+        _reloading = false;
+      }
+    }
+    try {
+      await sweepOnce(fromRemote: fromRemote);
+    } catch (e) {
+      if (e is StoppedException) return;
+      logger.warning(
+          'Background envelope sweep failed for ${atClient.getCurrentAtSign()}'
+          '$_enrollmentSuffix reading the '
+          '${fromRemote ? 'atServer' : 'local store'}: $e');
+    }
+  }
+
+  Future<void> _reloadForSweep() async {
     try {
       await reloadApkamKeys();
       _reloadFailing = false;
@@ -781,15 +814,6 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
         logger.warning(message);
       }
       _reloadFailing = true;
-    }
-    try {
-      await sweepOnce(fromRemote: fromRemote);
-    } catch (e) {
-      if (e is StoppedException) return;
-      logger.warning(
-          'Background envelope sweep failed for ${atClient.getCurrentAtSign()}'
-          '$_enrollmentSuffix reading the '
-          '${fromRemote ? 'atServer' : 'local store'}: $e');
     }
   }
 

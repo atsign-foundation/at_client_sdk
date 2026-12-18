@@ -109,7 +109,7 @@ class AtClientSecretSharing
   /// package only when the published one differs from the keyfile or cannot
   /// be checked. Once the publish succeeds the call does not throw: a client
   /// that cannot then load its keys again is warned about, and goes on
-  /// holding the key active until a background sweep loads them.
+  /// holding the key active until its periodic sweep loads them.
   ///
   /// Throws a [StateError], having written and published nothing, when this
   /// client's own `keyEstablishmentAlgorithms` names [algorithm], when the key

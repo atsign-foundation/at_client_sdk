@@ -1085,7 +1085,7 @@ final preference = AtClientPreference(
   X-Wing key again at its next start, so the key stays retired only while
   every program on the keyfile omits X-Wing. A client already running on the
   same file or keychain keyfile holds a key another program retires or adds
-  there from its next background envelope sweep, without a restart; a client
+  there within a minute, at its periodic sweep, without a restart; a client
   whose keys the atServer holds (`AtServerAtKeysIo`) holds it once it next
   changes its own keys, or at its next start.
 - To stop offering X-Wing before a namespace key's year is up, rotate it

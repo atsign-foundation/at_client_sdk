@@ -128,8 +128,8 @@ mixin KeyPackageRegistration on ApkamSigning, EnvelopeSigning {
   /// Supply to give this APKAM keypair a stable enc keypair across restarts.
   /// [register] calls it before generating a fresh one; return null to
   /// generate fresh. [reloadApkamKeys] calls it again, which
-  /// `PairwiseSecretSharing` does before each background sweep, so a running
-  /// client holds keys its source gained or retired since.
+  /// `PairwiseSecretSharing` does before each periodic sweep, so a running
+  /// client holds keys its source gained or retired since, within a minute.
   Future<PersistedApkamKeys?> Function()? loadApkamKeys;
 
   /// Supply to persist a freshly generated enc keypair (e.g. to the keyfile /

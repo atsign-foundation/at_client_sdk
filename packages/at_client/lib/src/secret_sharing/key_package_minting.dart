@@ -327,14 +327,14 @@ class KeyPackageMinting with ApkamSigning {
         await _filedNow(io, atSign, enrolment));
     logger.info('Published the key package for $enrolment: $why');
     // NOTE: after the publish, so a publish that fails leaves the client
-    // holding what the published key package still says, until its next
-    // background sweep holds what is filed.
+    // holding what the published key package still says, until its periodic
+    // sweep holds what is filed.
     try {
       await _holdWhatIsFiled();
     } catch (e) {
       logger.warning('Published the key package for $enrolment, but could '
           'not load its keys again to hold what is filed, so this client '
-          'holds the $algorithm key as it did until a background sweep loads '
+          'holds the $algorithm key as it did until its periodic sweep loads '
           'them: $e');
     }
   }

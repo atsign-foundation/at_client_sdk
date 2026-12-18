@@ -5,7 +5,7 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
   nothing: a key whose algorithm the list omits stays active and stays in the
   published key package. A program retires a key by asking for it, with
   AtClientSecretSharing.retireKeyEstablishmentAlgorithm. A running client
-  holds, at its next background sweep, whatever another process filed in a
+  holds, within a minute, at its periodic sweep, whatever another process filed in a
   file or keychain keyfile; a client on AtServerAtKeysIo, which serves reads
   from memory, holds it once it next updates its own keys, or at its next
   start.
@@ -126,20 +126,20 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
 
   Rule: A running client holds what another process filed
 
-    Scenario: A running client holds a key another process added, at its next background sweep
+    Scenario: A running client holds a key another process added, at its next periodic sweep
       # packages/at_client/test/pairwise_secret_sharing_test.dart
-      #   test 'A running client holds a key another process added, at its next background sweep'
+      #   test 'A running client holds a key another process added, at its next periodic sweep'
       Given a running client holding an ML-KEM-1024 key
       And another process that files and advertises an X-Wing key for the same enrollment
-      When the running client's next background sweep runs
+      When the running client's next periodic sweep runs
       Then it holds the X-Wing key
       And it opens an envelope sealed to that key, without a restart
 
-    Scenario: A running client holds as retired a key another process retired, at its next background sweep
+    Scenario: A running client holds as retired a key another process retired, at its next periodic sweep
       # packages/at_client/test/pairwise_secret_sharing_test.dart
-      #   test 'A running client holds as retired a key another process retired, at its next background sweep'
+      #   test 'A running client holds as retired a key another process retired, at its next periodic sweep'
       Given a running client, and another process that retires one of its keys with the retire call
-      When the running client's next background sweep runs
+      When the running client's next periodic sweep runs
       Then it holds that key as retired
       And it still opens what was sealed to it
 
@@ -150,3 +150,12 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
       Given a running client whose keyfile has not changed
       When a background sweep runs
       Then nothing is reloaded
+
+    @dos
+    Scenario: A running client does not read its keyfile on a wake-up or sync sweep
+      # packages/at_client/test/pairwise_secret_sharing_test.dart
+      #   test 'A running client does not read its keyfile on a wake-up or sync sweep'
+      Given a running client, and a key another process added to its keyfile
+      When wake-up and sync sweeps run before the next periodic sweep
+      Then the keyfile is not read
+      And the key is held from the next periodic sweep

@@ -9,8 +9,8 @@
   the enrollment's key package, and peers can go on sealing to it.
 - fix: a running client picks up a KEM key that another program on the same
   file or keychain keyfile adds or retires, so it opens envelopes sealed to a
-  new key without a restart. An app's own `loadApkamKeys` is now called
-  before each background envelope sweep.
+  new key without a restart, within a minute, at its periodic sweep. An
+  app's own `loadApkamKeys` is now called before each periodic sweep.
 
 ## 4.5.1
 
