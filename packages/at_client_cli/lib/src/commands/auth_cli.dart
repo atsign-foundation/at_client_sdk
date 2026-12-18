@@ -291,8 +291,8 @@ Future<int> wrappedMain(List<String> arguments,
     switch (cliCommand!) {
       case AuthCliCommand.help:
         stderr.writeln(version);
-        args.sharedArgsParser
-            .printAllCommandsUsage(header: 'Arguments common to all commands: ');
+        args.sharedArgsParser.printAllCommandsUsage(
+            header: 'Arguments common to all commands: ');
         args.parser.printAllCommandsUsage(showSubCommandParams: true);
         break;
 
@@ -321,8 +321,10 @@ Future<int> wrappedMain(List<String> arguments,
         // already-authenticated authorized atClient - the passcode on
         // enrollment requests is used solely to defend against ddos attacks
         // where users are bombarded with spurious enrollment requests.
+        AuthCliArgs.expiryIn(commandArgResults, emptyIsUnset: true);
         await readSecret(commandArgResults, sppSecret, needed: () => true);
-        await setSpp(commandArgResults, await openForCommand(waitForPqStartup: false));
+        await setSpp(
+            commandArgResults, await openForCommand(waitForPqStartup: false));
 
       case AuthCliCommand.otp:
         // generate a one-time-passcode for this atSign. This is a passcode
@@ -332,7 +334,9 @@ Future<int> wrappedMain(List<String> arguments,
         // already-authenticated authorized atClient - the passcode on
         // enrollment requests is used solely to defend against ddos attacks
         // where users are bombarded with spurious enrollment requests.
-        await outputOtp(commandArgResults, await openForCommand(waitForPqStartup: false));
+        AuthCliArgs.expiryIn(commandArgResults, emptyIsUnset: true);
+        await outputOtp(
+            commandArgResults, await openForCommand(waitForPqStartup: false));
 
       case AuthCliCommand.interactive:
         // Interactive session for various enrollment management activities:
@@ -347,7 +351,8 @@ Future<int> wrappedMain(List<String> arguments,
         await list(commandArgResults, await openForCommand());
 
       case AuthCliCommand.fetch:
-        await fetch(commandArgResults, await openForCommand(waitForPqStartup: false));
+        await fetch(
+            commandArgResults, await openForCommand(waitForPqStartup: false));
 
       case AuthCliCommand.approve:
         await approve(commandArgResults, await openForCommand());
@@ -356,10 +361,12 @@ Future<int> wrappedMain(List<String> arguments,
         await autoApprove(commandArgResults, await openForCommand());
 
       case AuthCliCommand.deny:
-        await deny(commandArgResults, await openForCommand(waitForPqStartup: false));
+        await deny(
+            commandArgResults, await openForCommand(waitForPqStartup: false));
 
       case AuthCliCommand.revoke:
-        await revoke(commandArgResults, await openForCommand(waitForPqStartup: false));
+        await revoke(
+            commandArgResults, await openForCommand(waitForPqStartup: false));
 
       case AuthCliCommand.enroll:
         // App which doesn't have auth keys and is not the first app.
@@ -426,8 +433,8 @@ Future<int> wrappedMain(List<String> arguments,
   } finally {
     final client = commandClient;
     if (client != null && !client.isStopped) {
-      await client.stop().catchError((Object e) =>
-          logger.info('stopping the $name client failed: $e'));
+      await client.stop().catchError(
+          (Object e) => logger.info('stopping the $name client failed: $e'));
     }
   }
 
@@ -837,6 +844,8 @@ Future<bool> enroll(ArgResults argResults,
         ' mandatory for the "enroll" command');
   }
   final approvalTimeout = AuthCliArgs.approvalTimeoutIn(argResults);
+  // NOTE: no --expiry means keys that never expire, sent as 0ms.
+  final apkamKeysExpiry = AuthCliArgs.expiryIn(argResults) ?? Duration.zero;
   final namespaces =
       _namespacesIn(argResults[AuthCliArgs.argNameNamespaceAccessList]);
   final settings = await enrollerSettingsFrom(argResults,
@@ -846,9 +855,6 @@ Future<bool> enroll(ArgResults argResults,
       storagePath: storagePath,
       connections: connections);
   final atSign = AtUtils.fixAtSign(argResults[AuthCliArgs.argNameAtSign]);
-
-  // NOTE: no --expiry means keys that never expire, sent as 0ms.
-  final apkamKeysExpiry = AuthCliArgs.expiryIn(argResults) ?? Duration.zero;
 
   final client = await enrolDevice(
     atSign: atSign,
@@ -1326,9 +1332,8 @@ int _refuseLiveKeys(String atSign, String store) {
 
 @visibleForTesting
 Future<void> setSpp(ArgResults argResults, AtClient atClient) async {
-  final spp =
-      (await readSecret(argResults, sppSecret, needed: () => true))!;
-  final sppExpiry = AuthCliArgs.expiryIn(argResults);
+  final spp = (await readSecret(argResults, sppSecret, needed: () => true))!;
+  final sppExpiry = AuthCliArgs.expiryIn(argResults, emptyIsUnset: true);
   if (invalidSpp(spp)) {
     throw ArgumentError(invalidSppMsg);
   }
@@ -1340,7 +1345,7 @@ Future<void> setSpp(ArgResults argResults, AtClient atClient) async {
 
 @visibleForTesting
 Future<void> outputOtp(ArgResults argResults, AtClient atClient) async {
-  AuthCliArgs.expiryIn(argResults);
+  AuthCliArgs.expiryIn(argResults, emptyIsUnset: true);
   String? otpExpiry = argResults[AuthCliArgs.argNameExpiry];
   try {
     String otp = await requestEnrollmentOtp(atClient, otpExpiry: otpExpiry);

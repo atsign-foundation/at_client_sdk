@@ -838,6 +838,33 @@ void main() {
       expect(server.sent, isEmpty);
     });
 
+    test('an empty -e is refused before enroll sends, not read as no expiry',
+        () async {
+      final server = _enrollmentServer();
+
+      final run_ = await run(enrollArgs(['-e', '']), atLookUp: server.lookUp);
+
+      expect(run_.code, 1);
+      expect(run_.err, contains('--expiry "" is not a duration'));
+      expect(server.sent, isEmpty);
+    });
+
+    for (final command in ['otp', 'spp']) {
+      test('$command refuses an -e that is not a duration before it connects',
+          () async {
+        final server = _openingServer();
+
+        final run_ = await run(
+            commandArgs(command, await keyfile(), ['-e', '2h30m']),
+            atLookUp: server.lookUp);
+
+        expect(run_.code, 1);
+        expect(run_.err, contains('--expiry "2h30m" is not a duration'));
+        expect(run_.err, isNot(contains('Connecting')));
+        expect(server.sent, isEmpty);
+      });
+    }
+
     test("a host's test atServer answers the hint for keys not on this machine",
         () async {
       final asking = _TestAtServer(_enrollmentServer());

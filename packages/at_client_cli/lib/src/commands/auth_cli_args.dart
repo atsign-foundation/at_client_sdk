@@ -230,18 +230,22 @@ class AuthCliArgs {
     return named == null ? null : keyExchangeNames[named];
   }
 
-  /// The duration `--expiry` names in [results], or null when it names none.
+  /// The duration `--expiry` names in [results], or null when it is not
+  /// given, or given empty and [emptyIsUnset].
   ///
-  /// Throws [ArgumentError] naming a value that is not a duration.
-  static Duration? expiryIn(ArgResults results) {
+  /// Throws [ArgumentError] naming a value that is not a duration, an empty
+  /// one included unless [emptyIsUnset].
+  static Duration? expiryIn(ArgResults results, {bool emptyIsUnset = false}) {
     final String? named = results[argNameExpiry];
-    if (named == null || named.isEmpty) return null;
+    if (named == null || (emptyIsUnset && named.isEmpty)) return null;
+    final refusal = ArgumentError('--$argNameExpiry '
+        '"${clipForMessage(named, quote: '"')}" is not a duration; give it '
+        'as 2d,1h,10m,20s,999ms or any part of that');
+    if (named.isEmpty) throw refusal;
     try {
       return parseDuration(named);
     } on FormatException {
-      throw ArgumentError('--$argNameExpiry '
-          '"${clipForMessage(named, quote: '"')}" is not a duration; give it '
-          'as 2d,1h,10m,20s,999ms or any part of that');
+      throw refusal;
     }
   }
 
