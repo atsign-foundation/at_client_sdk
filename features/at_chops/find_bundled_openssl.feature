@@ -1,9 +1,11 @@
 Feature: at_chops finds an OpenSSL the app bundles through the openssl3 package
 
-  at_chops does not depend on openssl3. An app opts in by depending on openssl3 3.5.10+1 or later
-  itself. at_chops looks for the library by openssl3's public code-asset id.
+  at_chops does not depend on openssl3. An app opts in by depending on openssl3 3.5.10+1 or later,
+  directly or through another package. at_chops looks for the library by openssl3's public
+  code-asset id.
   Search order: AT_CHOPS_LIBCRYPTO_PATH, then openssl3's bundled library, then the system names.
-  Races: none; the library is opened once per process. Replay: no protocol change.
+  Races: none; each call opens the library and keeps no state between calls. Replay: no protocol
+  change.
   DoS: an app that does not opt in downloads nothing and builds as before; an app that opts in
   takes openssl3's build-time download on itself.
   Forgery and impersonation: whoever can set the process's environment or write beside its
