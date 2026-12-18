@@ -3,7 +3,6 @@ import 'package:at_client/at_client.dart'
     show AtClient, PqPosture, SecretSharingAlgos;
 import 'package:at_client_cli/src/commands/at_activate_connections.dart';
 import 'package:at_client_cli/src/commands/auth_cli.dart' as auth_cli;
-import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart';
 
 /// Opens a client on the keyfile, atSign and atDirectory a command line
@@ -74,7 +73,7 @@ abstract final class AtActivate {
       List<String>? defaultKems,
       String? requiredKem,
       List<AtActivateCommand> commands = const [],
-      @visibleForTesting AtActivateConnections? connections}) {
+      AtActivateConnections? connections}) {
     _refuseMistakes(defaultKems, requiredKem, commands);
     return auth_cli.main(args,
         program: program,
