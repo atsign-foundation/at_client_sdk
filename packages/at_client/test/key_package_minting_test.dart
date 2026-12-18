@@ -1242,6 +1242,38 @@ void main() {
       });
 
       test(
+          'when asking again names no namespace to check through, then it '
+          'publishes the key package from the keyfile', () async {
+        final client = clientListing(const [SecretSharingAlgos.mlKem1024]);
+        when(() => client.getPreferences()).thenReturn(AtClientPreference(
+            keyEstablishmentAlgorithms: const [SecretSharingAlgos.mlKem1024]));
+        final enrollments = MockEnrollmentService();
+        when(() => client.enrollmentService).thenReturn(enrollments);
+        when(() => enrollments.fetchEnrollmentRequests(
+                enrollmentListParams: any(named: 'enrollmentListParams')))
+            .thenAnswer((_) async => [
+                  Enrollment()
+                    ..enrollmentId = enrollmentId
+                    ..namespace = {'__manage': 'rw'}
+                ]);
+
+        await KeyPackageMinting(client, updater: enrollment, directory: listing)
+            .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+
+        expect(listing.asked, isEmpty,
+            reason: 'the precondition: there was no namespace to list '
+                'through, so the published key package could not be seen');
+        expect(updates, hasLength(1),
+            reason: 'a key package that could not be seen is not an '
+                'up-to-date one, so the retirement is published rather than '
+                'reported done');
+        expect(await inKeyfile(),
+            {xWing: 'x-wing retired', mlKem: 'ml-kem-1024 active'});
+        serve(await advertised());
+        expect(inPublished(), await inKeyfile());
+      });
+
+      test(
           'when asking again finds the enrollment not listed, then it '
           'publishes the key package from the keyfile', () async {
         listing.members = [];
@@ -1284,12 +1316,19 @@ void main() {
       await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
       final writes = counting.writes;
 
-      final primary = clientListing(const [SecretSharingAlgos.mlKem1024]);
-      when(() => primary.enrollmentId).thenReturn(null);
-      await expectLater(
-          AtClientSecretSharing(primary)
-              .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing),
-          refusal('runs as the primary enrollment'));
+      for (final String? id in [
+        null,
+        '',
+        EnrollmentConstants.primaryEnrollmentId
+      ]) {
+        final primary = clientListing(const [SecretSharingAlgos.mlKem1024]);
+        when(() => primary.enrollmentId).thenReturn(id);
+        await expectLater(
+            AtClientSecretSharing(primary)
+                .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing),
+            refusal('runs as the primary enrollment'),
+            reason: 'with enrollment id ${id == null ? 'null' : '"$id"'}');
+      }
 
       for (final AtKeysIo? io in [_GeneratedKeysIo(), null]) {
         final unwritable = clientListing(const [SecretSharingAlgos.mlKem1024]);
