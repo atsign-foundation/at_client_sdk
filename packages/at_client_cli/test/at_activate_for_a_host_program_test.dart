@@ -5,7 +5,7 @@ import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
 import 'package:at_client_cli/testing.dart' show AtActivateConnections;
 import 'package:at_client_cli/src/commands/auth_cli.dart'
-    show enrollerSettingsFrom, wrappedMain;
+    show EnrollerSettings, enrollerSettingsFrom, wrappedMain;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart'
     show ProgramDefaults;
 import 'package:at_commons/at_builders.dart';
@@ -741,8 +741,10 @@ void main() {
     expect(status.err, contains('refused by the mocked atServer'),
         reason: 'the public key was asked of the test atServer');
     expect(asking.connectedAs, contains(approvingAtSign));
-    expect(asking.askedFor, [approvingAtSign],
-        reason: "status asks the test atDirectory for the atServer's address");
+    for (final server in [enrolling, opening, asking]) {
+      expect(server.askedFor, contains(approvingAtSign),
+          reason: 'every address is asked of the test atDirectory');
+    }
   });
 
   group('Beyond the scenarios', () {
@@ -771,6 +773,19 @@ void main() {
 
       expect(run_.code, 0, reason: run_.err);
       expect(stores, [approvingAtSign]);
+    });
+
+    test("onboard and enroll open a host's test store", () {
+      final store = InMemoryAtClientStorage(atSign: approvingAtSign);
+      final settings = EnrollerSettings(
+          AtClientPreference()..rootDomain = '127.0.0.1',
+          atKeysFilePath: '${dir.path}/new.atKeys',
+          connections: AtActivateConnections(
+              lookUps: _TestAtServer(_enrollmentServer()).connections.lookUps,
+              atDirectory: FixedSecondaryAddressFinder('127.0.0.1', 1),
+              storage: (_) => store));
+
+      expect(settings.storageFor(approvingAtSign), same(store));
     });
 
     test("a host's test atServer answers the hint for keys not on this machine",
@@ -1203,11 +1218,15 @@ final class _TestAtServer {
               required AtRootDomain rootDomain,
               required AtAuthenticator? authenticator,
               SecondaryAddressFinder? secondaryAddressFinder}) =>
-          _connectAs(atSign),
+          _connectAs(atSign, secondaryAddressFinder),
       atDirectory: _AskedAtDirectory(askedFor));
 
-  AtLookupMuxable _connectAs(String atSign) {
+  /// [server]'s connection, after asking [atDirectory] for [atSign], as a
+  /// real connection would before it connects.
+  AtLookupMuxable _connectAs(
+      String atSign, SecondaryAddressFinder? atDirectory) {
     connectedAs.add(atSign);
+    atDirectory?.findSecondary(atSign).ignore();
     return server.lookUp;
   }
 }

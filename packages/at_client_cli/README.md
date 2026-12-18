@@ -360,9 +360,10 @@ written to disk.
 
 A program's tests can run at_activate's commands, its own included, against
 an atServer of the test's: pass `AtActivate.main` an `AtActivateConnections`
-from `package:at_client_cli/testing.dart`. Every connection is then built by
-its `lookUps` and every atServer address asked of its `atDirectory`, and its
-optional `storage` gives each client's store.
+from `package:at_client_cli/testing.dart`. Every connection to an atServer is
+then built by its `lookUps` and every atServer address asked of its
+`atDirectory`, and its optional `storage` gives each client's store. `onboard`
+given no CRAM secret still asks the registrar for one, so a test passes `-c`.
 
 ## Moving from at_onboarding_cli and at_cli_commons
 

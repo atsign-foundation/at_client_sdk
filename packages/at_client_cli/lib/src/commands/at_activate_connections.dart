@@ -3,9 +3,12 @@ import 'package:at_lookup/at_lookup.dart'
     show AtLookUpFactory, SecondaryAddressFinder;
 
 /// Where a test's at_activate run connects and keeps its stores: every
-/// connection its commands open, `onboard`, `enroll`, `status` and a
-/// program's own commands included, is built by [lookUps], and every atServer
-/// address is asked of [atDirectory].
+/// connection to an atServer its commands open, `onboard`, `enroll`, `status`
+/// and a program's own commands included, is built by [lookUps], and every
+/// atServer address is asked of [atDirectory].
+///
+/// `onboard` given no CRAM secret asks the registrar `--registrarUrl` names
+/// for one over HTTPS, which these do not cover; a test gives `-c`.
 ///
 /// With [storage] null, each client keeps the store at_activate gives it.
 final class AtActivateConnections {
