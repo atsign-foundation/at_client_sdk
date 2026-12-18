@@ -3,7 +3,11 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:at_client/at_client.dart'
     show AtClientPreference, EnrollmentKeyExchangeMode, PqPosture;
+import 'package:at_client_cli/src/util/secret_input.dart';
+import 'package:at_client_cli/src/util/utils.dart'
+    show getDefaultAtKeysFilePath, getHomeDirectory;
 import 'package:at_commons/at_commons.dart';
+import 'package:at_utils/at_utils.dart' show AtUtils;
 import 'package:duration/duration.dart';
 import 'package:meta/meta.dart';
 
@@ -224,6 +228,32 @@ class AuthCliArgs {
     return limit;
   }
 
+  /// The keyfile a command run with [results] reads: the one -k names, else
+  /// the default one for the atSign -a names, or null when there is no home
+  /// directory to find that in.
+  static String? keyfileIn(ArgResults results) {
+    final String? named = results[argNameAtKeys];
+    if (named != null) return named;
+    final home = getHomeDirectory();
+    return home == null
+        ? null
+        : getDefaultAtKeysFilePath(
+            home, AtUtils.fixAtSign(results[argNameAtSign]));
+  }
+
+  /// The pass phrase of the keyfile [keyfileIn] names, from -P, from
+  /// --pass-phrase-file (`-` for standard input), or, when that keyfile is
+  /// encrypted and standard input is a terminal, typed at a hidden prompt;
+  /// null when none was given any of those ways, which opening an encrypted
+  /// keyfile then refuses. Read once for [results].
+  ///
+  /// Throws [ArgumentError] when it was given two ways.
+  static Future<String?> passPhraseIn(ArgResults results) =>
+      readSecret(results, passPhraseSecret,
+          needed: () =>
+              standardInputIsTerminal() &&
+              keyfileNeedsPassPhrase(keyfileIn(results)));
+
   /// A preference under [posture], or under whatever the at_client this was
   /// built against defaults to when [posture] is null.
   ///
@@ -421,11 +451,17 @@ class AuthCliArgs {
       mandatory: false,
       hide: !forOnboard,
     );
+    p.addOption(cramSecretFileOption,
+        help: fileOptionHelp('CRAM secret'), hide: !forOnboard);
     p.addOption(argNamePassPhrase,
         abbr: 'P',
         help:
             'Pass Phrase to encrypt/decrypt the password protected atKeys file',
         mandatory: false,
+        hide: hide);
+    p.addOption(passPhraseFileOption,
+        help: '${fileOptionHelp('pass phrase')}. Without either, a terminal is '
+            'asked for the pass phrase of an encrypted atKeys file',
         hide: hide);
     // NOTE: no defaultsTo. An unset value must stay distinguishable so that
     // postureForEnroller can announce at_client's default when it takes it.
@@ -498,9 +534,11 @@ class AuthCliArgs {
     p.addOption(
       argNameSpp,
       abbr: argAbbrPasscode,
-      help: 'The semi-permanent enrollment passcode to set for this atSign',
-      mandatory: true,
+      help: 'The semi-permanent enrollment passcode to set for this atSign. '
+          'Without it or --$sppFileOption, a terminal is asked for it',
     );
+    p.addOption(sppFileOption,
+        help: fileOptionHelp('semi-permanent enrollment passcode'));
     p.addOption(argNameExpiry,
         abbr: argAbbrExpiry,
         help:
@@ -537,9 +575,11 @@ class AuthCliArgs {
     p.addOption(
       argNamePasscode,
       abbr: argAbbrPasscode,
-      help: 'The passcode to present with this enrollment request.',
-      mandatory: true,
+      help: 'The passcode to present with this enrollment request. Without '
+          'it or --$passcodeFileOption, a terminal is asked for it when a new '
+          'request is sent',
     );
+    p.addOption(passcodeFileOption, help: fileOptionHelp('passcode'));
     p.addOption(
       argNameAppName,
       abbr: 'p',
