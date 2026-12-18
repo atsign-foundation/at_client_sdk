@@ -96,7 +96,8 @@ void main() {
         throw StateError('the mocked atServer has no answer for: '
             '${builder.buildCommand()}');
       });
-      when(() => lookUp.pkamAuthenticate()).thenAnswer((_) async => true);
+      when(() => lookUp.pkamAuthenticate())
+          .thenAnswer((_) async => true);
       when(() => lookUp.close()).thenAnswer((_) async {});
       when(lookUp.stop).thenAnswer((_) async {});
       when(() => lookUp.dropConnection()).thenAnswer((_) async {});
@@ -509,6 +510,19 @@ void main() {
       return (says: err.text, enrollmentId: opened, sent: pending.$4);
     }
 
+    /// Asserts [resumed] is the resume its run was meant to make: the client
+    /// opened on the request already in the keyfile, no second enroll request
+    /// was sent, and the resume branch says nothing of options it ignores.
+    void expectResumed(
+        ({String says, String? enrollmentId, List<String> sent}) resumed) {
+      expect(resumed.sent.where((c) => c.startsWith('enroll:')), isEmpty,
+          reason: 'the wait resumed from the keyfile; no second request');
+      expect(resumed.enrollmentId, enrollmentId,
+          reason: 'the approval of the request it waited on opens the client');
+      expect(resumed.says, isNot(contains('ignored')),
+          reason: 'the resume branch says nothing of options it ignores');
+    }
+
     test(
         'enroll shows the namespaces a request was filed with escaped, and '
         'the ones asked for', () async {
@@ -523,12 +537,7 @@ void main() {
           contains('Resuming enrollment $enrollmentId, filed as buzz on '
               'phone. Its namespaces are bu\\u000dzz:rw, not '
               'ss\\u001bh:rw.\n'));
-      expect(resumed.sent.where((c) => c.startsWith('enroll:')), isEmpty,
-          reason: 'the wait resumed from the keyfile; no second request');
-      expect(resumed.enrollmentId, enrollmentId,
-          reason: 'the approval of the request it waited on opens the client');
-      expect(resumed.says, isNot(contains('ignored')),
-          reason: 'the resume branch says nothing of options it ignores');
+      expectResumed(resumed);
     });
 
     test(
@@ -545,12 +554,7 @@ void main() {
           resumed.says,
           contains('Resuming enrollment $enrollmentId. Its namespaces are '
               'buzz:rw, not wavi:rw.\n'));
-      expect(resumed.sent.where((c) => c.startsWith('enroll:')), isEmpty,
-          reason: 'the wait resumed from the keyfile; no second request');
-      expect(resumed.enrollmentId, enrollmentId,
-          reason: 'the approval of the request it waited on opens the client');
-      expect(resumed.says, isNot(contains('ignored')),
-          reason: 'the resume branch says nothing of options it ignores');
+      expectResumed(resumed);
     });
 
     test(
@@ -566,12 +570,7 @@ void main() {
               contains('Resuming enrollment $enrollmentId, submitted earlier '
                   'from this keyfile\n'),
               isNot(contains('Its namespaces'))));
-      expect(resumed.sent.where((c) => c.startsWith('enroll:')), isEmpty,
-          reason: 'the wait resumed from the keyfile; no second request');
-      expect(resumed.enrollmentId, enrollmentId,
-          reason: 'the approval of the request it waited on opens the client');
-      expect(resumed.says, isNot(contains('ignored')),
-          reason: 'the resume branch says nothing of options it ignores');
+      expectResumed(resumed);
     });
 
     test(
