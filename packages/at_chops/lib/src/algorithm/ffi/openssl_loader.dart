@@ -20,9 +20,12 @@ const String _openssl3CodeAssetId =
 /// opens. Never throws.
 ///
 /// at_chops does not depend on `openssl3`: an app opts in to the bundled
-/// library by depending on `openssl3` 3.5.10+1 or later, directly or through
-/// another package, and building with `dart build`. An app that does not goes
-/// straight to the system names, with no warning.
+/// library by depending on `openssl3` 3.5.10+1 or a later 3.x, directly or
+/// through another package, and building with `dart build`. An app that does
+/// not goes straight to the system names, with no warning. The bundled library
+/// comes before the system names, so an app that opts in takes OpenSSL updates
+/// from `openssl3` releases even where the system has a newer OpenSSL;
+/// `AT_CHOPS_LIBCRYPTO_PATH` overrides it.
 ///
 /// The system names are the two Homebrew paths on macOS, and `libcrypto.so.3`
 /// then `libcrypto.so` on Linux and Android. Every other OS has none: there an
@@ -36,7 +39,8 @@ const String _openssl3CodeAssetId =
 ///
 /// If [loadedPath] is provided, what opened is written to it: the env-var
 /// path, `package:openssl3/src/third_party/openssl.g.dart` for the bundled
-/// library, or the system name. Callers can tell which was used.
+/// library, or the system name. Callers can tell which was used, and an app
+/// that opts in can confirm the bundled library is in use.
 DynamicLibrary? tryLoadLibCrypto({StringBuffer? loadedPath}) {
   final envPath = Platform.environment[_envVar];
   if (envPath != null) {

@@ -1,7 +1,7 @@
 Feature: at_chops finds an OpenSSL the app bundles through the openssl3 package
 
-  at_chops does not depend on openssl3. An app opts in by depending on openssl3 3.5.10+1 or later,
-  directly or through another package. at_chops looks for the library by openssl3's public
+  at_chops does not depend on openssl3. An app opts in by depending on openssl3 3.5.10+1 or a later
+  3.x, directly or through another package. at_chops looks for the library by openssl3's public
   code-asset id.
   Search order: AT_CHOPS_LIBCRYPTO_PATH, then openssl3's bundled library, then the system names.
   Races: none; each call opens the library and keeps no state between calls. Replay: no protocol
@@ -9,8 +9,10 @@ Feature: at_chops finds an OpenSSL the app bundles through the openssl3 package
   DoS: an app that does not opt in downloads nothing and builds as before; an app that opts in
   takes openssl3's build-time download on itself.
   Forgery and impersonation: whoever can set the process's environment or write beside its
-  executable can already substitute the library and already holds the device; openssl3 checks
-  the size and SHA-256 of what it downloads.
+  executable can already substitute the library and already holds the device; only a package
+  named openssl3 in the app's own dependencies can supply openssl3's code-asset id, and whoever
+  chooses those dependencies already controls the app; openssl3 checks the size and SHA-256 of
+  what it downloads.
 
   Scenario: an app that bundles openssl3 gets the bundled library
     Given an app that depends on openssl3 and was built with dart build

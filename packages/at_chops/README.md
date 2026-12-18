@@ -282,10 +282,14 @@ there an app gets OpenSSL by depending on `openssl3` or at
 not a versioned symlink.
 
 at_chops does not depend on `openssl3`; an app opts in to the bundled library by
-depending on `openssl3` 3.5.10+1 or later, directly or through another package,
-and building with `dart build`. `dart compile exe` refuses an app that depends on
-`openssl3`. An app that does not depend on `openssl3` builds as before and tries
-the system names, with no warning.
+depending on `openssl3` 3.5.10+1 or a later 3.x, directly or through another
+package, and building with `dart build`. `dart compile exe` refuses an app that
+depends on `openssl3`. An app that does not depend on `openssl3` builds as before
+and tries the system names, with no warning. The bundled library comes before the
+system names, so an app that opts in takes OpenSSL updates from `openssl3`
+releases even where the system has a newer OpenSSL; `AT_CHOPS_LIBCRYPTO_PATH`
+overrides it. Pass `loadedPath` to `tryLoadLibCrypto` to see which library
+opened: `package:openssl3/src/third_party/openssl.g.dart` means the bundled one.
 
 ## Running Tests
 

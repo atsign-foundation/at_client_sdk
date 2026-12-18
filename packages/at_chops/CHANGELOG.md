@@ -1,7 +1,8 @@
 ## 3.11.0
 
 - feat: `tryLoadLibCrypto` finds the OpenSSL that `openssl3` bundles, when your
-  app depends on `openssl3` 3.5.10+1 or later and builds with `dart build`.
+  app depends on `openssl3` 3.5.10+1 or a later 3.x and builds with
+  `dart build`.
 - build: requires Dart 3.14 or later.
 
 ## 3.10.2
