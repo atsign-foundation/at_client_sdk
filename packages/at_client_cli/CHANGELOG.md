@@ -1,3 +1,18 @@
+## 1.3.0
+
+- feat: `at_activate` takes the enrollment passcode, semi-permanent passcode,
+  CRAM secret and keyfile pass phrase from a file or standard input
+  (`--passcode-file`, `--spp-file`, `--cramkey-file`, `--pass-phrase-file`),
+  so they stay off the command line; `CLIBase` takes `--pass-phrase-file`.
+- feat: at a terminal, `at_activate` asks for a passcode or an encrypted
+  keyfile's pass phrase it was not given, with the input hidden.
+- feat: `at_activate enroll` and `at_activate spp` no longer require `-s`.
+- fix: when standard input ends, `at_activate onboard` no longer loops at
+  the key-backup question, and says the input ended at the emailed
+  verification code; `--cramkey-file` skips that question as `-c` does.
+- fix: `at_register` exits 6 with a message, not a stack trace, when
+  standard input ends at the verification code prompt.
+
 ## 1.2.1
 
 - fix: requires `at_chops` 3.10.0 or later.
