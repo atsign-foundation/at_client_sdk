@@ -487,9 +487,7 @@ Future<int> wrappedMain(List<String> arguments,
                 e.atSign, commandArgResults[AuthCliArgs.argNameRootServer])
             : const [],
         keyfile: AuthCliArgs.keyfileIn(commandArgResults),
-        passphraseGiven: secretGiven(commandArgResults, passPhraseSecret),
-        passphraseFromFile:
-            !secretGivenAsOption(commandArgResults, passPhraseSecret));
+        passPhrase: passPhraseHintIn(commandArgResults, passPhraseSecret));
     return 1;
   } catch (e) {
     await Future.delayed(Duration(milliseconds: 10));
@@ -1000,8 +998,6 @@ Future<AtClient> enrolDevice({
   final preference = settings.preference;
   final atKeysFilePath = settings.atKeysFilePath;
   final keys = settings.keysFor(atSign);
-  final passphraseGiven = settings.passPhrase?.isNotEmpty ?? false;
-  final passphraseFromFile = settings.passPhraseFromFile;
   var pending = await Atsign(atSign).resumeEnrollment(
       keys: keys,
       preference: preference,
@@ -1082,9 +1078,7 @@ Future<AtClient> enrolDevice({
   final id = clipForMessage(pending.enrollmentId);
   stdout.writeln('Enrollment ID: ${pending.enrollmentId}');
   final giveUp = cancelCommand(atSign,
-      keyfile: atKeysFilePath,
-      passphraseGiven: passphraseGiven,
-      passphraseFromFile: passphraseFromFile);
+      keyfile: atKeysFilePath, passPhrase: settings.passPhraseHint);
   stderr.writeln('To give the request up instead, stop this program and '
       'run $giveUp');
   final narration = pending.progress.listen(printProgress);
@@ -1998,7 +1992,7 @@ Future<EnrollerSettings> enrollerSettingsFrom(ArgResults ar,
           getDefaultAtKeysFilePath(
               getHomeDirectory(throwIfNull: true)!, atSign),
       passPhrase: await AuthCliArgs.passPhraseIn(ar),
-      passPhraseFromFile: !secretGivenAsOption(ar, passPhraseSecret),
+      passPhraseHint: passPhraseHintIn(ar, passPhraseSecret),
       registrarUrl: ar[AuthCliArgs.argNameRegistrarFqdn],
       registrarApiKey: Platform.environment[registrarApiKeyVariable],
       storagePath: storagePath);
@@ -2014,9 +2008,14 @@ class EnrollerSettings {
   final String atKeysFilePath;
   final String? passPhrase;
 
-  /// Whether [passPhrase] came from a file, standard input or the prompt
-  /// rather than -P, so a command named to the user suggests the file.
-  final bool passPhraseFromFile;
+  /// How a command named to the user takes [passPhrase] again: as given,
+  /// or with -P when that was not said.
+  PassPhraseHint get passPhraseHint =>
+      _passPhraseHint ??
+      ((passPhrase?.isNotEmpty ?? false)
+          ? PassPhraseHint.option
+          : PassPhraseHint.none);
+  final PassPhraseHint? _passPhraseHint;
   final String registrarUrl;
   final String? registrarApiKey;
   final String? storagePath;
@@ -2024,10 +2023,11 @@ class EnrollerSettings {
   EnrollerSettings(this.preference,
       {required this.atKeysFilePath,
       this.passPhrase,
-      this.passPhraseFromFile = false,
+      PassPhraseHint? passPhraseHint,
       this.registrarUrl = RegistrarApiConstants.apiHostProd,
       this.registrarApiKey,
-      this.storagePath});
+      this.storagePath})
+      : _passPhraseHint = passPhraseHint;
 
   /// The keyfile store at [atKeysFilePath].
   FileAtKeysIo keysFor(String atSign) =>

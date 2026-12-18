@@ -7,8 +7,9 @@
 - feat: at a terminal, `at_activate` asks for a passcode or an encrypted
   keyfile's pass phrase it was not given, with the input hidden.
 - feat: `at_activate enroll` and `at_activate spp` no longer require `-s`.
-- fix: `at_activate onboard` no longer loops at the key-backup question when
-  standard input ends, and `--cramkey-file` skips that question as `-c` does.
+- fix: `at_activate onboard` no longer loops at the key-backup question, nor
+  fails on the emailed verification code, when standard input ends, and
+  `--cramkey-file` skips that question as `-c` does.
 
 ## 1.2.1
 

@@ -3,9 +3,16 @@ import 'dart:io';
 
 import 'package:at_client_cli/at_client_cli.dart';
 import 'package:at_client_cli/src/commands/auth_cli.dart'
-    show EnrollerSettings, enrolDevice, onboard, setSpp, wrappedMain;
+    show
+        EnrollerSettings,
+        enrolDevice,
+        enrollerSettingsFrom,
+        onboard,
+        setSpp,
+        wrappedMain;
 import 'package:at_client_cli/src/register/onboarding_util.dart'
     show OnboardingUtil;
+import 'package:at_client_cli/src/util/keys_problem.dart' show PassPhraseHint;
 import 'package:at_client_cli/src/util/secret_input.dart'
     show readSecret, sppSecret;
 import 'package:at_commons/at_builders.dart';
@@ -341,6 +348,46 @@ void main() {
     });
 
     test(
+        'an encrypted keyfile with /dev/null as standard input is refused '
+        'as with no terminal', () async {
+      await encryptedKeyfile(randomLegacyKeys());
+      final server = approvingServer();
+      final input = FakeStdin(hasTerminal: true, noEchoMode: true);
+
+      final run = await atActivate(enrollArgs(['-s', 'ABC123']), input,
+          atLookUp: server.lookUp);
+
+      expect(run.code, 1);
+      expect(
+          run.err,
+          contains('If the keyfile has a passphrase, give it with -P or '
+              '--pass-phrase-file.'));
+      expect(input.events, isEmpty);
+      expect(enrollmentRequests(server), isEmpty);
+    });
+
+    test('the cancel hint takes the pass phrase as the command line gave it',
+        () async {
+      final file = File('${dir.path}/phrase')..writeAsStringSync('$phrase\n');
+      Future<PassPhraseHint> hintFor(List<String> extra) async =>
+          (await enrollerSettingsFrom(
+                  AuthCliArgs().createEnrollCommandParser().parse([
+                    '-a', atSign, '-k', keysPath, //
+                    '-r', '127.0.0.1:${atDirectory.port}',
+                    '-p', 'wavi', '-d', 'phone', '-n', 'wavi:rw',
+                    ...extra,
+                  ]),
+                  program: 'at_activate',
+                  programVersion: null))
+              .passPhraseHint;
+
+      expect(await hintFor(['--pass-phrase-file', file.path]),
+          PassPhraseHint.file);
+      expect(await hintFor(['-P', phrase]), PassPhraseHint.option);
+      expect(await hintFor([]), PassPhraseHint.none);
+    });
+
+    test(
         'an encrypted keyfile at a terminal asks for the pass phrase with the '
         'input hidden', () async {
       final keys = randomLegacyKeys();
@@ -410,7 +457,7 @@ void main() {
             settings: EnrollerSettings(preference,
                 atKeysFilePath: keysPath,
                 passPhrase: 'from a file',
-                passPhraseFromFile: true,
+                passPhraseHint: PassPhraseHint.file,
                 storagePath: '${dir.path}/storage'),
             app: 'wavi',
             device: 'phone',
@@ -595,6 +642,20 @@ void main() {
       expect(result.stdout, contains('Give -y to skip this question.'));
       expect(result.exitCode, 1, reason: '${result.stdout}${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 40)));
+  });
+
+  test('an invalid atSign at a hidden prompt leaves the terminal echoing',
+      () async {
+    final input = FakeStdin(hasTerminal: true, input: 'Spp12345\n');
+
+    final run = await atActivate([
+      'spp', '-a', 'not@an@atsign', '-r', '127.0.0.1:${atDirectory.port}', //
+    ], input);
+
+    expect(run.code, 1);
+    expect(input.events, isNot(contains('echo=false')),
+        reason: 'the atSign was refused before echo was turned off');
+    expect(connections, 0);
   });
 
   group('Standard input used once', () {

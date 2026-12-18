@@ -105,9 +105,10 @@ secret itself:
 | `--pass-phrase-file`| `-P`, the pass phrase of an atKeys file      | every command that reads a keyfile, and `CLIBase` |
 
 One trailing newline is dropped, `-` at a terminal reads one hidden line, a
-secret given two ways is refused, and `-`
-can stand for only one secret per run (and not for any in `interactive`, which
-reads its commands from standard input). At a terminal, `at_activate` (not
+secret given two ways is refused, and `-` can stand for only one secret per
+run. It stands for none in `interactive`, which reads its commands from
+standard input, nor in `onboard` with no CRAM secret, which reads the emailed
+verification code from it. At a terminal, `at_activate` (not
 `CLIBase`) asks, with the input hidden, for a passcode that
 `enroll` or `spp` needs, or the pass phrase of an encrypted keyfile, that was
 given no other way; with no terminal the command exits 1 naming `-s` or `-P` and its file option. `enroll` asks only

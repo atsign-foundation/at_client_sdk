@@ -179,8 +179,8 @@ class CLIBase {
         preference: preference,
         lookUps: lookUps,
         approvalRetryInterval: approvalRetryInterval)
-      .._passPhraseFromFile =
-          !secretGivenAsOption(parsedArgs, cliBasePassPhraseSecret);
+      .._passPhraseHint =
+          passPhraseHintIn(parsedArgs, cliBasePassPhraseSecret);
 
     await cliBase.init();
 
@@ -376,8 +376,7 @@ class CLIBase {
             absentHint: eitherKeysHint(
                 atSign, '${atRootDomain.rootDomain}:${atRootDomain.rootPort}'),
             keyfile: atKeysFilePathToUse,
-            passphraseGiven: _passphraseGiven,
-            passphraseFromFile: _passPhraseFromFile);
+            passPhrase: _hint);
         rethrow;
       }
     }
@@ -423,9 +422,7 @@ class CLIBase {
     stderr.writeln(chalk.brightBlue('Waiting for approval of enrollment '
         '${request.enrollmentId} of $atSign'));
     final cancel = cancelCommand(atSign,
-        keyfile: atKeysFilePathToUse,
-        passphraseGiven: _passphraseGiven,
-        passphraseFromFile: _passPhraseFromFile);
+        keyfile: atKeysFilePathToUse, passPhrase: _hint);
     stderr.writeln('To give the request up instead, stop this program and '
         'run $cancel');
     try {
@@ -437,11 +434,14 @@ class CLIBase {
     }
   }
 
-  /// Whether the keyfile is opened with a passphrase.
-  bool get _passphraseGiven => passPhrase?.isNotEmpty ?? false;
-
-  /// Whether [passPhrase] came from --pass-phrase-file rather than -P.
-  bool _passPhraseFromFile = false;
+  /// How a command named to the user takes the passphrase: as the command
+  /// line gave it, or with -P when the program was given one directly.
+  PassPhraseHint get _hint =>
+      _passPhraseHint ??
+      ((passPhrase?.isNotEmpty ?? false)
+          ? PassPhraseHint.option
+          : PassPhraseHint.none);
+  PassPhraseHint? _passPhraseHint;
 
   SecondaryAddressFinder _atDirectory() => CacheableSecondaryAddressFinder(
       atRootDomain.rootDomain, atRootDomain.rootPort);

@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'package:args/args.dart';
 import 'package:at_auth/at_auth.dart' show AtKeysPassphraseEnvelopeCodec;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart';
+import 'package:at_client_cli/src/util/keys_problem.dart' show PassPhraseHint;
 import 'package:at_utils/at_utils.dart' show AtUtils;
 
 /// The file option that carries the enrollment passcode.
@@ -127,17 +128,6 @@ Future<String?> readSecret(ArgResults args, SecretOption secret,
   return read[secret.option] = value;
 }
 
-/// Whether [secret] was given to [args] any way, typed at its prompt
-/// included.
-bool secretGiven(ArgResults args, SecretOption secret) {
-  final read = _read[args];
-  if (read != null && read.containsKey(secret.option)) {
-    return read[secret.option]?.isNotEmpty ?? false;
-  }
-  final value = _given(args, secret.option) ? args[secret.option] : null;
-  return (value as String?)?.isNotEmpty ?? false;
-}
-
 /// Whether standard input is a terminal a person can type at. `/dev/null`
 /// reports itself as one, but has no echo mode.
 bool standardInputIsTerminal() {
@@ -161,10 +151,17 @@ void refuseStandardInputSecret(ArgResults args, {required String reads}) {
   }
 }
 
-/// Whether [secret] was given to [args] with its option itself rather than
-/// from a file, standard input or the prompt.
-bool secretGivenAsOption(ArgResults args, SecretOption secret) =>
-    _given(args, secret.option);
+/// How a command named to the user takes [secret] again, given how [args]
+/// gave it: by its file option for a file or standard input, by its option
+/// for a value on the command line, and not at all when it was typed at the
+/// prompt or not given.
+PassPhraseHint passPhraseHintIn(ArgResults args, SecretOption secret) {
+  if (_given(args, secret.fileOption)) return PassPhraseHint.file;
+  final value = _given(args, secret.option) ? args[secret.option] : null;
+  return (value as String?)?.isNotEmpty ?? false
+      ? PassPhraseHint.option
+      : PassPhraseHint.none;
+}
 
 /// Whether the file at [path] is an atKeys file encrypted with a pass
 /// phrase. False when there is no such file, or it is not an atKeys file,
@@ -209,6 +206,9 @@ String _fromFile(String path, SecretOption secret) {
   } on FileSystemException catch (e) {
     throw ArgumentError('Could not read the ${secret.what} from $where: '
         '${e.osError?.message ?? e.message}');
+  } on FormatException {
+    throw ArgumentError('Could not read the ${secret.what} from $where: it '
+        'is not UTF-8 text.');
   }
   final value = content.endsWith('\r\n')
       ? content.substring(0, content.length - 2)
@@ -224,7 +224,7 @@ String _fromFile(String path, SecretOption secret) {
 }
 
 /// One line of standard input, read on whichever isolate calls it.
-String? _readLine() => stdin.readLineSync();
+String? _readLine() => stdin.readLineSync(encoding: utf8);
 
 String _readStandardInput() {
   final content = StringBuffer();
@@ -237,6 +237,12 @@ String _readStandardInput() {
 }
 
 Future<String> _prompt(SecretOption secret, ArgResults args) async {
+  final atSign = args.options.contains(AuthCliArgs.argNameAtSign)
+      ? args[AuthCliArgs.argNameAtSign] as String?
+      : null;
+  final asking = 'Enter the ${secret.what}'
+      '${atSign == null ? '' : ' for ${AtUtils.fixAtSign(atSign)}'}'
+      ' (it will not be shown): ';
   final terminal = stdin;
   // NOTE: a read blocked on this isolate keeps the interrupt handler from
   // running, and an interrupt would leave the terminal not echoing.
@@ -253,16 +259,13 @@ Future<String> _prompt(SecretOption secret, ArgResults args) async {
         '${secret.what} was not asked for. Give it with ${secret.named}, or '
         'with --${secret.fileOption} naming a file.');
   }
-  final atSign = args.options.contains('atsign') ? args['atsign'] : null;
-  stderr.write('Enter the ${secret.what}'
-      '${atSign == null ? '' : ' for ${AtUtils.fixAtSign(atSign as String)}'}'
-      ' (it will not be shown): ');
+  stderr.write(asking);
   try {
     // NOTE: another isolate cannot see a zone's IOOverrides, so a zone that
     // supplies stdin is read in place.
     final line = IOOverrides.current == null
         ? await Isolate.run(_readLine)
-        : terminal.readLineSync();
+        : terminal.readLineSync(encoding: utf8);
     stderr.writeln();
     if (line == null || line.isEmpty) {
       throw ArgumentError('No ${secret.what} was entered.');
