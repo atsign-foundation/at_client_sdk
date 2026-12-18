@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -10,12 +11,26 @@ const String _envVar = 'AT_CHOPS_LIBCRYPTO_PATH';
 const String _openssl3CodeAssetId =
     'package:openssl3/src/third_party/openssl.g.dart';
 
-const List<String> _systemCandidates = [
-  '/opt/homebrew/lib/libcrypto.dylib',
-  '/usr/local/lib/libcrypto.dylib',
-  'libcrypto.so.3',
-  'libcrypto.so',
-];
+const Map<String, List<String>> _systemNames = {
+  'macos': [
+    '/opt/homebrew/lib/libcrypto.dylib',
+    '/usr/local/lib/libcrypto.dylib',
+  ],
+  'linux': ['libcrypto.so.3', 'libcrypto.so'],
+};
+
+/// The first of this OS's system names that opens, or null when none does.
+String? _firstSystemLibraryThatOpens() {
+  for (final name in _systemNames[Platform.operatingSystem] ?? const []) {
+    try {
+      DynamicLibrary.open(name);
+      return name;
+    } on ArgumentError {
+      continue;
+    }
+  }
+  return null;
+}
 
 /// Catalogue: features/at_chops/find_bundled_openssl.feature
 void main() {
@@ -62,8 +77,8 @@ void main() {
     expect(report['loadedPath'], isNot(_openssl3CodeAssetId));
     expect(
       report['loadedPath'],
-      anyOf(isNull, isIn(_systemCandidates)),
-      reason: 'loadedPath is neither null nor a system candidate',
+      _firstSystemLibraryThatOpens(),
+      reason: 'loadedPath is not the first system name for this OS that opens',
     );
     expect(
       run.stderr,
