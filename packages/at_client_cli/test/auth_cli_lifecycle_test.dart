@@ -68,7 +68,8 @@ void main() {
         {bool activated = false, void Function()? onPublicKeyLookup}) {
       final lookUp = MockAtLookupImpl();
       final sent = <String>[];
-      when(() => lookUp.pkamAuthenticate()).thenAnswer((_) async => true);
+      when(() => lookUp.pkamAuthenticate())
+          .thenAnswer((_) async => true);
       when(() => lookUp.executeCommand(any(), auth: any(named: 'auth')))
           .thenAnswer((i) async {
         final command = i.positionalArguments.first as String;
@@ -96,8 +97,7 @@ void main() {
         throw StateError('the mocked atServer has no answer for: '
             '${builder.buildCommand()}');
       });
-      when(() => lookUp.pkamAuthenticate())
-          .thenAnswer((_) async => true);
+      when(() => lookUp.pkamAuthenticate()).thenAnswer((_) async => true);
       when(() => lookUp.close()).thenAnswer((_) async {});
       when(lookUp.stop).thenAnswer((_) async {});
       when(() => lookUp.dropConnection()).thenAnswer((_) async {});
@@ -227,7 +227,8 @@ void main() {
             AtClientPreference pref, String keysPath, MockAtLookupImpl lookUp,
             {String app = 'wavi',
             String device = 'phone',
-            Map<String, String> namespaces = const {'wavi': 'rw'}}) =>
+            Map<String, String> namespaces = const {'wavi': 'rw'},
+            List<String> ignoredOnLiveKeys = const []}) =>
         enrolDevice(
             atSign: atSign,
             settings: settingsFor(pref, keysPath),
@@ -237,6 +238,7 @@ void main() {
             namespaces: namespaces,
             signingAlgo: SigningAlgoType.rsa2048,
             retryInterval: const Duration(milliseconds: 10),
+            ignoredOnLiveKeys: ignoredOnLiveKeys,
             atLookUp: lookUp);
 
     test(
@@ -487,17 +489,21 @@ void main() {
     /// What `enrol` prints to stderr when run as [app] on [device] with
     /// [namespaces] on [keysPath], the enrollment the client it opened — and
     /// stopped — authenticated as, and what the run sent the atServer.
-    Future<({String says, String? enrollmentId, List<String> sent})>
-        resumeSays(
-            (String, AtClientPreference, MockAtLookupImpl, List<String>)
-                pending,
-            {String app = 'buzz',
-            String device = 'phone',
-            Map<String, String> namespaces = const {'sshnp': 'rw'}}) async {
+    Future<({String says, String? enrollmentId, List<String> sent})> resumeSays(
+        (String, AtClientPreference, MockAtLookupImpl, List<String>) pending,
+        {String app = 'buzz',
+        String device = 'phone',
+        Map<String, String> namespaces = const {'sshnp': 'rw'}}) async {
       final err = _Captured();
       final client = await IOOverrides.runZoned(
           () => enrol(pending.$2, pending.$1, pending.$3,
-              app: app, device: device, namespaces: namespaces),
+              app: app,
+              device: device,
+              namespaces: namespaces,
+              // An option was typed, as the CLI would pass it, so a regression
+              // that prints the ignored-option notice here has something to
+              // print.
+              ignoredOnLiveKeys: const ['--expiry']),
           stderr: () => err);
       final opened = client.enrollmentId;
       await client.stop();
@@ -507,11 +513,11 @@ void main() {
     test(
         'enroll shows the namespaces a request was filed with escaped, and '
         'the ones asked for', () async {
-      final pending = await pendingWith(
-          (entry) => entry['namespaces'] = {'bu\rzz': 'rw'});
+      final pending =
+          await pendingWith((entry) => entry['namespaces'] = {'bu\rzz': 'rw'});
 
-      final resumed = await resumeSays(pending,
-          namespaces: const {'ss\u001bh': 'rw'});
+      final resumed =
+          await resumeSays(pending, namespaces: const {'ss\u001bh': 'rw'});
 
       expect(
           resumed.says,
@@ -551,8 +557,7 @@ void main() {
     test(
         'enroll that resumes a request recording no namespaces says nothing '
         'of namespaces', () async {
-      final pending =
-          await pendingWith((entry) => entry.remove('namespaces'));
+      final pending = await pendingWith((entry) => entry.remove('namespaces'));
 
       final resumed = await resumeSays(pending);
 
