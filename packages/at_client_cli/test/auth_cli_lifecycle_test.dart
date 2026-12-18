@@ -68,8 +68,7 @@ void main() {
         {bool activated = false, void Function()? onPublicKeyLookup}) {
       final lookUp = MockAtLookupImpl();
       final sent = <String>[];
-      when(() => lookUp.pkamAuthenticate())
-          .thenAnswer((_) async => true);
+      when(() => lookUp.pkamAuthenticate()).thenAnswer((_) async => true);
       when(() => lookUp.executeCommand(any(), auth: any(named: 'auth')))
           .thenAnswer((i) async {
         final command = i.positionalArguments.first as String;
