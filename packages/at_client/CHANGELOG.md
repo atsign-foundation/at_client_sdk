@@ -11,6 +11,9 @@
   file or keychain keyfile adds or retires, so it opens envelopes sealed to a
   new key without a restart, within a minute, at its periodic sweep. An
   app's own `loadApkamKeys` is now called before each periodic sweep.
+- fix: a client whose enrollment may only read a namespace no longer tries
+  to delete the envelopes it receives there, nor warns at every start that it
+  could not; they stay until they expire.
 
 ## 4.5.1
 

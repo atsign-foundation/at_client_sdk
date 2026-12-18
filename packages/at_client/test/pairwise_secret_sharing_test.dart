@@ -917,6 +917,75 @@ void main() {
       await sub.cancel();
     });
 
+    /// Makes [sharer]'s deletes refuse, as the atServer refuses a delete
+    /// its enrollment may not make, recording each one asked for.
+    List<String> refuseDeletes(TestSharer sharer) {
+      final asked = <String>[];
+      final client = sharer.atClient as MockAtClient;
+      Never refuse(Invocation inv) {
+        asked.add('${inv.positionalArguments[0]}');
+        throw AtException('Enrollment enroll-b is not authorized for delete '
+            'operation on the key');
+      }
+
+      when(() => client.delete(any(),
+              deleteRequestOptions: any(named: 'deleteRequestOptions')))
+          .thenAnswer(refuse);
+      when(() => client.delete(any())).thenAnswer(refuse);
+      return asked;
+    }
+
+    for (final grants in const [
+      {'myapp': 'r'},
+      {'*': 'r'},
+      {'*': 'rw', 'myapp': 'r'},
+    ]) {
+      test(
+          'an enrollment granted read-only access to the namespace keeps the '
+          'envelope it consumed, and logs no warning: $grants', () async {
+        stubApproverKeys(sharerB.atClient, grants: grants);
+        final deletes = refuseDeletes(sharerB);
+        await sharerA.sendEnvelope(sharerB.myKeyPackage, 'myapp', {'n': 1});
+        final received = <ReceivedEnvelope>[];
+        final sub = sharerB.receivedEnvelopes.listen(received.add);
+
+        expect(await sharerB.sweepOnce(fromRemote: true), 1);
+        await Future.delayed(Duration.zero);
+
+        expect(received, hasLength(1), reason: 'the envelope was consumed');
+        expect(deletes, isEmpty);
+        expect(remoteData.keys.where((k) => k.contains('.__ssenv.')),
+            hasLength(1));
+        expect(logs.at('WARNING').where((m) => m.contains('consumed envelope')),
+            isEmpty);
+        await sub.cancel();
+      });
+    }
+
+    test(
+        'an enrollment granted read-write access to the namespace deletes the '
+        'envelope it consumed', () async {
+      stubApproverKeys(sharerB.atClient, grants: const {'myapp': 'rw'});
+      await sharerA.sendEnvelope(sharerB.myKeyPackage, 'myapp', {'n': 1});
+
+      expect(await sharerB.sweepOnce(fromRemote: true), 1);
+
+      expect(remoteData.keys.where((k) => k.contains('.__ssenv.')), isEmpty);
+    });
+
+    test(
+        'an enrollment whose grants cannot be read tries the delete of the '
+        'envelope it consumed', () async {
+      final local = stubApproverKeys(sharerB.atClient);
+      when(() => local.getEnrollmentDetails())
+          .thenThrow(AtKeyNotFoundException('no enrollment record'));
+      await sharerA.sendEnvelope(sharerB.myKeyPackage, 'myapp', {'n': 1});
+
+      expect(await sharerB.sweepOnce(fromRemote: true), 1);
+
+      expect(remoteData.keys.where((k) => k.contains('.__ssenv.')), isEmpty);
+    });
+
     test('a received secret is filed before its envelope is deleted', () async {
       await sharerA.secretStore
           .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
