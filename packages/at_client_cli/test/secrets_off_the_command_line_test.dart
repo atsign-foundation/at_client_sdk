@@ -542,6 +542,7 @@ void main() {
           reason: 'the control: the question was asked');
       expect(
           result.stdout, contains('the input ended before Y or N was entered'));
+      expect(result.stdout, contains('Give -y to skip this question.'));
       expect(result.exitCode, 1, reason: '${result.stdout}${result.stderr}');
     }, timeout: const Timeout(Duration(seconds: 40)));
   });
@@ -560,6 +561,21 @@ void main() {
       expect(run.err, contains('Standard input can carry only one secret'));
       expect(input.events, isEmpty, reason: 'standard input was not read');
       expect(server.sent, isEmpty, reason: 'nothing was sent');
+    });
+
+    test('- for a secret at a terminal is read as one hidden line', () async {
+      final server = approvingServer();
+      final input = FakeStdin(hasTerminal: true, input: 'TYPED2\nNEXT\n');
+
+      final run = await atActivate(enrollArgs(['--passcode-file', '-']), input,
+          atLookUp: server.lookUp);
+
+      expect(run.code, 0, reason: run.err);
+      expect(input.events, ['echo=false', 'read(echo=false)', 'echo=true'],
+          reason: 'one line was read with echo off, not standard input to '
+              'its end');
+      expect('${run.out}${run.err}', isNot(contains('TYPED2')));
+      expect(enrollmentRequests(server).single, contains('"otp":"TYPED2"'));
     });
 
     test('interactive refuses - for a secret', () async {

@@ -71,7 +71,7 @@ void _showPreOnboardingKeyWarning() {
     if (response == null) {
       stdout.writeln();
       stdout.writeln(chalk.red('Onboarding cancelled: the input ended before '
-          'Y or N was entered.'));
+          'Y or N was entered. Give -y to skip this question.'));
       exit(1);
     }
     String normalized = response.trim().toLowerCase();

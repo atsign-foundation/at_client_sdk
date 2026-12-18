@@ -132,6 +132,12 @@ Feature: at_client_cli takes its secrets from a file, standard input or a hidden
     When an at_activate command runs with - for two of its secret options
     Then it exits 1 saying standard input can carry only one secret
 
+  Scenario: - for a secret at a terminal is read as one hidden line
+    Given standard input is a terminal
+    When an at_activate command runs with - for one of its secret options
+    Then it asks for that secret without echoing what is typed
+    And uses the line that was typed
+
   Scenario: interactive refuses - for a secret
     When at_activate interactive runs with - for a secret option
     Then it exits 1 saying interactive reads its commands from standard input

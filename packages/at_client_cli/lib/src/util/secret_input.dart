@@ -37,8 +37,8 @@ const SecretOption sppSecret = SecretOption('semi-permanent passcode',
     abbr: AuthCliArgs.argAbbrPasscode,
     fileOption: sppFileOption);
 
-/// The CRAM secret `onboard` authenticates with; never asked for, since
-/// without it the registrar emails a code.
+/// The CRAM secret `onboard` authenticates with; asked for only when `-`
+/// names a terminal, since without it the registrar emails a code.
 const SecretOption cramSecret = SecretOption('CRAM secret',
     option: AuthCliArgs.argNameCramSecret,
     abbr: 'c',
@@ -60,8 +60,8 @@ const SecretOption cliBasePassPhraseSecret = SecretOption('pass phrase',
 
 /// The help a file option for [what] is added with.
 String fileOptionHelp(String what) =>
-    'A file holding the $what, or - to read it from standard input, so it '
-    'stays off the command line';
+    'A file holding the $what, or - to read it from standard input (one '
+    'hidden line at a terminal), so it stays off the command line';
 
 /// A secret a command takes on its command line through [option], from a
 /// file or standard input through [fileOption], or, where [prompts], typed
@@ -87,7 +87,7 @@ class SecretOption {
   final String fileOption;
 
   /// Whether a terminal is asked for the secret when it was given no other
-  /// way.
+  /// way; `-` naming a terminal asks for it either way.
   final bool prompts;
 
   /// How messages name [option]: by its one-letter form when it has one.
@@ -98,9 +98,10 @@ final Expando<Map<String, String?>> _read = Expando('secrets read');
 
 /// The secret [secret] names on [args], read once per [args]: its option's
 /// value, else the content of the file its file option names (standard input
-/// for `-`) less one trailing newline, else, when [needed] says it is needed
-/// and standard input is a terminal, what is typed at a hidden prompt. Null
-/// when it was given no way and is not [needed].
+/// for `-`, one hidden line when that is a terminal) less one trailing
+/// newline, else, when [needed] says it is needed and standard input is a
+/// terminal, what is typed at a hidden prompt. Null when it was given no way
+/// and is not [needed].
 ///
 /// Throws [ArgumentError] when it was given two ways, when standard input is
 /// named for two secrets, when the file cannot be read or holds nothing, and
@@ -118,7 +119,10 @@ Future<String?> readSecret(ArgResults args, SecretOption secret,
   }
   final String? value;
   if (viaFile) {
-    value = _fromFile(args[secret.fileOption] as String, secret);
+    final path = args[secret.fileOption] as String;
+    value = path == '-' && stdin.hasTerminal
+        ? await _prompt(secret)
+        : _fromFile(path, secret);
   } else if (viaOption) {
     value = args[secret.option] as String?;
   } else if (!secret.prompts || !needed()) {
@@ -227,7 +231,7 @@ Future<String> _prompt(SecretOption secret) async {
   } on StdinException {
     throw ArgumentError('This terminal cannot hide what is typed, so the '
         '${secret.what} was not asked for. Give it with ${secret.named}, or '
-        'with --${secret.fileOption} naming a file, or - for standard input.');
+        'with --${secret.fileOption} naming a file.');
   }
   stderr.write('Enter the ${secret.what} (it will not be shown): ');
   // NOTE: a read blocked on this isolate keeps the interrupt handler from

@@ -104,7 +104,8 @@ secret itself:
 | `--cramkey-file`    | `-c` / `--cramkey`, the CRAM secret          | `onboard` (it skips the key-backup question as `-c` does) |
 | `--pass-phrase-file`| `-P`, the pass phrase of an atKeys file      | every command that reads a keyfile, and `CLIBase` |
 
-One trailing newline is dropped, a secret given two ways is refused, and `-`
+One trailing newline is dropped, `-` at a terminal reads one hidden line, a
+secret given two ways is refused, and `-`
 can stand for only one secret per run (and not for any in `interactive`, which
 reads its commands from standard input). At a terminal, `at_activate` (not
 `CLIBase`) asks, with the input hidden, for a passcode that
