@@ -308,9 +308,18 @@ class OnboardingUtil {
   String _readCode() {
     final line = stdin.readLineSync();
     if (line == null) {
-      throw ArgumentError(
-          'The input ended before the verification code was entered.');
+      throw VerificationCodeInputEnded();
     }
     return line.toUpperCase();
   }
+}
+
+/// The input ended before a verification code was entered.
+class VerificationCodeInputEnded extends at_client.AtClientException {
+  VerificationCodeInputEnded()
+      : super.message(
+            'The input ended before the verification code was entered.');
+
+  @override
+  String toString() => message;
 }
