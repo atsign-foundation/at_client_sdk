@@ -1687,6 +1687,76 @@ void main() {
       await sub.cancel();
       expect(received.last.payload, {'hello': 'sealed after'});
     });
+
+    test(
+        'Given a listening client whose envelope reads fail, when it retires '
+        'a key, then the call returns once the key package is published',
+        () async {
+      const enrollmentId = 'enroll-r';
+      final client = buildMockClient(enrollmentId);
+      when(() => client.getPreferences()).thenReturn(AtClientPreference(
+          keyEstablishmentAlgorithms: const [SecretSharingAlgos.mlKem1024]));
+      final keysIo = client.atKeysIo! as WrittenAtKeysIo;
+      final kids = <String, String>{};
+      for (final algorithm in SecretSharingAlgos.keyAlgos) {
+        final kem = SecretSharingAlgos.kemFor(algorithm)!;
+        final seed = kem.newSeed();
+        final publicKey = (await kem.keyPairFromSeed(seed)).publicKey;
+        final kid = PackageKey.computeKid(base64Encode(publicKey));
+        kids[algorithm] = kid;
+        await keysIo.update(atSign.toAtsign(), (keys) {
+          for (final (role, bytes) in [
+            (CryptographicMaterialRole.publicEncapsulation, publicKey),
+            (CryptographicMaterialRole.privateDecapsulation, seed),
+          ]) {
+            keys.addKey(CryptographicMaterial(
+                enrollmentId: enrollmentId,
+                keyId: kid,
+                role: role,
+                algorithm: SecretSharingAlgos.materialAlgoFor(algorithm)!,
+                bytes: AtBytes(bytes),
+                createdAt: DateTime.now().toUtc()));
+          }
+          return true;
+        });
+      }
+      final recipient = TestSharer(client)
+        ..directory = directory
+        ..requestAnswerJitter = Duration.zero;
+      bindKeyPackageToAtKeys(recipient,
+          keysIo: keysIo, atSign: atSign, enrollmentId: enrollmentId);
+      directory.seed(enrollmentId, await recipient.register());
+      await recipient.startListening();
+      addTearDown(recipient.stopListening);
+      when(() => client.getAtKeys(
+              regex: any(named: 'regex'),
+              showHiddenKeys: any(named: 'showHiddenKeys'),
+              useRemoteAtServer: any(named: 'useRemoteAtServer')))
+          .thenThrow(Exception('the atServer cannot be reached'));
+      final published = <EnrollmentUpdateRequest>[];
+
+      await KeyPackageMinting(client,
+              updater: _RecordingUpdater((request) async {
+        published.add(request);
+      }), holder: recipient)
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+
+      final after = KeyPackage.fromPayload(
+          SignedEnvelope.fromJson(published.single.metadata!['keyPackage']
+                  as Map<String, dynamic>)
+              .payload,
+          enrollmentId: enrollmentId);
+      expect({
+        for (final key in after.keys) key.kid: key.status
+      }, {
+        kids[SecretSharingAlgos.xWing]!: 'retired',
+        kids[SecretSharingAlgos.mlKem1024]!: 'active'
+      });
+      expect(recipient.heldStatuses, {
+        kids[SecretSharingAlgos.xWing]!: KeyEntryStatus.retired,
+        kids[SecretSharingAlgos.mlKem1024]!: KeyEntryStatus.active
+      });
+    });
   });
 
   group('startListening', () {
@@ -3778,18 +3848,25 @@ void main() {
                     enrollmentId: enrollmentId))),
             directory: directory);
 
+    /// Every periodic sweep timer [running] has created, in order: one per
+    /// time it began listening.
+    late List<({_HeldTimer timer, void Function() fire})> held;
+
     /// Starts [running] on the keyfile, listening with its sweep timers held
-    /// rather than scheduled, and returns what fires the live one.
-    Future<void Function()> startRunning() async {
+    /// rather than scheduled, and returns what fires the live one. Its keys
+    /// come from the keyfile, or from [loadApkamKeys] when given.
+    Future<void Function()> startRunning(
+        {Future<PersistedApkamKeys?> Function()? loadApkamKeys}) async {
       running = _ReloadCountingSharer(
           clientOnKeyfile(const [SecretSharingAlgos.mlKem1024]))
         ..directory = directory
         ..requestAnswerJitter = Duration.zero
-        ..sweepInterval = const Duration(days: 1);
+        ..sweepInterval = const Duration(days: 1)
+        ..loadApkamKeys = loadApkamKeys;
       bindKeyPackageToAtKeys(running,
           keysIo: keysIo, atSign: atSign, enrollmentId: enrollmentId);
       directory.seed(enrollmentId, await running.register());
-      final held = <({_HeldTimer timer, void Function() fire})>[];
+      held = [];
       await runZoned(running.startListening, zoneSpecification:
           ZoneSpecification(
               createPeriodicTimer: (self, parent, zone, period, callback) {
@@ -3841,6 +3918,11 @@ void main() {
       expect(running.heldStatuses,
           {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.active},
           reason: 'it holds the X-Wing key');
+      expect(running.reloads, 1,
+          reason: 'the control for "reloads nothing": a changed keyfile is '
+              'reloaded once');
+      expect(held, hasLength(2),
+          reason: 'and listened at again, now at the new key\'s address too');
       final arrived =
           running.receivedEnvelopes.first.timeout(const Duration(seconds: 5));
       await sharerA.sendEnvelope(published.single, 'myapp', {'x': 'new key'});
@@ -3904,8 +3986,120 @@ void main() {
       await backgroundSweep(tick);
 
       expect(running.reloads, 0, reason: 'nothing is reloaded');
+      expect(held, hasLength(1), reason: 'nor is its listener restarted');
       expect(keysIo.reads - reads, 1,
           reason: 'an unchanged keyfile costs one read of it per sweep');
+    });
+
+    test(
+        'Given a running client whose keys come from its own loadApkamKeys, '
+        'when the keyfile files other keys, then its background sweeps reload '
+        'nothing and its listener keeps listening', () async {
+      await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning(
+          loadApkamKeys: () async =>
+              PersistedApkamKeys.single(encSeed: base64Encode(seedC)));
+      final holding = running.heldStatuses;
+
+      await backgroundSweep(tick);
+      await backgroundSweep(tick);
+
+      expect(running.heldStatuses, holding,
+          reason: 'it holds what its own loadApkamKeys answers');
+      expect(running.reloads, 0,
+          reason: 'a client compares what it holds with its own source of '
+              'keys, so a keyfile it does not load from changes nothing');
+      expect(held, hasLength(1),
+          reason: 'and its listener is never torn down and set up again, '
+              'which would miss what arrives while it is unsubscribed');
+    });
+
+    test(
+        'Given a running client, when another process retires one of its '
+        'keys, then its next background sweep holds it retired without '
+        'restarting its listener', () async {
+      final xWing = await fileKey(SecretSharingAlgos.xWing);
+      final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      await anotherProcess(const [SecretSharingAlgos.mlKem1024], [])
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+
+      await backgroundSweep(tick);
+
+      expect(running.heldStatuses,
+          {xWing: KeyEntryStatus.retired, mlKem: KeyEntryStatus.active},
+          reason: 'the precondition: it holds the key as retired');
+      expect(held, hasLength(1),
+          reason: 'a retirement changes a status, not an address, so it '
+              'goes on listening where it listened');
+    });
+
+    test(
+        'Given a running client whose envelope reads fail, when another '
+        'process adds a key, then its next background sweep holds the key and '
+        'warns only that the sweep failed', () async {
+      final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      final published = <KeyPackage>[];
+      await anotherProcess(
+              const [SecretSharingAlgos.mlKem1024, SecretSharingAlgos.xWing],
+              published)
+          .reconcileKeyPackage();
+      final xWing = published.single.keys
+          .singleWhere((key) => key.alg == SecretSharingAlgos.xWing)
+          .kid;
+      when(() => running.atClient.getAtKeys(
+              regex: any(named: 'regex'),
+              showHiddenKeys: any(named: 'showHiddenKeys'),
+              useRemoteAtServer: any(named: 'useRemoteAtServer')))
+          .thenThrow(Exception('the atServer cannot be reached'));
+      logs.records.clear();
+      bool sweepFailed() => logs
+          .at('WARNING')
+          .any((m) => m.startsWith('Background envelope sweep failed'));
+
+      tick();
+      for (var i = 0; i < 200 && !sweepFailed(); i++) {
+        await pumpEventQueue();
+      }
+
+      expect(running.heldStatuses,
+          {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.active},
+          reason: 'it holds the key the other process added');
+      expect(
+          logs.at('WARNING'),
+          [
+            startsWith('Background envelope sweep failed'),
+          ],
+          reason: 'the one warning says the sweep failed; holding the key '
+              'did not, so nothing says it could not');
+    });
+
+    test(
+        'Given a running client whose keyfile cannot be read, then its '
+        'background sweeps warn once while it stays unreadable, and again '
+        'once it has been read', () async {
+      await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      Iterable<String> unread() => logs
+          .at('WARNING')
+          .where((m) => m.contains('the passphrase no longer opens it'));
+      logs.records.clear();
+
+      keysIo.failure = Exception('the passphrase no longer opens it');
+      await backgroundSweep(tick);
+      await backgroundSweep(tick);
+      expect(unread(), hasLength(1),
+          reason: 'a keyfile that stays unreadable is warned about once, '
+              'not at every sweep');
+
+      keysIo.failure = null;
+      await backgroundSweep(tick);
+      keysIo.failure = Exception('the passphrase no longer opens it');
+      await backgroundSweep(tick);
+      expect(unread(), hasLength(2),
+          reason: 'once a sweep has read it, failing again is warned about '
+              'again');
     });
   });
 }
@@ -3926,26 +4120,40 @@ class _RecordingUpdater extends Fake implements EnrollmentUpdater {
   }
 }
 
-/// An in-memory keyfile that counts every read of it.
+/// An in-memory keyfile that counts every read of it, each of which throws
+/// [failure] while it is set.
 class _ReadCountingKeysIo extends InMemoryAtKeysIo {
   int reads = 0;
+  Object? failure;
 
   @override
   FutureOr<AtKeys> read(String atsign) {
     reads++;
+    if (failure != null) throw failure!;
     return super.read(atsign);
   }
 }
 
-/// A [TestSharer] that counts how often it reloads its held keys.
+/// A [TestSharer] that counts how often a reload replaced the keys it holds:
+/// a held key whose decapsulation key is not the same object as before was
+/// expanded again.
 class _ReloadCountingSharer extends TestSharer {
   _ReloadCountingSharer(super.atClient);
 
   int reloads = 0;
 
+  List<Uint8List?> get _heldSecretKeys =>
+      [for (final kid in heldKpids) encKeyFor(kid)?.secretKey];
+
   @override
   Future<void> reloadApkamKeys() async {
-    reloads++;
+    final before = _heldSecretKeys;
     await super.reloadApkamKeys();
+    final after = _heldSecretKeys;
+    if (before.length != after.length ||
+        [for (var i = 0; i < before.length; i++) identical(before[i], after[i])]
+            .contains(false)) {
+      reloads++;
+    }
   }
 }

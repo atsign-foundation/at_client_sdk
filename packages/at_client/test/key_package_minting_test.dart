@@ -25,21 +25,27 @@ import 'package:at_client/src/secret_sharing/key_package_minting.dart'
     show KeyPackageMinting;
 import 'package:at_client/src/secret_sharing/key_package_persistence.dart'
     show bindKeyPackageToAtKeys;
+import 'package:at_client/src/secret_sharing/key_package_registration.dart'
+    show PersistedApkamKeys, PersistedEncKey;
 import 'package:at_client/src/signing/envelope_signature.dart'
     show EnvelopeType, SignedEnvelope, verifyEnvelope;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import 'test_utils/mocks.dart';
+import 'test_utils/recorded_logs.dart';
 import 'test_utils/test_keypairs.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
 
 class MockAtClient extends Mock implements AtClient {}
 
-/// Answers `listForNamespace` from [members], or throws [failure].
+/// Answers `listForNamespace` from [members], or throws [failure], once it
+/// has run [afterNextList], as another program acting while the atServer
+/// answers would.
 class _Directory implements EnrollmentDirectory {
   List<NamespaceMember> members = [];
   Object? failure;
+  Future<void> Function()? afterNextList;
   final asked = <String>[];
 
   @override
@@ -47,7 +53,11 @@ class _Directory implements EnrollmentDirectory {
       {Set<String> excludeEnrollmentIds = const {}}) async {
     asked.add(namespace);
     if (failure != null) throw failure!;
-    return members;
+    final answer = members;
+    final after = afterNextList;
+    afterNextList = null;
+    await after?.call();
+    return answer;
   }
 
   @override
@@ -56,13 +66,20 @@ class _Directory implements EnrollmentDirectory {
 
 class MockEnrollmentUpdater extends Mock implements EnrollmentUpdater {}
 
-/// An in-memory keyfile that counts every read of it and every write to it,
-/// and runs [beforeNextUpdate] once, ahead of the next [update], as another
-/// process holding the keyfile's lock first would.
+/// An in-memory keyfile that counts every read of it, every update of it and
+/// every write to it. It runs [beforeNextUpdate] once, ahead of the next
+/// [update], as another process holding the keyfile's lock first would, and
+/// [afterNextUpdate] once, after it, as another process taking the lock next
+/// would. [betweenRunsOfNextUpdate] makes the next [update] run its change
+/// twice, as a store may: once on a copy, then, after the callback, on a
+/// fresh read.
 class _CountingKeysIo extends InMemoryAtKeysIo {
   int reads = 0;
+  int updates = 0;
   int writes = 0;
   Future<void> Function()? beforeNextUpdate;
+  Future<void> Function()? afterNextUpdate;
+  Future<void> Function()? betweenRunsOfNextUpdate;
 
   @override
   FutureOr<AtKeys> read(String atsign) {
@@ -73,10 +90,22 @@ class _CountingKeysIo extends InMemoryAtKeysIo {
   @override
   Future<void> update(
       Atsign atsign, FutureOr<bool> Function(AtKeys keys) mutate) async {
+    updates++;
     final first = beforeNextUpdate;
     beforeNextUpdate = null;
     await first?.call();
-    return super.update(atsign, mutate);
+    final between = betweenRunsOfNextUpdate;
+    betweenRunsOfNextUpdate = null;
+    if (between != null) {
+      final stored = await super.read(atsign.toString());
+      await mutate(AtKeys.fromJson(
+          jsonDecode(jsonEncode(stored.toJson())) as Map<String, dynamic>));
+      await between();
+    }
+    await super.update(atsign, mutate);
+    final after = afterNextUpdate;
+    afterNextUpdate = null;
+    await after?.call();
   }
 
   @override
@@ -204,7 +233,10 @@ void main() {
         .thenReturn(AtClientPreference(keyEstablishmentAlgorithms: algorithms));
   }
 
+  final logs = RecordedLogs();
+
   setUpAll(() {
+    logs.installOn();
     registerFallbackValue(AtKey());
     registerFallbackValue(EnrollmentUpdateRequest(
         enrollmentId: 'fallback', metadata: const {'a': 'b'}));
@@ -244,7 +276,7 @@ void main() {
 
       final reconciled = await minter().reconcileKeyPackage();
 
-      expect(reconciled.minted, isEmpty);
+      expect(reconciled, isEmpty);
       expect(updates, isEmpty,
           reason: 'this is every start after the first, and a package '
               'republished on each one is a durable record rewritten to say '
@@ -259,7 +291,7 @@ void main() {
 
       final reconciled = await minter().reconcileKeyPackage();
 
-      expect(reconciled.minted, isEmpty);
+      expect(reconciled, isEmpty);
       expect(updates, isEmpty);
     });
 
@@ -271,7 +303,7 @@ void main() {
 
       final reconciled = await minter().reconcileKeyPackage();
 
-      expect(reconciled.minted, isEmpty);
+      expect(reconciled, isEmpty);
       expect(updates, isEmpty);
       expect(await heldKpids(), isEmpty,
           reason: 'nothing may be filed either: a key this client cannot '
@@ -287,7 +319,7 @@ void main() {
 
       final reconciled = await minter().reconcileKeyPackage();
 
-      expect(reconciled.minted, [SecretSharingAlgos.mlKem1024]);
+      expect(reconciled, [SecretSharingAlgos.mlKem1024]);
 
       final package = await advertised();
       expect(package.keys.map((k) => k.alg).toSet(),
@@ -315,7 +347,7 @@ void main() {
 
       final reconciled = await minter().reconcileKeyPackage();
 
-      expect(reconciled.minted, [SecretSharingAlgos.mlKem1024],
+      expect(reconciled, [SecretSharingAlgos.mlKem1024],
           reason: 'the control: the amendment must actually have happened, or '
               'writing nothing is not evidence of anything');
       expect(written, isEmpty,
@@ -408,7 +440,7 @@ void main() {
       configure(const [SecretSharingAlgos.xWing, SecretSharingAlgos.mlKem1024]);
 
       final reconciled = await minter().reconcileKeyPackage();
-      expect(reconciled.minted, [SecretSharingAlgos.xWing]);
+      expect(reconciled, [SecretSharingAlgos.xWing]);
 
       final package = await advertised();
       final byKid = {for (final k in package.keys) k.kid: k};
@@ -432,7 +464,7 @@ void main() {
 
       final reconciled = await minter().reconcileKeyPackage();
 
-      expect(reconciled.minted, [SecretSharingAlgos.mlKem1024]);
+      expect(reconciled, [SecretSharingAlgos.mlKem1024]);
       final package = await advertised();
       expect({
         for (final k in package.keys) k.alg: k.status
@@ -495,7 +527,7 @@ void main() {
           reason: 'the same key, now under a signature that verifies — '
               'advertised() throws unless it does');
       expect(await heldKpids(), {kpid}, reason: 'nothing is minted');
-      expect(reconciled.minted, isEmpty);
+      expect(reconciled, isEmpty);
     });
 
     test('control: a package naming what the keyfile holds is left alone',
@@ -529,7 +561,7 @@ void main() {
 
       final reconciled = await checking().reconcileKeyPackage();
 
-      expect(reconciled.minted, isEmpty,
+      expect(reconciled, isEmpty,
           reason: 'the keyfile already holds the key, so nothing is minted');
       expect(updates, hasLength(1),
           reason: 'a stop between filing and publishing left the '
@@ -607,7 +639,7 @@ void main() {
       final reconciled = await checking().reconcileKeyPackage();
 
       expect(updates, isEmpty);
-      expect(reconciled.minted, isEmpty);
+      expect(reconciled, isEmpty);
     });
 
     test(
@@ -767,6 +799,7 @@ void main() {
           await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
       await publishWhatIsFiled();
       final writesBefore = counting.writes;
+      final updatesBefore = counting.updates;
 
       await start(const [SecretSharingAlgos.mlKem1024]);
 
@@ -779,6 +812,9 @@ void main() {
               'go on sealing to it');
       expect(counting.writes, writesBefore,
           reason: 'with nothing to add, the keyfile is not written');
+      expect(counting.updates, updatesBefore,
+          reason: 'nor is its update entered, which takes the keyfile\'s '
+              'lock and reads it again: this is every start after the first');
     });
 
     test(
@@ -904,7 +940,11 @@ void main() {
       final holder = await holding(both);
       expect(holder.heldStatuses, {mlKem: KeyEntryStatus.active},
           reason: 'the precondition: it holds the ML-KEM-1024 key alone');
-      counting.beforeNextUpdate = () => start(const [SecretSharingAlgos.xWing]);
+      var writesBefore = counting.writes;
+      counting.beforeNextUpdate = () async {
+        await start(const [SecretSharingAlgos.xWing]);
+        writesBefore = counting.writes;
+      };
       final sentBefore = updates.length;
 
       final reconciled = await KeyPackageMinting(clientListing(both),
@@ -916,9 +956,11 @@ void main() {
       expect(filed, {mlKem: 'ml-kem-1024 active', xWing: 'x-wing active'},
           reason: 'one X-Wing key, the other start\'s: the key this start '
               'minted is discarded, not filed beside it');
-      expect(reconciled.minted, isEmpty,
+      expect(reconciled, isEmpty,
           reason: 'it decided inside the update, from the keys that update '
               'read, that there was nothing left to add');
+      expect(counting.writes, writesBefore,
+          reason: 'so its update writes nothing back');
       expect(holder.heldStatuses,
           {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.active},
           reason: 'it holds what is filed, the other start\'s key included');
@@ -926,6 +968,129 @@ void main() {
           reason: 'the other start published once, and this one, finding '
               'that publish up to date, publishes nothing');
       expect(inPublished(), filed);
+    });
+
+    test(
+        'when this start held an X-Wing key the keyfile lacked and the other '
+        'files its own first, then it holds the other\'s key in place of its '
+        'own, which was never advertised', () async {
+      final mlKem =
+          await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+      await publishWhatIsFiled();
+      const both = [SecretSharingAlgos.xWing, SecretSharingAlgos.mlKem1024];
+      final unfiled =
+          SecretSharingAlgos.kemFor(SecretSharingAlgos.xWing)!.newSeed();
+      final holder = await holding(both);
+      holder.loadApkamKeys = () async => PersistedApkamKeys(encKeys: [
+            PersistedEncKey(encSeed: base64Encode(unfiled)),
+            PersistedEncKey(
+                encSeed: base64Encode((await keysIo.read(atSign))
+                    .keys
+                    .singleWhere((m) =>
+                        m.keyId == mlKem &&
+                        m.role ==
+                            CryptographicMaterialRole.privateDecapsulation)
+                    .bytes
+                    .bytes),
+                keyAlgo: SecretSharingAlgos.mlKem1024),
+          ]);
+      await holder.reloadApkamKeys();
+      final ownXWing = holder.heldStatuses.keys.singleWhere((k) => k != mlKem);
+      holder.loadApkamKeys = null;
+      bindKeyPackageToAtKeys(holder,
+          keysIo: keysIo, atSign: atSign, enrollmentId: enrollmentId);
+      counting.beforeNextUpdate = () => start(const [SecretSharingAlgos.xWing]);
+
+      await KeyPackageMinting(clientListing(both),
+              updater: enrollment, directory: listing, holder: holder)
+          .reconcileKeyPackage();
+
+      final filed = await inKeyfile();
+      final othersXWing = filed.keys.singleWhere((kid) => kid != mlKem);
+      expect(othersXWing, isNot(ownXWing),
+          reason: 'the precondition: the other start filed its X-Wing key '
+              'first, so this start filed none of its own');
+      expect(holder.heldStatuses,
+          {mlKem: KeyEntryStatus.active, othersXWing: KeyEntryStatus.active},
+          reason: 'it holds what is filed, the key it held unfiled dropped');
+      final advertisedKids = [
+        for (final update in updates)
+          for (final key in KeyPackage.fromPayload(
+                  SignedEnvelope.fromJson(update.metadata!['keyPackage']
+                          as Map<String, dynamic>)
+                      .payload,
+                  enrollmentId: enrollmentId)
+              .keys)
+            key.kid
+      ];
+      expect(advertisedKids, isNot(contains(ownXWing)),
+          reason: 'no publish ever named the key it dropped, so no sender '
+              'sealed anything to it: a responder seals a reply only to a '
+              'requester key the published package names');
+    });
+  });
+
+  group('Given a start that adds a key, and another program on the keyfile',
+      () {
+    setUp(countKeyfileWrites);
+
+    test(
+        'when the other retires a key after this start filed its own, then '
+        'this start publishes that key retired', () async {
+      final xWing = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
+      await publishWhatIsFiled();
+      counting.afterNextUpdate = () => retire(
+          const [SecretSharingAlgos.mlKem1024], SecretSharingAlgos.xWing);
+
+      await start(
+          const [SecretSharingAlgos.xWing, SecretSharingAlgos.mlKem1024]);
+
+      expect((await inKeyfile())[xWing], 'x-wing retired',
+          reason: 'the precondition: the other program retired the X-Wing '
+              'key once this start had filed its ML-KEM-1024 key');
+      expect(inPublished(), await inKeyfile(),
+          reason: 'this start publishes last, and what it publishes is the '
+              'keyfile as it stands then, so it does not advertise the '
+              'retired key as active again');
+    });
+
+    test(
+        'when the other retires a key while this start, with nothing to add, '
+        'checks its published key package, then this start publishes that '
+        'key retired', () async {
+      final xWing = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
+      await publishWhatIsFiled();
+      await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+      listing.afterNextList = () => retire(
+          const [SecretSharingAlgos.mlKem1024], SecretSharingAlgos.xWing);
+
+      await start(
+          const [SecretSharingAlgos.xWing, SecretSharingAlgos.mlKem1024]);
+
+      expect((await inKeyfile())[xWing], 'x-wing retired',
+          reason: 'the precondition: the other program retired the X-Wing '
+              'key while this start read the stale published package');
+      expect(inPublished(), await inKeyfile(),
+          reason: 'this start publishes last, and what it publishes is the '
+              'keyfile as it stands then');
+    });
+
+    test(
+        'when the other adds a key of another algorithm after this start '
+        'filed its own, then this start publishes both', () async {
+      counting.afterNextUpdate = () => start(const [SecretSharingAlgos.xWing]);
+
+      await start(const [SecretSharingAlgos.mlKem1024]);
+
+      final filed = await inKeyfile();
+      expect(filed.values,
+          unorderedEquals(['ml-kem-1024 active', 'x-wing active']),
+          reason: 'the precondition: each start filed a key of its own '
+              'algorithm');
+      expect(inPublished(), filed,
+          reason: 'this start publishes last, and what it publishes is the '
+              'keyfile as it stands then, so the other start\'s key stays '
+              'advertised');
     });
   });
 
@@ -1042,6 +1207,53 @@ void main() {
           reason: 'the keyfile already held the retirement');
     });
 
+    group('Given a retire whose publish failed', () {
+      late String xWing;
+      late String mlKem;
+
+      setUp(() async {
+        xWing = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
+        mlKem = await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+        await publishWhatIsFiled();
+        when(() => enrollment.update(any(), any()))
+            .thenThrow(TimeoutException('enroll:update'));
+        await expectLater(
+            retire(
+                const [SecretSharingAlgos.mlKem1024], SecretSharingAlgos.xWing),
+            throwsA(isA<TimeoutException>()));
+        when(() => enrollment.update(any(), any())).thenAnswer(accept);
+      });
+
+      test(
+          'when asking again cannot read the published key package, then it '
+          'publishes the key package from the keyfile', () async {
+        listing.failure = Exception('enroll:listns failed');
+
+        await retire(
+            const [SecretSharingAlgos.mlKem1024], SecretSharingAlgos.xWing);
+
+        expect(updates, hasLength(1),
+            reason: 'a check that could not see the published key package '
+                'is not an up-to-date one, so the retirement is published '
+                'rather than reported done');
+        expect(inPublished(),
+            {xWing: 'x-wing retired', mlKem: 'ml-kem-1024 active'});
+      });
+
+      test(
+          'when asking again finds the enrollment not listed, then it '
+          'publishes the key package from the keyfile', () async {
+        listing.members = [];
+
+        await retire(
+            const [SecretSharingAlgos.mlKem1024], SecretSharingAlgos.xWing);
+
+        expect(updates, hasLength(1));
+        expect(inPublished(),
+            {xWing: 'x-wing retired', mlKem: 'ml-kem-1024 active'});
+      });
+    });
+
     test(
         'The retire call changes nothing when no key of the algorithm is '
         'active', () async {
@@ -1113,6 +1325,28 @@ void main() {
           {xWing: 'x-wing active', mlKem: 'ml-kem-1024 retired'});
     });
 
+    test(
+        'when the keyfile update runs its change again on a read where '
+        'another program has already retired the key, then the call '
+        'publishes nothing of its own', () async {
+      final xWing = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
+      final mlKem =
+          await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+      await publishWhatIsFiled();
+      counting.betweenRunsOfNextUpdate = () => retire(
+          const [SecretSharingAlgos.mlKem1024], SecretSharingAlgos.xWing);
+
+      await retire(
+          const [SecretSharingAlgos.mlKem1024], SecretSharingAlgos.xWing);
+
+      expect(await inKeyfile(),
+          {xWing: 'x-wing retired', mlKem: 'ml-kem-1024 active'});
+      expect(updates, hasLength(1),
+          reason: 'only the other program published: the run of the change '
+              'the store kept found nothing to retire, and the published key '
+              'package already names the key retired');
+    });
+
     test("a key filed in the atSign's own material is retired there", () async {
       final xWing = await fileHeldKey(SecretSharingAlgos.xWing);
       await fileHeldKey(SecretSharingAlgos.mlKem1024);
@@ -1140,10 +1374,48 @@ void main() {
       expect(updates, isEmpty);
     });
 
+    group('Given a running client that cannot load its keys again', () {
+      test(
+          'when it retires a key, then the call returns once the key package '
+          'is published, and warns that the client goes on holding the key '
+          'active', () async {
+        final xWing = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
+        final mlKem =
+            await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+        await publishWhatIsFiled();
+        final holder = await holding(const [SecretSharingAlgos.mlKem1024]);
+        holder.loadApkamKeys =
+            () async => throw Exception('the keychain is locked');
+        logs.records.clear();
+
+        await KeyPackageMinting(
+                clientListing(const [SecretSharingAlgos.mlKem1024]),
+                updater: enrollment,
+                directory: listing,
+                holder: holder)
+            .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+        serve(await advertised());
+
+        expect(inPublished(),
+            {xWing: 'x-wing retired', mlKem: 'ml-kem-1024 active'},
+            reason: 'the retirement is filed and published, so the call '
+                'reports success');
+        expect(holder.heldStatuses,
+            {xWing: KeyEntryStatus.active, mlKem: KeyEntryStatus.active});
+        expect(
+            logs
+                .at('WARNING')
+                .where((m) => m.contains('the keychain is locked')),
+            hasLength(1),
+            reason: 'what it could not do after the publish is warned about, '
+                'not thrown as if the retirement had failed');
+      });
+    });
+
     group('Given a running client whose retire fails to publish', () {
       test(
-          'when the call throws, then the client still holds the key active, '
-          'as peers still see it', () async {
+          'when the call throws, then until its next background sweep the '
+          'client still holds the key active, as peers still see it', () async {
         final xWing = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
         final mlKem =
             await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
@@ -1167,9 +1439,10 @@ void main() {
             reason: 'and the published key package does not');
         expect(holder.heldStatuses,
             {xWing: KeyEntryStatus.active, mlKem: KeyEntryStatus.active},
-            reason: 'the client holds what is filed only after the publish, '
-                'so a publish that fails leaves it holding what it held, as '
-                'the published key package still says');
+            reason: 'the call holds what is filed only after the publish, so '
+                'a publish that fails leaves the client holding what it held, '
+                'as the published key package still says, until a background '
+                'sweep loads what is filed');
       });
     });
   });

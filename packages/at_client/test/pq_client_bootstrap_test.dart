@@ -7,7 +7,9 @@ import 'package:at_auth/at_auth.dart'
         AtKeysIo,
         GeneratedAtKeysIo,
         InMemoryAtKeysIo,
+        CryptographicMaterial,
         CryptographicMaterialAlgorithm,
+        CryptographicMaterialRole,
         WrittenAtKeysIo;
 import 'package:at_chops/at_chops.dart' show MlDsa65PureDartAlgo, RsaKeyPair;
 import 'package:at_client/src/client/pq_client_bootstrap.dart';
@@ -23,6 +25,7 @@ import 'package:at_client/src/service/notification_service.dart'
     show NotificationParams, NotificationResult;
 import 'package:at_commons/at_commons.dart'
     show
+        AtBytes,
         AtClientException,
         AtException,
         AtKey,
@@ -37,6 +40,7 @@ import 'package:at_client/src/enroll/privilege_resolver.dart';
 import 'package:at_client/src/secret_sharing/algo_ids.dart'
     show SecretSharingAlgos;
 import 'package:at_client/src/secret_sharing/at_client_secret_sharing.dart';
+import 'package:at_client/src/secret_sharing/key_package.dart' show PackageKey;
 import 'package:at_client/src/secret_sharing/secret_store.dart' show Secret;
 import 'package:at_client/src/service/enrollment_privilege_resolver.dart';
 import 'package:mocktail/mocktail.dart';
@@ -1524,6 +1528,89 @@ void main() {
 
       expect(wire.puts.where((key) => key.contains('_apsk')), isNotEmpty);
       expect(wire.scans, isNotEmpty);
+    });
+  });
+
+  group(
+      'Given an enrollment holding only an X-Wing key, and a client whose '
+      'KEM list is [ml-kem-1024]', () {
+    // NOTE: only the reconcile runs, so start-up ends once it has.
+    const reconcileOnly = PqStartupGates(
+      hydrateHeldSecrets: false,
+      collectConveyedKeys: false,
+      startEnvelopeListener: false,
+      mintInUseSigningKeys: false,
+      refreshOwnLinks: false,
+      seedNamespaceKeys: false,
+      requestRootPrivate: false,
+      requestMissingPrivates: false,
+      anchorOwnKeys: false,
+      sweepUnanchoredEnrollments: false,
+      reconcileEnrollmentSnapshot: false,
+      askOnReadMiss: false,
+    );
+
+    test(
+        'when the program asks to retire X-Wing as the client starts, then '
+        'the call waits for start-up to add an ML-KEM-1024 key, and retires '
+        'X-Wing', () async {
+      const owner = '@bootstrap🛠';
+      const enrollmentId = 'b-1';
+      when(() => client.enrollmentId).thenReturn(enrollmentId);
+      when(() => client.getPreferences()).thenReturn(AtClientPreference(
+          keyEstablishmentAlgorithms: const [SecretSharingAlgos.mlKem1024]));
+      final io = keysHoldingApkam(
+          owner, enrollmentId, pkamKeyPairFor(owner, enrollmentId));
+      when(() => client.atKeysIo).thenReturn(io);
+      final kem = SecretSharingAlgos.kemFor(SecretSharingAlgos.xWing)!;
+      final seed = kem.newSeed();
+      final publicKey = (await kem.keyPairFromSeed(seed)).publicKey;
+      final xWing = PackageKey.computeKid(base64Encode(publicKey));
+      await io.update(owner.toAtsign(), (keys) {
+        for (final (role, bytes) in [
+          (CryptographicMaterialRole.publicEncapsulation, publicKey),
+          (CryptographicMaterialRole.privateDecapsulation, seed),
+        ]) {
+          keys.addKey(CryptographicMaterial(
+              enrollmentId: enrollmentId,
+              keyId: xWing,
+              role: role,
+              algorithm: CryptographicMaterialAlgorithm.xWing,
+              bytes: AtBytes(bytes),
+              createdAt: DateTime.now().toUtc()));
+        }
+        return true;
+      });
+      final remote = MockRemoteSecondary();
+      final atLookUp = MockAtLookUp();
+      when(() => client.getRemoteSecondary()).thenReturn(remote);
+      when(() => remote.atLookUp).thenReturn(atLookUp);
+      final sent = <String>[];
+      when(() => atLookUp.executeCommand(any(), auth: true))
+          .thenAnswer((i) async {
+        sent.add(i.positionalArguments[0] as String);
+        return 'data:{"enrollmentId":"$enrollmentId","status":"approved"}';
+      });
+      final bootstrap = build(gates: reconcileOnly, keysIo: io)
+        ..keyfileReadBoundForReport = const Duration(milliseconds: 50);
+
+      final retiring = bootstrap.sharing
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+      await bootstrap.startup();
+      await retiring;
+
+      final statuses = {
+        for (final material in (await io.read(owner)).keys)
+          if (material.role == CryptographicMaterialRole.publicEncapsulation)
+            '${SecretSharingAlgos.keyAlgoForMaterial(material.algorithm)} '
+                '${material.status}'
+      };
+      expect(statuses, {'x-wing retired', 'ml-kem-1024 active'},
+          reason: 'start-up added the ML-KEM-1024 key first, so X-Wing was '
+              'no longer the last active key when the retire acted');
+      expect(sent.where((c) => c.startsWith('enroll:update:')), hasLength(2),
+          reason: 'start-up published its addition, then the retire '
+              'published the retirement');
     });
   });
 }

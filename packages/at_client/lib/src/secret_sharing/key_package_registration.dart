@@ -2,6 +2,7 @@ import 'dart:convert' show base64Decode, base64Encode;
 import 'dart:typed_data' show Uint8List;
 
 import 'package:at_chops/at_chops.dart' show AtKemAlgorithm;
+import 'package:collection/collection.dart' show SetEquality;
 import 'package:at_client/src/mixins/apkam_signing.dart' show ApkamSigning;
 import 'package:at_client/src/mixins/envelope_signing.dart'
     show EnvelopeSigning;
@@ -125,7 +126,10 @@ class _HeldEncKey {
 /// (which persist it to the keyfile/keychain alongside the APKAM keypair).
 mixin KeyPackageRegistration on ApkamSigning, EnvelopeSigning {
   /// Supply to give this APKAM keypair a stable enc keypair across restarts.
-  /// Called once, before generating a fresh one; return null to generate fresh.
+  /// [register] calls it before generating a fresh one; return null to
+  /// generate fresh. [reloadApkamKeys] calls it again, which
+  /// `PairwiseSecretSharing` does before each background sweep, so a running
+  /// client holds keys its source gained or retired since.
   Future<PersistedApkamKeys?> Function()? loadApkamKeys;
 
   /// Supply to persist a freshly generated enc keypair (e.g. to the keyfile /
@@ -218,17 +222,35 @@ mixin KeyPackageRegistration on ApkamSigning, EnvelopeSigning {
 
   /// Holds what [loadApkamKeys] now answers in place of the keys held so far,
   /// so a key package filed or changed since [register] is the one held. Does
-  /// nothing without [loadApkamKeys], or when it answers none.
+  /// nothing without [loadApkamKeys], when it answers none, or when it answers
+  /// the keys already held, at the statuses they are held at.
   Future<void> reloadApkamKeys() async {
     final loaded = await loadApkamKeys?.call();
-    if (loaded == null || loaded.encKeys.isEmpty) return;
+    if (loaded == null || loaded.encKeys.isEmpty || _holds(loaded)) return;
     final reloaded = [
       for (final entry in loaded.encKeys) await _expandEncKey(entry)
     ];
     _encKeys
       ..clear()
       ..addAll(reloaded);
+    logger.info('Now holding the enc keys loaded again for enrollment '
+        '$enrollmentId: ${heldStatuses.entries.map((e) => '${e.key} '
+            '${e.value}').join(', ')}');
   }
+
+  /// Whether the keys held are exactly [loaded]'s, by seed, algorithm and
+  /// status.
+  bool _holds(PersistedApkamKeys loaded) => const SetEquality<String>().equals(
+        {
+          for (final held in _encKeys)
+            '${held.keyAlgo} ${held.status} ${base64Encode(held.seed)}'
+        },
+        {
+          for (final entry in loaded.encKeys)
+            '${entry.keyAlgo} ${entry.status} '
+                '${base64Encode(base64Decode(entry.encSeed))}'
+        },
+      );
 
   /// Which KEM [encPublicKey] belongs to — an id from
   /// [SecretSharingAlgos.keyAlgos]. Throws [StateError] until [register]

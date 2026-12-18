@@ -56,8 +56,8 @@ Future<PersistedApkamKeys?> _load(
   try {
     keys = await keysIo.read(atSign);
   } on AtKeysSourceAbsentException catch (e) {
-    _logger.info('No AtKeys for $atSign, so this client generates a key '
-        'package rather than adopting one: $e');
+    _logger.finer('No AtKeys for $atSign, so there is no key package to '
+        'adopt: $e');
     return null;
   }
 
@@ -78,29 +78,12 @@ Future<PersistedApkamKeys?> _load(
       ),
   ];
   final retained = entries.where((e) => !e.offeredForNewOperations).toList();
-  _logger.info('Adopted the ${entries.first.keyAlgo} key package $atSign '
+  _logger.finer('Read the ${entries.first.keyAlgo} key package $atSign '
       'already holds (kpid ${materials.first.keyId})'
       '${retained.isEmpty ? '' : ', plus ${retained.length} retained key(s) it '
           'can still open envelopes with '
           '(${retained.map((e) => e.status).join(', ')})'}');
   return PersistedApkamKeys(encKeys: entries);
-}
-
-/// Whether [holder] holds other encapsulation keys than [keys] files for
-/// [enrollmentId], the keys [keyPackageMaterials] selects, compared by kid
-/// and status: another key, or the same key at another status, as when
-/// another process added or retired one. False while either holds none.
-bool holdsOtherThanFiled(KeyPackageRegistration holder, AtKeys keys,
-    {String? enrollmentId}) {
-  final held = holder.heldStatuses;
-  final filed = {
-    for (final material
-        in keyPackageMaterials(keys, enrollmentId: enrollmentId))
-      material.keyId: KeyEntryStatus.of(material.status)
-  };
-  if (held.isEmpty || filed.isEmpty) return false;
-  return filed.length != held.length ||
-      filed.entries.any((e) => held[e.key] != e.value);
 }
 
 /// The live private half of a key package in [keys], or null — the first entry
