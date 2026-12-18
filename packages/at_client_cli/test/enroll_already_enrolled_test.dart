@@ -65,13 +65,15 @@ void main() {
 
   /// What one run of enroll did: the client it opened, or what it threw,
   /// with the exit code that gives, and what it printed. [keys] stands in for
-  /// the keyfile store, when given.
+  /// the keyfile store, when given, and [ignoredOnLiveKeys] are the typed
+  /// options a run reports as ignored on live keys.
   Future<({AtClient? client, Object? error, int exit, String out, String err})>
       run(
           {required MockAtLookupImpl lookUp,
           String app = 'buzz',
           String device = 'phone',
           Map<String, String> namespaces = const {'buzz': 'rw'},
+          List<String> ignoredOnLiveKeys = const [],
           FileAtKeysIo? keys}) async {
     final out = _Captured();
     final err = _Captured();
@@ -94,6 +96,7 @@ void main() {
             namespaces: namespaces,
             signingAlgo: SigningAlgoType.rsa2048,
             retryInterval: const Duration(milliseconds: 10),
+            ignoredOnLiveKeys: ignoredOnLiveKeys,
             atLookUp: lookUp);
       } catch (e) {
         error = e;
@@ -451,7 +454,10 @@ void main() {
           lookUp: server.lookUp,
           app: app,
           device: device,
-          namespaces: namespaces);
+          namespaces: namespaces,
+          // An option was typed, as the CLI would pass it, so a regression
+          // that prints the ignored-option notice here has something to print.
+          ignoredOnLiveKeys: const ['--expiry']);
 
       expect(server.pkams, isEmpty, reason: '$row: it makes no PKAM');
       expect(requests(server.sent), isEmpty, reason: row);
@@ -466,6 +472,8 @@ void main() {
                   '$ending'),
           reason: '$row: it names what the keyfile records and the ways on');
       expect(second.exit, 1, reason: row);
+      expect(second.err, isNot(contains('ignored')),
+          reason: '$row: the refusal says nothing of options it would ignore');
       expect(File(keysPath).readAsStringSync(), before, reason: row);
     }
   });
