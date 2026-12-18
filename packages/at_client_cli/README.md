@@ -92,6 +92,32 @@ The remaining commands run on the keyfile `-k` names (that one by default):
 | `interactive`                                      | a shell over the commands above                                                                                          |
 | `decrypt`                                          | writes a passphrase-protected keyfile out decrypted                                                                     |
 
+A secret need not go on the command line, where other users of the machine
+and the system journal can see it. Each of these options names a file holding
+the secret, or `-` for standard input, in place of the option that takes the
+secret itself:
+
+| File option         | In place of                                  | Used by                                        |
+| ------------------- | -------------------------------------------- | ---------------------------------------------- |
+| `--passcode-file`   | `-s` / `--passcode`, the enrollment passcode | `enroll`                                       |
+| `--spp-file`        | `-s` / `--spp`, the semi-permanent passcode  | `spp`                                          |
+| `--cramkey-file`    | `-c` / `--cramkey`, the CRAM secret          | `onboard` (it skips the key-backup question as `-c` does) |
+| `--pass-phrase-file`| `-P`, the pass phrase of an atKeys file      | every command that reads a keyfile, and `CLIBase` |
+
+One trailing newline is dropped, a secret given two ways is refused, and `-`
+can stand for only one secret per run (and not for any in `interactive`, which
+reads its commands from standard input). At a terminal, `at_activate` (not
+`CLIBase`) asks, with the input hidden, for a passcode that
+`enroll` or `spp` needs, or the pass phrase of an encrypted keyfile, that was
+given no other way; with no terminal the command exits 1 naming `-s` or `-P` and its file option. `enroll` asks only
+when it is about to send a new request, never when it resumes one.
+
+```sh
+# the passcode arrives on standard input, never in the process list
+printf '%s\n' "$PASSCODE" | at_activate enroll -a alice --app <app> --device <device> \
+    --namespaces <ns:rw,...> --passcode-file -
+```
+
 `--posture legacy|pqReady|pqActive` is accepted on every command and decides
 what a client built for it does post-quantum (see the
 [at_client README](../at_client/README.md#post-quantum-cryptography)).
@@ -151,8 +177,9 @@ Future<void> main(List<String> args) async {
 ```
 
 `-a` names the atSign, `-k` its keyfile (`~/.atsign/keys/<atSign>_key.atKeys`
-by default), `-r` the atDirectory, `-s` the local store and `-P` the keyfile's
-pass-phrase; `--help` lists the rest. Keys it cannot use (a keyfile that is
+by default), `-r` the atDirectory, `-s` the local store and `-P` (or
+`--pass-phrase-file`, a path or `-` for standard input) the keyfile's pass
+phrase; `--help` lists the rest. Keys it cannot use (a keyfile that is
 missing or cannot be read, names another atSign, or holds no credential or no
 keypair it can sign with)
 throw `AtKeysUnusableException` before anything connects, once it has said on

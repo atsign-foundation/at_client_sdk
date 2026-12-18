@@ -11,6 +11,7 @@ import 'package:at_lookup/at_lookup.dart' show AtAuthenticator;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'fake_terminal.dart' show FakeStdin;
 import 'keyfile_helpers.dart';
 import 'lifecycle_rig.dart';
 
@@ -67,7 +68,7 @@ void main() {
     final out = _Captured();
     final err = _Captured();
     final code = await IOOverrides.runZoned(() => AtActivate.main(args),
-        stdout: () => out, stderr: () => err);
+        stdin: () => FakeStdin(), stdout: () => out, stderr: () => err);
     return (code: code, out: out.plain, err: err.plain);
   }
 
@@ -329,7 +330,8 @@ void main() {
       () => [
             equals('Could not read the keys for $atSign at $keysPath: the '
                 'passphrase is wrong or missing.'),
-            equals('  If the keyfile has a passphrase, pass it with -P.'),
+            equals('  If the keyfile has a passphrase, give it with -P or '
+                '--pass-phrase-file.'),
             equals(keysProblemFooter),
           ],
     ),

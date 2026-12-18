@@ -190,7 +190,8 @@ void main() {
       expect(lines, [
         'Could not read the keys for $atSign at $keyfile: the passphrase is '
             'wrong or missing.',
-        '  If the keyfile has a passphrase, pass it with -P.',
+        '  If the keyfile has a passphrase, give it with -P or '
+            '--pass-phrase-file.',
         keysProblemFooter,
       ]);
     });
