@@ -8,7 +8,9 @@ Feature: a program runs at_activate as its own, with its own defaults and comman
   as it does today.
 
   Races: each run builds its own parser and its own in-memory store, so two
-  runs in one process share neither.
+  runs in one process share neither. A client a host's command is still
+  opening when the command ends is stopped once it opens, so none outlives
+  the run.
   Replay: no protocol change.
   DoS: none new; a host's command is the host's own code in its own process.
   Forgery: a refused --kems or --namespaces item is quoted clipped, as other
@@ -118,6 +120,21 @@ Feature: a program runs at_activate as its own, with its own defaults and comman
     Given a program runs AtActivate.main with a command of its own named conveyor
     When conveyor's handler opens a client naming posture legacy
     Then the client is opened on the keyfile -k named, at posture legacy
+
+  Scenario: a host's command's client opens in no namespace unless it names one
+    Given a program runs AtActivate.main with a command of its own named conveyor
+    When conveyor's handler opens a client naming no namespace, stops it, and opens another naming namespace sshnp
+    Then the first client has no namespace and the second has sshnp, while at_activate's own commands open theirs in at_activate
+
+  Scenario: at_activate stops the clients a host's command leaves open
+    Given a program runs AtActivate.main with a command of its own named conveyor
+    When conveyor's handler opens a client, stops it, opens another and returns without stopping it
+    Then both clients are stopped when the run ends
+
+  Scenario: a client a host's command is still opening when it returns is stopped once it opens
+    Given a program runs AtActivate.main with a command of its own named conveyor
+    When conveyor's handler starts opening a client and returns before it has opened
+    Then the client is stopped once it opens
 
   Scenario: a host's command that throws an ArgumentError ends as a built-in command does
     Given a program runs AtActivate.main with a command of its own named conveyor whose handler throws an ArgumentError

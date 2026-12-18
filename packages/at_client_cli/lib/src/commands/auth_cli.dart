@@ -262,25 +262,35 @@ Future<int> wrappedMain(List<String> arguments,
     AtSignLogger.root_level = 'finest';
   }
 
+  final List<AtClient> opened = [];
+  var commandEnded = false;
   Future<AtClient> open(
-          {PqPosture? posture, bool waitForPqStartup = true}) async =>
-      _commandClient(
-          program: program,
-          programVersion: programVersion,
-          atSign: commandArgResults[AuthCliArgs.argNameAtSign],
-          atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
-          rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-          posture: posture ?? defaults.postureFor(commandArgResults).posture,
-          passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
-          waitForPqStartup: waitForPqStartup,
-          maxConnectAttempts:
-              AuthCliArgs.maxConnectAttemptsIn(commandArgResults),
-          connections: connections,
-          atLookUp: atLookUp);
+      {PqPosture? posture,
+      bool waitForPqStartup = true,
+      String? namespace}) async {
+    final client = await _commandClient(
+        program: program,
+        programVersion: programVersion,
+        namespace: namespace,
+        atSign: commandArgResults[AuthCliArgs.argNameAtSign],
+        atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
+        rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
+        posture: posture ?? defaults.postureFor(commandArgResults).posture,
+        passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
+        waitForPqStartup: waitForPqStartup,
+        maxConnectAttempts: AuthCliArgs.maxConnectAttemptsIn(commandArgResults),
+        connections: connections,
+        atLookUp: atLookUp);
+    if (commandEnded) {
+      unawaited(_stopCommandClient(client, name));
+    } else {
+      opened.add(client);
+    }
+    return client;
+  }
 
-  AtClient? commandClient;
-  Future<AtClient> openForCommand({bool waitForPqStartup = true}) async =>
-      commandClient = await open(waitForPqStartup: waitForPqStartup);
+  Future<AtClient> openForCommand({bool waitForPqStartup = true}) =>
+      open(waitForPqStartup: waitForPqStartup, namespace: commandNamespace);
 
   // Execute the command
   try {
@@ -431,15 +441,18 @@ Future<int> wrappedMain(List<String> arguments,
     stderr.writeln('Please try again or contact support@atsign.com');
     return 1;
   } finally {
-    final client = commandClient;
-    if (client != null && !client.isStopped) {
-      await client.stop().catchError(
-          (Object e) => logger.info('stopping the $name client failed: $e'));
+    commandEnded = true;
+    for (final client in opened) {
+      await _stopCommandClient(client, name);
     }
   }
 
   return 0;
 }
+
+Future<void> _stopCommandClient(AtClient client, String command) =>
+    client.stop().catchError(
+        (Object e) => logger.info('stopping the $command client failed: $e'));
 
 /// Check the status of an atSign - returns
 ///  - 4 if the atDirectory cannot be reached
@@ -2084,6 +2097,7 @@ Future<AtClient> createAtClient(
     _commandClient(
         program: null,
         programVersion: null,
+        namespace: commandNamespace,
         appName: appName,
         appVersion: appVersion,
         atSign: atSign,
@@ -2096,10 +2110,12 @@ Future<AtClient> createAtClient(
 
 /// [createAtClient]'s client, whose `from:` names [program] as [namedAs]
 /// names it when [program] is set, and [appName] at [appVersion] when it is
-/// not. [atLookUp] is a connection to use instead of one built, for a test.
+/// not, in [namespace]. [atLookUp] is a connection to use instead of one
+/// built, for a test.
 Future<AtClient> _commandClient(
     {required String? program,
     required String? programVersion,
+    required String? namespace,
     String? appName,
     String? appVersion,
     required String atSign,
@@ -2116,7 +2132,7 @@ Future<AtClient> _commandClient(
   final parsedRootDomain =
       AtRootDomain.parse(rootDomain ?? AuthCliArgs.defaultAtDirectoryFqdn);
   final preference = AuthCliArgs.preferenceUnder(posture)
-    ..namespace = commandNamespace
+    ..namespace = namespace
     ..rootDomain = parsedRootDomain.rootDomain
     ..rootPort = parsedRootDomain.rootPort;
   if (program != null) {

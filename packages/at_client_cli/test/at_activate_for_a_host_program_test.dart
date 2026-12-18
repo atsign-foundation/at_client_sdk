@@ -524,6 +524,91 @@ void main() {
     expect(opened!.atKeysIo!.describeSource(approvingAtSign), keys);
   });
 
+  test("a host's command's client opens in no namespace unless it names one",
+      () async {
+    final keys = await keyfile();
+    String? unnamed;
+    String? named;
+
+    final run_ = await run(commandArgs('conveyor', keys),
+        commands: [
+          _conveyor((args, open) async {
+            final first = await open(waitForPqStartup: false);
+            unnamed = first.getPreferences()!.namespace;
+            await first.stop();
+            final second =
+                await open(waitForPqStartup: false, namespace: 'sshnp');
+            named = second.getPreferences()!.namespace;
+            return 0;
+          })
+        ],
+        atLookUp: _openingServer().lookUp);
+    expect(run_.code, 0, reason: run_.err);
+    expect(unnamed, isNull);
+    expect(named, 'sshnp');
+
+    final server = _heldServer();
+    final running = run(commandArgs('approve', keys, ['-i', 'e-1']),
+        atLookUp: server.lookUp);
+    final own = await _clientWhileRunning();
+    final ownNamespace = own.getPreferences()!.namespace;
+    server.release();
+    await running;
+    expect(ownNamespace, 'at_activate',
+        reason: "at_activate's own commands keep their namespace");
+  });
+
+  test("at_activate stops the clients a host's command leaves open", () async {
+    final keys = await keyfile();
+    final clients = <AtClient>[];
+
+    final run_ = await run(commandArgs('conveyor', keys),
+        commands: [
+          _conveyor((args, open) async {
+            clients.add(await open(waitForPqStartup: false));
+            await clients.first.stop();
+            clients.add(await open(waitForPqStartup: false));
+            expect(clients.last.isStopped, isFalse,
+                reason: 'the control: live while the command runs');
+            return 0;
+          })
+        ],
+        atLookUp: _openingServer().lookUp);
+
+    expect(run_.code, 0, reason: run_.err);
+    expect([for (final c in clients) c.isStopped], [true, true]);
+  });
+
+  test(
+      "a client a host's command is still opening when it returns is "
+      'stopped once it opens', () async {
+    final keys = await keyfile();
+    final authenticating = Completer<void>();
+    final lookUp = _openingServer().lookUp;
+    when(() => lookUp.pkamAuthenticate()).thenAnswer((_) async {
+      await authenticating.future;
+      return true;
+    });
+    late Future<AtClient> opening;
+    var opened = false;
+
+    final run_ = await run(commandArgs('conveyor', keys),
+        commands: [
+          _conveyor((args, open) async {
+            opening = open(waitForPqStartup: false)
+              ..then((_) => opened = true).ignore();
+            return 0;
+          })
+        ],
+        atLookUp: lookUp);
+
+    expect(run_.code, 0, reason: run_.err);
+    expect(opened, isFalse, reason: 'the control: still opening at return');
+    authenticating.complete();
+    final client = await opening;
+    expect(client.isStopped, isTrue);
+  });
+
   test(
       "a host's command that throws an ArgumentError ends as a built-in "
       'command does', () async {
@@ -698,20 +783,20 @@ void main() {
         ? [for (final e in kept.listSync(recursive: true)) e.path]
         : [];
     final before = entries();
-    AtClient? opened;
+    Object? storage;
     final run_ = await run(commandArgs('conveyor', await keyfile()),
         commands: [
           _conveyor((args, open) async {
-            opened =
+            final opened =
                 await open(posture: PqPosture.legacy, waitForPqStartup: false);
+            storage = (opened as AtClientImpl).storage;
             return 0;
           })
         ],
         atLookUp: _openingServer().lookUp);
     expect(run_.code, 0, reason: run_.err);
-    expect((opened as AtClientImpl).storage, isA<InMemoryAtClientStorage>(),
+    expect(storage, isA<InMemoryAtClientStorage>(),
         reason: "a command's client keeps its store in memory");
-    await opened!.stop();
     expect(entries(), before, reason: 'no store was made for it');
   });
 

@@ -12,8 +12,9 @@
   `--cramkey-file` skips that question as `-c` does.
 - feat: a program running at_activate as its own, through `AtActivate.main`,
   can set the posture and KEMs its commands default to, require a KEM, and
-  add commands of its own (`AtActivateCommand`); its `Version:` lines name
-  its version beside at_client_cli's.
+  add commands of its own (`AtActivateCommand`), whose clients at_activate
+  stops when the command ends; its `Version:` lines name its version beside
+  at_client_cli's.
 - feat: `at_activate --kems` chooses the KEMs a command's client mints keys
   for and seals to.
 - feat: `package:at_client_cli/testing.dart`'s `AtActivateConnections` points

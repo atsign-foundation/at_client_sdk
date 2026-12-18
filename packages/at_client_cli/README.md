@@ -343,20 +343,19 @@ Future<void> main(List<String> args) async => exit(await AtActivate.main(args,
           usage: 'Prints the namespaces this keyfile may use.',
           run: (args, open) async {
         final client = await open(waitForPqStartup: false);
-        try {
-          print((await client.ownGrants()).namespaces);
-          return 0;
-        } finally {
-          await client.stop();
-        }
+        print((await client.ownGrants()).namespaces);
+        return 0;
       }),
     ]));
 ```
 
 A client the opener opens at a posture it names runs at that posture as
-given; one that names none runs at the posture and KEMs in force. Each client
-`createAtClient` or the opener opens keeps its store in memory, so nothing is
-written to disk.
+given; one that names none runs at the posture and KEMs in force. A client
+opens in the namespace the opener is given, none when it is given none, and
+its post-quantum startup acts in that namespace. at_activate stops every
+client the opener opened once the command ends; a command stops one itself
+before opening another for the same atSign. Each client `createAtClient` or
+the opener opens keeps its store in memory, so nothing is written to disk.
 
 A program's tests can run at_activate's commands, its own included, against
 an atServer of the test's: pass `AtActivate.main` an `AtActivateConnections`

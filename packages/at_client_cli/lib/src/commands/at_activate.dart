@@ -12,11 +12,16 @@ import 'package:at_client_cli/src/commands/auth_cli_args.dart';
 /// runs at the posture in force, `--posture` or the program's default, with
 /// `--kems` or the program's default KEMs applied to it. [waitForPqStartup],
 /// true unless given, holds the call until the client's post-quantum startup
-/// has finished, for at most 30 seconds. The caller stops the client it gets;
-/// at_client refuses another while one it opened for the same atSign is
-/// still live.
+/// has finished, for at most 30 seconds. The client's preference namespace,
+/// which its post-quantum start-up acts in, is [namespace], or none when that
+/// is not given.
+///
+/// at_activate stops each client it opens this way once the command has
+/// returned or thrown, and one still opening then once it has opened. A
+/// command stops a client itself before opening another for the same atSign,
+/// which at_client refuses while the first is live.
 typedef ClientOpener = Future<AtClient> Function(
-    {PqPosture? posture, bool waitForPqStartup});
+    {PqPosture? posture, bool waitForPqStartup, String? namespace});
 
 /// A command a program adds to at_activate: run as at_activate's own
 /// commands are, taking the arguments every command shares.
