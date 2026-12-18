@@ -223,6 +223,9 @@ String _fromFile(String path, SecretOption secret) {
   return value;
 }
 
+/// One line of standard input, read on whichever isolate calls it.
+String? _readLine() => stdin.readLineSync();
+
 String _readStandardInput() {
   final content = StringBuffer();
   for (String? line;
@@ -258,7 +261,7 @@ Future<String> _prompt(SecretOption secret, ArgResults args) async {
     // NOTE: another isolate cannot see a zone's IOOverrides, so a zone that
     // supplies stdin is read in place.
     final line = IOOverrides.current == null
-        ? await Isolate.run(() => stdin.readLineSync())
+        ? await Isolate.run(_readLine)
         : terminal.readLineSync();
     stderr.writeln();
     if (line == null || line.isEmpty) {
