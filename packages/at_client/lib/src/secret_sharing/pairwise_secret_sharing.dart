@@ -4,6 +4,7 @@ import 'dart:convert' show base64Decode, jsonDecode, jsonEncode, utf8;
 import 'dart:typed_data' show BytesBuilder, Uint8List;
 
 import 'package:at_chops/at_chops.dart' show AtKemAlgorithm, PqOpenException;
+import 'package:collection/collection.dart' show SetEquality;
 import 'package:at_client/src/secret_sharing/pq_envelope.dart'
     show pqOpenFromBase64, pqSealToBase64;
 import 'package:at_client/src/client/request_options.dart'
@@ -175,7 +176,8 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// How often [startListening] sweeps for envelopes, in addition to sweeping
   /// when sync delivers one. That sweep reads the atServer while
   /// [clientRunsSync] is false or a read of it is owed (see [startListening]),
-  /// and the local store otherwise.
+  /// and the local store otherwise. Every "within a minute" about a periodic
+  /// sweep is this interval at its default of one minute.
   Duration sweepInterval = Duration(minutes: 1);
 
   /// Whether this client runs sync (default true).
@@ -537,7 +539,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       }
     } catch (e) {
       if (e is StoppedException) rethrow;
-      _throwIfStopped();
+      throwIfStopped();
       logSwallowed(
           logger,
           e,
@@ -553,6 +555,20 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// The initial and periodic sweeps read wherever [clientRunsSync] says
   /// envelopes arrive — the local store when sync is running, the atServer
   /// when it is not. Requires [register] to have completed.
+  ///
+  /// Before each periodic sweep, once every [sweepInterval], it calls
+  /// [reloadApkamKeys], so a key its [loadApkamKeys] source gained or retired
+  /// since is held within a minute and without a restart: for a client whose
+  /// keys are its keyfile's, a key another process on that keyfile added or
+  /// retired. That is so for a file or keychain keyfile, which each read reads
+  /// again. `AtServerAtKeysIo` serves reads from the document it last read or
+  /// wrote, so a client on it holds another writer's change only once it
+  /// updates its keys itself or is started again.
+  ///
+  /// The sweeps that a sync or a wake-up starts reload nothing, so a burst of
+  /// them costs no read of the keyfile, which on a pass-phrase keyfile is a
+  /// key derivation each. A periodic sweep that arrives while any reload is
+  /// still running sweeps with the keys held.
   ///
   /// A wake-up also marks a read of the atServer as owed. While one is owed,
   /// the periodic sweep reads the atServer whatever [clientRunsSync] says, so
@@ -574,18 +590,27 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   ///
   /// Throws [StoppedException] after [stop].
   Future<void> startListening() async {
-    _throwIfStopped();
+    throwIfStopped();
     if (_sweepTimer != null) {
       return;
     }
-    // Throws StateError if not registered. Every address this client holds,
-    // not just the active one: a sender that read the key package before a
-    // rotation addresses the superseded key.
+    if (!_listenAtHeldAddresses()) return;
+    // Awaited, not routed through _sweepInBackground: a start-up sweep that
+    // fails belongs to the caller, not to a log line.
+    await sweepOnce(fromRemote: !clientRunsSync);
+  }
+
+  /// Sets up the sync listener, the wake-up subscription and the periodic
+  /// sweep at every address this client holds, sweeping nothing; false, and
+  /// nothing set up, when it holds none.
+  bool _listenAtHeldAddresses() {
+    // Every address this client holds, not just the active one: a sender that
+    // read the key package before a rotation addresses the superseded key.
     final Set<String> addresses = heldKpids;
     if (addresses.isEmpty) {
       logger.finer('Not listening for envelopes: this client holds no key '
           'package, so nothing can be addressed to it');
-      return;
+      return false;
     }
     final List<String> markers = [
       for (final held in addresses) EnvelopeAddressing.fragmentFor(held)
@@ -597,11 +622,11 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     _listeningFor = addresses;
     attachToServices();
     final bool sweepRemote = !clientRunsSync;
-    _sweepTimer = Timer.periodic(sweepInterval,
-        (_) => _sweepInBackground(fromRemote: sweepRemote || _remoteSweepOwed));
-    // Awaited, not routed through _sweepInBackground: a start-up sweep that
-    // fails belongs to the caller, not to a log line.
-    await sweepOnce(fromRemote: sweepRemote);
+    _sweepTimer = Timer.periodic(
+        sweepInterval,
+        (_) => _sweepInBackground(
+            fromRemote: sweepRemote || _remoteSweepOwed, reload: true));
+    return true;
   }
 
   bool _stopped = false;
@@ -617,21 +642,28 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     _stopping.complete();
   }
 
-  void _throwIfStopped() {
+  /// Throws [StoppedException] once [stop] has run.
+  @internal
+  void throwIfStopped() {
     if (_stopped) {
       throw StoppedException('secret sharing for '
           '${atClient.getCurrentAtSign()} has stopped');
     }
   }
 
-  /// Reloads the held keys and, when listening, listens at the addresses they
-  /// now give.
+  /// Reloads the held keys and, when listening and they give other addresses
+  /// than it listens at, listens at those instead. It sweeps nothing: what
+  /// arrived for a newly held address is read by the next sweep.
   @override
   Future<void> reloadApkamKeys() async {
     await super.reloadApkamKeys();
-    if (_listeningFor == null || _stopped) return;
+    final listening = _listeningFor;
+    if (listening == null ||
+        const SetEquality<String>().equals(listening, heldKpids)) {
+      return;
+    }
     stopListening();
-    await startListening();
+    _listenAtHeldAddresses();
   }
 
   /// Stops watching. The [receivedEnvelopes] stream stays open; a later
@@ -728,24 +760,66 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// [sweepOnce] for the three callers that cannot await it — the sync-progress
   /// listener, the wake-up subscription and the periodic timer.
   ///
+  /// With [reload], which only the periodic timer sets, it first calls
+  /// [reloadApkamKeys], so a key another process added or retired is held, at
+  /// that status, from this sweep on. Keys that have not changed cost one call
+  /// of [loadApkamKeys], for a client on its keyfile one read of it, and are
+  /// not loaded again. A sweep started while any reload is still running
+  /// skips its own reload and sweeps with the keys held. The sweeps that a
+  /// sync or a wake-up starts never reload: they fire for envelopes at
+  /// addresses already held, so a reload there could only catch a retirement,
+  /// which the periodic sweep catches within a minute.
+  ///
   /// ⚠️ A sweep opens with a `getAtKeys` over the wire, so it throws on a
   /// transient network failure and on every trigger of a **revoked**
   /// enrollment for as long as the client runs. Bare `unawaited` would turn
   /// that into an unhandled async error in whichever zone the trigger fired
   /// in, which can take the isolate down, so failures are logged at `warning`
   /// and swallowed; what the sweep did not read waits for the next one (see
-  /// [startListening] for which store that reads).
-  void _sweepInBackground({bool fromRemote = false}) {
-    unawaited(sweepOnce(fromRemote: fromRemote).catchError((Object e) {
-      if (e is StoppedException) return 0;
+  /// [startListening] for which store that reads). A failure to load the
+  /// keys again is logged at `warning` the first time, and at `finer` while
+  /// it keeps failing, and the sweep goes on with the keys held.
+  void _sweepInBackground({bool fromRemote = false, bool reload = false}) {
+    unawaited(_holdThenSweep(fromRemote, reload));
+  }
+
+  bool _reloadFailing = false;
+
+  Future<void> _holdThenSweep(bool fromRemote, bool reload) async {
+    if (reload && !reloadInFlight) await _reloadForSweep();
+    try {
+      await sweepOnce(fromRemote: fromRemote);
+    } catch (e) {
+      if (e is StoppedException) return;
       logger.warning(
           'Background envelope sweep failed for ${atClient.getCurrentAtSign()}'
-          '${atClient.enrollmentId == null ? '' : ' (enrollment '
-              '${atClient.enrollmentId})'} reading the '
+          '$_enrollmentSuffix reading the '
           '${fromRemote ? 'atServer' : 'local store'}: $e');
-      return 0;
-    }));
+    }
   }
+
+  Future<void> _reloadForSweep() async {
+    try {
+      await reloadApkamKeys();
+      _reloadFailing = false;
+    } catch (e) {
+      final message = 'Could not load the keys of '
+          '${atClient.getCurrentAtSign()}$_enrollmentSuffix again, to hold a '
+          'key another process added or retired; this sweep reads with the '
+          'keys it holds, and this is not logged again at warning until a '
+          'load succeeds: $e';
+      if (_reloadFailing) {
+        logger.finer(message);
+      } else {
+        logger.warning(message);
+      }
+      _reloadFailing = true;
+    }
+  }
+
+  String get _enrollmentSuffix => atClient.enrollmentId == null
+      ? ''
+      : ' (enrollment ${atClient.enrollmentId})';
 
   /// Scans for envelopes addressed to this client; verifies, decrypts, emits
   /// and deletes each, except one in a namespace this client's enrollment may
@@ -764,7 +838,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// local store; the wake-up path uses it so a sync-less client — which has
   /// no synced local copy — can still receive envelopes.
   Future<int> sweepOnce({bool fromRemote = false}) async {
-    _throwIfStopped();
+    throwIfStopped();
     final int wakeUpsAtStart = _wakeUps;
     final List<AtKey> envelopeKeys = await atClient.getAtKeys(
         regex: EnvelopeAddressing.sweepRegexForAny(heldKpids),
@@ -820,7 +894,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       // Nothing has been emitted yet, so a retry repeats nothing.
       _consumedEnvelopeKeys.remove(keyString);
       if (e is StoppedException) rethrow;
-      _throwIfStopped();
+      throwIfStopped();
       logger.warning('Could not read envelope $envelopeKey or its signer\'s '
           '_apsk; it is left for a later sweep: $e');
       return _Swept.leftForRetry;
@@ -840,7 +914,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       // hand it to the next sweep for a second emission. The claim and the
       // envelope are both kept; a fresh process retries the whole thing.
       if (e is StoppedException) rethrow;
-      _throwIfStopped();
+      throwIfStopped();
       logger.warning('Envelope $envelopeKey was received but its payload '
           'handler failed; it is kept for a retry at the next start: $e');
       return _Swept.skipped;
@@ -856,7 +930,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
             ..useRemoteAtServer = fromRemote);
     } catch (e) {
       if (e is StoppedException) rethrow;
-      _throwIfStopped();
+      throwIfStopped();
       logSwallowed(
           logger, e, 'Failed to delete consumed envelope $envelopeKey: $e');
     }
@@ -1078,7 +1152,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
           sent++;
         } catch (e) {
           if (e is StoppedException) rethrow;
-          _throwIfStopped();
+          throwIfStopped();
           // Warning, not finer: a request that never went out is
           // indistinguishable from one nobody answered.
           logger.warning('Could not request secrets from enrollment '
@@ -1306,7 +1380,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     String name, {
     Duration timeout = const Duration(seconds: 30),
   }) async {
-    _throwIfStopped();
+    throwIfStopped();
     final completer = Completer<Secret>();
     // NOTE: a wait that returns the secret already held never listens to
     // [completer], so a stop after it must not complete it with an error that
@@ -1458,7 +1532,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
         shared++;
       } on Exception catch (e) {
         if (e is StoppedException) rethrow;
-        _throwIfStopped();
+        throwIfStopped();
         logger.warning('Could not share "${secret.name}" in '
             '${secret.namespace} with enrollment ${to.enrollmentId}: $e. The '
             'remaining secrets are still being shared.');
@@ -1521,7 +1595,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
           pushed++;
         } catch (e) {
           if (e is StoppedException) rethrow;
-          _throwIfStopped();
+          throwIfStopped();
           logger.warning('Could not push "${secret.name}" to enrollment '
               '${member.enrollmentId} (kpid ${to.kpid}) in '
               '${secret.namespace}: $e. The remaining members are still '

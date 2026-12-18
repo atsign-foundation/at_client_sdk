@@ -7,7 +7,9 @@ import 'package:at_auth/at_auth.dart'
         AtKeysIo,
         GeneratedAtKeysIo,
         InMemoryAtKeysIo,
+        CryptographicMaterial,
         CryptographicMaterialAlgorithm,
+        CryptographicMaterialRole,
         WrittenAtKeysIo;
 import 'package:at_chops/at_chops.dart' show MlDsa65PureDartAlgo, RsaKeyPair;
 import 'package:at_client/src/client/pq_client_bootstrap.dart';
@@ -23,6 +25,7 @@ import 'package:at_client/src/service/notification_service.dart'
     show NotificationParams, NotificationResult;
 import 'package:at_commons/at_commons.dart'
     show
+        AtBytes,
         AtClientException,
         AtException,
         AtKey,
@@ -37,6 +40,7 @@ import 'package:at_client/src/enroll/privilege_resolver.dart';
 import 'package:at_client/src/secret_sharing/algo_ids.dart'
     show SecretSharingAlgos;
 import 'package:at_client/src/secret_sharing/at_client_secret_sharing.dart';
+import 'package:at_client/src/secret_sharing/key_package.dart' show PackageKey;
 import 'package:at_client/src/secret_sharing/secret_store.dart' show Secret;
 import 'package:at_client/src/service/enrollment_privilege_resolver.dart';
 import 'package:mocktail/mocktail.dart';
@@ -103,6 +107,7 @@ void main() {
     client = MockAtClient();
     when(() => client.getCurrentAtSign()).thenReturn('@bootstrap🛠');
     when(() => client.enrollmentId).thenReturn(null);
+    when(() => client.isStopped).thenReturn(false);
     when(() => client.getPreferences()).thenReturn(null);
     final syncService = MockSyncService();
     when(() => client.syncService).thenReturn(syncService);
@@ -199,6 +204,20 @@ void main() {
       expect(privilege.calls, 0,
           reason: 'the requester\'s privilege is the question, not this '
               'client\'s own');
+    });
+
+    test(
+        'construction hands the shared secret sharing this start-up\'s '
+        'completion, which the retire call waits on', () {
+      final bootstrap = build();
+      expect(
+          identical(
+              AtClientSecretSharing.forClient(client).clientStartupComplete,
+              bootstrap.startupComplete),
+          isTrue,
+          reason: 'a retire that ran during start-up would race the '
+              'start-up\'s own reconcile, which publishes the keys it read '
+              'before the retire filed its change');
     });
 
     test('seeding, sharing and ring are single shared instances', () {
@@ -1510,6 +1529,135 @@ void main() {
 
       expect(wire.puts.where((key) => key.contains('_apsk')), isNotEmpty);
       expect(wire.scans, isNotEmpty);
+    });
+  });
+
+  // NOTE: only the reconcile runs, so start-up ends once it has.
+  const reconcileOnly = PqStartupGates(
+    hydrateHeldSecrets: false,
+    collectConveyedKeys: false,
+    startEnvelopeListener: false,
+    mintInUseSigningKeys: false,
+    refreshOwnLinks: false,
+    seedNamespaceKeys: false,
+    requestRootPrivate: false,
+    requestMissingPrivates: false,
+    anchorOwnKeys: false,
+    sweepUnanchoredEnrollments: false,
+    reconcileEnrollmentSnapshot: false,
+    askOnReadMiss: false,
+  );
+
+  /// Files an [algorithm] encapsulation keypair for [enrollmentId] in [io].
+  Future<void> fileKey(WrittenAtKeysIo io, String owner, String enrollmentId,
+      String algorithm) async {
+    final kem = SecretSharingAlgos.kemFor(algorithm)!;
+    final seed = kem.newSeed();
+    final publicKey = (await kem.keyPairFromSeed(seed)).publicKey;
+    final kid = PackageKey.computeKid(base64Encode(publicKey));
+    await io.update(owner.toAtsign(), (keys) {
+      for (final (role, bytes) in [
+        (CryptographicMaterialRole.publicEncapsulation, publicKey),
+        (CryptographicMaterialRole.privateDecapsulation, seed),
+      ]) {
+        keys.addKey(CryptographicMaterial(
+            enrollmentId: enrollmentId,
+            keyId: kid,
+            role: role,
+            algorithm: SecretSharingAlgos.materialAlgoFor(algorithm)!,
+            bytes: AtBytes(bytes),
+            createdAt: DateTime.now().toUtc()));
+      }
+      return true;
+    });
+  }
+
+  /// Answers every command the client sends as an approved `enroll:update`,
+  /// and returns the commands, in order.
+  List<String> recordPublishes(String enrollmentId) {
+    final remote = MockRemoteSecondary();
+    final atLookUp = MockAtLookUp();
+    when(() => client.getRemoteSecondary()).thenReturn(remote);
+    when(() => remote.atLookUp).thenReturn(atLookUp);
+    final sent = <String>[];
+    when(() => atLookUp.executeCommand(any(), auth: true))
+        .thenAnswer((i) async {
+      sent.add(i.positionalArguments[0] as String);
+      return 'data:{"enrollmentId":"$enrollmentId","status":"approved"}';
+    });
+    return sent;
+  }
+
+  group(
+      'Given an enrollment holding only an X-Wing key, and a client whose '
+      'KEM list is [ml-kem-1024]', () {
+    test(
+        'when the program asks to retire X-Wing as the client starts, then '
+        'the call waits for start-up to add an ML-KEM-1024 key, and retires '
+        'X-Wing', () async {
+      const owner = '@bootstrap🛠';
+      const enrollmentId = 'b-1';
+      when(() => client.enrollmentId).thenReturn(enrollmentId);
+      when(() => client.getPreferences()).thenReturn(AtClientPreference(
+          keyEstablishmentAlgorithms: const [SecretSharingAlgos.mlKem1024]));
+      final io = keysHoldingApkam(
+          owner, enrollmentId, pkamKeyPairFor(owner, enrollmentId));
+      when(() => client.atKeysIo).thenReturn(io);
+      await fileKey(io, owner, enrollmentId, SecretSharingAlgos.xWing);
+      final sent = recordPublishes(enrollmentId);
+      final bootstrap = build(gates: reconcileOnly, keysIo: io)
+        ..keyfileReadBoundForReport = const Duration(milliseconds: 50);
+
+      final retiring = bootstrap.sharing
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+      await bootstrap.startup();
+      await retiring;
+
+      final statuses = {
+        for (final material in (await io.read(owner)).keys)
+          if (material.role == CryptographicMaterialRole.publicEncapsulation)
+            '${SecretSharingAlgos.keyAlgoForMaterial(material.algorithm)} '
+                '${material.status}'
+      };
+      expect(statuses, {'x-wing retired', 'ml-kem-1024 active'},
+          reason: 'start-up added the ML-KEM-1024 key first, so X-Wing was '
+              'no longer the last active key when the retire acted');
+      expect(sent.where((c) => c.startsWith('enroll:update:')), hasLength(2),
+          reason: 'start-up published its addition, then the retire '
+              'published the retirement');
+    });
+  });
+
+  group(
+      'Given an enrollment holding X-Wing and ML-KEM-1024 keys, and a retire '
+      'call that waits for start-up', () {
+    test('The retire call refuses once its client has stopped', () async {
+      const owner = '@bootstrap🛠';
+      const enrollmentId = 'b-1';
+      when(() => client.enrollmentId).thenReturn(enrollmentId);
+      when(() => client.getPreferences()).thenReturn(AtClientPreference(
+          keyEstablishmentAlgorithms: const [SecretSharingAlgos.mlKem1024]));
+      final io = keysHoldingApkam(
+          owner, enrollmentId, pkamKeyPairFor(owner, enrollmentId));
+      when(() => client.atKeysIo).thenReturn(io);
+      await fileKey(io, owner, enrollmentId, SecretSharingAlgos.xWing);
+      await fileKey(io, owner, enrollmentId, SecretSharingAlgos.mlKem1024);
+      final filed = jsonEncode((await io.read(owner)).toJson());
+      final sent = recordPublishes(enrollmentId);
+      final bootstrap = build(gates: reconcileOnly, keysIo: io);
+
+      final retiring = bootstrap.sharing
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+      final outcome = retiring.then<Object?>((_) => null, onError: (e) => e);
+      bootstrap.stop();
+      await bootstrap.startup();
+
+      expect(await outcome, isA<StoppedException>(),
+          reason: 'the call ends once start-up has, and refuses: the client '
+              'has stopped');
+      expect(jsonEncode((await io.read(owner)).toJson()), filed,
+          reason: 'the keyfile is as it was');
+      expect(sent, isEmpty, reason: 'and nothing is published');
     });
   });
 }

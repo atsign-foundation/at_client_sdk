@@ -1055,14 +1055,45 @@ final preference = AtClientPreference(
   enrollment of this Atsign whose key package offers only X-Wing, and a
   warning names it. Keeping X-Wing second in `sealsToKeyAlgorithms` reaches
   all of these instead.
-- On an Atsign that already has X-Wing keys, the client's next start retires
-  the X-Wing key in its key package. A retired key stays listed, so nothing
-  new is sealed to it, and its private half is kept, so what was sealed to it
-  still opens. The namespace keys it seeds gain an ML-KEM-1024 key but keep
-  offering X-Wing until a client whose list omits X-Wing rotates each (see
-  **Rotation** above), so a peer on the default settings goes on sealing to
-  X-Wing until then. A rotation mints only the rotating client's list, and
-  keeps the earlier generation's private halves.
+- On an Atsign that already has X-Wing keys, the client's next start adds
+  an ML-KEM-1024 key to its key package and leaves the X-Wing key active and
+  offered, so a peer on the default settings goes on sealing to it under
+  X-Wing: narrowing the list does not retire a key. The namespace keys it
+  seeds gain an ML-KEM-1024 key but keep offering X-Wing until a client whose
+  list omits X-Wing rotates each (see **Rotation** above), so a peer on the
+  default settings goes on sealing to them under X-Wing until then. A
+  rotation mints only the rotating client's list, and keeps the earlier
+  generation's private halves.
+- To stop this enrollment's key package offering X-Wing, ask for its X-Wing
+  key to be retired:
+
+  ```dart
+  import 'package:at_client/at_client_mixins.dart' show AtClientSecretSharing;
+
+  await AtClientSecretSharing.forClient(atClient)
+      .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+  ```
+
+  It waits for the client's start-up to finish, then retires the key in the
+  keyfile and in the published key package. Start-up adds the ML-KEM-1024
+  key first, so the X-Wing key is not the enrollment's last active one by
+  then. The wait has no bound of its own: a timeout on the call does not
+  stop the retirement, which still happens once start-up finishes, and
+  asking again is safe. The key stays listed as retired, so nothing new is
+  sealed to it, and its private half is kept, so what was sealed to it
+  still opens. It throws `StateError` while this client's
+  `keyEstablishmentAlgorithms` names X-Wing, and for the enrollment's last
+  active key. Any program on the same keyfile whose list names X-Wing adds an
+  X-Wing key again at its next start, so the key stays retired only while
+  every program on the keyfile omits X-Wing. A client already running on the
+  same file or keychain keyfile holds a key another program retires or adds
+  there within a minute, at its periodic sweep, without a restart; a client
+  whose keys the atServer holds (`AtServerAtKeysIo`) holds it once it next
+  changes its own keys, or at its next start. Until it holds the change,
+  when the change moves the key the published key package is addressed at,
+  its kpid, which is the first active key in algorithm order (X-Wing, then
+  ML-KEM-1024), the client's secret requests still name its old key, and
+  responders ignore them.
 - To stop offering X-Wing before a namespace key's year is up, rotate it
   from a client with these lists, once every enrollment of the Atsign has
   started with them, since a namespace key's private reaches none whose key

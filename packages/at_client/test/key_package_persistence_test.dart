@@ -458,8 +458,7 @@ void main() {
                 enrollmentId: enrollmentId,
                 createdAt: DateTime.utc(2026),
                 keys: KeyPackageMinting.advertisedKeysIn(
-                        await client.atKeysIo!.read(atSign), enrollmentId)
-                    .keys));
+                    await client.atKeysIo!.read(atSign), enrollmentId)));
 
       final restarted = TestRegistrant(client)
         ..directory = FakeEnrollmentDirectory();
@@ -474,7 +473,7 @@ void main() {
 
     test(
         'when it starts again without an algorithm it holds a key for, then '
-        'that key is held retired and the other is its kpid', () async {
+        'it goes on holding both keys active, at the kpid it had', () async {
       final (:client, :holder) = await holding(algorithms: const [
         SecretSharingAlgos.xWing,
         SecretSharingAlgos.mlKem1024
@@ -501,10 +500,13 @@ void main() {
 
       await reconcile(mlKemOnly, restarted);
 
-      expect(restarted.heldStatuses[xWingKpid], KeyEntryStatus.retired);
-      expect(restarted.kpid, mlKemKpid,
-          reason: 'the package now advertises the ML-KEM key as its kpid, '
-              'and a request sent from the retired one is ignored');
+      expect(restarted.heldStatuses,
+          {xWingKpid: KeyEntryStatus.active, mlKemKpid: KeyEntryStatus.active},
+          reason: 'a start retires nothing, so the key its list omits is still '
+              'held active and what peers seal to it still opens');
+      expect(restarted.kpid, xWingKpid,
+          reason: 'the address does not move: peers that read the package go '
+              'on sealing where they did');
     });
   });
 }

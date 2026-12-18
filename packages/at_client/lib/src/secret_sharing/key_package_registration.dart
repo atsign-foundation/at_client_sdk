@@ -2,6 +2,7 @@ import 'dart:convert' show base64Decode, base64Encode;
 import 'dart:typed_data' show Uint8List;
 
 import 'package:at_chops/at_chops.dart' show AtKemAlgorithm;
+import 'package:collection/collection.dart' show SetEquality;
 import 'package:at_client/src/mixins/apkam_signing.dart' show ApkamSigning;
 import 'package:at_client/src/mixins/envelope_signing.dart'
     show EnvelopeSigning;
@@ -125,7 +126,10 @@ class _HeldEncKey {
 /// (which persist it to the keyfile/keychain alongside the APKAM keypair).
 mixin KeyPackageRegistration on ApkamSigning, EnvelopeSigning {
   /// Supply to give this APKAM keypair a stable enc keypair across restarts.
-  /// Called once, before generating a fresh one; return null to generate fresh.
+  /// [register] calls it before generating a fresh one; return null to
+  /// generate fresh. [reloadApkamKeys] calls it again, which
+  /// `PairwiseSecretSharing` does before each periodic sweep, so a running
+  /// client holds keys its source gained or retired since, within a minute.
   Future<PersistedApkamKeys?> Function()? loadApkamKeys;
 
   /// Supply to persist a freshly generated enc keypair (e.g. to the keyfile /
@@ -216,19 +220,59 @@ mixin KeyPackageRegistration on ApkamSigning, EnvelopeSigning {
               status: held.status),
       ]);
 
+  Future<void>? _reloadTail;
+
+  /// Whether a [reloadApkamKeys] has started and not yet finished.
+  @protected
+  bool get reloadInFlight => _reloadTail != null;
+
   /// Holds what [loadApkamKeys] now answers in place of the keys held so far,
   /// so a key package filed or changed since [register] is the one held. Does
-  /// nothing without [loadApkamKeys], or when it answers none.
-  Future<void> reloadApkamKeys() async {
+  /// nothing without [loadApkamKeys], when it answers none, or when it answers
+  /// the keys already held, at the statuses they are held at.
+  ///
+  /// Reloads run one at a time, in the order they were asked: one that starts
+  /// while another is running loads only after that one has applied, so an
+  /// older read never replaces a newer one.
+  Future<void> reloadApkamKeys() {
+    final previous = _reloadTail;
+    final run = previous == null
+        ? _loadAndHold()
+        : previous.then((_) => _loadAndHold());
+    final tail = run.then<void>((_) {}, onError: (Object _) {});
+    _reloadTail = tail;
+    return run.whenComplete(() {
+      if (identical(_reloadTail, tail)) _reloadTail = null;
+    });
+  }
+
+  Future<void> _loadAndHold() async {
     final loaded = await loadApkamKeys?.call();
-    if (loaded == null || loaded.encKeys.isEmpty) return;
+    if (loaded == null || loaded.encKeys.isEmpty || _holds(loaded)) return;
     final reloaded = [
       for (final entry in loaded.encKeys) await _expandEncKey(entry)
     ];
     _encKeys
       ..clear()
       ..addAll(reloaded);
+    logger.info('Now holding the enc keys loaded again for enrollment '
+        '$enrollmentId: ${heldStatuses.entries.map((e) => '${e.key} '
+            '${e.value}').join(', ')}');
   }
+
+  /// Whether the keys held are exactly [loaded]'s, by seed, algorithm and
+  /// status.
+  bool _holds(PersistedApkamKeys loaded) => const SetEquality<String>().equals(
+        {
+          for (final held in _encKeys)
+            '${held.keyAlgo} ${held.status} ${base64Encode(held.seed)}'
+        },
+        {
+          for (final entry in loaded.encKeys)
+            '${entry.keyAlgo} ${entry.status} '
+                '${base64Encode(base64Decode(entry.encSeed))}'
+        },
+      );
 
   /// Which KEM [encPublicKey] belongs to — an id from
   /// [SecretSharingAlgos.keyAlgos]. Throws [StateError] until [register]
@@ -340,16 +384,9 @@ mixin KeyPackageRegistration on ApkamSigning, EnvelopeSigning {
   /// A loaded key keeps its OWN algorithm, whatever the preference says: its
   /// kpid is the address this enrollment already advertised, and re-minting
   /// under a different KEM would move that address to one nobody is writing to.
-  /// Changing the preference therefore takes effect on the next enrollment, not
-  /// on this one.
+  /// An algorithm the preference newly names is added beside it at the next
+  /// start, not minted in its place.
   Future<_HeldEncKey> _expandEncKey(PersistedEncKey entry) async {
-    if (entry.offeredForNewOperations && entry.keyAlgo != configuredKeyAlgo) {
-      logger.info(
-          'This enrollment holds a ${entry.keyAlgo} key package and the '
-          'preference asks for $configuredKeyAlgo. Keeping the '
-          '${entry.keyAlgo} one: the kpid is the address peers already seal '
-          'to. A new enrollment will mint $configuredKeyAlgo.');
-    }
     return _heldFrom(base64Decode(entry.encSeed), entry.keyAlgo, entry.status);
   }
 
