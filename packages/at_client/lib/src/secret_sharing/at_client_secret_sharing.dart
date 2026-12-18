@@ -98,7 +98,8 @@ class AtClientSecretSharing
   /// The wait lasts as long as the whole start-up, with no bound of its own,
   /// and only the instance [AtClientSecretSharing.forClient] returns for a
   /// client the SDK started waits: one built with the plain constructor acts
-  /// at once. A timeout on the returned future does not stop the retirement,
+  /// at once, and leaves the client's own instance holding the key active
+  /// until its next periodic sweep. A timeout on the returned future does not stop the retirement,
   /// which still acts once start-up finishes; asking again is safe. When the
   /// client stops first, the call throws a [StoppedException] having written
   /// and published nothing.

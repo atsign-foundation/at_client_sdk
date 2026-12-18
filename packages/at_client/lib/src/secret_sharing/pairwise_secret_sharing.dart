@@ -171,7 +171,8 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// How often [startListening] sweeps for envelopes, in addition to sweeping
   /// when sync delivers one. That sweep reads the atServer while
   /// [clientRunsSync] is false or a read of it is owed (see [startListening]),
-  /// and the local store otherwise.
+  /// and the local store otherwise. Every "within a minute" about a periodic
+  /// sweep is this interval at its default of one minute.
   Duration sweepInterval = Duration(minutes: 1);
 
   /// Whether this client runs sync (default true).
