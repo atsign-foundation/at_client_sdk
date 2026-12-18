@@ -21,7 +21,6 @@ import 'package:at_utils/at_utils.dart';
 import 'package:at_utils/at_utils_io.dart'
     show ChalkFunction, StdErrLoggingHandler;
 import 'package:chalkdart/chalk.dart';
-import 'package:duration/duration.dart';
 import 'package:meta/meta.dart';
 import 'package:at_client_cli/src/version.dart' show packageVersion;
 
@@ -848,9 +847,8 @@ Future<bool> enroll(ArgResults argResults,
       connections: connections);
   final atSign = AtUtils.fixAtSign(argResults[AuthCliArgs.argNameAtSign]);
 
-  // If apkam Keys expiry is not set, then APKAM keys should live forever.
-  // Therefore set to 0ms (0 milliseconds) and TTL will not be set.
-  String apkamKeysExpiry = argResults[AuthCliArgs.argNameExpiry] ?? '0ms';
+  // NOTE: no --expiry means keys that never expire, sent as 0ms.
+  final apkamKeysExpiry = AuthCliArgs.expiryIn(argResults) ?? Duration.zero;
 
   final client = await enrolDevice(
     atSign: atSign,
@@ -860,7 +858,7 @@ Future<bool> enroll(ArgResults argResults,
     otp: () async =>
         (await readSecret(argResults, passcodeSecret, needed: () => true))!,
     namespaces: namespaces,
-    apkamKeysExpiry: parseDuration(apkamKeysExpiry),
+    apkamKeysExpiry: apkamKeysExpiry,
     maxRetries: int.parse(argResults[AuthCliArgs.argNameMaxRetries]),
     approvalTimeout: approvalTimeout,
     // NOTE: the minted key's algorithm has to agree with the posture the
@@ -1330,21 +1328,19 @@ int _refuseLiveKeys(String atSign, String store) {
 Future<void> setSpp(ArgResults argResults, AtClient atClient) async {
   final spp =
       (await readSecret(argResults, sppSecret, needed: () => true))!;
-  String? sppExpiry = argResults[AuthCliArgs.argNameExpiry];
+  final sppExpiry = AuthCliArgs.expiryIn(argResults);
   if (invalidSpp(spp)) {
     throw ArgumentError(invalidSppMsg);
   }
 
-  final passcode = await atClient.enrollments.spp(spp,
-      expiry: sppExpiry == null || sppExpiry.isEmpty
-          ? null
-          : parseDuration(sppExpiry));
+  final passcode = await atClient.enrollments.spp(spp, expiry: sppExpiry);
   stdout.writeln('SPP set: ${passcode.value}'
       '${passcode.expiry == null ? '' : ', valid until ${passcode.expiry}'}');
 }
 
 @visibleForTesting
 Future<void> outputOtp(ArgResults argResults, AtClient atClient) async {
+  AuthCliArgs.expiryIn(argResults);
   String? otpExpiry = argResults[AuthCliArgs.argNameExpiry];
   try {
     String otp = await requestEnrollmentOtp(atClient, otpExpiry: otpExpiry);

@@ -230,6 +230,21 @@ class AuthCliArgs {
     return named == null ? null : keyExchangeNames[named];
   }
 
+  /// The duration `--expiry` names in [results], or null when it names none.
+  ///
+  /// Throws [ArgumentError] naming a value that is not a duration.
+  static Duration? expiryIn(ArgResults results) {
+    final String? named = results[argNameExpiry];
+    if (named == null || named.isEmpty) return null;
+    try {
+      return parseDuration(named);
+    } on FormatException {
+      throw ArgumentError('--$argNameExpiry '
+          '"${clipForMessage(named, quote: '"')}" is not a duration; give it '
+          'as 2d,1h,10m,20s,999ms or any part of that');
+    }
+  }
+
   /// How long `--approval-timeout` gives the wait for an enrollment's
   /// approval, or null when it was not given, which leaves the wait unbounded.
   ///

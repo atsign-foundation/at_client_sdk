@@ -25,6 +25,8 @@
   for its client's post-quantum startup.
 - fix: `at_activate enroll --namespaces sshnp:rw,sshrvd` says `sshrvd` names
   no access, where it said only "Invalid value".
+- fix: an `--expiry` that is not a duration, such as `2h30m` for `2h,30m`, is
+  refused by name, where it ended with "Invalid duration format".
 - fix: `createAtClient`, and at_activate's commands other than `onboard` and
   `enroll`, keep their store in memory instead of making one on disk, under
   `~/.atsign/storage/<atSign>/at_activate/` (or in `TEMP` on Windows), that

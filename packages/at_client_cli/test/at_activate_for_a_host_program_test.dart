@@ -813,6 +813,31 @@ void main() {
       expect(second.err, isNot(contains('already live')), reason: second.err);
     });
 
+    test('the expiry enroll is given with -e is the one its request asks for',
+        () async {
+      final server = _enrollmentServer();
+
+      final run_ =
+          await run(enrollArgs(['-e', '2h,30m']), atLookUp: server.lookUp);
+
+      expect(server.sent, contains(startsWith('enroll:request:')),
+          reason: run_.err);
+      expect(_enrollmentRequest(server.sent)['apkamKeysExpiryInMillis'],
+          const Duration(hours: 2, minutes: 30).inMilliseconds);
+    });
+
+    test('an -e that is not a duration is refused by name before enroll sends',
+        () async {
+      final server = _enrollmentServer();
+
+      final run_ =
+          await run(enrollArgs(['-e', '2h30m']), atLookUp: server.lookUp);
+
+      expect(run_.code, 1);
+      expect(run_.err, contains('--expiry "2h30m" is not a duration'));
+      expect(server.sent, isEmpty);
+    });
+
     test("a host's test atServer answers the hint for keys not on this machine",
         () async {
       final asking = _TestAtServer(_enrollmentServer());
