@@ -95,12 +95,21 @@ class AtClientSecretSharing
   /// one of `SecretSharingAlgos.keyAlgos`, in its keyfile and in its
   /// published key package, once this client's start-up has finished.
   ///
+  /// The wait lasts as long as the whole start-up, with no bound of its own,
+  /// and only the instance [AtClientSecretSharing.forClient] returns for a
+  /// client the SDK started waits: one built with the plain constructor acts
+  /// at once. A timeout on the returned future does not stop the retirement,
+  /// which still acts once start-up finishes; asking again is safe.
+  ///
   /// The retired key stays in the key package marked retired, so nothing new
   /// is sealed to it, and its private half is kept, so what was already
   /// sealed to it still opens. A publish that fails throws, leaving the key
   /// retired in the keyfile, and asking again publishes the key package
-  /// again; asking when no key of [algorithm] is active publishes only a key
-  /// package that differs from the keyfile.
+  /// again; asking when no key of [algorithm] is active publishes the key
+  /// package only when the published one differs from the keyfile or cannot
+  /// be checked. Once the publish succeeds the call does not throw: a client
+  /// that cannot then load its keys again is warned about, and goes on
+  /// holding the key active until a background sweep loads them.
   ///
   /// Throws a [StateError], having written and published nothing, when this
   /// client's own `keyEstablishmentAlgorithms` names [algorithm], when the key

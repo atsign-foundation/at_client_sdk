@@ -1073,15 +1073,21 @@ final preference = AtClientPreference(
   ```
 
   It waits for the client's start-up to finish, then retires the key in the
-  keyfile and in the published key package. The key stays listed as retired,
-  so nothing new is sealed to it, and its private half is kept, so what was
-  sealed to it still opens. It throws `StateError` while this client's
+  keyfile and in the published key package. Start-up adds the ML-KEM-1024
+  key first, so the X-Wing key is not the enrollment's last active one by
+  then. The wait has no bound of its own: a timeout on the call does not
+  stop the retirement, which still happens once start-up finishes, and
+  asking again is safe. The key stays listed as retired, so nothing new is
+  sealed to it, and its private half is kept, so what was sealed to it
+  still opens. It throws `StateError` while this client's
   `keyEstablishmentAlgorithms` names X-Wing, and for the enrollment's last
   active key. Any program on the same keyfile whose list names X-Wing adds an
   X-Wing key again at its next start, so the key stays retired only while
   every program on the keyfile omits X-Wing. A client already running on the
-  same keyfile holds a key another program retires or adds there from its
-  next background envelope sweep, without a restart.
+  same file or keychain keyfile holds a key another program retires or adds
+  there from its next background envelope sweep, without a restart; a client
+  whose keys the atServer holds (`AtServerAtKeysIo`) holds it once it next
+  changes its own keys, or at its next start.
 - To stop offering X-Wing before a namespace key's year is up, rotate it
   from a client with these lists, once every enrollment of the Atsign has
   started with them, since a namespace key's private reaches none whose key

@@ -5,14 +5,17 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
   nothing: a key whose algorithm the list omits stays active and stays in the
   published key package. A program retires a key by asking for it, with
   AtClientSecretSharing.retireKeyEstablishmentAlgorithm. A running client
-  holds, at its next background sweep, whatever another process filed in the
-  keyfile.
+  holds, at its next background sweep, whatever another process filed in a
+  file or keychain keyfile; a client on AtServerAtKeysIo, which serves reads
+  from memory, holds it once it next updates its own keys, or at its next
+  start.
 
   Races: two programs with different lists settle on one active key per
   algorithm; the retire call waits for the client's own start-up; a retire
   whose publish failed is finished by calling it again. A second program
   starting at the moment of a retire can advertise the retired key as active
-  until its next start, and nothing sealed is lost.
+  until its next start, and nothing sealed is lost; the start reads the
+  keyfile again just before it publishes, so the window is that publish.
   Replay, forgery and impersonation each need the enrollment's credential or
   keyfile, whose holder already holds more than a defence would deny it.
   An envelope sealed to a key the client does not hold comes only from a
