@@ -384,8 +384,8 @@ mixin KeyPackageRegistration on ApkamSigning, EnvelopeSigning {
   /// A loaded key keeps its OWN algorithm, whatever the preference says: its
   /// kpid is the address this enrollment already advertised, and re-minting
   /// under a different KEM would move that address to one nobody is writing to.
-  /// Changing the preference therefore takes effect on the next enrollment, not
-  /// on this one.
+  /// An algorithm the preference newly names is added beside it at the next
+  /// start, not minted in its place.
   Future<_HeldEncKey> _expandEncKey(PersistedEncKey entry) async {
     return _heldFrom(base64Decode(entry.encSeed), entry.keyAlgo, entry.status);
   }

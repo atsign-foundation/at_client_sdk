@@ -759,8 +759,8 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// [reloadApkamKeys], so a key another process added or retired is held, at
   /// that status, from this sweep on. Keys that have not changed cost one call
   /// of [loadApkamKeys], for a client on its keyfile one read of it, and are
-  /// not loaded again. A sweep started while an earlier one's reload still
-  /// runs skips its own reload and sweeps with the keys held. The sweeps that a
+  /// not loaded again. A sweep started while any reload is still running
+  /// skips its own reload and sweeps with the keys held. The sweeps that a
   /// sync or a wake-up starts never reload: they fire for envelopes at
   /// addresses already held, so a reload there could only catch a retirement,
   /// which the periodic sweep catches within a minute.

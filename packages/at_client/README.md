@@ -1090,9 +1090,10 @@ final preference = AtClientPreference(
   there within a minute, at its periodic sweep, without a restart; a client
   whose keys the atServer holds (`AtServerAtKeysIo`) holds it once it next
   changes its own keys, or at its next start. Until it holds the change,
-  when the change moves the key the published key package lists first, the
-  client's secret requests still name its old key, and responders ignore
-  them.
+  when the change moves the key the published key package is addressed at,
+  its kpid, which is the first active key in algorithm order (X-Wing, then
+  ML-KEM-1024), the client's secret requests still name its old key, and
+  responders ignore them.
 - To stop offering X-Wing before a namespace key's year is up, rotate it
   from a client with these lists, once every enrollment of the Atsign has
   started with them, since a namespace key's private reaches none whose key

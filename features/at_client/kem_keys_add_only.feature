@@ -9,8 +9,9 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
   file or keychain keyfile; a client on AtServerAtKeysIo, which serves reads
   from memory, holds it once it next updates its own keys, or at its next
   start. Until it holds the change, when the change moves the key the
-  published key package lists first, the client's secret requests name its
-  old key, and responders ignore them.
+  published key package is addressed at, its kpid, which is the first active
+  key in algorithm order (X-Wing, then ML-KEM-1024), the client's secret
+  requests name its old key, and responders ignore them.
 
   Races: two programs with different lists settle on one active key per
   algorithm; the retire call waits for the client's own start-up; a retire
