@@ -682,6 +682,16 @@ Start state for A2: `@alice` pq-native; `pq_signing_root` published; `alice1` (E
   defaults to enabled, and sends that verb. ⚠️ The step runs inside the **unawaited
   startup tail**, so a client that exits early abandons it; "at the next client start"
   means a start that lives long enough.
+- **Then (a program retires a key by asking):** a key leaves service only through
+  `AtClientSecretSharing.retireKeyEstablishmentAlgorithm`, which retires the
+  enrollment's active key of the algorithm it names in the keyfile, then publishes the
+  key package with that key listed as retired. The private half stays filed, so what
+  was already sealed to the key still opens, and a sender reading the package seals to
+  the enrollment's other key. The call waits for the client's start-up to finish, and
+  refuses, writing and publishing nothing, an algorithm the client's own
+  `keyEstablishmentAlgorithms` names and the enrollment's last active key. Start-up adds
+  a key for every algorithm a list names, so a retirement holds only while no program
+  on the keyfile lists the algorithm.
 - **Then (an unimplemented algorithm fails the mint):** it does not quietly mint the
   other one. This is the only moment an enrollment's encapsulation target can be set
   without the enrollment later sending `enroll:update` for itself.
@@ -3806,8 +3816,9 @@ is where its missing lever lives.
     what opens history is the previous generation's private, still held — not a
     retired entry in the current advertisement. The nskey reader handles a
     retired entry and **no writer produces one**: the two that do are the key
-    package's publish, which carries across a key the keyfile holds as retired
-    but never retires one at start-up, and the signing key's mint. The signing
+    package's publish, which lists as retired a key the keyfile holds as retired
+    (start-up never retires one; `retireKeyEstablishmentAlgorithm` does), and
+    the signing key's mint. The signing
     root is not a third: its only writer is `PqSigningRoot._publish`, which
     writes a single-entry `keys: […]`
     list carrying no `status` at all, and production says why beside it: *"no

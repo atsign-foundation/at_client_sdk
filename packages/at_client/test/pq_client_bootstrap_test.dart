@@ -201,6 +201,20 @@ void main() {
               'client\'s own');
     });
 
+    test(
+        'construction hands the shared secret sharing this start-up\'s '
+        'completion, which the retire call waits on', () {
+      final bootstrap = build();
+      expect(
+          identical(
+              AtClientSecretSharing.forClient(client).clientStartupComplete,
+              bootstrap.startupComplete),
+          isTrue,
+          reason: 'a retire that ran during start-up would race the '
+              'start-up\'s own reconcile, which publishes the keys it read '
+              'before the retire filed its change');
+    });
+
     test('seeding, sharing and ring are single shared instances', () {
       final bootstrap = build();
       expect(identical(bootstrap.seeding.ring, bootstrap.ring), isTrue);

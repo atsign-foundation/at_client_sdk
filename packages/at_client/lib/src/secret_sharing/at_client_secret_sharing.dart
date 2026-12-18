@@ -1,10 +1,13 @@
 import 'package:at_client/src/client/at_client_spec.dart' show AtClient;
 import 'package:at_client/src/mixins/apkam_signing.dart';
 import 'package:at_client/src/mixins/envelope_signing.dart';
+import 'package:at_client/src/secret_sharing/key_package_minting.dart'
+    show KeyPackageMinting;
 import 'package:at_client/src/secret_sharing/key_package_registration.dart';
 import 'package:at_client/src/secret_sharing/pairwise_secret_sharing.dart';
 import 'package:at_client/src/secret_sharing/secret_store.dart';
 import 'package:at_utils/at_utils.dart' show AtSignLogger;
+import 'package:meta/meta.dart' show internal;
 
 /// Ready-made composition of the same-atSign secret-sharing mixins, for
 /// apps that don't want to mix them into their own classes.
@@ -82,4 +85,34 @@ class AtClientSecretSharing
     this.atClient, {
     this.publicKeyCacheSettings = const (cacheExpiry: Duration(minutes: 5)),
   });
+
+  /// Completes when the start-up of the client that owns this instance has
+  /// finished. Set by that client; null for an instance no client owns.
+  @internal
+  Future<void>? clientStartupComplete;
+
+  /// Retires this enrollment's active key-establishment key of [algorithm],
+  /// one of `SecretSharingAlgos.keyAlgos`, in its keyfile and in its
+  /// published key package, once this client's start-up has finished.
+  ///
+  /// The retired key stays in the key package marked retired, so nothing new
+  /// is sealed to it, and its private half is kept, so what was already
+  /// sealed to it still opens. A publish that fails throws, leaving the key
+  /// retired in the keyfile, and asking again publishes the key package
+  /// again; asking when no key of [algorithm] is active publishes only a key
+  /// package that differs from the keyfile.
+  ///
+  /// Throws a [StateError], having written and published nothing, when this
+  /// client's own `keyEstablishmentAlgorithms` names [algorithm], when the key
+  /// is the enrollment's last active one, when the client runs as the primary
+  /// enrollment, or when its `AtKeysIo` cannot write its keys; an
+  /// [ArgumentError] when this build has no such algorithm.
+  ///
+  /// A client's start-up adds a key for every algorithm its list names and
+  /// the enrollment has no active key for, so the retirement holds only while
+  /// every program that runs on this keyfile omits [algorithm] from its list.
+  Future<void> retireKeyEstablishmentAlgorithm(String algorithm) =>
+      KeyPackageMinting(atClient, holder: this).retireKeyEstablishmentAlgorithm(
+          algorithm,
+          startupComplete: clientStartupComplete);
 }

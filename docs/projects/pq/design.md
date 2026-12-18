@@ -1552,6 +1552,9 @@ match the keys the keyfile holds. So an overstatement is repairable by its own
 holder at its next start. It is still nobody else's to repair, which is why an
 overstatement is a defect and not a cosmetic one
 ([`decisions.md` 50.5](detail/decisions.md#505-the-defect-a-widened-list-planted-before-anything-read-it)).
+A key is retired only when a program asks, with
+`AtClientSecretSharing.retireKeyEstablishmentAlgorithm`, which retires it in the
+keyfile and then publishes the package with it listed as retired.
 
 ### 2.4 The atServer enrollment record + ML-DSA APKAM auth
 

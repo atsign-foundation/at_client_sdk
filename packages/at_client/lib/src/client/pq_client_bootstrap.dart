@@ -222,7 +222,8 @@ class PqClientBootstrap {
         ? null
         : NskeyPrivateFiling.checkedAgainst(() => ring,
             keysIo: keysIo, atSign: _atSign);
-    sharing = AtClientSecretSharing.forClient(_atClient);
+    sharing = AtClientSecretSharing.forClient(_atClient)
+      ..clientStartupComplete = startupComplete;
     // NOTE: wired in the constructor rather than in a startup step, because a
     // request can arrive as soon as the client listens. Left null, the gate
     // fails closed.

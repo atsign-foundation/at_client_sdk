@@ -63,6 +63,8 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
   Rule: A program retires a KEM key by asking
 
     Scenario: The retire call retires the named algorithm's key in the keyfile and the published key package
+      # packages/at_client/test/pairwise_secret_sharing_test.dart
+      #   test 'The retire call retires the named algorithm's key in the keyfile and the published key package'
       Given a started client whose KEM list is [ml-kem-1024] on an enrollment with active ML-KEM-1024 and X-Wing keys
       When it asks to retire x-wing
       Then the X-Wing key is retired in the keyfile and in the published key package
@@ -70,6 +72,8 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
       And a sender reading the key package afterwards seals to ML-KEM-1024
 
     Scenario: The retire call refuses an algorithm the client's own KEM list names
+      # packages/at_client/test/key_package_minting_test.dart
+      #   test 'The retire call refuses an algorithm the client's own KEM list names'
       Given a client whose KEM list names x-wing
       When it asks to retire x-wing
       Then the call refuses, saying its own list names x-wing
@@ -77,11 +81,15 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
 
     @race
     Scenario: The retire call acts only after the client's start-up has finished
+      # packages/at_client/test/key_package_minting_test.dart
+      #   test 'The retire call acts only after the client's start-up has finished'
       Given a client whose start-up has not finished
       When it asks to retire an algorithm
       Then the call acts only after start-up has finished
 
     Scenario: The retire call refuses the enrollment's last active key
+      # packages/at_client/test/key_package_minting_test.dart
+      #   test 'The retire call refuses the enrollment's last active key'
       Given an enrollment whose only active key is X-Wing
       When a client asks to retire x-wing
       Then the call refuses
@@ -89,17 +97,23 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
 
     @race
     Scenario: Asking again finishes a retire whose publish failed
+      # packages/at_client/test/key_package_minting_test.dart
+      #   test 'Asking again finishes a retire whose publish failed'
       Given a retire that wrote the keyfile and then failed to publish
       When the client asks to retire the same algorithm again
       Then the key package is published with the key retired
 
     Scenario: The retire call changes nothing when no key of the algorithm is active
+      # packages/at_client/test/key_package_minting_test.dart
+      #   test 'The retire call changes nothing when no key of the algorithm is active'
       Given an enrollment with no active key of the named algorithm and an up-to-date key package
       When a client asks to retire that algorithm
       Then the call returns
       And nothing is written or published
 
     Scenario: The retire call refuses a client that runs as the primary enrollment or cannot write its keys
+      # packages/at_client/test/key_package_minting_test.dart
+      #   test 'The retire call refuses a client that runs as the primary enrollment or cannot write its keys'
       Given a client running as the primary enrollment, or one whose keys cannot be written
       When it asks to retire an algorithm
       Then the call refuses and says why

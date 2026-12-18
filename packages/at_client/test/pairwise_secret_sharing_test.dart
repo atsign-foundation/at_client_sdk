@@ -23,16 +23,26 @@ import 'package:at_client/src/secret_sharing/envelope_addressing.dart'
 import 'package:at_client/src/manager/monitor.dart' show Monitor;
 import 'package:at_client/src/service/notification_service_impl.dart'
     show NotificationServiceImpl;
+import 'package:at_client/src/secret_sharing/key_package_minting.dart'
+    show KeyPackageMinting;
+import 'package:at_client/src/secret_sharing/key_package_persistence.dart'
+    show bindKeyPackageToAtKeys;
 import 'package:at_client/src/signing/envelope_signature.dart'
-    show EnvelopeType;
+    show EnvelopeType, verifyEnvelope;
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart'
     show CommitOp;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import 'package:at_auth/at_auth.dart'
-    show ApskSigningKey, CryptographicMaterialRole, apskAdvertisement;
-import 'package:at_lookup/at_lookup.dart' show AtLookUpException;
+    show
+        ApskSigningKey,
+        AtEnrollmentResponse,
+        CryptographicMaterial,
+        CryptographicMaterialRole,
+        WrittenAtKeysIo,
+        apskAdvertisement;
+import 'package:at_lookup/at_lookup.dart' show AtLookUp, AtLookUpException;
 
 import 'fake_enrollment_directory.dart';
 import 'test_utils/envelope_tamper.dart';
@@ -1426,8 +1436,6 @@ void main() {
   });
 
   group('a rotated client still answers at its superseded address', () {
-    // NOTE: no code path rotates an enc key, so the retired-plus-active
-    // holding is built directly here.
     late TestSharer rotated;
     late String oldKpid;
 
@@ -1572,6 +1580,111 @@ void main() {
           ],
           reason: 'refused where the ML-KEM-1024 suite meets the X-Wing key, '
               'not by anything before it');
+    });
+  });
+
+  group('A program retires a KEM key by asking', () {
+    test(
+        'The retire call retires the named algorithm\'s key in the keyfile and '
+        'the published key package', () async {
+      const enrollmentId = 'enroll-r';
+      final client = buildMockClient(enrollmentId);
+      when(() => client.getPreferences()).thenReturn(AtClientPreference(
+          keyEstablishmentAlgorithms: const [SecretSharingAlgos.mlKem1024]));
+      final keysIo = client.atKeysIo! as WrittenAtKeysIo;
+      final kids = <String, String>{};
+      for (final algorithm in SecretSharingAlgos.keyAlgos) {
+        final kem = SecretSharingAlgos.kemFor(algorithm)!;
+        final seed = kem.newSeed();
+        final publicKey = (await kem.keyPairFromSeed(seed)).publicKey;
+        final kid = PackageKey.computeKid(base64Encode(publicKey));
+        kids[algorithm] = kid;
+        await keysIo.update(atSign.toAtsign(), (keys) {
+          for (final (role, bytes) in [
+            (CryptographicMaterialRole.publicEncapsulation, publicKey),
+            (CryptographicMaterialRole.privateDecapsulation, seed),
+          ]) {
+            keys.addKey(CryptographicMaterial(
+                enrollmentId: enrollmentId,
+                keyId: kid,
+                role: role,
+                algorithm: SecretSharingAlgos.materialAlgoFor(algorithm)!,
+                bytes: AtBytes(bytes),
+                createdAt: DateTime.now().toUtc()));
+          }
+          return true;
+        });
+      }
+      final xWing = kids[SecretSharingAlgos.xWing]!;
+      final mlKem = kids[SecretSharingAlgos.mlKem1024]!;
+      final recipient = TestSharer(client)
+        ..directory = directory
+        ..requestAnswerJitter = Duration.zero;
+      bindKeyPackageToAtKeys(recipient,
+          keysIo: keysIo, atSign: atSign, enrollmentId: enrollmentId);
+      final before = await recipient.register();
+      directory.seed(enrollmentId, before);
+      Iterable<String> sealedTo(String kid) =>
+          remoteData.keys.where((k) => k.contains('.$kid.__ssenv.'));
+
+      await sharerA.sendEnvelope(before, 'myapp', {'hello': 'sealed before'});
+      expect(sealedTo(xWing), hasLength(1),
+          reason: 'the precondition: a sender sealed to the X-Wing key');
+
+      final published = <EnrollmentUpdateRequest>[];
+      final xWingFiledAtPublish = <Set<String>>[];
+      Future<Set<String>> xWingFiled() async => {
+            for (final material in (await keysIo.read(atSign)).keys)
+              if (material.keyId == xWing) material.status.toString()
+          };
+      await KeyPackageMinting(client,
+              updater: _RecordingUpdater((request) async {
+        published.add(request);
+        xWingFiledAtPublish.add(await xWingFiled());
+      }), holder: recipient)
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+
+      expect(await xWingFiled(), {'retired'},
+          reason: 'the X-Wing key is retired in the keyfile, both halves');
+      expect(
+          xWingFiledAtPublish,
+          [
+            {'retired'}
+          ],
+          reason: 'filed before it was published');
+      final envelope = SignedEnvelope.fromJson(
+          published.single.metadata!['keyPackage'] as Map<String, dynamic>);
+      await verifyEnvelope(envelope,
+          signerAtSign: atSign,
+          signerPublicKey:
+              pkamKeyPairFor(atSign, enrollmentId).atPublicKey.publicKey,
+          expecting: EnvelopeType.keyPackage);
+      final after =
+          KeyPackage.fromPayload(envelope.payload, enrollmentId: enrollmentId);
+      expect({
+        for (final key in after.keys) key.kid: key.status
+      }, {
+        xWing: 'retired',
+        mlKem: 'active'
+      }, reason: 'and in the published key package');
+      expect(recipient.heldStatuses,
+          {xWing: KeyEntryStatus.retired, mlKem: KeyEntryStatus.active},
+          reason: 'the client holds what is filed');
+
+      final received = <ReceivedEnvelope>[];
+      final sub = recipient.receivedEnvelopes.listen(received.add);
+      expect(await recipient.sweepOnce(), 1);
+      expect(received.single.payload, {'hello': 'sealed before'},
+          reason: 'an envelope already sealed to the X-Wing key still opens');
+
+      await sharerA.sendEnvelope(after, 'myapp', {'hello': 'sealed after'});
+      expect(sealedTo(mlKem), hasLength(1),
+          reason: 'a sender reading the key package afterwards seals to '
+              'ML-KEM-1024');
+      expect(sealedTo(xWing), isEmpty);
+      expect(await recipient.sweepOnce(), 1);
+      await sub.cancel();
+      expect(received.last.payload, {'hello': 'sealed after'});
     });
   });
 
@@ -3593,4 +3706,20 @@ void main() {
           reason: 'the replayed wake-up started the read that filed it');
     });
   });
+}
+
+/// An atServer accepting every `enroll:update`, handing each to [onUpdate]
+/// first.
+class _RecordingUpdater extends Fake implements EnrollmentUpdater {
+  _RecordingUpdater(this.onUpdate);
+
+  final Future<void> Function(EnrollmentUpdateRequest request) onUpdate;
+
+  @override
+  Future<AtEnrollmentResponse> update(
+      EnrollmentUpdateRequest request, AtLookUp atLookUp) async {
+    await onUpdate(request);
+    return AtEnrollmentResponse(
+        request.enrollmentId, EnrollmentStatus.approved);
+  }
 }

@@ -1,5 +1,9 @@
 ## 4.6.0
 
+- feat: a program can retire its enrollment's KEM key of one algorithm with
+  `AtClientSecretSharing.retireKeyEstablishmentAlgorithm`. The key stays
+  listed as retired, so nothing new is sealed to it, and what was sealed to
+  it still opens.
 - fix: a client's start-up no longer retires a KEM key its
   `keyEstablishmentAlgorithms` omits; it only adds keys. The key stays in
   the enrollment's key package, and peers can go on sealing to it.

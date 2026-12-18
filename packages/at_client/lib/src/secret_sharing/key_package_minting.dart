@@ -41,10 +41,11 @@ import 'package:meta/meta.dart' show visibleForTesting;
 /// enrollment has no active key for — and republishes the package by
 /// `enroll:update`.
 ///
-/// **It only adds.** A key whose algorithm the list omits stays active, stays
-/// held and stays in the published package, so two programs with different
-/// lists on one keyfile settle on one active key for every algorithm either
-/// names.
+/// **Start-up only adds.** A key whose algorithm the list omits stays active,
+/// stays held and stays in the published package, so two programs with
+/// different lists on one keyfile settle on one active key for every algorithm
+/// either names. A key is retired only when a program asks, through
+/// [retireKeyEstablishmentAlgorithm].
 ///
 /// **A key package is amended, never replaced.** The advertisement this
 /// publishes carries every key the enrollment holds — minted, kept and retired
@@ -205,6 +206,98 @@ class KeyPackageMinting with ApkamSigning {
         'encapsulation key(s) for $enrolment');
     return (minted: missing);
   }
+
+  /// Retires this enrollment's active encapsulation key of [algorithm] in the
+  /// keyfile, publishes the key package from what the keyfile then holds, and
+  /// makes the client hold what is filed; acts only once [startupComplete],
+  /// when given, has completed. The contract and its refusals are
+  /// `AtClientSecretSharing.retireKeyEstablishmentAlgorithm`'s.
+  Future<void> retireKeyEstablishmentAlgorithm(String algorithm,
+      {Future<void>? startupComplete}) async {
+    if (!SecretSharingAlgos.keyAlgos.contains(algorithm)) {
+      throw ArgumentError.value(
+          algorithm,
+          'algorithm',
+          'not a key-establishment algorithm this build has: '
+              '${SecretSharingAlgos.keyAlgos.join(', ')}');
+    }
+    final atSign = atClient.getCurrentAtSign();
+    if (atSign == null) {
+      throw StateError('Cannot retire a $algorithm key: this client has no '
+          'current atSign');
+    }
+    final io = atClient.atKeysIo;
+    if (io is! WrittenAtKeysIo) {
+      throw StateError('Cannot retire a $algorithm key for $atSign: this '
+          "client's AtKeysIo cannot write its keys, so the retirement could "
+          'not be filed');
+    }
+    final enrolment = atClient.enrollmentId;
+    if (enrolment == null || isAtSignCredential(enrolment)) {
+      throw StateError('Cannot retire a $algorithm key for $atSign: this '
+          'client runs as the primary enrollment, which advertises no key '
+          'package of its own');
+    }
+    final own =
+        atClient.getPreferences()?.keyEstablishmentAlgorithms ?? const [];
+    if (own.contains(algorithm)) {
+      throw StateError('Cannot retire the $algorithm key of $enrolment: this '
+          "client's own keyEstablishmentAlgorithms names $algorithm, so its "
+          'next start would add a $algorithm key again. Remove it from the '
+          'list first');
+    }
+
+    await startupComplete;
+
+    var retired = false;
+    await io.update(AtUtils.fixAtSign(atSign).toAtsign(), (keys) {
+      retired = false;
+      final held = advertisedKeysIn(keys, enrolment);
+      final retiring = [
+        for (final key in held)
+          if (key.alg == algorithm && key.offeredForNewOperations) key
+      ];
+      if (retiring.isEmpty) return false;
+      if (!held
+          .any((key) => key.offeredForNewOperations && key.alg != algorithm)) {
+        throw StateError('Cannot retire the $algorithm key of $enrolment: it '
+            'is its last active encapsulation key, and with none active '
+            'nothing new could be sealed to this enrollment');
+      }
+      for (final key in retiring) {
+        if (_filedForEnrollment(keys, enrolment, key.kid)) {
+          keys.retireKey(enrolment, key.kid);
+        } else {
+          keys.retireAtSignKey(key.kid);
+        }
+      }
+      retired = true;
+      return true;
+    });
+
+    final filed = advertisedKeysIn(await io.read(atSign), enrolment);
+    final String why;
+    if (retired) {
+      why = 'retired its $algorithm key';
+    } else {
+      final stale = await _publishedPackageStale(enrolment, filed);
+      if (stale == null) return;
+      why = stale;
+    }
+    await _publish(enrolment, atClient.getRemoteSecondary()!.atLookUp, filed);
+    await _holdWhatIsFiled(io, atSign, enrolment);
+    logger.info('Published the key package for $enrolment: $why. A retired '
+        'key stays advertised as retired, so what was already sealed to it '
+        'still opens');
+  }
+
+  /// Whether [kid]'s encapsulation key is filed under [enrolment] rather than
+  /// in the atSign's own material.
+  static bool _filedForEnrollment(AtKeys keys, String enrolment, String kid) =>
+      keys.keys.any((material) =>
+          material.enrollmentId == enrolment &&
+          material.keyId == kid &&
+          material.role == CryptographicMaterialRole.publicEncapsulation);
 
   /// Why the key package [enrolment] publishes has to be published again, or
   /// null when it already advertises [held]: peers refuse it, it is absent, or

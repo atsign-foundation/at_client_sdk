@@ -1064,6 +1064,22 @@ final preference = AtClientPreference(
   default settings goes on sealing to them under X-Wing until then. A
   rotation mints only the rotating client's list, and keeps the earlier
   generation's private halves.
+- To stop this enrollment's key package offering X-Wing, ask for its X-Wing
+  key to be retired:
+
+  ```dart
+  await AtClientSecretSharing.forClient(atClient)
+      .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+  ```
+
+  It waits for the client's start-up to finish, then retires the key in the
+  keyfile and in the published key package. The key stays listed as retired,
+  so nothing new is sealed to it, and its private half is kept, so what was
+  sealed to it still opens. It throws `StateError` while this client's
+  `keyEstablishmentAlgorithms` names X-Wing, and for the enrollment's last
+  active key. Any program on the same keyfile whose list names X-Wing adds an
+  X-Wing key again at its next start, so the key stays retired only while
+  every program on the keyfile omits X-Wing.
 - To stop offering X-Wing before a namespace key's year is up, rotate it
   from a client with these lists, once every enrollment of the Atsign has
   started with them, since a namespace key's private reaches none whose key
