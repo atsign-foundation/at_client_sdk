@@ -157,10 +157,8 @@ class KeyPackageMinting with ApkamSigning {
     // drop the other's addition.
     var filed = held;
     var added = <_MintedEncKey>[];
-    var besideUntagged = false;
     await io.update(AtUtils.fixAtSign(atSign).toAtsign(), (keys) {
       filed = advertisedKeysIn(keys, enrolment);
-      besideUntagged = _keysIn(keys, enrolment).isEmpty;
       final still =
           _withoutActiveKey([for (final key in minted) key.alg], filed);
       added = [
@@ -198,8 +196,8 @@ class KeyPackageMinting with ApkamSigning {
     // was filed, so no advertisement names a key this start added whose
     // private half this client does not already hold.
     await _holdWhatIsFiled();
-    await _publish(enrolment, atLookUp!,
-        await _filedNow(io, atSign, enrolment, besideUntagged: besideUntagged));
+    await _publish(
+        enrolment, atLookUp!, await _filedNow(io, atSign, enrolment));
 
     final algorithms = [for (final key in added) key.alg];
     logger.info('Minted and advertised ${algorithms.join(', ')} '
@@ -207,19 +205,11 @@ class KeyPackageMinting with ApkamSigning {
     return algorithms;
   }
 
-  /// The key package [enrolment]'s keyfile advertises as it stands now: what
-  /// [advertisedKeysIn] selects, and beside it, when [besideUntagged], the
-  /// untagged package that a start's added keys were filed beside, so that
-  /// package stays advertised with them.
+  /// The key package [enrolment]'s keyfile advertises as it stands now, as
+  /// [advertisedKeysIn] selects it.
   Future<List<PackageKey>> _filedNow(
-      WrittenAtKeysIo io, String atSign, String enrolment,
-      {bool besideUntagged = false}) async {
-    final keys = await io.read(atSign);
-    return [
-      ...advertisedKeysIn(keys, enrolment),
-      if (besideUntagged) ..._keysIn(keys, null),
-    ];
-  }
+          WrittenAtKeysIo io, String atSign, String enrolment) async =>
+      advertisedKeysIn(await io.read(atSign), enrolment);
 
   /// The algorithms of [wanted] that no active key in [held] has.
   static List<String> _withoutActiveKey(

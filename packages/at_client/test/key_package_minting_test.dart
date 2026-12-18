@@ -314,7 +314,7 @@ void main() {
   group('gaining a key', () {
     test('a second algorithm is minted, filed and advertised beside the first',
         () async {
-      final first = await fileHeldKey(SecretSharingAlgos.xWing);
+      final first = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
       configure(const [SecretSharingAlgos.xWing, SecretSharingAlgos.mlKem1024]);
 
       final reconciled = await minter().reconcileKeyPackage();
@@ -435,8 +435,9 @@ void main() {
       // status token this build cannot read must cross unchanged rather than
       // be narrowed to one of the two values it knows.
       final unreadable = await fileHeldKey(SecretSharingAlgos.xWing,
-          status: CryptographicMaterialStatus.of('revoked'));
-      final live = await fileHeldKey(SecretSharingAlgos.mlKem1024);
+          tagged: true, status: CryptographicMaterialStatus.of('revoked'));
+      final live =
+          await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
       configure(const [SecretSharingAlgos.xWing, SecretSharingAlgos.mlKem1024]);
 
       final reconciled = await minter().reconcileKeyPackage();
@@ -459,7 +460,7 @@ void main() {
     test(
         'a list naming only an algorithm the enrollment lacks adds its key and '
         'leaves the held one active', () async {
-      final held = await fileHeldKey(SecretSharingAlgos.xWing);
+      final held = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
       configure(const [SecretSharingAlgos.mlKem1024]);
 
       final reconciled = await minter().reconcileKeyPackage();
