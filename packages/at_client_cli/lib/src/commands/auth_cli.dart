@@ -318,7 +318,8 @@ Future<int> wrappedMain(List<String> arguments,
         // Interactive session for various enrollment management activities:
         // - listing, approving, denying and revoking enrollments
         // - setting spp, generating otp, etc
-        refuseStandardInputSecret(commandArgResults);
+        refuseStandardInputSecret(commandArgResults,
+            reads: 'interactive reads its commands');
         await interactive(
             commandArgResults,
             await _commandClient(
@@ -486,7 +487,9 @@ Future<int> wrappedMain(List<String> arguments,
                 e.atSign, commandArgResults[AuthCliArgs.argNameRootServer])
             : const [],
         keyfile: AuthCliArgs.keyfileIn(commandArgResults),
-        passphraseGiven: secretGiven(commandArgResults, passPhraseSecret));
+        passphraseGiven: secretGiven(commandArgResults, passPhraseSecret),
+        passphraseFromFile:
+            !secretGivenAsOption(commandArgResults, passPhraseSecret));
     return 1;
   } catch (e) {
     await Future.delayed(Duration(milliseconds: 10));
@@ -718,6 +721,12 @@ Future<bool> onboard(ArgResults argResults,
   if (argResults[AuthCliArgs.argNameVersion]) {
     stdout.writeln('Version: $packageVersion');
     return false;
+  }
+  if (!argResults.wasParsed(AuthCliArgs.argNameCramSecret) &&
+      !argResults.wasParsed(cramSecretFileOption)) {
+    refuseStandardInputSecret(argResults,
+        reads: 'onboard with no CRAM secret reads the emailed verification '
+            'code');
   }
   final settings = await enrollerSettingsFrom(argResults,
       program: program, programVersion: programVersion);
@@ -992,6 +1001,7 @@ Future<AtClient> enrolDevice({
   final atKeysFilePath = settings.atKeysFilePath;
   final keys = settings.keysFor(atSign);
   final passphraseGiven = settings.passPhrase?.isNotEmpty ?? false;
+  final passphraseFromFile = settings.passPhraseFromFile;
   var pending = await Atsign(atSign).resumeEnrollment(
       keys: keys,
       preference: preference,
@@ -1072,7 +1082,9 @@ Future<AtClient> enrolDevice({
   final id = clipForMessage(pending.enrollmentId);
   stdout.writeln('Enrollment ID: ${pending.enrollmentId}');
   final giveUp = cancelCommand(atSign,
-      keyfile: atKeysFilePath, passphraseGiven: passphraseGiven);
+      keyfile: atKeysFilePath,
+      passphraseGiven: passphraseGiven,
+      passphraseFromFile: passphraseFromFile);
   stderr.writeln('To give the request up instead, stop this program and '
       'run $giveUp');
   final narration = pending.progress.listen(printProgress);
@@ -1448,7 +1460,8 @@ Future<void> interactive(ArgResults argResults, AtClient atClient) async {
 
     // Execute the command
     try {
-      refuseStandardInputSecret(commandArgResults);
+      refuseStandardInputSecret(commandArgResults,
+          reads: 'interactive reads its commands');
       switch (cliCommand) {
         case AuthCliCommand.help:
           aca.parser.printAllCommandsUsage(showSubCommandParams: true);
@@ -1985,6 +1998,7 @@ Future<EnrollerSettings> enrollerSettingsFrom(ArgResults ar,
           getDefaultAtKeysFilePath(
               getHomeDirectory(throwIfNull: true)!, atSign),
       passPhrase: await AuthCliArgs.passPhraseIn(ar),
+      passPhraseFromFile: !secretGivenAsOption(ar, passPhraseSecret),
       registrarUrl: ar[AuthCliArgs.argNameRegistrarFqdn],
       registrarApiKey: Platform.environment[registrarApiKeyVariable],
       storagePath: storagePath);
@@ -1999,6 +2013,10 @@ class EnrollerSettings {
   final AtClientPreference preference;
   final String atKeysFilePath;
   final String? passPhrase;
+
+  /// Whether [passPhrase] came from a file, standard input or the prompt
+  /// rather than -P, so a command named to the user suggests the file.
+  final bool passPhraseFromFile;
   final String registrarUrl;
   final String? registrarApiKey;
   final String? storagePath;
@@ -2006,6 +2024,7 @@ class EnrollerSettings {
   EnrollerSettings(this.preference,
       {required this.atKeysFilePath,
       this.passPhrase,
+      this.passPhraseFromFile = false,
       this.registrarUrl = RegistrarApiConstants.apiHostProd,
       this.registrarApiKey,
       this.storagePath});

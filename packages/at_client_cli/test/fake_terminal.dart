@@ -11,10 +11,14 @@ import 'package:test/fake.dart';
 /// input and wait for a person at it.
 class FakeStdin extends Fake implements Stdin {
   /// A standard input holding [input]; [hasTerminal] says whether it is a
-  /// terminal, and [cannotHide] makes setting its echo mode throw as a
-  /// terminal that cannot hide what is typed does.
+  /// terminal, [cannotHide] makes setting its echo mode throw as a
+  /// terminal that cannot hide what is typed does, and [noEchoMode] makes
+  /// reading it throw as `/dev/null`, which reports itself a terminal, does.
   FakeStdin(
-      {this.hasTerminal = false, String input = '', this.cannotHide = false})
+      {this.hasTerminal = false,
+      String input = '',
+      this.cannotHide = false,
+      this.noEchoMode = false})
       : _lines = RegExp(r'[^\n]*\n|[^\n]+')
             .allMatches(input)
             .map((m) => m.group(0)!)
@@ -25,6 +29,9 @@ class FakeStdin extends Fake implements Stdin {
 
   /// Whether setting the echo mode throws a [StdinException].
   final bool cannotHide;
+
+  /// Whether reading the echo mode throws a [StdinException].
+  final bool noEchoMode;
 
   final List<String> _lines;
   bool _echoMode = true;
@@ -37,7 +44,12 @@ class FakeStdin extends Fake implements Stdin {
   int get reads => events.where((e) => e.startsWith('read')).length;
 
   @override
-  bool get echoMode => _echoMode;
+  bool get echoMode {
+    if (noEchoMode || !hasTerminal) {
+      throw const StdinException('Error getting terminal echo mode');
+    }
+    return _echoMode;
+  }
 
   @override
   set echoMode(bool value) {

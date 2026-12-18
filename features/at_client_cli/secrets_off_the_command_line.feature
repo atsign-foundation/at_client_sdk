@@ -7,12 +7,12 @@ Feature: at_client_cli takes its secrets from a file, standard input or a hidden
   with the input hidden, when it is needed and was given no other way.
   -s, -c and -P keep working as before.
 
-  Races: none; each secret is read once, at the start of the run. Whoever
+  Races: none; each secret is read once, when it is first needed. Whoever
   could change the file meanwhile already acts as the user running the
   command, who holds the atKeys file.
   Replay: no protocol change; the atServer accepts a passcode exactly as
-  before. A passcode left in a file can be read by its owner and root, who
-  already hold more.
+  before. A secret left in a file can be read by whoever its permissions
+  allow, so it is kept readable by its owner only; root already holds more.
   DoS: only the prompt waits, and only when standard input is a terminal; a
   run with no terminal never waits for input it was not told to read.
   Forgery and impersonation: every source is the user's own command line,
@@ -88,6 +88,11 @@ Feature: at_client_cli takes its secrets from a file, standard input or a hidden
     When an at_activate command that reads the keyfile runs with no pass phrase given any way
     Then the keyfile opens and nothing is asked
 
+  Scenario: the cancel command named for a pass phrase from a file names the file option
+    Given at_activate enroll waits on a request, its keyfile's pass phrase given with --pass-phrase-file
+    When it names the at_activate cancel command
+    Then that command carries --pass-phrase-file <file>, never the pass phrase or -P
+
   Scenario: a pass phrase given two ways is refused
     When an at_activate command runs with both -P and --pass-phrase-file
     Then it exits 1 saying the pass phrase was given twice
@@ -137,6 +142,10 @@ Feature: at_client_cli takes its secrets from a file, standard input or a hidden
     When an at_activate command runs with - for one of its secret options
     Then it asks for that secret without echoing what is typed
     And uses the line that was typed
+
+  Scenario: onboard with no CRAM secret refuses - for a secret
+    When at_activate onboard runs with --pass-phrase-file - and no CRAM secret
+    Then it exits 1 saying onboard reads the emailed verification code from standard input, before anything is sent
 
   Scenario: interactive refuses - for a secret
     When at_activate interactive runs with - for a secret option

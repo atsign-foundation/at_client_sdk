@@ -113,6 +113,8 @@ reads its commands from standard input). At a terminal, `at_activate` (not
 given no other way; with no terminal the command exits 1 naming `-s` or `-P` and its file option. `enroll` asks only
 when it is about to send a new request, never when it resumes one.
 
+Keep a file that holds a secret readable by its owner only (`chmod 600`).
+
 ```sh
 # the passcode arrives on standard input, never in the process list
 printf '%s\n' "$PASSCODE" | at_activate enroll -a alice --app <app> --device <device> \

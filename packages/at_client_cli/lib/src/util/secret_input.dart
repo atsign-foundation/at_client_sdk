@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'package:args/args.dart';
 import 'package:at_auth/at_auth.dart' show AtKeysPassphraseEnvelopeCodec;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart';
+import 'package:at_utils/at_utils.dart' show AtUtils;
 
 /// The file option that carries the enrollment passcode.
 const String passcodeFileOption = 'passcode-file';
@@ -42,8 +43,7 @@ const SecretOption sppSecret = SecretOption('semi-permanent passcode',
 const SecretOption cramSecret = SecretOption('CRAM secret',
     option: AuthCliArgs.argNameCramSecret,
     abbr: 'c',
-    fileOption: cramSecretFileOption,
-    prompts: false);
+    fileOption: cramSecretFileOption);
 
 /// An at_activate command's atKeys file pass phrase.
 const SecretOption passPhraseSecret = SecretOption('pass phrase',
@@ -51,12 +51,10 @@ const SecretOption passPhraseSecret = SecretOption('pass phrase',
     abbr: 'P',
     fileOption: passPhraseFileOption);
 
-/// A CLIBase program's atKeys file pass phrase, never asked for.
+/// A CLIBase program's atKeys file pass phrase, asked for only when `-`
+/// names a terminal.
 const SecretOption cliBasePassPhraseSecret = SecretOption('pass phrase',
-    option: 'pass-phrase',
-    abbr: 'P',
-    fileOption: passPhraseFileOption,
-    prompts: false);
+    option: 'pass-phrase', abbr: 'P', fileOption: passPhraseFileOption);
 
 /// The help a file option for [what] is added with.
 String fileOptionHelp(String what) =>
@@ -64,15 +62,11 @@ String fileOptionHelp(String what) =>
     'hidden line at a terminal), so it stays off the command line';
 
 /// A secret a command takes on its command line through [option], from a
-/// file or standard input through [fileOption], or, where [prompts], typed
-/// at a hidden prompt.
+/// file or standard input through [fileOption], or typed at a hidden prompt.
 class SecretOption {
   /// A secret named [what] in messages.
   const SecretOption(this.what,
-      {required this.option,
-      this.abbr,
-      required this.fileOption,
-      this.prompts = true});
+      {required this.option, this.abbr, required this.fileOption});
 
   /// How messages name the secret, such as `passcode`.
   final String what;
@@ -85,10 +79,6 @@ class SecretOption {
 
   /// The option that names a file holding the secret, `-` for standard input.
   final String fileOption;
-
-  /// Whether a terminal is asked for the secret when it was given no other
-  /// way; `-` naming a terminal asks for it either way.
-  final bool prompts;
 
   /// How messages name [option]: by its one-letter form when it has one.
   String get named => abbr == null ? '--$option' : '-$abbr';
@@ -120,15 +110,15 @@ Future<String?> readSecret(ArgResults args, SecretOption secret,
   final String? value;
   if (viaFile) {
     final path = args[secret.fileOption] as String;
-    value = path == '-' && stdin.hasTerminal
-        ? await _prompt(secret)
+    value = path == '-' && standardInputIsTerminal()
+        ? await _prompt(secret, args)
         : _fromFile(path, secret);
   } else if (viaOption) {
     value = args[secret.option] as String?;
-  } else if (!secret.prompts || !needed()) {
+  } else if (!needed()) {
     value = null;
-  } else if (stdin.hasTerminal) {
-    value = await _prompt(secret);
+  } else if (standardInputIsTerminal()) {
+    value = await _prompt(secret, args);
   } else {
     throw ArgumentError('No ${secret.what} was given. Give it with '
         '${secret.named}, or with --${secret.fileOption} naming a file, or - '
@@ -144,20 +134,37 @@ bool secretGiven(ArgResults args, SecretOption secret) {
   if (read != null && read.containsKey(secret.option)) {
     return read[secret.option]?.isNotEmpty ?? false;
   }
-  if (_given(args, secret.fileOption)) return true;
   final value = _given(args, secret.option) ? args[secret.option] : null;
   return (value as String?)?.isNotEmpty ?? false;
 }
 
-/// Throws [ArgumentError] when [args] name standard input for a secret,
-/// which `interactive` reads its commands from.
-void refuseStandardInputSecret(ArgResults args) {
-  final named = _standardInputNamedIn(args);
-  if (named.isNotEmpty) {
-    throw ArgumentError('interactive reads its commands from standard input, '
-        'so - cannot be given for --${named.first}.');
+/// Whether standard input is a terminal a person can type at. `/dev/null`
+/// reports itself as one, but has no echo mode.
+bool standardInputIsTerminal() {
+  if (!stdin.hasTerminal) return false;
+  try {
+    stdin.echoMode;
+    return true;
+  } on StdinException {
+    return false;
   }
 }
+
+/// Throws [ArgumentError] when [args] name standard input for a secret,
+/// which the command [reads] from itself, as in `interactive reads its
+/// commands`.
+void refuseStandardInputSecret(ArgResults args, {required String reads}) {
+  final named = _standardInputNamedIn(args);
+  if (named.isNotEmpty) {
+    throw ArgumentError('$reads from standard input, so - cannot be given '
+        'for --${named.first}.');
+  }
+}
+
+/// Whether [secret] was given to [args] with its option itself rather than
+/// from a file, standard input or the prompt.
+bool secretGivenAsOption(ArgResults args, SecretOption secret) =>
+    _given(args, secret.option);
 
 /// Whether the file at [path] is an atKeys file encrypted with a pass
 /// phrase. False when there is no such file, or it is not an atKeys file,
@@ -209,8 +216,9 @@ String _fromFile(String path, SecretOption secret) {
           ? content.substring(0, content.length - 1)
           : content;
   if (value.isEmpty) {
-    throw ArgumentError('--${secret.fileOption} $where holds no '
-        '${secret.what}.');
+    throw ArgumentError(path == '-'
+        ? 'Standard input holds no ${secret.what}.'
+        : '--${secret.fileOption} $path holds no ${secret.what}.');
   }
   return value;
 }
@@ -218,22 +226,15 @@ String _fromFile(String path, SecretOption secret) {
 String _readStandardInput() {
   final content = StringBuffer();
   for (String? line;
-      (line = stdin.readLineSync(retainNewlines: true)) != null;) {
+      (line = stdin.readLineSync(encoding: utf8, retainNewlines: true)) !=
+          null;) {
     content.write(line);
   }
   return content.toString();
 }
 
-Future<String> _prompt(SecretOption secret) async {
+Future<String> _prompt(SecretOption secret, ArgResults args) async {
   final terminal = stdin;
-  try {
-    terminal.echoMode = false;
-  } on StdinException {
-    throw ArgumentError('This terminal cannot hide what is typed, so the '
-        '${secret.what} was not asked for. Give it with ${secret.named}, or '
-        'with --${secret.fileOption} naming a file.');
-  }
-  stderr.write('Enter the ${secret.what} (it will not be shown): ');
   // NOTE: a read blocked on this isolate keeps the interrupt handler from
   // running, and an interrupt would leave the terminal not echoing.
   final interrupted = ProcessSignal.sigint.watch().listen((_) {
@@ -241,6 +242,18 @@ Future<String> _prompt(SecretOption secret) async {
     stderr.writeln();
     exit(130);
   });
+  try {
+    terminal.echoMode = false;
+  } on StdinException {
+    await interrupted.cancel();
+    throw ArgumentError('This terminal cannot hide what is typed, so the '
+        '${secret.what} was not asked for. Give it with ${secret.named}, or '
+        'with --${secret.fileOption} naming a file.');
+  }
+  final atSign = args.options.contains('atsign') ? args['atsign'] : null;
+  stderr.write('Enter the ${secret.what}'
+      '${atSign == null ? '' : ' for ${AtUtils.fixAtSign(atSign as String)}'}'
+      ' (it will not be shown): ');
   try {
     // NOTE: another isolate cannot see a zone's IOOverrides, so a zone that
     // supplies stdin is read in place.

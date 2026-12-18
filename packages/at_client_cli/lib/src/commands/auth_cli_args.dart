@@ -251,7 +251,8 @@ class AuthCliArgs {
   static Future<String?> passPhraseIn(ArgResults results) =>
       readSecret(results, passPhraseSecret,
           needed: () =>
-              stdin.hasTerminal && keyfileNeedsPassPhrase(keyfileIn(results)));
+              standardInputIsTerminal() &&
+              keyfileNeedsPassPhrase(keyfileIn(results)));
 
   /// A preference under [posture], or under whatever the at_client this was
   /// built against defaults to when [posture] is null.

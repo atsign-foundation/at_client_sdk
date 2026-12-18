@@ -292,7 +292,7 @@ class OnboardingUtil {
     String? otp;
     stdout.write(
         '${chalk.blue('[Action Required]')} Enter your verification code: ');
-    otp = stdin.readLineSync()!.toUpperCase();
+    otp = _readCode();
     while (!validateVerificationCode(otp!)) {
       stderr.writeln(
           '${chalk.red('[Unable to proceed]')} The verification code you entered is invalid.\n'
@@ -300,8 +300,17 @@ class OnboardingUtil {
           'If you cannot see the code in your inbox, please check your spam/junk/promotions folders.\n'
           '\n'
           '${chalk.blue('[Action Required]')} Enter your verification code:');
-      otp = stdin.readLineSync()!.toUpperCase();
+      otp = _readCode();
     }
     return otp;
+  }
+
+  String _readCode() {
+    final line = stdin.readLineSync();
+    if (line == null) {
+      throw ArgumentError(
+          'The input ended before the verification code was entered.');
+    }
+    return line.toUpperCase();
   }
 }

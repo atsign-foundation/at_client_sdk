@@ -3,7 +3,11 @@ import 'dart:io';
 
 import 'package:at_client_cli/at_client_cli.dart';
 import 'package:at_client_cli/src/commands/auth_cli.dart'
-    show onboard, setSpp, wrappedMain;
+    show EnrollerSettings, enrolDevice, onboard, setSpp, wrappedMain;
+import 'package:at_client_cli/src/register/onboarding_util.dart'
+    show OnboardingUtil;
+import 'package:at_client_cli/src/util/secret_input.dart'
+    show readSecret, sppSecret;
 import 'package:at_commons/at_builders.dart';
 import 'package:at_lookup/at_lookup.dart';
 import 'package:mocktail/mocktail.dart';
@@ -203,7 +207,8 @@ void main() {
       expect(run.code, 0, reason: run.err);
       expect(input.events, ['echo=false', 'read(echo=false)', 'echo=true'],
           reason: 'echo was off for the read, and is back on after it');
-      expect(run.err, contains('Enter the passcode (it will not be shown): '));
+      expect(run.err,
+          contains('Enter the passcode for $atSign (it will not be shown): '));
       expect('${run.out}${run.err}', isNot(contains('TYPED1')),
           reason: 'what was typed is not shown');
       final requests = enrollmentRequests(server);
@@ -309,7 +314,7 @@ void main() {
             return lookUp;
           });
 
-      await expectLater(open([]), throwsA(anything),
+      await expectLater(open([]), throwsA(isA<AtKeysUnusableException>()),
           reason: 'the control: with no pass phrase the keyfile is refused');
       final cli = await open(['--pass-phrase-file', file.path]);
 
@@ -348,7 +353,9 @@ void main() {
       expect(input.events, ['echo=false', 'read(echo=false)', 'echo=true'],
           reason: 'echo was off for the read, and is back on after it');
       expect(
-          run.err, contains('Enter the pass phrase (it will not be shown): '));
+          run.err,
+          contains(
+              'Enter the pass phrase for $atSign (it will not be shown): '));
       expect('${run.out}${run.err}', isNot(contains(phrase)));
       await expectKeysAt(target, keys);
     });
@@ -379,6 +386,48 @@ void main() {
       expect(run.err, contains('The pass phrase was given twice'));
       expect(File(target).existsSync(), isFalse, reason: 'nothing was read');
     });
+  });
+
+  test(
+      'the cancel command named for a pass phrase from a file names the file '
+      'option', () async {
+    final err = CapturedOutput();
+    String? saidWhileWaiting;
+    final server = approvingAtServer(
+        decide: (_) async {
+          saidWhileWaiting ??= err.text;
+          return true;
+        },
+        wrapped: []);
+    final preference = AuthCliArgs.preferenceUnder(PqPosture.legacy)
+      ..rootDomain = InternetAddress.loopbackIPv4.address
+      ..rootPort = await refusedPort()
+      ..namespace = 'at_activate';
+
+    final client = await IOOverrides.runZoned(
+        () => enrolDevice(
+            atSign: atSign,
+            settings: EnrollerSettings(preference,
+                atKeysFilePath: keysPath,
+                passPhrase: 'from a file',
+                passPhraseFromFile: true,
+                storagePath: '${dir.path}/storage'),
+            app: 'wavi',
+            device: 'phone',
+            otp: () async => 'ABC123',
+            namespaces: {'wavi': 'rw'},
+            signingAlgo: SigningAlgoType.rsa2048,
+            retryInterval: const Duration(milliseconds: 10),
+            atLookUp: server.lookUp),
+        stdout: () => CapturedOutput(),
+        stderr: () => err);
+
+    expect(saidWhileWaiting, contains('at_activate cancel -a $atSign'),
+        reason: 'the control: it named the cancel command while it waited');
+    expect(saidWhileWaiting, contains('--pass-phrase-file <file>'));
+    expect(saidWhileWaiting, isNot(contains('-P ')));
+    expect(saidWhileWaiting, isNot(contains('from a file')));
+    await client.stop();
   });
 
   group('Semi-permanent passcode and CRAM secret', () {
@@ -533,7 +582,8 @@ void main() {
           'timeout 20s env AT_REGISTRAR_API_KEY=app-key-3f9c71 '
               'dart bin/at_activate.dart onboard --atsign ${at}8incanteater '
               '--keys ${dir.path}/test_keys.atKeys '
-              '--root-server 127.0.0.1:${atDirectory.port} < /dev/null'
+              '--root-server 127.0.0.1:${atDirectory.port} '
+              '--registrarUrl 127.0.0.1:${await refusedPort()} < /dev/null'
         ],
         workingDirectory: Directory.current.path,
       );
@@ -578,6 +628,28 @@ void main() {
       expect(enrollmentRequests(server).single, contains('"otp":"TYPED2"'));
     });
 
+    test('onboard with no CRAM secret refuses - for a secret', () async {
+      final input = FakeStdin(input: 'phrase\n');
+
+      final run = await atActivate([
+        'onboard', '-a', '${at}newborn', '-k', '${dir.path}/newborn.atKeys', //
+        '-r', '127.0.0.1:${atDirectory.port}',
+        '--registrarUrl', '127.0.0.1:${await refusedPort()}',
+        '--pass-phrase-file', '-', '--yes',
+      ], input);
+
+      expect(run.code, 1);
+      expect(
+          run.err,
+          contains('onboard with no CRAM secret reads the emailed '
+              'verification code from standard input, so - cannot be given '
+              'for --pass-phrase-file'));
+      expect('${run.out}${run.err}', isNot(contains('Requesting')),
+          reason: 'the registrar was not asked for a code');
+      expect(input.events, isEmpty);
+      expect(connections, 0);
+    });
+
     test('interactive refuses - for a secret', () async {
       final input = FakeStdin(input: 'phrase\n');
 
@@ -595,6 +667,83 @@ void main() {
   });
 
   group('Beyond the scenarios', () {
+    test('the atDirectory counts a connection, so a zero means none was made',
+        () async {
+      final socket =
+          await Socket.connect(InternetAddress.loopbackIPv4, atDirectory.port);
+      await socket.close();
+      for (var i = 0; i < 50 && connections == 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      expect(connections, 1);
+    });
+
+    test('a CRAM secret given two ways is refused', () async {
+      final file = File('${dir.path}/cram')..writeAsStringSync('secret\n');
+
+      final run = await atActivate([
+        'onboard', '-a', '${at}newborn', '-k', '${dir.path}/newborn.atKeys', //
+        '-r', '127.0.0.1:${atDirectory.port}',
+        '--registrarUrl', '127.0.0.1:${await refusedPort()}',
+        '-c', 'secret', '--cramkey-file', file.path, '--yes',
+      ], FakeStdin());
+
+      expect(run.code, 1);
+      expect(run.err, contains('The CRAM secret was given twice'));
+      expect(connections, 0);
+    });
+
+    test('a semi-permanent passcode given two ways is refused', () async {
+      final file = File('${dir.path}/spp')..writeAsStringSync('Spp12345\n');
+
+      final run = await atActivate([
+        'spp', '-a', atSign, '-r', '127.0.0.1:${atDirectory.port}', //
+        '-s', 'Spp12345', '--spp-file', file.path,
+      ], FakeStdin());
+
+      expect(run.code, 1);
+      expect(run.err, contains('The semi-permanent passcode was given twice'));
+      expect(connections, 0);
+    });
+
+    test('a passcode file that cannot be read is refused naming it', () async {
+      final missing = '${dir.path}/no-such-file';
+      final server = approvingServer();
+
+      final run = await atActivate(
+          enrollArgs(['--passcode-file', missing]), FakeStdin(),
+          atLookUp: server.lookUp);
+
+      expect(run.code, 1);
+      expect(run.err, contains('Could not read the passcode from $missing'));
+      expect(server.sent, isEmpty);
+    });
+
+    test('empty standard input for a secret is refused', () async {
+      final server = approvingServer();
+
+      final run = await atActivate(
+          enrollArgs(['--passcode-file', '-']), FakeStdin(input: '\n'),
+          atLookUp: server.lookUp);
+
+      expect(run.code, 1);
+      expect(run.err, contains('Standard input holds no passcode.'));
+      expect(server.sent, isEmpty);
+    });
+
+    test('the verification code reader ends the run when standard input ends',
+        () async {
+      IOOverrides.runZoned(
+          () => expect(
+              () => OnboardingUtil(null).getVerificationCodeFromUser(),
+              throwsA(isA<ArgumentError>().having((e) => e.message, 'message',
+                  contains('input ended before the verification code')))),
+          stdin: () => FakeStdin(),
+          stdout: () => CapturedOutput(),
+          stderr: () => CapturedOutput());
+    });
+
     test(
         'a terminal that cannot hide what is typed is refused naming the '
         'options', () async {
@@ -625,6 +774,42 @@ void main() {
       expect(input.events, ['echo=false', 'read(echo=false)', 'echo=true'],
           reason: 'echo is back on though the read ended in a refusal');
       expect(server.sent, isEmpty);
+    });
+
+    test(
+        'standard input of /dev/null, which reports itself a terminal, is '
+        'refused as no terminal', () async {
+      final server = approvingServer();
+      final input = FakeStdin(hasTerminal: true, noEchoMode: true);
+
+      final run =
+          await atActivate(enrollArgs(), input, atLookUp: server.lookUp);
+
+      expect(run.code, 1);
+      expect(run.err, contains('No passcode was given'));
+      expect(run.err, isNot(contains('cannot hide')));
+      expect(input.events, isEmpty);
+      expect(server.sent, isEmpty);
+    });
+
+    test('a secret read for one command line is read from its source once',
+        () async {
+      final args = AuthCliArgs().createSppCommandParser().parse([
+        '-a', atSign, '-r', '127.0.0.1:${atDirectory.port}', //
+        '--spp-file', '-',
+      ]);
+      final input = FakeStdin(input: 'Spp12345\n');
+
+      final both = await IOOverrides.runZoned(
+          () async => [
+                await readSecret(args, sppSecret, needed: () => true),
+                await readSecret(args, sppSecret, needed: () => true),
+              ],
+          stdin: () => input);
+
+      expect(both, ['Spp12345', 'Spp12345']);
+      expect(input.reads, 2,
+          reason: 'one line and then end of input, both on the first read');
     });
 
     test('a passcode piped with a CRLF line end is sent without it', () async {
