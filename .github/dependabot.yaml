@@ -21,6 +21,16 @@ updates:
       pip:
         patterns:
           - "*"
+  - package-ecosystem: "docker"
+    directory: "/packages/at_client_cli"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 7
+    groups:
+      docker:
+        patterns:
+          - "*"
   - package-ecosystem: "pub"
     directory: "/"
     schedule:

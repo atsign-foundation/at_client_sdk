@@ -273,12 +273,26 @@ carry FFI bindings. Use [AtPqc](#atpqc-auto-resolved-pq-backends) instead of
 picking an FFI/pure-Dart backend directly when possible.
 
 `tryLoadLibCrypto` opens the file `AT_CHOPS_LIBCRYPTO_PATH` names first, then
-the system names for the OS: the two Homebrew paths
-(`/opt/homebrew/lib/libcrypto.dylib`, `/usr/local/lib/libcrypto.dylib`) on
-macOS, and `libcrypto.so.3` then `libcrypto.so` on Linux and Android. Other
-platforms have no system names, so there it finds a library only at
+the OpenSSL that the `openssl3` package bundles, then the system names for the
+OS: the two Homebrew paths (`/opt/homebrew/lib/libcrypto.dylib`,
+`/usr/local/lib/libcrypto.dylib`) on macOS, and `libcrypto.so.3` then
+`libcrypto.so` on Linux and Android. Other platforms have no system names, so
+there an app gets OpenSSL by depending on `openssl3` or at
 `AT_CHOPS_LIBCRYPTO_PATH`. Give that variable an absolute path to the real file,
 not a versioned symlink.
+
+at_chops does not depend on `openssl3`; an app opts in to the bundled library by
+depending on `openssl3` 3.5.10+1 or a later 3.x, directly or through another
+package, and building with `dart build`. `dart compile exe` refuses an app that
+depends on `openssl3`. An app that does not depend on `openssl3` builds as before
+and tries the system names, with no warning. The bundled library comes before the
+system names, so an app that opts in takes OpenSSL updates from `openssl3`
+releases even where the system has a newer OpenSSL; `AT_CHOPS_LIBCRYPTO_PATH`
+overrides it. Pass `loadedPath` to `tryLoadLibCrypto` to see which library
+opened: `package:openssl3/src/third_party/openssl.g.dart` means the bundled one.
+A bundled library that cannot be opened, because it is missing from the app or
+the system refuses it, is passed over without a warning, so an app that needs it
+checks `loadedPath` at start-up.
 
 ## Running Tests
 
