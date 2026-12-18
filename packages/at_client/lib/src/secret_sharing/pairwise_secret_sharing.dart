@@ -561,8 +561,8 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   ///
   /// The sweeps that a sync or a wake-up starts reload nothing, so a burst of
   /// them costs no read of the keyfile, which on a pass-phrase keyfile is a
-  /// key derivation each. A periodic sweep that arrives while the previous
-  /// one's reload is still running sweeps with the keys held.
+  /// key derivation each. A periodic sweep that arrives while any reload is
+  /// still running sweeps with the keys held.
   ///
   /// A wake-up also marks a read of the atServer as owed. While one is owed,
   /// the periodic sweep reads the atServer whatever [clientRunsSync] says, so
@@ -776,17 +776,9 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   }
 
   bool _reloadFailing = false;
-  bool _reloading = false;
 
   Future<void> _holdThenSweep(bool fromRemote, bool reload) async {
-    if (reload && !_reloading) {
-      _reloading = true;
-      try {
-        await _reloadForSweep();
-      } finally {
-        _reloading = false;
-      }
-    }
+    if (reload && !reloadInFlight) await _reloadForSweep();
     try {
       await sweepOnce(fromRemote: fromRemote);
     } catch (e) {

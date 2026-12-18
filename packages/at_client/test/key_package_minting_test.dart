@@ -1413,6 +1413,60 @@ void main() {
       });
     });
 
+    group('Given a running client whose periodic reload is still running', () {
+      test(
+          'when the retire call files its retirement before it finishes, then '
+          'the client ends holding the retired key as retired, as the key '
+          'package says', () async {
+        final xWing = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
+        final mlKem =
+            await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+        await publishWhatIsFiled();
+        final holder = await holding(const [SecretSharingAlgos.mlKem1024]);
+        final load = holder.loadApkamKeys!;
+        final read = Completer<void>();
+        final release = Completer<void>();
+        var first = true;
+        holder.loadApkamKeys = () async {
+          final loaded = await load();
+          if (first) {
+            first = false;
+            read.complete();
+            await release.future;
+          }
+          return loaded;
+        };
+
+        final periodic = holder.reloadApkamKeys();
+        await read.future;
+        final retiring = KeyPackageMinting(
+                clientListing(const [SecretSharingAlgos.mlKem1024]),
+                updater: enrollment,
+                directory: listing,
+                holder: holder)
+            .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+        for (var i = 0; i < 50; i++) {
+          await pumpEventQueue();
+        }
+        expect((await inKeyfile())[xWing], 'x-wing retired',
+            reason: 'the precondition: the retire call filed the retirement '
+                'after the periodic reload read the keyfile');
+        release.complete();
+        await periodic;
+        await retiring;
+        serve(await advertised());
+
+        expect(holder.heldStatuses,
+            {xWing: KeyEntryStatus.retired, mlKem: KeyEntryStatus.active},
+            reason: 'the reload that read the keyfile first must not put its '
+                'older read back over the retirement');
+        expect(holder.heldKpids, inPublished().keys.toSet());
+        expect(holder.kpid, mlKem,
+            reason: 'the client is addressed at the key the published key '
+                'package names as active');
+      });
+    });
+
     group('Given a running client whose retire fails to publish', () {
       test(
           'when the call throws, then until its next background sweep the '

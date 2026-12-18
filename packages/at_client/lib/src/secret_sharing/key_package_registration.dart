@@ -220,11 +220,33 @@ mixin KeyPackageRegistration on ApkamSigning, EnvelopeSigning {
               status: held.status),
       ]);
 
+  Future<void>? _reloadTail;
+
+  /// Whether a [reloadApkamKeys] has started and not yet finished.
+  @protected
+  bool get reloadInFlight => _reloadTail != null;
+
   /// Holds what [loadApkamKeys] now answers in place of the keys held so far,
   /// so a key package filed or changed since [register] is the one held. Does
   /// nothing without [loadApkamKeys], when it answers none, or when it answers
   /// the keys already held, at the statuses they are held at.
-  Future<void> reloadApkamKeys() async {
+  ///
+  /// Reloads run one at a time, in the order they were asked: one that starts
+  /// while another is running loads only after that one has applied, so an
+  /// older read never replaces a newer one.
+  Future<void> reloadApkamKeys() {
+    final previous = _reloadTail;
+    final run = previous == null
+        ? _loadAndHold()
+        : previous.then((_) => _loadAndHold());
+    final tail = run.then<void>((_) {}, onError: (Object _) {});
+    _reloadTail = tail;
+    return run.whenComplete(() {
+      if (identical(_reloadTail, tail)) _reloadTail = null;
+    });
+  }
+
+  Future<void> _loadAndHold() async {
     final loaded = await loadApkamKeys?.call();
     if (loaded == null || loaded.encKeys.isEmpty || _holds(loaded)) return;
     final reloaded = [
