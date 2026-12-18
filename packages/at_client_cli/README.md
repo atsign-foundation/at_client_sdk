@@ -137,8 +137,9 @@ an rsa2048 enrollment with the pq key exchange is refused.
 `--kems` names the KEMs a command's client mints keys for and seals to,
 preferred first, from `x-wing` and `ml-kem-1024` (`xwing` is read as
 `x-wing`); an enrollment request advertises a key for the first. Naming them
-narrows sealing too: a peer offering none of them is refused. A command's
-client brings its enrollment's KEM keys into line with the list in force,
+narrows sealing too: a peer offering none of them is refused. At a
+post-quantum posture, a command's client brings its enrollment's KEM keys
+into line with the list in force,
 minting what the list names and retiring what it does not. Unset, the
 posture's own lists apply.
 
@@ -324,7 +325,8 @@ rather than at_activate, and every `Version:` line reads
 `unknown`.
 
 It can also give the posture and KEMs its commands run at when `--posture`
-and `--kems` are unset, a KEM the list in force must hold, and commands of
+and `--kems` are unset, a KEM those default KEMs and every `--kems` list must
+hold (given only with default KEMs), and commands of
 its own, which take the arguments every command shares and open a client as
 at_activate's own commands do:
 

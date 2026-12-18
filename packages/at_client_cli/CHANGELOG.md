@@ -22,7 +22,8 @@
   no access, where it said only "Invalid value".
 - fix: `createAtClient`, and at_activate's commands other than `onboard` and
   `enroll`, keep their store in memory instead of making one on disk, under
-  `~/.atsign/storage/<atSign>/at_activate/`, that nothing read again.
+  `~/.atsign/storage/<atSign>/at_activate/` (or in `TEMP` on Windows), that
+  nothing read again.
 
 ## 1.2.1
 

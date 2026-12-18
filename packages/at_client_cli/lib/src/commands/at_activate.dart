@@ -11,7 +11,9 @@ import 'package:at_client_cli/src/commands/auth_cli_args.dart';
 /// runs at the posture in force, `--posture` or the program's default, with
 /// `--kems` or the program's default KEMs applied to it. [waitForPqStartup],
 /// true unless given, holds the call until the client's post-quantum startup
-/// has finished, for at most 30 seconds. The caller stops the client it gets.
+/// has finished, for at most 30 seconds. The caller stops the client it gets;
+/// at_client refuses another while one it opened for the same atSign is
+/// still live.
 typedef ClientOpener = Future<AtClient> Function(
     {PqPosture? posture, bool waitForPqStartup});
 
@@ -51,17 +53,15 @@ abstract final class AtActivate {
   /// With `--posture` unset, every command runs at [defaultPosture], without
   /// saying so, or at at_client's default when that is null. With `--kems`
   /// unset, the posture in force mints keys for, and seals to,
-  /// [defaultKems], or its own lists when that is null. The list in force,
-  /// `--kems`, else [defaultKems], else the posture's own, must hold
-  /// [requiredKem] when it is given: a run whose list lacks it exits 1,
-  /// naming it, before any client opens. KEMs are named as at_client names
+  /// [defaultKems], or its own lists when that is null. A `--kems` list must
+  /// hold [requiredKem] when it is given. KEMs are named as at_client names
   /// them. [commands] are added after at_activate's own.
   ///
   /// Throws [ArgumentError], before anything runs, for a command named as
   /// one of at_activate's own or as another in [commands], for
   /// [defaultKems] empty, naming a KEM twice, naming a KEM at_client does not
   /// mint or lacking [requiredKem], and for [requiredKem] naming a KEM
-  /// at_client does not mint.
+  /// at_client does not mint or given without [defaultKems].
   static Future<int> main(List<String> args,
       {String program = 'at_activate',
       String? programVersion,
@@ -86,6 +86,10 @@ abstract final class AtActivate {
     if (requiredKem != null && !minted.contains(requiredKem)) {
       throw ArgumentError.value(requiredKem, 'requiredKem',
           'at_client mints ${minted.join(', ')}');
+    }
+    if (requiredKem != null && defaultKems == null) {
+      throw ArgumentError.value(requiredKem, 'requiredKem',
+          'needs defaultKems holding it');
     }
     if (defaultKems != null) {
       if (defaultKems.isEmpty) {

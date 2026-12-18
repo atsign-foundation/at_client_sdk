@@ -699,6 +699,31 @@ void main() {
   });
 
   group('Beyond the scenarios', () {
+    test(
+        "a host's command opening a second client while the first is open is "
+        'refused plainly', () async {
+      final keys = await keyfile();
+      AtClient? first;
+
+      final run_ = await run(commandArgs('conveyor', keys),
+          defaults: const ProgramDefaults(posture: PqPosture.pqActive),
+          commands: [
+            _conveyor((args, open) async {
+              first = await open(waitForPqStartup: false);
+              await open(waitForPqStartup: false);
+              return 0;
+            })
+          ],
+          atLookUp: _openingServer().lookUp);
+
+      expect(first, isNotNull, reason: 'the control: the first client opened');
+      expect(run_.code, 1);
+      expect(run_.err, contains('stop() the existing client first'));
+      expect(run_.err, isNot(contains('Argument error')),
+          reason: 'the refusal is not reported as a usage error');
+      await first?.stop();
+    });
+
     test('--kems reads a KEM named in any case', () async {
       final server = _enrollmentServer();
 
@@ -750,43 +775,11 @@ void main() {
       for (final help in [plain, hosted]) {
         expect(
             help,
-            contains("A command's client brings its enrollment's KEM keys "
-                'into line with the list in force, minting what the list '
-                'names and retiring what it does not'));
+            contains("At a post-quantum posture, a command's client brings "
+                "its enrollment's KEM keys into line with the list in force, "
+                'minting what the list names and retiring what it does not'));
         expect(help, isNot(contains('changes nothing for a keyfile')));
       }
-    });
-
-    test(
-        "a host's required KEM is checked against the posture's own KEMs when "
-        'no list is given', () async {
-      final run_ = await runMain(enrollArgs(['--posture', 'pqActive']),
-          requiredKem: SecretSharingAlgos.mlKem1024);
-
-      expect(run_.code, 1);
-      expect(
-          run_.err,
-          contains('Argument error for command enroll: the KEMs in force, '
-              'x-wing, must hold ml-kem-1024'));
-      expect(run_.err, isNot(contains('Connect')),
-          reason: 'no client was opened');
-      expect(File('${dir.path}/new.atKeys').existsSync(), isFalse);
-    });
-
-    test("a host's default KEMs reach an enroll run through AtActivate.main",
-        () async {
-      final refused = await runMain(enrollArgs(['--posture', 'pqActive']),
-          requiredKem: SecretSharingAlgos.mlKem1024);
-      final run_ = await runMain(enrollArgs(['--posture', 'pqActive']),
-          defaultKems: [SecretSharingAlgos.mlKem1024],
-          requiredKem: SecretSharingAlgos.mlKem1024);
-
-      expect(refused.err, contains('must hold ml-kem-1024'),
-          reason:
-              'the control: without the default the list in force lacks it');
-      expect(run_.err, isNot(contains('must hold ml-kem-1024')));
-      expect(run_.err, contains('Connecting to 127.0.0.1:1'),
-          reason: 'the run went on to connect');
     });
 
     test(
@@ -794,6 +787,7 @@ void main() {
         'AtActivate.main', () async {
       final run_ = await runMain(enrollArgs(['--kems', 'x-wing']),
           defaultPosture: PqPosture.pqActive,
+          defaultKems: [SecretSharingAlgos.mlKem1024],
           requiredKem: SecretSharingAlgos.mlKem1024);
 
       expect(run_.code, 1);
@@ -919,6 +913,13 @@ void main() {
                 requiredKem: SecretSharingAlgos.mlKem1024),
             throwsA(isA<ArgumentError>().having((e) => e.message, 'message',
                 contains('must hold ml-kem-1024'))));
+      });
+
+      test('a required KEM without default KEMs', () {
+        expect(
+            () => mainWith(requiredKem: SecretSharingAlgos.mlKem1024),
+            throwsA(isA<ArgumentError>().having((e) => e.message, 'message',
+                contains('needs defaultKems holding it'))));
       });
 
       test('a required KEM at_client does not mint', () {

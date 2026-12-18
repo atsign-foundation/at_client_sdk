@@ -145,10 +145,10 @@ class AuthCliArgs {
   /// The spellings a `--kems` argument may name a KEM by, each mapped to
   /// at_client's name for it: every KEM at_client mints by its own name, and
   /// `xwing` for `x-wing`.
-  static final Map<String, String> kemNames = {
+  static final Map<String, String> kemNames = Map.unmodifiable({
     for (final kem in SecretSharingAlgos.keyAlgos) kem: kem,
     'xwing': SecretSharingAlgos.xWing,
-  };
+  });
 
   /// The KEMs `--kems` accepts as its help and refusals list them, in
   /// at_client's order of preference.
@@ -515,9 +515,10 @@ class AuthCliArgs {
         help: 'The KEMs to mint keys for and seal to, preferred first: a '
             'comma-separated list of $_acceptedKems'
             '${_requiredKem()}. Naming them narrows sealing too: a peer '
-            'offering none of them is refused. A command\'s client brings its '
-            'enrollment\'s KEM keys into line with the list in force, minting '
-            'what the list names and retiring what it does not. Unset, every '
+            'offering none of them is refused. At a post-quantum posture, a '
+            'command\'s client brings its enrollment\'s KEM keys into line '
+            'with the list in force, minting what the list names and retiring '
+            'what it does not. Unset, every '
             'command uses ${_unsetKems()}',
         mandatory: false,
         hide: hide);
@@ -530,7 +531,7 @@ class AuthCliArgs {
         final PqPosture posture => nameOf(posture),
       };
 
-  /// What `--kems` help says every list must hold, or nothing.
+  /// What `--kems` help says a list must hold, or nothing.
   String _requiredKem() => switch (_defaults.requiredKem) {
         null => '',
         final kem => ', which must hold $kem',
@@ -863,7 +864,7 @@ class AuthCliArgs {
 
 /// What a program running at_activate gives for what the command line
 /// leaves unset: the posture and the KEMs its commands run at, and the KEM
-/// the list in force must hold.
+/// every `--kems` list must hold.
 class ProgramDefaults {
   /// The posture when `--posture` is unset, or null for at_client's default.
   final PqPosture? posture;
@@ -872,7 +873,7 @@ class ProgramDefaults {
   /// the posture's own.
   final List<String>? kems;
 
-  /// The KEM, as at_client names it, that the list in force must hold, or
+  /// The KEM, as at_client names it, that every `--kems` list must hold, or
   /// null for none.
   final String? requiredKem;
 
@@ -892,8 +893,7 @@ class ProgramDefaults {
   /// [kemsIn] reads applied to it. `notice` is non-null exactly when
   /// at_client's default was taken, and is for an enroller command to print.
   ///
-  /// Throws [ArgumentError] when `--kems` is refused, or when the list in
-  /// force lacks [requiredKem].
+  /// Throws [ArgumentError] when `--kems` is refused.
   ({PqPosture posture, String? notice}) postureFor(ArgResults results) {
     final named = AuthCliArgs.postureIn(results) ?? posture;
     final inForce = named == null
@@ -907,22 +907,12 @@ class ProgramDefaults {
 
   /// [posture] minting keys for, and sealing to, the KEMs [kemsIn] reads from
   /// [results], or [posture] as it is when they name none.
-  ///
-  /// Throws [ArgumentError] when the list in force, [posture]'s own when no
-  /// other is named, lacks [requiredKem].
   PqPosture _withKems(PqPosture posture, ArgResults results) {
     final named = kemsIn(results);
-    if (named != null) {
-      return posture.copyWith(
-          keyEstablishmentAlgorithms: named, sealsToKeyAlgorithms: named);
-    }
-    final required = requiredKem;
-    final own = posture.keyEstablishmentAlgorithms;
-    if (required != null && !own.contains(required)) {
-      throw ArgumentError('the KEMs in force, ${own.join(',')}, must hold '
-          '$required; give --${AuthCliArgs.argNameKems} with it');
-    }
-    return posture;
+    return named == null
+        ? posture
+        : posture.copyWith(
+            keyEstablishmentAlgorithms: named, sealsToKeyAlgorithms: named);
   }
 
   /// The KEMs `--kems` names in [results], in its order and as at_client
