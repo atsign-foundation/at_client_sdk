@@ -282,7 +282,7 @@ Future<void> main(List<String> args) async {
         'Please try again or contact support@atsign.com, quoting the text displayed below.');
     stderr.writeln('Cause: $e  ExceptionType:${e.runtimeType}');
     exit(4);
-  } on VerificationCodeInputEnded catch (e) {
+  } on VerificationCodeInputEndedException catch (e) {
     stderr.writeln('[Unable to proceed] ${e.message}');
     exit(6);
   } on Exception catch (e) {
