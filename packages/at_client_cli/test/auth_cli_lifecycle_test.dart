@@ -511,68 +511,51 @@ void main() {
     }
 
     test(
-        'enroll shows the namespaces a request was filed with escaped, and '
-        'the ones asked for', () async {
-      final pending =
-          await pendingWith((entry) => entry['namespaces'] = {'bu\rzz': 'rw'});
-
-      final resumed =
-          await resumeSays(pending, namespaces: const {'ss\u001bh': 'rw'});
-
-      expect(
-          resumed.says,
-          contains('Resuming enrollment $enrollmentId, filed as buzz on '
+        'enroll that resumes a request already in the keyfile says what it '
+        'says and nothing of an option it ignores', () async {
+      // One row per wording the resume branch has: namespaces escaped and
+      // asked for, namespaces only, and nothing of namespaces. Each run was
+      // given an option it ignores, so the notice has something to print.
+      for (final row in [
+        (
+          change: (Map entry) => entry['namespaces'] = {'bu\rzz': 'rw'},
+          namespaces: const {'ss\u001bh': 'rw'},
+          says: contains('Resuming enrollment $enrollmentId, filed as buzz on '
               'phone. Its namespaces are bu\\u000dzz:rw, not '
-              'ss\\u001bh:rw.\n'));
-      expect(resumed.sent.where((c) => c.startsWith('enroll:')), isEmpty,
-          reason: 'the wait resumed from the keyfile; no second request');
-      expect(resumed.enrollmentId, enrollmentId,
-          reason: 'the approval of the request it waited on opens the client');
-      expect(resumed.says, isNot(contains('ignored')),
-          reason: 'the resume branch says nothing of options it ignores');
-    });
-
-    test(
-        'enroll that resumes a request recording no app and no device, filed '
-        'with other namespaces, names only the namespaces', () async {
-      final pending = await pendingWith((entry) => entry
-        ..remove('appName')
-        ..remove('deviceName'));
-
-      final resumed =
-          await resumeSays(pending, namespaces: const {'wavi': 'rw'});
-
-      expect(
-          resumed.says,
-          contains('Resuming enrollment $enrollmentId. Its namespaces are '
-              'buzz:rw, not wavi:rw.\n'));
-      expect(resumed.sent.where((c) => c.startsWith('enroll:')), isEmpty,
-          reason: 'the wait resumed from the keyfile; no second request');
-      expect(resumed.enrollmentId, enrollmentId,
-          reason: 'the approval of the request it waited on opens the client');
-      expect(resumed.says, isNot(contains('ignored')),
-          reason: 'the resume branch says nothing of options it ignores');
-    });
-
-    test(
-        'enroll that resumes a request recording no namespaces says nothing '
-        'of namespaces', () async {
-      final pending = await pendingWith((entry) => entry.remove('namespaces'));
-
-      final resumed = await resumeSays(pending);
-
-      expect(
-          resumed.says,
-          allOf(
+              'ss\\u001bh:rw.\n')
+        ),
+        (
+          change: (Map entry) => entry
+            ..remove('appName')
+            ..remove('deviceName'),
+          namespaces: const {'wavi': 'rw'},
+          says: contains('Resuming enrollment $enrollmentId. Its namespaces '
+              'are buzz:rw, not wavi:rw.\n')
+        ),
+        (
+          change: (Map entry) => entry.remove('namespaces'),
+          namespaces: const {'sshnp': 'rw'},
+          says: allOf(
               contains('Resuming enrollment $enrollmentId, submitted earlier '
                   'from this keyfile\n'),
-              isNot(contains('Its namespaces'))));
-      expect(resumed.sent.where((c) => c.startsWith('enroll:')), isEmpty,
-          reason: 'the wait resumed from the keyfile; no second request');
-      expect(resumed.enrollmentId, enrollmentId,
-          reason: 'the approval of the request it waited on opens the client');
-      expect(resumed.says, isNot(contains('ignored')),
-          reason: 'the resume branch says nothing of options it ignores');
+              isNot(contains('Its namespaces')))
+        ),
+      ]) {
+        // Each row files its own request, so the keyfile a previous row left
+        // must not be what this one enrolls over.
+        final keys = File('${dir.path}/${atSign}_buzz_key.atKeys');
+        if (keys.existsSync()) keys.deleteSync();
+        final pending = await pendingWith(row.change);
+        final resumed = await resumeSays(pending, namespaces: row.namespaces);
+
+        expect(resumed.says, row.says);
+        expect(resumed.sent.where((c) => c.startsWith('enroll:')), isEmpty,
+            reason: 'the wait resumed from the keyfile; no second request');
+        expect(resumed.enrollmentId, enrollmentId,
+            reason: 'the approval of the request it waited on opens the client');
+        expect(resumed.says, isNot(contains('ignored')),
+            reason: 'the resume branch says nothing of options it ignores');
+      }
     });
 
     test(
