@@ -74,7 +74,8 @@ void reportKeysProblem(AtKeysUnusableException e,
       [
         'Could not read the keys for ${e.atSign} at ${e.source}: the '
             'passphrase is wrong or missing.',
-        '  If the keyfile has a passphrase, pass it with -P.',
+        '  If the keyfile has a passphrase, give it with -P or '
+            '--pass-phrase-file.',
       ],
     AtKeysUnusableCause.anotherAtsign => ['${e.message} Check -a and -k.'],
     AtKeysUnusableCause.pendingEnrollment

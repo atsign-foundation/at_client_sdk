@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
 import 'package:at_client_cli/src/util/keys_problem.dart';
+import 'package:at_client_cli/src/util/secret_input.dart';
 import 'package:at_client_cli/src/commands/auth_cli.dart'
     show approvalPollInterval;
 import 'package:at_utils/at_utils.dart';
@@ -101,6 +102,9 @@ class CLIBase {
           help:
               'Pass Phrase to encrypt/decrypt the password protected atKeys file',
           mandatory: false,
+          hide: hide.contains('pass-phrase'))
+      ..addOption(passPhraseFileOption,
+          help: fileOptionHelp('pass phrase'),
           hide: hide.contains('pass-phrase'));
     return p;
   }
@@ -170,7 +174,8 @@ class CLIBase {
         verbose: parsedArgs['verbose'],
         syncDisabled: parsedArgs['never-sync'],
         maxConnectAttempts: int.parse(parsedArgs['max-connect-attempts']),
-        passPhrase: parsedArgs['pass-phrase'],
+        passPhrase: await readSecret(parsedArgs, cliBasePassPhraseSecret,
+            needed: () => false),
         preference: preference,
         lookUps: lookUps,
         approvalRetryInterval: approvalRetryInterval);

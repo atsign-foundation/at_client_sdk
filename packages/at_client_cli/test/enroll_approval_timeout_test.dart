@@ -88,7 +88,7 @@ void main() {
                 atKeysFilePath: keysPath, storagePath: '${dir.path}/storage'),
             app: 'wavi',
             device: 'phone',
-            otp: 'ABC123',
+            otp: () async => 'ABC123',
             namespaces: {'wavi': 'rw'},
             signingAlgo: SigningAlgoType.rsa2048,
             retryInterval: const Duration(milliseconds: 10),

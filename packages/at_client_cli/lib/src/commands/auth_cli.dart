@@ -10,6 +10,7 @@ import 'package:at_lookup/at_lookup_io.dart';
 import 'package:at_client_cli/at_client_cli.dart';
 import 'package:at_client_cli/src/util/at_file_util.dart';
 import 'package:at_client_cli/src/util/keys_problem.dart';
+import 'package:at_client_cli/src/util/secret_input.dart';
 import 'package:at_client_cli/src/commands/parser_usage.dart';
 import 'package:at_client_cli/src/register/onboarding_util.dart';
 import 'package:at_client_cli/src/register/registrar_api_constants.dart';
@@ -67,24 +68,27 @@ void _showPreOnboardingKeyWarning() {
         chalk.bold(
             'Do you understand that losing these keys means losing access to your atSign and all its data? (Y/N): '));
     String? response = stdin.readLineSync();
-
-    if (response != null) {
-      String normalized = response.trim().toLowerCase();
-      if (normalized == 'y' || normalized == 'yes') {
-        stdout.writeln();
-        stdout.writeln(chalk.green(
-            '✓ Acknowledged. Please remember to back up your keys securely!'));
-        stdout.writeln();
-        break;
-      } else if (normalized == 'n' || normalized == 'no') {
-        stdout.writeln();
-        stdout.writeln(chalk.red(
-            'Onboarding cancelled. Please ensure you understand the importance of key backup before proceeding.'));
-        exit(0);
-      } else {
-        stdout.writeln(chalk.yellow('Please enter Y (yes) or N (no).'));
-        continue;
-      }
+    if (response == null) {
+      stdout.writeln();
+      stdout.writeln(chalk.red('Onboarding cancelled: the input ended before '
+          'Y or N was entered.'));
+      exit(1);
+    }
+    String normalized = response.trim().toLowerCase();
+    if (normalized == 'y' || normalized == 'yes') {
+      stdout.writeln();
+      stdout.writeln(chalk.green(
+          '✓ Acknowledged. Please remember to back up your keys securely!'));
+      stdout.writeln();
+      break;
+    } else if (normalized == 'n' || normalized == 'no') {
+      stdout.writeln();
+      stdout.writeln(chalk.red(
+          'Onboarding cancelled. Please ensure you understand the importance of key backup before proceeding.'));
+      exit(0);
+    } else {
+      stdout.writeln(chalk.yellow('Please enter Y (yes) or N (no).'));
+      continue;
     }
   }
 }
@@ -273,6 +277,7 @@ Future<int> wrappedMain(List<String> arguments,
         // already-authenticated authorized atClient - the passcode on
         // enrollment requests is used solely to defend against ddos attacks
         // where users are bombarded with spurious enrollment requests.
+        await readSecret(commandArgResults, sppSecret, needed: () => true);
         await setSpp(
             commandArgResults,
             await _commandClient(
@@ -281,7 +286,7 @@ Future<int> wrappedMain(List<String> arguments,
                 atSign: commandArgResults[AuthCliArgs.argNameAtSign],
                 atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
                 rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: commandArgResults[AuthCliArgs.argNamePassPhrase],
+                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
                 waitForPqStartup: false,
                 posture: AuthCliArgs.postureForApprover(commandArgResults),
                 maxConnectAttempts:
@@ -303,7 +308,7 @@ Future<int> wrappedMain(List<String> arguments,
                 atSign: commandArgResults[AuthCliArgs.argNameAtSign],
                 atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
                 rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: commandArgResults[AuthCliArgs.argNamePassPhrase],
+                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
                 waitForPqStartup: false,
                 posture: AuthCliArgs.postureForApprover(commandArgResults),
                 maxConnectAttempts:
@@ -313,6 +318,7 @@ Future<int> wrappedMain(List<String> arguments,
         // Interactive session for various enrollment management activities:
         // - listing, approving, denying and revoking enrollments
         // - setting spp, generating otp, etc
+        refuseStandardInputSecret(commandArgResults);
         await interactive(
             commandArgResults,
             await _commandClient(
@@ -321,7 +327,7 @@ Future<int> wrappedMain(List<String> arguments,
                 atSign: commandArgResults[AuthCliArgs.argNameAtSign],
                 atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
                 rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: commandArgResults[AuthCliArgs.argNamePassPhrase],
+                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
                 posture: AuthCliArgs.postureForApprover(commandArgResults),
                 maxConnectAttempts:
                     AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
@@ -335,7 +341,7 @@ Future<int> wrappedMain(List<String> arguments,
                 atSign: commandArgResults[AuthCliArgs.argNameAtSign],
                 atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
                 rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: commandArgResults[AuthCliArgs.argNamePassPhrase],
+                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
                 posture: AuthCliArgs.postureForApprover(commandArgResults),
                 maxConnectAttempts:
                     AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
@@ -349,7 +355,7 @@ Future<int> wrappedMain(List<String> arguments,
                 atSign: commandArgResults[AuthCliArgs.argNameAtSign],
                 atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
                 rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: commandArgResults[AuthCliArgs.argNamePassPhrase],
+                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
                 waitForPqStartup: false,
                 posture: AuthCliArgs.postureForApprover(commandArgResults),
                 maxConnectAttempts:
@@ -364,7 +370,7 @@ Future<int> wrappedMain(List<String> arguments,
                 atSign: commandArgResults[AuthCliArgs.argNameAtSign],
                 atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
                 rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: commandArgResults[AuthCliArgs.argNamePassPhrase],
+                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
                 posture: AuthCliArgs.postureForApprover(commandArgResults),
                 maxConnectAttempts:
                     AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
@@ -378,7 +384,7 @@ Future<int> wrappedMain(List<String> arguments,
                 atSign: commandArgResults[AuthCliArgs.argNameAtSign],
                 atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
                 rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: commandArgResults[AuthCliArgs.argNamePassPhrase],
+                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
                 posture: AuthCliArgs.postureForApprover(commandArgResults),
                 maxConnectAttempts:
                     AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
@@ -392,7 +398,7 @@ Future<int> wrappedMain(List<String> arguments,
                 atSign: commandArgResults[AuthCliArgs.argNameAtSign],
                 atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
                 rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: commandArgResults[AuthCliArgs.argNamePassPhrase],
+                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
                 waitForPqStartup: false,
                 posture: AuthCliArgs.postureForApprover(commandArgResults),
                 maxConnectAttempts:
@@ -407,7 +413,7 @@ Future<int> wrappedMain(List<String> arguments,
                 atSign: commandArgResults[AuthCliArgs.argNameAtSign],
                 atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
                 rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: commandArgResults[AuthCliArgs.argNamePassPhrase],
+                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
                 waitForPqStartup: false,
                 posture: AuthCliArgs.postureForApprover(commandArgResults),
                 maxConnectAttempts:
@@ -437,7 +443,7 @@ Future<int> wrappedMain(List<String> arguments,
                 atSign: commandArgResults[AuthCliArgs.argNameAtSign],
                 atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
                 rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: commandArgResults[AuthCliArgs.argNamePassPhrase],
+                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
                 waitForPqStartup: false,
                 posture: AuthCliArgs.postureForApprover(commandArgResults),
                 maxConnectAttempts:
@@ -452,7 +458,7 @@ Future<int> wrappedMain(List<String> arguments,
                 atSign: commandArgResults[AuthCliArgs.argNameAtSign],
                 atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
                 rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: commandArgResults[AuthCliArgs.argNamePassPhrase],
+                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
                 waitForPqStartup: false,
                 posture: AuthCliArgs.postureForApprover(commandArgResults),
                 maxConnectAttempts:
@@ -479,8 +485,8 @@ Future<int> wrappedMain(List<String> arguments,
             ? await absentKeysHint(
                 e.atSign, commandArgResults[AuthCliArgs.argNameRootServer])
             : const [],
-        keyfile: _keyfileIn(commandArgResults),
-        passphraseGiven: _passphraseIn(commandArgResults));
+        keyfile: AuthCliArgs.keyfileIn(commandArgResults),
+        passphraseGiven: secretGiven(commandArgResults, passPhraseSecret));
     return 1;
   } catch (e) {
     await Future.delayed(Duration(milliseconds: 10));
@@ -496,23 +502,6 @@ Future<int> wrappedMain(List<String> arguments,
 
   return 0;
 }
-
-/// The keyfile a command run with [args] reads: the one -k names, else the
-/// default one for the atSign -a names, or null when there is no home
-/// directory to find that in.
-String? _keyfileIn(ArgResults args) {
-  final String? named = args[AuthCliArgs.argNameAtKeys];
-  if (named != null) return named;
-  final home = getHomeDirectory();
-  return home == null
-      ? null
-      : getDefaultAtKeysFilePath(
-          home, AtUtils.fixAtSign(args[AuthCliArgs.argNameAtSign]));
-}
-
-/// Whether a command run with [args] was given a passphrase with -P.
-bool _passphraseIn(ArgResults args) =>
-    (args[AuthCliArgs.argNamePassPhrase] as String?)?.isNotEmpty ?? false;
 
 /// Check the status of an atSign - returns
 ///  - 4 if the atDirectory cannot be reached
@@ -730,7 +719,7 @@ Future<bool> onboard(ArgResults argResults,
     stdout.writeln('Version: $packageVersion');
     return false;
   }
-  final settings = enrollerSettingsFrom(argResults,
+  final settings = await enrollerSettingsFrom(argResults,
       program: program, programVersion: programVersion);
   final atSign = AtUtils.fixAtSign(argResults[AuthCliArgs.argNameAtSign]);
   logger.info('Root server is ${argResults[AuthCliArgs.argNameRootServer]}');
@@ -753,7 +742,8 @@ Future<bool> onboard(ArgResults argResults,
     // if  -y flag is not used and --cramkey is not provided, show back up key warning message
     // --cramkey implies --yes for backwards compatibility with automation scripts
     if (!argResults[AuthCliArgs.argNameYes] &&
-        !argResults.wasParsed(AuthCliArgs.argNameCramSecret)) {
+        !argResults.wasParsed(AuthCliArgs.argNameCramSecret) &&
+        !argResults.wasParsed(cramSecretFileOption)) {
       _showPreOnboardingKeyWarning();
     }
     await activate(atSign, settings,
@@ -899,7 +889,7 @@ Future<bool> enroll(ArgResults argResults,
         ' mandatory for the "enroll" command');
   }
   final approvalTimeout = AuthCliArgs.approvalTimeoutIn(argResults);
-  final settings = enrollerSettingsFrom(argResults,
+  final settings = await enrollerSettingsFrom(argResults,
       program: program,
       programVersion: programVersion,
       storagePath: storagePath);
@@ -924,7 +914,8 @@ Future<bool> enroll(ArgResults argResults,
     settings: settings,
     app: argResults[AuthCliArgs.argNameAppName],
     device: argResults[AuthCliArgs.argNameDeviceName],
-    otp: argResults[AuthCliArgs.argNamePasscode],
+    otp: () async =>
+        (await readSecret(argResults, passcodeSecret, needed: () => true))!,
     namespaces: namespaces,
     apkamKeysExpiry: parseDuration(apkamKeysExpiry),
     maxRetries: int.parse(argResults[AuthCliArgs.argNameMaxRetries]),
@@ -986,7 +977,7 @@ Future<AtClient> enrolDevice({
   required EnrollerSettings settings,
   required String app,
   required String device,
-  required String otp,
+  required Future<String> Function() otp,
   required Map<String, String> namespaces,
   required SigningAlgoType signingAlgo,
   EnrollmentKeyExchangeMode? keyExchangeMode,
@@ -1065,7 +1056,7 @@ Future<AtClient> enrolDevice({
           keyfile: atKeysFilePath, app: app, device: device));
     }
     pending = await Atsign(atSign).enroll(
-        otp: otp,
+        otp: await otp(),
         app: app,
         device: device,
         namespaces: namespaces,
@@ -1306,7 +1297,7 @@ Future<int> cancel(ArgResults argResults,
   }
   return cancelPending(
       atSign: AtUtils.fixAtSign(argResults[AuthCliArgs.argNameAtSign]),
-      settings: enrollerSettingsFrom(argResults,
+      settings: await enrollerSettingsFrom(argResults,
           program: program,
           programVersion: programVersion,
           announcePosture: false));
@@ -1369,7 +1360,8 @@ int _refuseLiveKeys(String atSign, String store) {
 
 @visibleForTesting
 Future<void> setSpp(ArgResults argResults, AtClient atClient) async {
-  String spp = argResults[AuthCliArgs.argNameSpp];
+  final spp =
+      (await readSecret(argResults, sppSecret, needed: () => true))!;
   String? sppExpiry = argResults[AuthCliArgs.argNameExpiry];
   if (invalidSpp(spp)) {
     throw ArgumentError(invalidSppMsg);
@@ -1456,6 +1448,7 @@ Future<void> interactive(ArgResults argResults, AtClient atClient) async {
 
     // Execute the command
     try {
+      refuseStandardInputSecret(commandArgResults);
       switch (cliCommand) {
         case AuthCliCommand.help:
           aca.parser.printAllCommandsUsage(showSubCommandParams: true);
@@ -1920,11 +1913,11 @@ Future<void> deleteEnrollment(ArgResults ar, AtClient atClient) async {
 
 Future<void> passPhraseDecryptAtKeys(ArgResults ar) async {
   final atSign = (ar[AuthCliArgs.argNameAtSign] as String).toAtsign();
-  final passPhrase = ar[AuthCliArgs.argNamePassPhrase];
+  final passPhrase = await AuthCliArgs.passPhraseIn(ar);
 
   if (passPhrase == null || passPhrase.isEmpty) {
-    throw ArgumentError(
-        'The --${AuthCliArgs.argNamePassPhrase} option is mandatory for the "decrypt" command');
+    throw ArgumentError('The "decrypt" command needs the pass phrase: give it '
+        'with -P or --$passPhraseFileOption');
   }
 
   final String atKeysFilePath = ar[AuthCliArgs.argNameAtKeys] ??
@@ -1959,11 +1952,11 @@ Future<void> passPhraseDecryptAtKeys(ArgResults ar) async {
 /// without saying so, for a command no posture changes. [storagePath] is the
 /// client's store, where not at_activate's own.
 @visibleForTesting
-EnrollerSettings enrollerSettingsFrom(ArgResults ar,
+Future<EnrollerSettings> enrollerSettingsFrom(ArgResults ar,
     {required String program,
     required String? programVersion,
     bool announcePosture = true,
-    String? storagePath}) {
+    String? storagePath}) async {
   final atSign = AtUtils.fixAtSign(ar[AuthCliArgs.argNameAtSign]);
 
   // rootServer is now an alias of root-server, ArgParser handles both automatically
@@ -1987,11 +1980,11 @@ EnrollerSettings enrollerSettingsFrom(ArgResults ar,
           AuthCliArgs.preferenceUnder(enroller.posture))
         ..rootDomain = rootDomain.rootDomain
         ..rootPort = rootDomain.rootPort
-        ..cramSecret = ar[AuthCliArgs.argNameCramSecret],
+        ..cramSecret = await readSecret(ar, cramSecret, needed: () => false),
       atKeysFilePath: ar[AuthCliArgs.argNameAtKeys] ??
           getDefaultAtKeysFilePath(
               getHomeDirectory(throwIfNull: true)!, atSign),
-      passPhrase: ar[AuthCliArgs.argNamePassPhrase],
+      passPhrase: await AuthCliArgs.passPhraseIn(ar),
       registrarUrl: ar[AuthCliArgs.argNameRegistrarFqdn],
       registrarApiKey: Platform.environment[registrarApiKeyVariable],
       storagePath: storagePath);
