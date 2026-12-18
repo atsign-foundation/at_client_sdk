@@ -1531,25 +1531,65 @@ void main() {
     });
   });
 
+  // NOTE: only the reconcile runs, so start-up ends once it has.
+  const reconcileOnly = PqStartupGates(
+    hydrateHeldSecrets: false,
+    collectConveyedKeys: false,
+    startEnvelopeListener: false,
+    mintInUseSigningKeys: false,
+    refreshOwnLinks: false,
+    seedNamespaceKeys: false,
+    requestRootPrivate: false,
+    requestMissingPrivates: false,
+    anchorOwnKeys: false,
+    sweepUnanchoredEnrollments: false,
+    reconcileEnrollmentSnapshot: false,
+    askOnReadMiss: false,
+  );
+
+  /// Files an [algorithm] encapsulation keypair for [enrollmentId] in [io].
+  Future<void> fileKey(WrittenAtKeysIo io, String owner, String enrollmentId,
+      String algorithm) async {
+    final kem = SecretSharingAlgos.kemFor(algorithm)!;
+    final seed = kem.newSeed();
+    final publicKey = (await kem.keyPairFromSeed(seed)).publicKey;
+    final kid = PackageKey.computeKid(base64Encode(publicKey));
+    await io.update(owner.toAtsign(), (keys) {
+      for (final (role, bytes) in [
+        (CryptographicMaterialRole.publicEncapsulation, publicKey),
+        (CryptographicMaterialRole.privateDecapsulation, seed),
+      ]) {
+        keys.addKey(CryptographicMaterial(
+            enrollmentId: enrollmentId,
+            keyId: kid,
+            role: role,
+            algorithm: SecretSharingAlgos.materialAlgoFor(algorithm)!,
+            bytes: AtBytes(bytes),
+            createdAt: DateTime.now().toUtc()));
+      }
+      return true;
+    });
+  }
+
+  /// Answers every command the client sends as an approved `enroll:update`,
+  /// and returns the commands, in order.
+  List<String> recordPublishes(String enrollmentId) {
+    final remote = MockRemoteSecondary();
+    final atLookUp = MockAtLookUp();
+    when(() => client.getRemoteSecondary()).thenReturn(remote);
+    when(() => remote.atLookUp).thenReturn(atLookUp);
+    final sent = <String>[];
+    when(() => atLookUp.executeCommand(any(), auth: true))
+        .thenAnswer((i) async {
+      sent.add(i.positionalArguments[0] as String);
+      return 'data:{"enrollmentId":"$enrollmentId","status":"approved"}';
+    });
+    return sent;
+  }
+
   group(
       'Given an enrollment holding only an X-Wing key, and a client whose '
       'KEM list is [ml-kem-1024]', () {
-    // NOTE: only the reconcile runs, so start-up ends once it has.
-    const reconcileOnly = PqStartupGates(
-      hydrateHeldSecrets: false,
-      collectConveyedKeys: false,
-      startEnvelopeListener: false,
-      mintInUseSigningKeys: false,
-      refreshOwnLinks: false,
-      seedNamespaceKeys: false,
-      requestRootPrivate: false,
-      requestMissingPrivates: false,
-      anchorOwnKeys: false,
-      sweepUnanchoredEnrollments: false,
-      reconcileEnrollmentSnapshot: false,
-      askOnReadMiss: false,
-    );
-
     test(
         'when the program asks to retire X-Wing as the client starts, then '
         'the call waits for start-up to add an ML-KEM-1024 key, and retires '
@@ -1562,35 +1602,8 @@ void main() {
       final io = keysHoldingApkam(
           owner, enrollmentId, pkamKeyPairFor(owner, enrollmentId));
       when(() => client.atKeysIo).thenReturn(io);
-      final kem = SecretSharingAlgos.kemFor(SecretSharingAlgos.xWing)!;
-      final seed = kem.newSeed();
-      final publicKey = (await kem.keyPairFromSeed(seed)).publicKey;
-      final xWing = PackageKey.computeKid(base64Encode(publicKey));
-      await io.update(owner.toAtsign(), (keys) {
-        for (final (role, bytes) in [
-          (CryptographicMaterialRole.publicEncapsulation, publicKey),
-          (CryptographicMaterialRole.privateDecapsulation, seed),
-        ]) {
-          keys.addKey(CryptographicMaterial(
-              enrollmentId: enrollmentId,
-              keyId: xWing,
-              role: role,
-              algorithm: CryptographicMaterialAlgorithm.xWing,
-              bytes: AtBytes(bytes),
-              createdAt: DateTime.now().toUtc()));
-        }
-        return true;
-      });
-      final remote = MockRemoteSecondary();
-      final atLookUp = MockAtLookUp();
-      when(() => client.getRemoteSecondary()).thenReturn(remote);
-      when(() => remote.atLookUp).thenReturn(atLookUp);
-      final sent = <String>[];
-      when(() => atLookUp.executeCommand(any(), auth: true))
-          .thenAnswer((i) async {
-        sent.add(i.positionalArguments[0] as String);
-        return 'data:{"enrollmentId":"$enrollmentId","status":"approved"}';
-      });
+      await fileKey(io, owner, enrollmentId, SecretSharingAlgos.xWing);
+      final sent = recordPublishes(enrollmentId);
       final bootstrap = build(gates: reconcileOnly, keysIo: io)
         ..keyfileReadBoundForReport = const Duration(milliseconds: 50);
 
@@ -1611,6 +1624,42 @@ void main() {
       expect(sent.where((c) => c.startsWith('enroll:update:')), hasLength(2),
           reason: 'start-up published its addition, then the retire '
               'published the retirement');
+    });
+  });
+
+  group(
+      'Given an enrollment holding X-Wing and ML-KEM-1024 keys, and a retire '
+      'call that waits for start-up', () {
+    test(
+        'when the client stops while the retire call waits for start-up, then '
+        'the call throws StoppedException, and the keyfile and the published '
+        'key package are left as they were', () async {
+      const owner = '@bootstrap🛠';
+      const enrollmentId = 'b-1';
+      when(() => client.enrollmentId).thenReturn(enrollmentId);
+      when(() => client.getPreferences()).thenReturn(AtClientPreference(
+          keyEstablishmentAlgorithms: const [SecretSharingAlgos.mlKem1024]));
+      final io = keysHoldingApkam(
+          owner, enrollmentId, pkamKeyPairFor(owner, enrollmentId));
+      when(() => client.atKeysIo).thenReturn(io);
+      await fileKey(io, owner, enrollmentId, SecretSharingAlgos.xWing);
+      await fileKey(io, owner, enrollmentId, SecretSharingAlgos.mlKem1024);
+      final filed = jsonEncode((await io.read(owner)).toJson());
+      final sent = recordPublishes(enrollmentId);
+      final bootstrap = build(gates: reconcileOnly, keysIo: io);
+
+      final retiring = bootstrap.sharing
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+      final outcome = retiring.then<Object?>((_) => null, onError: (e) => e);
+      bootstrap.stop();
+      await bootstrap.startup();
+
+      expect(await outcome, isA<StoppedException>(),
+          reason: 'the call ends once start-up has, and refuses: the client '
+              'has stopped');
+      expect(jsonEncode((await io.read(owner)).toJson()), filed,
+          reason: 'the keyfile is as it was');
+      expect(sent, isEmpty, reason: 'and nothing is published');
     });
   });
 }

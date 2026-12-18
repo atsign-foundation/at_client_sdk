@@ -533,7 +533,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       }
     } catch (e) {
       if (e is StoppedException) rethrow;
-      _throwIfStopped();
+      throwIfStopped();
       logSwallowed(
           logger,
           e,
@@ -584,7 +584,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   ///
   /// Throws [StoppedException] after [stop].
   Future<void> startListening() async {
-    _throwIfStopped();
+    throwIfStopped();
     if (_sweepTimer != null) {
       return;
     }
@@ -636,7 +636,9 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     _stopping.complete();
   }
 
-  void _throwIfStopped() {
+  /// Throws [StoppedException] once [stop] has run.
+  @internal
+  void throwIfStopped() {
     if (_stopped) {
       throw StoppedException('secret sharing for '
           '${atClient.getCurrentAtSign()} has stopped');
@@ -828,7 +830,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// local store; the wake-up path uses it so a sync-less client — which has
   /// no synced local copy — can still receive envelopes.
   Future<int> sweepOnce({bool fromRemote = false}) async {
-    _throwIfStopped();
+    throwIfStopped();
     final int wakeUpsAtStart = _wakeUps;
     final List<AtKey> envelopeKeys = await atClient.getAtKeys(
         regex: EnvelopeAddressing.sweepRegexForAny(heldKpids),
@@ -884,7 +886,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       // Nothing has been emitted yet, so a retry repeats nothing.
       _consumedEnvelopeKeys.remove(keyString);
       if (e is StoppedException) rethrow;
-      _throwIfStopped();
+      throwIfStopped();
       logger.warning('Could not read envelope $envelopeKey or its signer\'s '
           '_apsk; it is left for a later sweep: $e');
       return _Swept.leftForRetry;
@@ -904,7 +906,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       // hand it to the next sweep for a second emission. The claim and the
       // envelope are both kept; a fresh process retries the whole thing.
       if (e is StoppedException) rethrow;
-      _throwIfStopped();
+      throwIfStopped();
       logger.warning('Envelope $envelopeKey was received but its payload '
           'handler failed; it is kept for a retry at the next start: $e');
       return _Swept.skipped;
@@ -915,7 +917,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
             ..useRemoteAtServer = fromRemote);
     } catch (e) {
       if (e is StoppedException) rethrow;
-      _throwIfStopped();
+      throwIfStopped();
       logSwallowed(
           logger, e, 'Failed to delete consumed envelope $envelopeKey: $e');
     }
@@ -1120,7 +1122,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
           sent++;
         } catch (e) {
           if (e is StoppedException) rethrow;
-          _throwIfStopped();
+          throwIfStopped();
           // Warning, not finer: a request that never went out is
           // indistinguishable from one nobody answered.
           logger.warning('Could not request secrets from enrollment '
@@ -1348,7 +1350,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     String name, {
     Duration timeout = const Duration(seconds: 30),
   }) async {
-    _throwIfStopped();
+    throwIfStopped();
     final completer = Completer<Secret>();
     // NOTE: a wait that returns the secret already held never listens to
     // [completer], so a stop after it must not complete it with an error that
@@ -1500,7 +1502,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
         shared++;
       } on Exception catch (e) {
         if (e is StoppedException) rethrow;
-        _throwIfStopped();
+        throwIfStopped();
         logger.warning('Could not share "${secret.name}" in '
             '${secret.namespace} with enrollment ${to.enrollmentId}: $e. The '
             'remaining secrets are still being shared.');
@@ -1563,7 +1565,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
           pushed++;
         } catch (e) {
           if (e is StoppedException) rethrow;
-          _throwIfStopped();
+          throwIfStopped();
           logger.warning('Could not push "${secret.name}" to enrollment '
               '${member.enrollmentId} (kpid ${to.kpid}) in '
               '${secret.namespace}: $e. The remaining members are still '

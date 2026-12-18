@@ -99,7 +99,9 @@ class AtClientSecretSharing
   /// and only the instance [AtClientSecretSharing.forClient] returns for a
   /// client the SDK started waits: one built with the plain constructor acts
   /// at once. A timeout on the returned future does not stop the retirement,
-  /// which still acts once start-up finishes; asking again is safe.
+  /// which still acts once start-up finishes; asking again is safe. When the
+  /// client stops first, the call throws a [StoppedException] having written
+  /// and published nothing.
   ///
   /// The retired key stays in the key package marked retired, so nothing new
   /// is sealed to it, and its private half is kept, so what was already
@@ -123,5 +125,6 @@ class AtClientSecretSharing
   Future<void> retireKeyEstablishmentAlgorithm(String algorithm) =>
       KeyPackageMinting(atClient, holder: this).retireKeyEstablishmentAlgorithm(
           algorithm,
-          startupComplete: clientStartupComplete);
+          startupComplete: clientStartupComplete,
+          refuseIfStopped: throwIfStopped);
 }

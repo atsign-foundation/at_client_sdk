@@ -235,11 +235,11 @@ class KeyPackageMinting with ApkamSigning {
   /// Retires this enrollment's active encapsulation key of [algorithm] in the
   /// keyfile, publishes the key package from what the keyfile then holds, and
   /// makes the client hold what is filed, warning rather than throwing when it
-  /// cannot; acts only once [startupComplete], when given, has completed. The
-  /// contract and its refusals are
-  /// `AtClientSecretSharing.retireKeyEstablishmentAlgorithm`'s.
+  /// cannot; acts only once [startupComplete], when given, has completed, and
+  /// then only if [refuseIfStopped] does not throw. The contract and its
+  /// refusals are `AtClientSecretSharing.retireKeyEstablishmentAlgorithm`'s.
   Future<void> retireKeyEstablishmentAlgorithm(String algorithm,
-      {Future<void>? startupComplete}) async {
+      {Future<void>? startupComplete, void Function()? refuseIfStopped}) async {
     if (!SecretSharingAlgos.keyAlgos.contains(algorithm)) {
       throw ArgumentError.value(
           algorithm,
@@ -274,6 +274,7 @@ class KeyPackageMinting with ApkamSigning {
     }
 
     await startupComplete;
+    refuseIfStopped?.call();
 
     var retired = false;
     var filed = <PackageKey>[];
