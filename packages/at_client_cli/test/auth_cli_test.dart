@@ -316,14 +316,15 @@ void postureArgumentTests() {
               'Anything else is a default in disguise:\n${args.join('\n')}');
     });
 
-    /// The auth_cli.dart lines whose `await _commandClient(` call passes no
+    /// The auth_cli.dart lines whose `_commandClient(` call passes no
     /// [argument].
     List<int> commandClientCallsWithout(String argument) {
       // NOTE: read from source because driving each command needs an atServer
       // per row.
       final source = File('lib/src/commands/auth_cli.dart').readAsStringSync();
-      final calls =
-          RegExp(r'await _commandClient\(').allMatches(source).toList();
+      final calls = RegExp(r'(?:await|=>)\s+_commandClient\(')
+          .allMatches(source)
+          .toList();
       expect(calls, isNotEmpty,
           reason: 'if this finds nothing the rest of the row proves nothing');
 

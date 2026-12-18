@@ -134,6 +134,13 @@ chooses how the enrollment's symmetric key travels, for the approver that
 will pick the request up; `pq` needs `--posture pqReady` or `pqActive`, since
 an rsa2048 enrollment with the pq key exchange is refused.
 
+`--kems` names the KEMs a command's client mints keys for and seals to,
+preferred first, from `ml-kem-1024` and `x-wing` (`xwing` is read as
+`x-wing`); an enrollment request advertises a key for the first. Naming them
+narrows sealing too: a peer offering none of them is refused. Unset, the
+posture's own lists apply. A legacy enrollment has no KEM keys, so `--kems`
+changes nothing for a keyfile enrolled at `--posture legacy`.
+
 On an atSign that has published any namespace key, enroll a device with
 `--posture pqReady` or above, so its approval conveys the namespace keys. A
 device enrolled at the legacy key exchange whose app runs at pqReady or above
@@ -310,8 +317,41 @@ Worked examples covering each flow are in [`example/bin/`](example/bin).
 A program that ships at_activate's commands under its own name runs
 `AtActivate.main(args, program: 'my_tool', programVersion: '1.2.3')`, so
 every connection its commands authenticate names `my_tool` at `1.2.3`
-rather than at_activate. With no `programVersion`, the version named is
-`unknown`.
+rather than at_activate, and every `Version:` line reads
+`Version: 1.2.3 (at_client_cli <version>)`. With no `programVersion`, the
+version named is `unknown`.
+
+It can also give the posture and KEMs its commands run at when `--posture`
+and `--kems` are unset, a KEM every `--kems` list must hold, and commands of
+its own, which take the arguments every command shares and open a client as
+at_activate's own commands do:
+
+```dart
+Future<void> main(List<String> args) async => exit(await AtActivate.main(args,
+    program: 'my_tool',
+    programVersion: '1.2.3',
+    defaultPosture: PqPosture.pqActive,
+    defaultKems: [SecretSharingAlgos.mlKem1024, SecretSharingAlgos.xWing],
+    requiredKem: SecretSharingAlgos.mlKem1024,
+    commands: [
+      AtActivateCommand('grants',
+          usage: 'Prints the namespaces this keyfile may use.',
+          run: (args, open) async {
+        final client = await open(waitForPqStartup: false);
+        try {
+          print((await client.ownGrants()).namespaces);
+          return 0;
+        } finally {
+          await client.stop();
+        }
+      }),
+    ]));
+```
+
+A client the opener opens at a posture it names runs at that posture as
+given; one that names none runs at the posture and KEMs in force. Each client
+`createAtClient` or the opener opens keeps its store in memory, so nothing is
+written to disk.
 
 ## Moving from at_onboarding_cli and at_cli_commons
 

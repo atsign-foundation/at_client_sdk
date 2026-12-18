@@ -12,6 +12,8 @@ import 'package:at_client_cli/src/util/at_file_util.dart';
 import 'package:at_client_cli/src/util/keys_problem.dart';
 import 'package:at_client_cli/src/util/secret_input.dart';
 import 'package:at_client_cli/src/commands/parser_usage.dart';
+import 'package:at_client_cli/src/commands/auth_cli_args.dart'
+    show ProgramDefaults;
 import 'package:at_client_cli/src/register/onboarding_util.dart';
 import 'package:at_client_cli/src/register/registrar_api_constants.dart';
 import 'package:at_utils/at_progress.dart';
@@ -26,10 +28,6 @@ import 'package:at_client_cli/src/version.dart' show packageVersion;
 import 'package:at_client_cli/src/commands/auth_cli_arg_validation.dart';
 
 final AtSignLogger logger = AtSignLogger(' CLI ');
-
-final aca = AuthCliArgs();
-
-Directory? storageDir;
 
 void _showPreOnboardingKeyWarning() {
   stdout.writeln();
@@ -93,26 +91,17 @@ void _showPreOnboardingKeyWarning() {
   }
 }
 
-void deleteStorage() {
-  // Windows will not let us delete files that are open
-  // so will will ignore this step and leave them in %localappdata%\Temp
-  if (!Platform.isWindows) {
-    if (storageDir != null) {
-      if (storageDir!.existsSync()) {
-        // stderr.writeln('${DateTime.now()} : Cleaning up temporary files');
-        storageDir!.deleteSync(recursive: true);
-      }
-    }
-  }
-}
-
 /// Runs at_activate with [arguments] as [program] at [programVersion], the
 /// app its clients name on every `from:` they send to authenticate, and
 /// answers its exit code. With no [programVersion], at_activate and
 /// at_register name at_client_cli's version and any other program names
-/// `unknown`.
+/// `unknown`. [defaults] are what the program gives for what the command
+/// line leaves unset, and [commands] the commands it adds.
 Future<int> main(List<String> arguments,
-    {String program = commandNamespace, String? programVersion}) async {
+    {String program = commandNamespace,
+    String? programVersion,
+    ProgramDefaults defaults = ProgramDefaults.none,
+    List<AtActivateCommand> commands = const []}) async {
   AtSignLogger.defaultLoggingHandler = StdErrLoggingHandler();
   // NOTE: a retrofit reads a keyfile and writes back what it decided from what
   // it read, so two CLIs on one keyfile can each write a different enrollment
@@ -120,21 +109,32 @@ Future<int> main(List<String> arguments,
   retrofitSerializer = fileRetrofitSerializer;
   try {
     return await wrappedMain(arguments,
-        program: program, programVersion: programVersion);
+        program: program,
+        programVersion: programVersion,
+        defaults: defaults,
+        commands: commands);
   } on ArgumentError catch (e) {
     stderr.writeln('Invalid argument: ${e.message}');
-    aca.parser.printAllCommandsUsage();
+    argsFor(defaults, commands).parser.printAllCommandsUsage();
     return 1;
   } catch (e) {
     stderr.writeln('Error: $e');
-    aca.parser.printAllCommandsUsage();
+    argsFor(defaults, commands).parser.printAllCommandsUsage();
     return 1;
-  } finally {
-    try {
-      deleteStorage();
-    } catch (_) {}
   }
 }
+
+/// at_activate's arguments, their usage stating [defaults], with [commands]
+/// added after its own.
+AuthCliArgs argsFor(
+        ProgramDefaults defaults, List<AtActivateCommand> commands) =>
+    defaults.args([for (final command in commands) command.name]);
+
+/// The line at_activate prints its version on, naming [programVersion]
+/// beside at_client_cli's when a program gives one.
+String versionLine(String? programVersion) => programVersion == null
+    ? 'Version: $packageVersion'
+    : 'Version: $programVersion (at_client_cli $packageVersion)';
 
 /// [arguments] as the command line to run, with `onboard` inserted when they
 /// name no command, and the deprecation warning to print when it was.
@@ -163,17 +163,23 @@ Future<int> main(List<String> arguments,
   );
 }
 
-/// Runs the command [arguments] name as [program], and answers its exit code.
+/// Runs the command [arguments] name as [program], and answers its exit code;
+/// [defaults] and [commands] are as [main] takes them.
 ///
-/// [atLookUp] is a connection for `enroll` to enrol over, for a test.
+/// [atLookUp] is a connection for a command's client, or for `onboard` or
+/// `enroll`, to use, for a test.
 Future<int> wrappedMain(List<String> arguments,
     {required String program,
     required String? programVersion,
+    ProgramDefaults defaults = ProgramDefaults.none,
+    List<AtActivateCommand> commands = const [],
     @visibleForTesting AtLookupMuxable? atLookUp}) async {
+  final args = argsFor(defaults, commands);
+  final version = versionLine(programVersion);
   if (arguments.isEmpty) {
-    stderr.writeln('Version: $packageVersion');
+    stderr.writeln(version);
     stderr.writeln('You must supply a command.');
-    aca.parser.printAllCommandsUsage(showSubCommandParams: false);
+    args.parser.printAllCommandsUsage(showSubCommandParams: false);
     stderr.writeln('\n'
         'Use --help or -h flag to show full usage of all commands'
         '\n');
@@ -188,33 +194,37 @@ Future<int> wrappedMain(List<String> arguments,
 
   final ArgResults topLevelResults;
   try {
-    topLevelResults = aca.parser.parse(arguments);
+    topLevelResults = args.parser.parse(arguments);
   } catch (e) {
     stderr.writeln('\n$e');
     stderr.writeln();
-    aca.parser.printAllCommandsUsage();
+    args.parser.printAllCommandsUsage();
     return 1;
   }
 
   if (topLevelResults.wasParsed(AuthCliArgs.argNameHelp)) {
-    stderr.writeln('Version: $packageVersion');
-    aca.sharedArgsParser
+    stderr.writeln(version);
+    args.sharedArgsParser
         .printAllCommandsUsage(header: 'Arguments common to all commands: ');
-    aca.parser.printAllCommandsUsage(showSubCommandParams: true);
+    args.parser.printAllCommandsUsage(showSubCommandParams: true);
     stderr.writeln();
     return 0;
   }
 
   if (topLevelResults.wasParsed(AuthCliArgs.argNameVersion)) {
-    stdout.writeln('Version: $packageVersion');
+    stdout.writeln(version);
     return 0;
   }
 
-  final AuthCliCommand cliCommand;
-  try {
-    cliCommand = AuthCliCommand.values.byName(arguments.first);
-  } catch (e) {
-    throw ArgumentError('Unknown command: ${arguments.first}');
+  final name = arguments.first;
+  final hostCommand = commands.where((c) => c.name == name).firstOrNull;
+  AuthCliCommand? cliCommand;
+  if (hostCommand == null) {
+    try {
+      cliCommand = AuthCliCommand.values.byName(name);
+    } catch (e) {
+      throw ArgumentError('Unknown command: $name');
+    }
   }
 
   if (topLevelResults.command == null) {
@@ -222,19 +232,19 @@ Future<int> wrappedMain(List<String> arguments,
   }
 
   ArgResults commandArgResults = topLevelResults.command!;
-  if (commandArgResults.name != cliCommand.name) {
-    throw ArgumentError('detected command ${cliCommand.name}'
+  if (commandArgResults.name != name) {
+    throw ArgumentError('detected command $name'
         ' but parsed command ${commandArgResults.name} ');
   }
 
   // Parse the command options
-  ArgParser commandParser = aca.parser.commands[cliCommand.name]!;
+  ArgParser commandParser = args.parser.commands[name]!;
 
   if (commandArgResults.wasParsed(AuthCliArgs.argNameHelp)) {
     commandParser.printAllCommandsUsage(
-        header: 'Usage: ${cliCommand.name}', showSubCommandParams: true);
-    aca.sharedArgsParser.printAllCommandsUsage();
-    stderr.writeln('\n${cliCommand.usage}\n');
+        header: 'Usage: $name', showSubCommandParams: true);
+    args.sharedArgsParser.printAllCommandsUsage();
+    stderr.writeln('\n${hostCommand?.usage ?? cliCommand!.usage}\n');
     return 0;
   }
 
@@ -248,12 +258,30 @@ Future<int> wrappedMain(List<String> arguments,
     AtSignLogger.root_level = 'finest';
   }
 
+  Future<AtClient> open(
+          {PqPosture? posture, bool waitForPqStartup = true}) async =>
+      _commandClient(
+          program: program,
+          programVersion: programVersion,
+          atSign: commandArgResults[AuthCliArgs.argNameAtSign],
+          atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
+          rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
+          posture: posture ?? defaults.postureFor(commandArgResults).posture,
+          passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
+          waitForPqStartup: waitForPqStartup,
+          maxConnectAttempts:
+              AuthCliArgs.maxConnectAttemptsIn(commandArgResults),
+          atLookUp: atLookUp);
+
   // Execute the command
   try {
-    switch (cliCommand) {
+    if (hostCommand != null) {
+      return await hostCommand.run(commandArgResults, open);
+    }
+    switch (cliCommand!) {
       case AuthCliCommand.help:
-        stderr.writeln('Version: $packageVersion');
-        aca.parser.printAllCommandsUsage(showSubCommandParams: true);
+        stderr.writeln(version);
+        args.parser.printAllCommandsUsage(showSubCommandParams: true);
         break;
 
       case AuthCliCommand.status:
@@ -267,7 +295,10 @@ Future<int> wrappedMain(List<String> arguments,
         // and then delete the cram secret
         // Write keys to the usual output file @atSign_keys.atKeys
         await onboard(commandArgResults,
-            program: program, programVersion: programVersion);
+            program: program,
+            programVersion: programVersion,
+            defaults: defaults,
+            atLookUp: atLookUp);
 
       case AuthCliCommand.spp:
         // set a semi-permanent passcode for this atSign. This is a passcode
@@ -278,19 +309,7 @@ Future<int> wrappedMain(List<String> arguments,
         // enrollment requests is used solely to defend against ddos attacks
         // where users are bombarded with spurious enrollment requests.
         await readSecret(commandArgResults, sppSecret, needed: () => true);
-        await setSpp(
-            commandArgResults,
-            await _commandClient(
-                program: program,
-                programVersion: programVersion,
-                atSign: commandArgResults[AuthCliArgs.argNameAtSign],
-                atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
-                rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
-                waitForPqStartup: false,
-                posture: AuthCliArgs.postureForApprover(commandArgResults),
-                maxConnectAttempts:
-                    AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
+        await setSpp(commandArgResults, await open(waitForPqStartup: false));
 
       case AuthCliCommand.otp:
         // generate a one-time-passcode for this atSign. This is a passcode
@@ -300,19 +319,7 @@ Future<int> wrappedMain(List<String> arguments,
         // already-authenticated authorized atClient - the passcode on
         // enrollment requests is used solely to defend against ddos attacks
         // where users are bombarded with spurious enrollment requests.
-        await outputOtp(
-            commandArgResults,
-            await _commandClient(
-                program: program,
-                programVersion: programVersion,
-                atSign: commandArgResults[AuthCliArgs.argNameAtSign],
-                atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
-                rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
-                waitForPqStartup: false,
-                posture: AuthCliArgs.postureForApprover(commandArgResults),
-                maxConnectAttempts:
-                    AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
+        await outputOtp(commandArgResults, await open(waitForPqStartup: false));
 
       case AuthCliCommand.interactive:
         // Interactive session for various enrollment management activities:
@@ -320,105 +327,26 @@ Future<int> wrappedMain(List<String> arguments,
         // - setting spp, generating otp, etc
         refuseStandardInputSecret(commandArgResults,
             reads: 'interactive reads its commands');
-        await interactive(
-            commandArgResults,
-            await _commandClient(
-                program: program,
-                programVersion: programVersion,
-                atSign: commandArgResults[AuthCliArgs.argNameAtSign],
-                atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
-                rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
-                posture: AuthCliArgs.postureForApprover(commandArgResults),
-                maxConnectAttempts:
-                    AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
+        await interactive(commandArgResults, await open(),
+            args: args, programVersion: programVersion);
 
       case AuthCliCommand.list:
-        await list(
-            commandArgResults,
-            await _commandClient(
-                program: program,
-                programVersion: programVersion,
-                atSign: commandArgResults[AuthCliArgs.argNameAtSign],
-                atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
-                rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
-                posture: AuthCliArgs.postureForApprover(commandArgResults),
-                maxConnectAttempts:
-                    AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
+        await list(commandArgResults, await open());
 
       case AuthCliCommand.fetch:
-        await fetch(
-            commandArgResults,
-            await _commandClient(
-                program: program,
-                programVersion: programVersion,
-                atSign: commandArgResults[AuthCliArgs.argNameAtSign],
-                atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
-                rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
-                waitForPqStartup: false,
-                posture: AuthCliArgs.postureForApprover(commandArgResults),
-                maxConnectAttempts:
-                    AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
+        await fetch(commandArgResults, await open(waitForPqStartup: false));
 
       case AuthCliCommand.approve:
-        await approve(
-            commandArgResults,
-            await _commandClient(
-                program: program,
-                programVersion: programVersion,
-                atSign: commandArgResults[AuthCliArgs.argNameAtSign],
-                atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
-                rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
-                posture: AuthCliArgs.postureForApprover(commandArgResults),
-                maxConnectAttempts:
-                    AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
+        await approve(commandArgResults, await open());
 
       case AuthCliCommand.auto:
-        await autoApprove(
-            commandArgResults,
-            await _commandClient(
-                program: program,
-                programVersion: programVersion,
-                atSign: commandArgResults[AuthCliArgs.argNameAtSign],
-                atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
-                rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
-                posture: AuthCliArgs.postureForApprover(commandArgResults),
-                maxConnectAttempts:
-                    AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
+        await autoApprove(commandArgResults, await open());
 
       case AuthCliCommand.deny:
-        await deny(
-            commandArgResults,
-            await _commandClient(
-                program: program,
-                programVersion: programVersion,
-                atSign: commandArgResults[AuthCliArgs.argNameAtSign],
-                atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
-                rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
-                waitForPqStartup: false,
-                posture: AuthCliArgs.postureForApprover(commandArgResults),
-                maxConnectAttempts:
-                    AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
+        await deny(commandArgResults, await open(waitForPqStartup: false));
 
       case AuthCliCommand.revoke:
-        await revoke(
-            commandArgResults,
-            await _commandClient(
-                program: program,
-                programVersion: programVersion,
-                atSign: commandArgResults[AuthCliArgs.argNameAtSign],
-                atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
-                rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
-                waitForPqStartup: false,
-                posture: AuthCliArgs.postureForApprover(commandArgResults),
-                maxConnectAttempts:
-                    AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
+        await revoke(commandArgResults, await open(waitForPqStartup: false));
 
       case AuthCliCommand.enroll:
         // App which doesn't have auth keys and is not the first app.
@@ -429,54 +357,34 @@ Future<int> wrappedMain(List<String> arguments,
         await enroll(commandArgResults,
             program: program,
             programVersion: programVersion,
+            defaults: defaults,
             atLookUp: atLookUp);
 
       case AuthCliCommand.cancel:
         return await cancel(commandArgResults,
-            program: program, programVersion: programVersion);
+            program: program,
+            programVersion: programVersion,
+            defaults: defaults);
 
       case AuthCliCommand.unrevoke:
         await unrevoke(
-            commandArgResults,
-            await _commandClient(
-                program: program,
-                programVersion: programVersion,
-                atSign: commandArgResults[AuthCliArgs.argNameAtSign],
-                atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
-                rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
-                waitForPqStartup: false,
-                posture: AuthCliArgs.postureForApprover(commandArgResults),
-                maxConnectAttempts:
-                    AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
+            commandArgResults, await open(waitForPqStartup: false));
 
       case AuthCliCommand.delete:
         await deleteEnrollment(
-            commandArgResults,
-            await _commandClient(
-                program: program,
-                programVersion: programVersion,
-                atSign: commandArgResults[AuthCliArgs.argNameAtSign],
-                atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
-                rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
-                passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
-                waitForPqStartup: false,
-                posture: AuthCliArgs.postureForApprover(commandArgResults),
-                maxConnectAttempts:
-                    AuthCliArgs.maxConnectAttemptsIn(commandArgResults)));
+            commandArgResults, await open(waitForPqStartup: false));
       case AuthCliCommand.decrypt:
         await passPhraseDecryptAtKeys(commandArgResults);
 
       case AuthCliCommand.version:
-        stdout.writeln('Version: $packageVersion');
+        stdout.writeln(version);
     }
   } on ArgumentError catch (e) {
-    stderr
-        .writeln('Argument error for command ${cliCommand.name}: ${e.message}');
+    stderr.writeln('Argument error for command $name: ${e.message}');
     commandParser.printAllCommandsUsage(
-      header: 'Usage: ${cliCommand.name}',
+      header: 'Usage: $name',
     );
-    aca.sharedArgsParser.printAllCommandsUsage();
+    args.sharedArgsParser.printAllCommandsUsage();
     return 1;
   } on _RunAgain catch (e) {
     return reportRunAgain(e)!;
@@ -493,7 +401,7 @@ Future<int> wrappedMain(List<String> arguments,
     await Future.delayed(Duration(milliseconds: 10));
     stderr.writeln();
     stderr.writeln();
-    final bolded = chalk.bold(chalk.brightRed('ERROR: ${cliCommand.name}'));
+    final bolded = chalk.bold(chalk.brightRed('ERROR: $name'));
 
     stderr.writeln('$bolded : $e');
     stderr.writeln();
@@ -715,9 +623,10 @@ const Duration provisioningPollInterval = Duration(seconds: 2);
 Future<bool> onboard(ArgResults argResults,
     {required String program,
     required String? programVersion,
+    ProgramDefaults defaults = ProgramDefaults.none,
     AtLookupMuxable? atLookUp}) async {
   if (argResults[AuthCliArgs.argNameVersion]) {
-    stdout.writeln('Version: $packageVersion');
+    stdout.writeln(versionLine(programVersion));
     return false;
   }
   if (!argResults.wasParsed(AuthCliArgs.argNameCramSecret) &&
@@ -727,7 +636,7 @@ Future<bool> onboard(ArgResults argResults,
             'code');
   }
   final settings = await enrollerSettingsFrom(argResults,
-      program: program, programVersion: programVersion);
+      program: program, programVersion: programVersion, defaults: defaults);
   final atSign = AtUtils.fixAtSign(argResults[AuthCliArgs.argNameAtSign]);
   logger.info('Root server is ${argResults[AuthCliArgs.argNameRootServer]}');
   logger.info(
@@ -889,6 +798,7 @@ Future<bool> _isActivated(
 Future<bool> enroll(ArgResults argResults,
     {required String program,
     required String? programVersion,
+    ProgramDefaults defaults = ProgramDefaults.none,
     AtLookupMuxable? atLookUp,
     String? storagePath}) async {
   if (!argResults.wasParsed(AuthCliArgs.argNameAtKeys)) {
@@ -896,21 +806,14 @@ Future<bool> enroll(ArgResults argResults,
         ' mandatory for the "enroll" command');
   }
   final approvalTimeout = AuthCliArgs.approvalTimeoutIn(argResults);
+  final namespaces =
+      _namespacesIn(argResults[AuthCliArgs.argNameNamespaceAccessList]);
   final settings = await enrollerSettingsFrom(argResults,
       program: program,
       programVersion: programVersion,
+      defaults: defaults,
       storagePath: storagePath);
   final atSign = AtUtils.fixAtSign(argResults[AuthCliArgs.argNameAtSign]);
-
-  Map<String, String> namespaces = {};
-  String nsArg = argResults[AuthCliArgs.argNameNamespaceAccessList];
-  List<String> nsList = nsArg.split(',');
-  for (String item in nsList) {
-    List<String> l = item.split(':');
-    String namespace = l[0].replaceAll('"', '').trim();
-    String permission = l[1].replaceAll('"', '').trim();
-    namespaces[namespace] = permission;
-  }
 
   // If apkam Keys expiry is not set, then APKAM keys should live forever.
   // Therefore set to 0ms (0 milliseconds) and TTL will not be set.
@@ -930,9 +833,7 @@ Future<bool> enroll(ArgResults argResults,
     // NOTE: the minted key's algorithm has to agree with the posture the
     // enrolment is submitted under, or at_chops is handed a key of one
     // algorithm and a declaration of another.
-    signingAlgo: AuthCliArgs.postureForEnroller(argResults)
-        .posture
-        .authenticationKeyAlgorithm,
+    signingAlgo: settings.preference.posture.authenticationKeyAlgorithm,
     // NOTE: null means the posture decides. This is asked separately from the
     // posture because a pq request carries no wrapped key, so an approver that
     // cannot convey approves an enrollment that can decrypt nothing, and only
@@ -944,6 +845,26 @@ Future<bool> enroll(ArgResults argResults,
   await awaitStartupTail(client);
   await client.stop();
   return true;
+}
+
+/// The namespaces and access `--namespaces` names in [list], a comma-separated
+/// list of `namespace:access`.
+///
+/// Throws [ArgumentError] naming an item that names no access.
+Map<String, String> _namespacesIn(String list) {
+  final namespaces = <String, String>{};
+  for (final item in list.split(',')) {
+    final parts = item.split(':');
+    if (parts.length < 2) {
+      final shown = clipForMessage(item.trim(), quote: '"');
+      throw ArgumentError('--${AuthCliArgs.argNameNamespaceAccessList} item '
+          '"$shown" names no access; give each item as namespace:access, '
+          'such as $shown:rw');
+    }
+    namespaces[parts[0].replaceAll('"', '').trim()] =
+        parts[1].replaceAll('"', '').trim();
+  }
+  return namespaces;
 }
 
 /// The options [argResults] typed that a run on live keys ignores, as `--name`,
@@ -1297,7 +1218,9 @@ Future<bool> _confirmLiveEnrollment(String id,
 /// `-k` names holds, as [cancelPending] does, and answers the exit code.
 @visibleForTesting
 Future<int> cancel(ArgResults argResults,
-    {required String program, required String? programVersion}) async {
+    {required String program,
+    required String? programVersion,
+    ProgramDefaults defaults = ProgramDefaults.none}) async {
   if (!argResults.wasParsed(AuthCliArgs.argNameAtKeys)) {
     throw ArgumentError('The -k option is mandatory for the "cancel" command');
   }
@@ -1306,6 +1229,7 @@ Future<int> cancel(ArgResults argResults,
       settings: await enrollerSettingsFrom(argResults,
           program: program,
           programVersion: programVersion,
+          defaults: defaults,
           announcePosture: false));
 }
 
@@ -1395,8 +1319,10 @@ Future<void> outputOtp(ArgResults argResults, AtClient atClient) async {
 /// Only usable if there are atKeys already available.
 /// All commands available same as the CLI as a whole, except for those that
 /// run without the session's client: 'onboard', 'enroll', 'cancel',
-/// 'status', 'decrypt' and 'interactive' itself.
-Future<void> interactive(ArgResults argResults, AtClient atClient) async {
+/// 'status', 'decrypt' and 'interactive' itself. [args] parses each line,
+/// and `version` prints [programVersion] as [versionLine] does.
+Future<void> interactive(ArgResults argResults, AtClient atClient,
+    {required AuthCliArgs args, required String? programVersion}) async {
   const String exitHint =
       'Type "exit" or "quit" to end the interactive session.';
   stderr.writeln(exitHint);
@@ -1420,12 +1346,12 @@ Future<void> interactive(ArgResults argResults, AtClient atClient) async {
       continue;
     }
 
-    final ArgResults topLevelResults = aca.parser.parse(arguments);
+    final ArgResults topLevelResults = args.parser.parse(arguments);
 
     if (topLevelResults.wasParsed(AuthCliArgs.argNameHelp)) {
-      aca.sharedArgsParser
+      args.sharedArgsParser
           .printAllCommandsUsage(header: 'Arguments common to all commands: ');
-      aca.parser.printAllCommandsUsage(showSubCommandParams: true);
+      args.parser.printAllCommandsUsage(showSubCommandParams: true);
       stderr.writeln();
       continue;
     }
@@ -1443,7 +1369,7 @@ Future<void> interactive(ArgResults argResults, AtClient atClient) async {
     }
 
     // Parse the command options
-    ArgParser commandParser = aca.parser.commands[cliCommand.name]!;
+    ArgParser commandParser = args.parser.commands[cliCommand.name]!;
 
     if (commandArgResults.wasParsed(AuthCliArgs.argNameHelp)) {
       commandParser.printAllCommandsUsage(
@@ -1458,7 +1384,7 @@ Future<void> interactive(ArgResults argResults, AtClient atClient) async {
           reads: 'interactive reads its commands');
       switch (cliCommand) {
         case AuthCliCommand.help:
-          aca.parser.printAllCommandsUsage(showSubCommandParams: true);
+          args.parser.printAllCommandsUsage(showSubCommandParams: true);
           stderr.writeln(exitHint);
 
         case AuthCliCommand.onboard:
@@ -1501,7 +1427,7 @@ Future<void> interactive(ArgResults argResults, AtClient atClient) async {
           await deleteEnrollment(commandArgResults, atClient);
 
         case AuthCliCommand.version:
-          stdout.writeln('Version: $packageVersion');
+          stdout.writeln(versionLine(programVersion));
       }
     } on ArgumentError catch (e) {
       stderr.writeln(
@@ -1954,7 +1880,8 @@ Future<void> passPhraseDecryptAtKeys(ArgResults ar) async {
 }
 
 /// What `onboard` and `enroll` are told, under the posture an enroller
-/// command runs at; the posture is final on a preference, so it is fixed at
+/// command runs at, as [ProgramDefaults.postureFor] reads it with
+/// [defaults]; the posture is final on a preference, so it is fixed at
 /// construction. With [announcePosture] false, at_client's default is taken
 /// without saying so, for a command no posture changes. [storagePath] is the
 /// client's store, where not at_activate's own.
@@ -1962,6 +1889,7 @@ Future<void> passPhraseDecryptAtKeys(ArgResults ar) async {
 Future<EnrollerSettings> enrollerSettingsFrom(ArgResults ar,
     {required String program,
     required String? programVersion,
+    ProgramDefaults defaults = ProgramDefaults.none,
     bool announcePosture = true,
     String? storagePath}) async {
   final atSign = AtUtils.fixAtSign(ar[AuthCliArgs.argNameAtSign]);
@@ -1978,7 +1906,7 @@ Future<EnrollerSettings> enrollerSettingsFrom(ArgResults ar,
     throw ArgumentError('Invalid root server domain: $e');
   }
 
-  final enroller = AuthCliArgs.postureForEnroller(ar);
+  final enroller = defaults.postureFor(ar);
   if (announcePosture && enroller.notice != null) {
     stderr.writeln('${chalk.blue('[Information]')} ${enroller.notice}');
   }
@@ -2090,10 +2018,8 @@ SecondaryAddressFinder _atDirectoryOf(AtClientPreference preference) =>
 /// does not. [posture] is how far into the post-quantum rollout the client
 /// runs; null means at_client's default.
 ///
-/// Each call opens a new store, at
-/// `~/.atsign/storage/<atSign>/at_activate/<milliseconds>` (under `TEMP` on
-/// Windows), which at_activate deletes when its command ends, except on
-/// Windows, and nothing else deletes.
+/// Each call opens a store of its own in memory, which the client closes when
+/// it stops; nothing is written to disk.
 ///
 /// [appName] and [appVersion] name the calling program on its `from:`;
 /// without them it is named after its program file, at version `unknown`.
@@ -2122,7 +2048,7 @@ Future<AtClient> createAtClient(
 
 /// [createAtClient]'s client, whose `from:` names [program] as [namedAs]
 /// names it when [program] is set, and [appName] at [appVersion] when it is
-/// not.
+/// not. [atLookUp] is a connection to use instead of one built, for a test.
 Future<AtClient> _commandClient(
     {required String? program,
     required String? programVersion,
@@ -2134,14 +2060,10 @@ Future<AtClient> _commandClient(
     String? passPhrase,
     PqPosture? posture,
     bool waitForPqStartup = true,
-    int maxConnectAttempts = 5}) async {
+    int maxConnectAttempts = 5,
+    AtLookUp? atLookUp}) async {
   const retryInterval = Duration(seconds: 3);
   atSign = AtUtils.fixAtSign(atSign);
-  storageDir = standardAtClientStorageDir(
-    atSign: atSign,
-    progName: commandNamespace,
-    uniqueID: '${DateTime.now().millisecondsSinceEpoch}',
-  );
   final parsedRootDomain =
       AtRootDomain.parse(rootDomain ?? AuthCliArgs.defaultAtDirectoryFqdn);
   final preference = AuthCliArgs.preferenceUnder(posture)
@@ -2163,8 +2085,8 @@ Future<AtClient> _commandClient(
         keys: CliKeys.fileFor(atSign,
             path: atKeysFilePath, passPhrase: passPhrase),
         preference: preference,
-        storage: CliKeys.storageFor(atSign,
-            program: commandNamespace, path: storageDir!.path),
+        storage: InMemoryAtClientStorage(atSign: atSign, closedByClient: true),
+        atLookUp: atLookUp,
         lookUps: secureSocketLookUps(),
         secondaryAddressFinder: _atDirectoryOf(preference),
         serviceFactory: ServiceFactoryWithNoOpSyncService());

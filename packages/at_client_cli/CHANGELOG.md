@@ -10,6 +10,19 @@
 - fix: `at_activate onboard` no longer loops at the key-backup question, nor
   crashes at the emailed verification code, when standard input ends, and
   `--cramkey-file` skips that question as `-c` does.
+- feat: a program running at_activate as its own, through `AtActivate.main`,
+  can set the posture and KEMs its commands default to, require a KEM, and
+  add commands of its own (`AtActivateCommand`); its `Version:` lines name
+  its version beside at_client_cli's.
+- feat: `at_activate --kems` chooses the KEMs a command's client mints keys
+  for and seals to.
+- feat: `awaitStartupTail` is exported, so a program's own command can wait
+  for its client's post-quantum startup.
+- fix: `at_activate enroll --namespaces sshnp:rw,sshrvd` says `sshrvd` names
+  no access, where it said only "Invalid value".
+- fix: `createAtClient`, and at_activate's commands other than `onboard` and
+  `enroll`, no longer leave a store under
+  `~/.atsign/storage/<atSign>/at_activate/` (or in `TEMP` on Windows).
 
 ## 1.2.1
 
