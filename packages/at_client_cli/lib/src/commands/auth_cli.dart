@@ -25,6 +25,7 @@ import 'package:duration/duration.dart';
 import 'package:meta/meta.dart';
 import 'package:at_client_cli/src/version.dart' show packageVersion;
 
+import 'package:at_client_cli/src/commands/at_activate_connections.dart';
 import 'package:at_client_cli/src/commands/auth_cli_arg_validation.dart';
 
 final AtSignLogger logger = AtSignLogger(' CLI ');
@@ -101,7 +102,8 @@ Future<int> main(List<String> arguments,
     {String program = commandNamespace,
     String? programVersion,
     ProgramDefaults defaults = ProgramDefaults.none,
-    List<AtActivateCommand> commands = const []}) async {
+    List<AtActivateCommand> commands = const [],
+    AtActivateConnections? connections}) async {
   AtSignLogger.defaultLoggingHandler = StdErrLoggingHandler();
   // NOTE: a retrofit reads a keyfile and writes back what it decided from what
   // it read, so two CLIs on one keyfile can each write a different enrollment
@@ -112,7 +114,8 @@ Future<int> main(List<String> arguments,
         program: program,
         programVersion: programVersion,
         defaults: defaults,
-        commands: commands);
+        commands: commands,
+        connections: connections);
   } on ArgumentError catch (e) {
     stderr.writeln('Invalid argument: ${e.message}');
     argsFor(defaults, commands).parser.printAllCommandsUsage();
@@ -166,6 +169,7 @@ String versionLine(String? programVersion) => programVersion == null
 /// Runs the command [arguments] name as [program], and answers its exit code;
 /// [defaults] and [commands] are as [main] takes them.
 ///
+/// [connections] are where a test's run connects and keeps its stores.
 /// [atLookUp] is a connection for a command's client, or for `onboard` or
 /// `enroll`, to use, for a test.
 Future<int> wrappedMain(List<String> arguments,
@@ -173,6 +177,7 @@ Future<int> wrappedMain(List<String> arguments,
     required String? programVersion,
     ProgramDefaults defaults = ProgramDefaults.none,
     List<AtActivateCommand> commands = const [],
+    AtActivateConnections? connections,
     @visibleForTesting AtLookupMuxable? atLookUp}) async {
   final args = argsFor(defaults, commands);
   final version = versionLine(programVersion);
@@ -271,6 +276,7 @@ Future<int> wrappedMain(List<String> arguments,
           waitForPqStartup: waitForPqStartup,
           maxConnectAttempts:
               AuthCliArgs.maxConnectAttemptsIn(commandArgResults),
+          connections: connections,
           atLookUp: atLookUp);
 
   // Execute the command
@@ -282,11 +288,13 @@ Future<int> wrappedMain(List<String> arguments,
     switch (cliCommand!) {
       case AuthCliCommand.help:
         stderr.writeln(version);
+        args.sharedArgsParser
+            .printAllCommandsUsage(header: 'Arguments common to all commands: ');
         args.parser.printAllCommandsUsage(showSubCommandParams: true);
         break;
 
       case AuthCliCommand.status:
-        return await status(commandArgResults);
+        return await status(commandArgResults, connections: connections);
 
       case AuthCliCommand.onboard:
         // First time an app is connecting to an atServer.
@@ -299,6 +307,7 @@ Future<int> wrappedMain(List<String> arguments,
             program: program,
             programVersion: programVersion,
             defaults: defaults,
+            connections: connections,
             atLookUp: atLookUp);
 
       case AuthCliCommand.spp:
@@ -359,11 +368,14 @@ Future<int> wrappedMain(List<String> arguments,
             program: program,
             programVersion: programVersion,
             defaults: defaults,
+            connections: connections,
             atLookUp: atLookUp);
 
       case AuthCliCommand.cancel:
         return await cancel(commandArgResults,
-            program: program, programVersion: programVersion);
+            program: program,
+            programVersion: programVersion,
+            connections: connections);
 
       case AuthCliCommand.unrevoke:
         await unrevoke(
@@ -391,7 +403,9 @@ Future<int> wrappedMain(List<String> arguments,
     reportKeysProblem(e,
         absentHint: e.cause == AtKeysUnusableCause.absent
             ? await absentKeysHint(
-                e.atSign, commandArgResults[AuthCliArgs.argNameRootServer])
+                e.atSign, commandArgResults[AuthCliArgs.argNameRootServer],
+                atDirectory: connections?.atDirectory,
+                lookUps: connections?.lookUps)
             : const [],
         keyfile: AuthCliArgs.keyfileIn(commandArgResults),
         passPhrase: passPhraseHintIn(commandArgResults, passPhraseSecret));
@@ -419,8 +433,10 @@ Future<int> wrappedMain(List<String> arguments,
 ///  - 0 if the atServer is reachable and `public:publickey@<atsign>` exists
 ///
 /// [atLookUp] is a connection to look the public key up over, for a test; a
-/// run connects to the atServer the atDirectory names.
-Future<int> status(ArgResults ar, {AtLookUp? atLookUp}) async {
+/// run connects to the atServer the atDirectory names, through [connections]
+/// when they are given.
+Future<int> status(ArgResults ar,
+    {AtLookUp? atLookUp, AtActivateConnections? connections}) async {
   String atSign = AtUtils.fixAtSign(ar[AuthCliArgs.argNameAtSign]);
 
   // rootServer is now an alias of root-server, ArgParser handles both automatically
@@ -437,11 +453,12 @@ Future<int> status(ArgResults ar, {AtLookUp? atLookUp}) async {
 
   final found = await _lookUpPublicKey(
       atSign,
-      CacheableSecondaryAddressFinder(
-          rootDomain.rootDomain, rootDomain.rootPort),
+      connections?.atDirectory ??
+          CacheableSecondaryAddressFinder(
+              rootDomain.rootDomain, rootDomain.rootPort),
       (atDirectory) =>
           atLookUp ??
-          secureSocketLookUps()(
+          (connections?.lookUps ?? secureSocketLookUps())(
             atSign: atSign,
             rootDomain: rootDomain,
             authenticator: null,
@@ -556,10 +573,11 @@ const Duration _absentKeysHintBudget = Duration(seconds: 5);
 /// [_absentKeysHintBudget]. When the budget is spent, the lookup is stopped:
 /// its connection is closed, and it opens no other.
 ///
-/// [atDirectory] stands in for the atDirectory at [rootServer].
+/// [atDirectory] stands in for the atDirectory at [rootServer], and
+/// [lookUps] builds the connection.
 @visibleForTesting
 Future<List<String>> absentKeysHint(String atSign, String rootServer,
-    {SecondaryAddressFinder? atDirectory}) async {
+    {SecondaryAddressFinder? atDirectory, AtLookUpFactory? lookUps}) async {
   final AtRootDomain rootDomain;
   try {
     rootDomain = AtRootDomain.parse(rootServer);
@@ -569,7 +587,7 @@ Future<List<String>> absentKeysHint(String atSign, String rootServer,
   final finder = atDirectory ??
       CacheableSecondaryAddressFinder(
           rootDomain.rootDomain, rootDomain.rootPort);
-  final lookUp = secureSocketLookUps()(
+  final lookUp = (lookUps ?? secureSocketLookUps())(
     atSign: atSign,
     rootDomain: rootDomain,
     authenticator: null,
@@ -623,6 +641,7 @@ Future<bool> onboard(ArgResults argResults,
     {required String program,
     required String? programVersion,
     ProgramDefaults defaults = ProgramDefaults.none,
+    AtActivateConnections? connections,
     AtLookupMuxable? atLookUp}) async {
   if (argResults[AuthCliArgs.argNameVersion]) {
     stdout.writeln(versionLine(programVersion));
@@ -635,7 +654,10 @@ Future<bool> onboard(ArgResults argResults,
             'code');
   }
   final settings = await enrollerSettingsFrom(argResults,
-      program: program, programVersion: programVersion, defaults: defaults);
+      program: program,
+      programVersion: programVersion,
+      defaults: defaults,
+      connections: connections);
   final atSign = AtUtils.fixAtSign(argResults[AuthCliArgs.argNameAtSign]);
   logger.info('Root server is ${argResults[AuthCliArgs.argNameRootServer]}');
   logger.info(
@@ -798,6 +820,7 @@ Future<bool> enroll(ArgResults argResults,
     {required String program,
     required String? programVersion,
     ProgramDefaults defaults = ProgramDefaults.none,
+    AtActivateConnections? connections,
     AtLookupMuxable? atLookUp,
     String? storagePath}) async {
   if (!argResults.wasParsed(AuthCliArgs.argNameAtKeys)) {
@@ -811,7 +834,8 @@ Future<bool> enroll(ArgResults argResults,
       program: program,
       programVersion: programVersion,
       defaults: defaults,
-      storagePath: storagePath);
+      storagePath: storagePath,
+      connections: connections);
   final atSign = AtUtils.fixAtSign(argResults[AuthCliArgs.argNameAtSign]);
 
   // If apkam Keys expiry is not set, then APKAM keys should live forever.
@@ -1222,7 +1246,9 @@ Future<bool> _confirmLiveEnrollment(String id,
 /// `-k` names holds, as [cancelPending] does, and answers the exit code.
 @visibleForTesting
 Future<int> cancel(ArgResults argResults,
-    {required String program, required String? programVersion}) async {
+    {required String program,
+    required String? programVersion,
+    AtActivateConnections? connections}) async {
   if (!argResults.wasParsed(AuthCliArgs.argNameAtKeys)) {
     throw ArgumentError('The -k option is mandatory for the "cancel" command');
   }
@@ -1231,7 +1257,8 @@ Future<int> cancel(ArgResults argResults,
       settings: await enrollerSettingsFrom(argResults,
           program: program,
           programVersion: programVersion,
-          announcePosture: false));
+          announcePosture: false,
+          connections: connections));
 }
 
 /// Gives up the pending enrollment request the keyfile [settings] names holds
@@ -1893,7 +1920,8 @@ Future<EnrollerSettings> enrollerSettingsFrom(ArgResults ar,
     required String? programVersion,
     ProgramDefaults defaults = ProgramDefaults.none,
     bool announcePosture = true,
-    String? storagePath}) async {
+    String? storagePath,
+    AtActivateConnections? connections}) async {
   final atSign = AtUtils.fixAtSign(ar[AuthCliArgs.argNameAtSign]);
 
   // rootServer is now an alias of root-server, ArgParser handles both automatically
@@ -1925,7 +1953,8 @@ Future<EnrollerSettings> enrollerSettingsFrom(ArgResults ar,
       passPhraseHint: passPhraseHintIn(ar, passPhraseSecret),
       registrarUrl: ar[AuthCliArgs.argNameRegistrarFqdn],
       registrarApiKey: Platform.environment[registrarApiKeyVariable],
-      storagePath: storagePath);
+      storagePath: storagePath,
+      connections: connections);
 }
 
 /// What `onboard` and `enroll` are told: the preference the client runs
@@ -1950,13 +1979,18 @@ class EnrollerSettings {
   final String? registrarApiKey;
   final String? storagePath;
 
+  /// Where a test's run connects and keeps its stores, or null for the
+  /// atDirectory [preference] names and at_activate's own stores.
+  final AtActivateConnections? connections;
+
   EnrollerSettings(this.preference,
       {required this.atKeysFilePath,
       this.passPhrase,
       PassPhraseHint? passPhraseHint,
       this.registrarUrl = RegistrarApiConstants.apiHostProd,
       this.registrarApiKey,
-      this.storagePath})
+      this.storagePath,
+      this.connections})
       : _passPhraseHint = passPhraseHint;
 
   /// The keyfile store at [atKeysFilePath].
@@ -1965,12 +1999,13 @@ class EnrollerSettings {
 
   /// The store at [storagePath], or the one at_activate keeps for [atSign].
   AtClientStorage storageFor(String atSign) =>
+      connections?.storage?.call(atSign) ??
       CliKeys.storageFor(atSign, program: commandNamespace, path: storagePath);
 
-  AtLookUpFactory get lookUps => secureSocketLookUps();
+  AtLookUpFactory get lookUps => connections?.lookUps ?? secureSocketLookUps();
 
   SecondaryAddressFinder get secondaryAddressFinder =>
-      _atDirectoryOf(preference);
+      connections?.atDirectory ?? _atDirectoryOf(preference);
 }
 
 /// The namespace at_activate's clients run under, the program its stores are
@@ -2063,6 +2098,7 @@ Future<AtClient> _commandClient(
     PqPosture? posture,
     bool waitForPqStartup = true,
     int maxConnectAttempts = 5,
+    AtActivateConnections? connections,
     AtLookUp? atLookUp}) async {
   const retryInterval = Duration(seconds: 3);
   atSign = AtUtils.fixAtSign(atSign);
@@ -2087,10 +2123,12 @@ Future<AtClient> _commandClient(
         keys: CliKeys.fileFor(atSign,
             path: atKeysFilePath, passPhrase: passPhrase),
         preference: preference,
-        storage: InMemoryAtClientStorage(atSign: atSign, closedByClient: true),
+        storage: connections?.storage?.call(atSign) ??
+            InMemoryAtClientStorage(atSign: atSign, closedByClient: true),
         atLookUp: atLookUp,
-        lookUps: secureSocketLookUps(),
-        secondaryAddressFinder: _atDirectoryOf(preference),
+        lookUps: connections?.lookUps ?? secureSocketLookUps(),
+        secondaryAddressFinder:
+            connections?.atDirectory ?? _atDirectoryOf(preference),
         serviceFactory: ServiceFactoryWithNoOpSyncService());
   } on AtOpenRefusedException catch (e) {
     stderr.writeln(chalk.brightRed(e.message));

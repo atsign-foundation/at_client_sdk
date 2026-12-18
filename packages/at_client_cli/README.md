@@ -17,7 +17,7 @@ from the SDK, and does not add at_client to its pubspec. The barrel
 re-exports at_client, its storage backends and mixins, so `AtClient`,
 `Atsign`, `SignedEnvelope` and `verifySignedEnvelope` all come from that one
 import. A test may also import `package:at_client_cli/testing.dart`, for
-`TestEnvelopeSigner`.
+`TestEnvelopeSigner` and `AtActivateConnections`.
 
 The lifecycle itself is [`at_client`](../at_client)'s — `Atsign.activate`,
 `Atsign.open` and `Atsign.enroll` do the work, and this package gives them a
@@ -140,7 +140,8 @@ preferred first, from `x-wing` and `ml-kem-1024` (`xwing` is read as
 narrows sealing too: a peer offering none of them is refused. At a
 post-quantum posture, a command's client brings its enrollment's KEM keys
 into line with the list in force,
-minting what the list names and retiring what it does not. Unset, the
+minting what the list names and retiring what it does not, so give every
+program using one keyfile the same list. Unset, the
 posture's own lists apply.
 
 On an atSign that has published any namespace key, enroll a device with
@@ -356,6 +357,12 @@ A client the opener opens at a posture it names runs at that posture as
 given; one that names none runs at the posture and KEMs in force. Each client
 `createAtClient` or the opener opens keeps its store in memory, so nothing is
 written to disk.
+
+A program's tests can run at_activate's commands, its own included, against
+an atServer of the test's: pass `AtActivate.main` an `AtActivateConnections`
+from `package:at_client_cli/testing.dart`. Every connection is then built by
+its `lookUps` and every atServer address asked of its `atDirectory`, and its
+optional `storage` gives each client's store.
 
 ## Moving from at_onboarding_cli and at_cli_commons
 

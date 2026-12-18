@@ -3,13 +3,20 @@ import 'dart:io';
 
 import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
+import 'package:at_client_cli/testing.dart' show AtActivateConnections;
 import 'package:at_client_cli/src/commands/auth_cli.dart'
     show enrollerSettingsFrom, wrappedMain;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart'
     show ProgramDefaults;
 import 'package:at_commons/at_builders.dart';
 import 'package:at_demo_data/at_demo_data.dart' as demo;
-import 'package:at_lookup/at_lookup.dart' show AtAuthenticator;
+import 'package:at_lookup/at_lookup.dart'
+    show
+        AtAuthenticator,
+        AtLookupMuxable,
+        FixedSecondaryAddressFinder,
+        SecondaryAddress,
+        SecondaryAddressFinder;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -86,7 +93,8 @@ void main() {
       PqPosture? defaultPosture,
       List<String>? defaultKems,
       String? requiredKem,
-      List<AtActivateCommand> commands = const []}) async {
+      List<AtActivateCommand> commands = const [],
+      AtActivateConnections? connections}) async {
     final out = CapturedOutput();
     final err = CapturedOutput();
     final code = await IOOverrides.runZoned(
@@ -96,7 +104,8 @@ void main() {
             defaultPosture: defaultPosture,
             defaultKems: defaultKems,
             requiredKem: requiredKem,
-            commands: commands),
+            commands: commands,
+            connections: connections),
         stdin: () => FakeStdin(),
         stdout: () => out,
         stderr: () => err);
@@ -698,7 +707,93 @@ void main() {
     expect(entries(), before, reason: 'no store was made for it');
   });
 
+  test(
+      "a host's test runs at_activate's own commands on the connections it "
+      'gives', () async {
+    final enrolling = _TestAtServer(_enrollmentServer());
+    final opening = _TestAtServer(_openingServer());
+    final asking = _TestAtServer(_enrollmentServer());
+    final keys = await keyfile();
+    AtClient? opened;
+
+    final enrolled = await runMain(enrollArgs(),
+        defaultPosture: PqPosture.pqActive, connections: enrolling.connections);
+    final conveyed = await runMain(commandArgs('conveyor', keys),
+        defaultPosture: PqPosture.pqActive,
+        commands: [
+          _conveyor((args, open) async {
+            opened = await open(waitForPqStartup: false);
+            await opened!.stop();
+            return 0;
+          })
+        ],
+        connections: opening.connections);
+    final status = await runMain(
+        ['status', '-a', approvingAtSign, '-r', '127.0.0.1:1'],
+        connections: asking.connections);
+
+    expect(enrolling.server.sent, contains(startsWith('enroll:request:')),
+        reason: enrolled.err);
+    expect(enrolling.connectedAs, contains(approvingAtSign));
+    expect(conveyed.code, 0, reason: conveyed.err);
+    expect(opened, isNotNull);
+    expect(opening.connectedAs, contains(approvingAtSign));
+    expect(status.err, contains('refused by the mocked atServer'),
+        reason: 'the public key was asked of the test atServer');
+    expect(asking.connectedAs, contains(approvingAtSign));
+    expect(asking.askedFor, [approvingAtSign],
+        reason: "status asks the test atDirectory for the atServer's address");
+  });
+
   group('Beyond the scenarios', () {
+    test("a host's test store is the one each command client opens", () async {
+      final opening = _TestAtServer(_openingServer());
+      final stores = <String>[];
+      AtClient? opened;
+
+      final run_ = await runMain(commandArgs('conveyor', await keyfile()),
+          defaultPosture: PqPosture.pqActive,
+          commands: [
+            _conveyor((args, open) async {
+              opened = await open(waitForPqStartup: false);
+              await opened!.stop();
+              return 0;
+            })
+          ],
+          connections: AtActivateConnections(
+              lookUps: opening.connections.lookUps,
+              atDirectory: opening.connections.atDirectory,
+              storage: (atSign) {
+                stores.add(atSign);
+                return InMemoryAtClientStorage(
+                    atSign: atSign, closedByClient: true);
+              }));
+
+      expect(run_.code, 0, reason: run_.err);
+      expect(stores, [approvingAtSign]);
+    });
+
+    test("a host's test atServer answers the hint for keys not on this machine",
+        () async {
+      final asking = _TestAtServer(_enrollmentServer());
+
+      final run_ = await runMain(
+          commandArgs('list', '${dir.path}/absent.atKeys'),
+          connections: asking.connections);
+
+      expect(run_.code, 1);
+      expect(asking.server.sent, contains(startsWith('lookup:publickey')),
+          reason: run_.err);
+    });
+
+    test('at_activate help lists the arguments common to all commands',
+        () async {
+      final run_ = await runMain(['help']);
+
+      expect(run_.err, contains('Arguments common to all commands'));
+      expect(run_.err, contains('--kems'));
+    });
+
     test(
         "a host's command opening a second client while the first is open is "
         'refused plainly', () async {
@@ -1088,3 +1183,45 @@ AtActivateCommand _conveyor(
         usage: 'Sends the private halves of the keys to each keyfile that '
             'asks.',
         run: handler);
+
+/// A test's atServer, reached through [connections]: every connection is
+/// [server]'s, and the atDirectory names it for every atSign asked.
+final class _TestAtServer {
+  _TestAtServer(this.server);
+
+  final ({MockAtLookupImpl lookUp, List<String> sent}) server;
+
+  /// The atSigns a connection was built for.
+  final connectedAs = <String>[];
+
+  /// The atSigns the atDirectory was asked for.
+  final askedFor = <String>[];
+
+  late final connections = AtActivateConnections(
+      lookUps: (
+              {required String atSign,
+              required AtRootDomain rootDomain,
+              required AtAuthenticator? authenticator,
+              SecondaryAddressFinder? secondaryAddressFinder}) =>
+          _connectAs(atSign),
+      atDirectory: _AskedAtDirectory(askedFor));
+
+  AtLookupMuxable _connectAs(String atSign) {
+    connectedAs.add(atSign);
+    return server.lookUp;
+  }
+}
+
+/// An atDirectory that names the loopback for every atSign, recording each.
+final class _AskedAtDirectory implements SecondaryAddressFinder {
+  _AskedAtDirectory(this.asked);
+
+  final List<String> asked;
+  final _loopback = FixedSecondaryAddressFinder('127.0.0.1', 1);
+
+  @override
+  Future<SecondaryAddress> findSecondary(String atSign, {Duration? timeout}) {
+    asked.add(atSign);
+    return _loopback.findSecondary(atSign, timeout: timeout);
+  }
+}

@@ -1,4 +1,5 @@
-/// Test support for command-line programs that verify signed envelopes:
+/// Test support for command-line programs: [AtActivateConnections], which
+/// points an `AtActivate.main` run at a test's atServer, and
 /// [TestEnvelopeSigner], which signs offline and gives the `PublishedApsk`
 /// that verifies what it signs.
 ///
@@ -6,3 +7,4 @@
 library;
 
 export 'package:at_client/testing.dart';
+export 'src/commands/at_activate_connections.dart';

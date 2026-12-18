@@ -1,7 +1,9 @@
 import 'package:args/args.dart';
 import 'package:at_client/at_client.dart'
     show AtClient, PqPosture, SecretSharingAlgos;
+import 'package:at_client_cli/src/commands/at_activate_connections.dart';
 import 'package:at_client_cli/src/commands/auth_cli.dart' as auth_cli;
+import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart';
 
 /// Opens a client on the keyfile, atSign and atDirectory a command line
@@ -50,12 +52,15 @@ abstract final class AtActivate {
   /// [program]; with one, every `Version:` line names it beside
   /// at_client_cli's.
   ///
-  /// With `--posture` unset, every command runs at [defaultPosture], without
-  /// saying so, or at at_client's default when that is null. With `--kems`
+  /// With `--posture` unset, every command that opens a client runs at
+  /// [defaultPosture], without saying so, or at at_client's default when that is null. With `--kems`
   /// unset, the posture in force mints keys for, and seals to,
   /// [defaultKems], or its own lists when that is null. A `--kems` list must
   /// hold [requiredKem] when it is given. KEMs are named as at_client names
   /// them. [commands] are added after at_activate's own.
+  ///
+  /// [connections], from `package:at_client_cli/testing.dart`, are where a
+  /// test's run connects and keeps its stores.
   ///
   /// Throws [ArgumentError], before anything runs, for a command named as
   /// one of at_activate's own or as another in [commands], for
@@ -68,7 +73,8 @@ abstract final class AtActivate {
       PqPosture? defaultPosture,
       List<String>? defaultKems,
       String? requiredKem,
-      List<AtActivateCommand> commands = const []}) {
+      List<AtActivateCommand> commands = const [],
+      @visibleForTesting AtActivateConnections? connections}) {
     _refuseMistakes(defaultKems, requiredKem, commands);
     return auth_cli.main(args,
         program: program,
@@ -77,7 +83,8 @@ abstract final class AtActivate {
             posture: defaultPosture,
             kems: defaultKems == null ? null : List.unmodifiable(defaultKems),
             requiredKem: requiredKem),
-        commands: commands);
+        commands: commands,
+        connections: connections);
   }
 
   static void _refuseMistakes(List<String>? defaultKems, String? requiredKem,

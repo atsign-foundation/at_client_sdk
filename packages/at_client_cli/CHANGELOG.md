@@ -16,6 +16,11 @@
   its version beside at_client_cli's.
 - feat: `at_activate --kems` chooses the KEMs a command's client mints keys
   for and seals to.
+- feat: `package:at_client_cli/testing.dart`'s `AtActivateConnections` points
+  an `AtActivate.main` run, its commands and a program's own, at a test's
+  atServer.
+- fix: `at_activate help` lists the arguments common to all commands, as
+  `--help` does.
 - feat: `awaitStartupTail` is exported, so a program's own command can wait
   for its client's post-quantum startup.
 - fix: `at_activate enroll --namespaces sshnp:rw,sshrvd` says `sshrvd` names
