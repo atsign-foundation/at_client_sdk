@@ -475,10 +475,10 @@ class AtClientPreference {
   ///
   /// ⚠️ The first entry is the one anything minting a single key takes, so
   /// reordering changes what a new enrollment, an activation or a retrofit
-  /// mints, and nothing for an enrollment that already holds its keys. Dropping
-  /// an entry retires that key in the enrollment's key package, while a
-  /// namespace key goes on offering it until a client whose list omits it
-  /// rotates the namespace key.
+  /// mints, and nothing for an enrollment that already holds its keys.
+  /// Dropping an entry retires nothing: the enrollment's key package goes on
+  /// offering that key, and a namespace key goes on offering it until a client
+  /// whose list omits it rotates the namespace key.
   final List<String> keyEstablishmentAlgorithms;
 }
 

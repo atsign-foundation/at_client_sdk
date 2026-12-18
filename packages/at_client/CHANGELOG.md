@@ -1,3 +1,9 @@
+## 4.6.0
+
+- fix: a client's start-up no longer retires a KEM key its
+  `keyEstablishmentAlgorithms` omits; it only adds keys. The key stays in
+  the enrollment's key package, and peers can go on sealing to it.
+
 ## 4.5.1
 
 - fix: requires `at_chops` 3.10.0 or later.

@@ -35,18 +35,23 @@ import 'package:at_lookup/at_lookup.dart' show AtLookUp;
 import 'package:at_utils/at_utils.dart' show AtSignLogger, AtUtils;
 import 'package:meta/meta.dart' show visibleForTesting;
 
-/// Brings an enrollment's advertised key package into line with
-/// [AtClientPreference.keyEstablishmentAlgorithms] — minting an encapsulation
-/// keypair for every algorithm the list names and the enrollment does not
-/// hold, retiring every one it holds that the list no longer names, and
-/// republishing the package by `enroll:update`.
+/// Adds to an enrollment's advertised key package what
+/// [AtClientPreference.keyEstablishmentAlgorithms] names and it lacks —
+/// minting an encapsulation keypair for every algorithm the list names and the
+/// enrollment has no active key for — and republishes the package by
+/// `enroll:update`.
+///
+/// **It only adds.** A key whose algorithm the list omits stays active, stays
+/// held and stays in the published package, so two programs with different
+/// lists on one keyfile settle on one active key for every algorithm either
+/// names.
 ///
 /// **A key package is amended, never replaced.** The advertisement this
 /// publishes carries every key the enrollment holds — minted, kept and retired
 /// alike — because the write rewrites `metadata.keyPackage` whole, so anything
-/// left out is withdrawn from the advertisement. A retired key stays
-/// advertised *as retired*, so nothing new is sealed to it while a peer
-/// holding an envelope still in flight can see whose key it was.
+/// left out is withdrawn from the advertisement. A key the keyfile holds as
+/// retired stays advertised *as retired*, so nothing new is sealed to it while
+/// a peer holding an envelope still in flight can see whose key it was.
 ///
 /// ⚠️ **File first, then publish.** Publishing an encapsulation key before
 /// filing its private half lets every sender that reads the advertisement in
@@ -90,20 +95,18 @@ class KeyPackageMinting with ApkamSigning {
   final KeyPackageRegistration? _holder;
 
   /// Files and advertises an encapsulation keypair for every algorithm the
-  /// configured list names and this enrollment lacks, the one the client
-  /// already holds under that algorithm where it holds one and a fresh one
-  /// otherwise; retires every one it holds that the list no longer names; and
-  /// makes the client hold what is filed before anything is advertised.
-  /// Returns the algorithms added and retired, each empty when there was
-  /// nothing to do.
+  /// configured list names and this enrollment has no active key for, the one
+  /// the client already holds under that algorithm where it holds one and a
+  /// fresh one otherwise, and makes the client hold what is filed before
+  /// anything is advertised. Returns the algorithms added, empty when there
+  /// was nothing to add.
   ///
-  /// **The enrollment always ends holding at least one active key**: the
-  /// configured list is never empty, and any algorithm in it is either absent
-  /// (so a key is filed for it) or already active (so that key is not among
-  /// the superseded).
-  Future<({List<String> minted, List<String> retired})>
-      reconcileKeyPackage() async {
-    const nothing = (minted: <String>[], retired: <String>[]);
+  /// Retires nothing: a key whose algorithm the list omits stays active in
+  /// the keyfile and in the published package. With nothing to add, it makes
+  /// the client hold what is filed, and publishes the package again when the
+  /// published one differs from the keyfile.
+  Future<({List<String> minted})> reconcileKeyPackage() async {
+    const nothing = (minted: <String>[]);
 
     final wanted =
         atClient.getPreferences()?.keyEstablishmentAlgorithms ?? const [];
@@ -129,8 +132,7 @@ class KeyPackageMinting with ApkamSigning {
     }
 
     final AtKeys keys = await io.read(atSign);
-    final advertised = advertisedKeysIn(keys, enrolment);
-    final held = advertised.keys;
+    final held = advertisedKeysIn(keys, enrolment);
     final active = [
       for (final key in held)
         if (key.offeredForNewOperations) key
@@ -140,11 +142,7 @@ class KeyPackageMinting with ApkamSigning {
       for (final algorithm in wanted)
         if (!active.any((key) => key.alg == algorithm)) algorithm
     ];
-    final superseded = [
-      for (final key in active)
-        if (!wanted.contains(key.alg)) key
-    ];
-    if (missing.isEmpty && superseded.isEmpty) {
+    if (missing.isEmpty) {
       await _holdWhatIsFiled(io, atSign, enrolment);
       final stale = await _publishedPackageStale(enrolment, held);
       if (stale != null) {
@@ -185,20 +183,6 @@ class KeyPackageMinting with ApkamSigning {
           createdAt: key.createdAt,
         ));
       }
-      // NOTE: the kid IS the keyfile's keyId for this material — both are
-      // PackageKey.computeKid over the same public bytes, which is what ties
-      // the two halves to the package a sender sealed to.
-      for (final key in superseded) {
-        if (advertised.tagged) {
-          keys.retireKey(enrolment, key.kid);
-        } else {
-          // NOTE: untagged material lives in the atSign's container, and
-          // retireKey looks only in the enrollment's — it would silently find
-          // nothing, leaving the key active in the keyfile while the
-          // advertisement below called it retired.
-          keys.retireAtSignKey(key.kid);
-        }
-      }
       return true;
     });
 
@@ -213,30 +197,13 @@ class KeyPackageMinting with ApkamSigning {
         for (final key in minted)
           PackageKey.fromBytes(
               use: SecretSharingAlgos.useEnc, alg: key.alg, pub: key.publicKey),
-        for (final key in held)
-          if (!superseded.contains(key))
-            key
-          else
-            PackageKey(
-                kid: key.kid,
-                use: key.use,
-                alg: key.alg,
-                pub: key.pub,
-                status: KeyEntryStatus.retired),
+        ...held,
       ],
     );
 
-    if (missing.isNotEmpty) {
-      logger.info('Minted and advertised ${missing.join(', ')} '
-          'encapsulation key(s) for $enrolment');
-    }
-    if (superseded.isNotEmpty) {
-      logger.info('Retired ${superseded.map((k) => k.alg).join(', ')} '
-          'encapsulation key(s) for $enrolment: the configured list no longer '
-          'names them. They stay advertised as retired, so what was already '
-          'sealed to them still opens');
-    }
-    return (minted: missing, retired: [for (final key in superseded) key.alg]);
+    logger.info('Minted and advertised ${missing.join(', ')} '
+        'encapsulation key(s) for $enrolment');
+    return (minted: missing);
   }
 
   /// Why the key package [enrolment] publishes has to be published again, or
@@ -330,8 +297,7 @@ class KeyPackageMinting with ApkamSigning {
   /// The two sets never mix: merging them would let this enrollment advertise
   /// a key another enrollment's record was built on.
   @visibleForTesting
-  static ({List<PackageKey> keys, bool tagged}) advertisedKeysIn(
-      AtKeys keys, String enrolment) {
+  static List<PackageKey> advertisedKeysIn(AtKeys keys, String enrolment) {
     List<PackageKey> gather({required bool tagged}) {
       final entries = <PackageKey>[];
       for (final material in keys.keys) {
@@ -366,11 +332,7 @@ class KeyPackageMinting with ApkamSigning {
     }
 
     final own = gather(tagged: true);
-    // NOTE: `tagged` is reported because it decides which verb retires from
-    // the set — `retireKey` on the wrong container silently does nothing.
-    return own.isNotEmpty
-        ? (keys: own, tagged: true)
-        : (keys: gather(tagged: false), tagged: false);
+    return own.isNotEmpty ? own : gather(tagged: false);
   }
 
   /// Signs the amended package and sends it as the enrollment's own
@@ -440,7 +402,7 @@ class KeyPackageMinting with ApkamSigning {
 
   /// Makes [_holder] hold the key package the keyfile holds for [enrolment],
   /// when it holds anything else: other keys, or the same keys with another
-  /// status, as when a reconcile only retires one.
+  /// status, as when another process retired one.
   Future<void> _holdWhatIsFiled(
       WrittenAtKeysIo io, String atSign, String enrolment) async {
     final holder = _holder;

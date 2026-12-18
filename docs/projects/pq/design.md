@@ -1546,7 +1546,8 @@ list, and derives the `pqSeal` version from the winner. Three rules apply:
 enrollment's own self-only `enroll:update` can reach it
 ([plan 14.6](https://github.com/atsign-foundation/at_client_sdk/blob/8cfd1f4e7247ce15573dfc707ebf822d4da8ba04/docs/projects/pq/detail/implementation-plan.md#146-the-enrollment-records-metadatakeypackage-is-a-one-way-door)).
 `KeyPackageMinting` republishes the package at start-up when the configured
-`keyEstablishmentAlgorithms` have changed, or when the published package does not
+`keyEstablishmentAlgorithms` name an algorithm the enrollment has no active key
+for, which it adds (it retires nothing), or when the published package does not
 match the keys the keyfile holds. So an overstatement is repairable by its own
 holder at its next start. It is still nobody else's to repair, which is why an
 overstatement is a defect and not a cosmetic one

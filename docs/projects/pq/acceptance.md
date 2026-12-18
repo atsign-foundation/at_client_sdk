@@ -3806,8 +3806,10 @@ is where its missing lever lives.
     what opens history is the previous generation's private, still held — not a
     retired entry in the current advertisement. The nskey reader handles a
     retired entry and **no writer produces one**: the two that do are the key
-    package's mint and the signing key's mint. The signing root is not a third:
-    its only writer is `PqSigningRoot._publish`, which writes a single-entry `keys: […]`
+    package's publish, which carries across a key the keyfile holds as retired
+    but never retires one at start-up, and the signing key's mint. The signing
+    root is not a third: its only writer is `PqSigningRoot._publish`, which
+    writes a single-entry `keys: […]`
     list carrying no `status` at all, and production says why beside it: *"no
     rotation exists to repair it with"*. Its reader and its `_apsk` vocabulary
     are both ready for a retired entry — `publishedPublicKeys` takes

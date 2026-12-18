@@ -1,9 +1,11 @@
+import 'dart:async' show FutureOr;
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:at_auth/at_auth.dart'
     show
         AtEnrollmentResponse,
+        AtKeys,
         CryptographicMaterial,
         CryptographicMaterialRole,
         InMemoryAtKeysIo,
@@ -50,6 +52,23 @@ class _Directory implements EnrollmentDirectory {
 
 class MockEnrollmentUpdater extends Mock implements EnrollmentUpdater {}
 
+/// An in-memory keyfile that counts every write to it.
+class _CountingKeysIo extends InMemoryAtKeysIo {
+  int writes = 0;
+
+  @override
+  Future<void> write(String atsign, AtKeys atKeys) {
+    writes++;
+    return super.write(atsign, atKeys);
+  }
+
+  @override
+  FutureOr<void> flush(Atsign atsign, AtKeys atKeys) {
+    writes++;
+    return super.flush(atsign, atKeys);
+  }
+}
+
 /// An enrollment amending its own advertised key package.
 ///
 /// Ordering is the property that matters most: an encapsulation key advertised
@@ -57,6 +76,9 @@ class MockEnrollmentUpdater extends Mock implements EnrollmentUpdater {}
 /// advertisement in that window seal data to a key nobody holds, and those
 /// writes are durable — [heldWhenPublished] is what lets a test tell the two
 /// orders apart rather than merely observe that both happened.
+///
+/// Catalogue: features/at_client/kem_keys_add_only.feature, rule "Start-up
+/// only adds".
 void main() {
   const atSign = '@alice';
   const enrollmentId = 'enroll-a';
@@ -188,7 +210,6 @@ void main() {
       final reconciled = await minter().reconcileKeyPackage();
 
       expect(reconciled.minted, isEmpty);
-      expect(reconciled.retired, isEmpty);
       expect(updates, isEmpty,
           reason: 'this is every start after the first, and a package '
               'republished on each one is a durable record rewritten to say '
@@ -232,7 +253,6 @@ void main() {
       final reconciled = await minter().reconcileKeyPackage();
 
       expect(reconciled.minted, [SecretSharingAlgos.mlKem1024]);
-      expect(reconciled.retired, isEmpty);
 
       final package = await advertised();
       expect(package.keys.map((k) => k.alg).toSet(),
@@ -341,34 +361,7 @@ void main() {
     });
   });
 
-  group('losing a key', () {
-    test('an algorithm that left the list is retired, not dropped', () async {
-      final leaving = await fileHeldKey(SecretSharingAlgos.xWing);
-      final staying = await fileHeldKey(SecretSharingAlgos.mlKem1024);
-      configure(const [SecretSharingAlgos.mlKem1024]);
-
-      final reconciled = await minter().reconcileKeyPackage();
-
-      expect(reconciled.retired, [SecretSharingAlgos.xWing]);
-      expect(reconciled.minted, isEmpty);
-
-      final package = await advertised();
-      final byKid = {for (final k in package.keys) k.kid: k};
-      // NOTE: presence is asserted before status, so dropping the entry fails
-      // by name rather than crashing on a null.
-      expect(byKid.keys, contains(leaving),
-          reason: 'a retired key stays listed: the advertisement is rewritten '
-              'whole, so dropping the entry withdraws it and strands every '
-              'envelope still in flight to that address');
-      expect(byKid[leaving]!.status, KeyEntryStatus.retired,
-          reason: 'listed AS retired, so a peer holding an envelope in flight '
-              'can see whose key it was');
-      expect(byKid.keys, contains(staying));
-      expect(byKid[staying]!.status, KeyEntryStatus.active);
-      expect(package.bestKeyFor(SecretSharingAlgos.keyAlgos)!.kid, staying,
-          reason: 'nothing new is sealed to a retired key');
-    });
-
+  group('a key the list omits, or that is not active', () {
     test('a keyfile status this build cannot read is republished verbatim',
         () async {
       // NOTE: the advertisement is rewritten whole on every reconcile, so a
@@ -381,9 +374,6 @@ void main() {
 
       final reconciled = await minter().reconcileKeyPackage();
       expect(reconciled.minted, [SecretSharingAlgos.xWing]);
-      expect(reconciled.retired, isEmpty,
-          reason: 'nothing was withdrawn by this run - the key was already '
-              'carrying a status of its own');
 
       final package = await advertised();
       final byKid = {for (final k in package.keys) k.kid: k};
@@ -399,43 +389,26 @@ void main() {
               'X-Wing key is the address for that algorithm now');
     });
 
-    test('the retired private half is retained, so old envelopes still open',
-        () async {
-      final leaving = await fileHeldKey(SecretSharingAlgos.xWing);
-      await fileHeldKey(SecretSharingAlgos.mlKem1024);
-      configure(const [SecretSharingAlgos.mlKem1024]);
-
-      await minter().reconcileKeyPackage();
-
-      final privates = await encMaterials(
-          part: CryptographicMaterialRole.privateDecapsulation);
-      final retired = privates.firstWhere((m) => m.keyId == leaving);
-      expect(retired.status, CryptographicMaterialStatus.retired);
-      expect(retired.bytes.bytes, isNotEmpty,
-          reason: 'retirement withdraws a key from service; it never removes '
-              'the bytes, which are the only thing that opens what was '
-              'already sealed to it');
-    });
-
-    test('a swap mints the incoming key before retiring the outgoing one',
-        () async {
-      final outgoing = await fileHeldKey(SecretSharingAlgos.xWing);
+    test(
+        'a list naming only an algorithm the enrollment lacks adds its key and '
+        'leaves the held one active', () async {
+      final held = await fileHeldKey(SecretSharingAlgos.xWing);
       configure(const [SecretSharingAlgos.mlKem1024]);
 
       final reconciled = await minter().reconcileKeyPackage();
 
       expect(reconciled.minted, [SecretSharingAlgos.mlKem1024]);
-      expect(reconciled.retired, [SecretSharingAlgos.xWing]);
-
       final package = await advertised();
-      expect(package.keys.where((k) => k.status == KeyEntryStatus.active),
-          hasLength(1),
-          reason: 'exactly one active key at every observable moment');
-      expect(package.keys.map((k) => k.kid), contains(outgoing),
-          reason: 'the outgoing key is retired, not removed — a swap must not '
-              'strand what was already sealed to the key it replaces');
-      expect(package.keys.firstWhere((k) => k.kid == outgoing).status,
-          KeyEntryStatus.retired);
+      expect({
+        for (final k in package.keys) k.alg: k.status
+      }, {
+        'x-wing': 'active',
+        'ml-kem-1024': 'active',
+      });
+      expect(package.keys.map((k) => k.kid), contains(held),
+          reason: 'the held key keeps its address: a start adds keys and '
+              'retires none, so what peers already seal to still reaches '
+              'this enrollment');
     });
   });
 
@@ -460,8 +433,7 @@ void main() {
           createdAt: DateTime.utc(2026),
           keys: keys ??
               KeyPackageMinting.advertisedKeysIn(
-                      await keysIo.read(atSign), enrollmentId)
-                  .keys,
+                  await keysIo.read(atSign), enrollmentId),
         );
 
     setUp(() {
@@ -489,7 +461,6 @@ void main() {
               'advertised() throws unless it does');
       expect(await heldKpids(), {kpid}, reason: 'nothing is minted');
       expect(reconciled.minted, isEmpty);
-      expect(reconciled.retired, isEmpty);
     });
 
     test('control: a package naming what the keyfile holds is left alone',
@@ -646,6 +617,215 @@ void main() {
 
       expect(directory.asked, isEmpty);
       expect(updates, isEmpty);
+    });
+  });
+
+  group('Start-up only adds', () {
+    late _CountingKeysIo counting;
+    late _Directory directory;
+
+    setUp(() async {
+      counting = _CountingKeysIo();
+      await counting.write(atSign, await keysIo.read(atSign));
+      keysIo = counting;
+      when(() => atClient.atKeysIo).thenReturn(keysIo);
+      directory = _Directory();
+    });
+
+    /// Makes the atServer serve [package] as this enrollment's key package.
+    void serve(KeyPackage package) => directory.members = [
+          NamespaceMember(
+              enrollmentId: enrollmentId, access: 'rw', keyPackage: package)
+        ];
+
+    /// Publishes what the keyfile holds, as the enrollment's last start or a
+    /// retire did.
+    Future<void> publishWhatIsFiled() async => serve(KeyPackage(
+        enrollmentId: enrollmentId,
+        createdAt: DateTime.utc(2026),
+        keys: KeyPackageMinting.advertisedKeysIn(
+            await keysIo.read(atSign), enrollmentId)));
+
+    /// A client of this enrollment, on this keyfile, whose KEM list is
+    /// [algorithms].
+    MockAtClient clientListing(List<String> algorithms) {
+      final remote = atClient.getRemoteSecondary();
+      final client = MockAtClient();
+      when(() => client.getCurrentAtSign()).thenReturn(atSign);
+      when(() => client.atKeysIo).thenReturn(keysIo);
+      when(() => client.enrollmentId).thenReturn(enrollmentId);
+      when(() => client.getRemoteSecondary()).thenReturn(remote);
+      when(() => client.getPreferences()).thenReturn(
+          AtClientPreference(keyEstablishmentAlgorithms: algorithms)
+            ..namespace = 'buzz');
+      return client;
+    }
+
+    /// One start-up reconcile of a client whose KEM list is [algorithms];
+    /// whatever it publishes is what the atServer serves afterwards.
+    Future<void> start(List<String> algorithms) async {
+      final sent = updates.length;
+      await KeyPackageMinting(clientListing(algorithms),
+              updater: enrollment, directory: directory)
+          .reconcileKeyPackage();
+      if (updates.length > sent) serve(await advertised());
+    }
+
+    /// Each encapsulation key the keyfile holds for this enrollment, by kid,
+    /// as '<algorithm> <status>' over both of its halves.
+    Future<Map<String, String>> inKeyfile() async {
+      final byKid = <String, Set<String>>{};
+      for (final material in (await keysIo.read(atSign)).keys) {
+        if (material.enrollmentId != enrollmentId) continue;
+        if (material.role != CryptographicMaterialRole.publicEncapsulation &&
+            material.role != CryptographicMaterialRole.privateDecapsulation) {
+          continue;
+        }
+        byKid
+            .putIfAbsent(material.keyId, () => {})
+            .add('${SecretSharingAlgos.keyAlgoForMaterial(material.algorithm)} '
+                '${material.status}');
+      }
+      return {for (final e in byKid.entries) e.key: e.value.join(' | ')};
+    }
+
+    /// Each key the published key package names, by kid, as
+    /// '<algorithm> <status>'.
+    Map<String, String> inPublished() => {
+          for (final key in directory.members.single.keyPackage!.keys)
+            key.kid: '${key.alg} ${key.status}'
+        };
+
+    test(
+        'A client whose KEM list omits an algorithm the enrollment holds '
+        'leaves both keys active', () async {
+      final xWing = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
+      final mlKem =
+          await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+      await publishWhatIsFiled();
+      final writesBefore = counting.writes;
+
+      await start(const [SecretSharingAlgos.mlKem1024]);
+
+      final both = {xWing: 'x-wing active', mlKem: 'ml-kem-1024 active'};
+      expect(await inKeyfile(), both,
+          reason: 'a start retires nothing: the X-Wing key its list omits '
+              'stays active in the keyfile');
+      expect(inPublished(), both,
+          reason: 'and stays active in the published key package, so peers '
+              'go on sealing to it');
+      expect(counting.writes, writesBefore,
+          reason: 'with nothing to add, the keyfile is not written');
+    });
+
+    test(
+        'A client whose KEM list names an algorithm the enrollment lacks adds '
+        'a key for it', () async {
+      final mlKem =
+          await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+      await publishWhatIsFiled();
+      Future<List<String>> mlKemHalves() async => [
+            for (final material in (await keysIo.read(atSign)).keys)
+              if (material.keyId == mlKem)
+                '${material.role} ${material.status} '
+                    '${base64Encode(material.bytes.bytes)}'
+          ];
+      final mlKemBefore = await mlKemHalves();
+
+      await start(
+          const [SecretSharingAlgos.mlKem1024, SecretSharingAlgos.xWing]);
+
+      final filed = await inKeyfile();
+      final added = filed.keys.where((kid) => kid != mlKem).toList();
+      expect(added, hasLength(1),
+          reason: 'the keyfile gains one key: the X-Wing key the list names');
+      expect(
+          filed, {mlKem: 'ml-kem-1024 active', added.single: 'x-wing active'});
+      expect(inPublished(), filed,
+          reason: 'the published key package gains the same active X-Wing '
+              'key and still names the ML-KEM-1024 one');
+      expect(await mlKemHalves(), mlKemBefore,
+          reason: 'the ML-KEM-1024 key is unchanged: both halves keep their '
+              'bytes and status');
+    });
+
+    test(
+        'Two clients with different KEM lists on one keyfile settle on one '
+        'active key per algorithm', () async {
+      await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+      await publishWhatIsFiled();
+
+      for (var round = 0; round < 3; round++) {
+        await start(const [SecretSharingAlgos.mlKem1024]);
+        await start(const [SecretSharingAlgos.xWing]);
+      }
+
+      expect((await inKeyfile()).values,
+          unorderedEquals(['ml-kem-1024 active', 'x-wing active']),
+          reason: 'exactly one active key of each algorithm and no retired '
+              'one: neither start retires what the other\'s list names, so '
+              'neither has to mint it again');
+      expect(inPublished().values,
+          unorderedEquals(['ml-kem-1024 active', 'x-wing active']));
+    });
+
+    test(
+        'A client whose KEM list names an algorithm that was retired adds a '
+        'new key for it', () async {
+      final retired = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
+      await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+      await keysIo.update(atSign.toAtsign(), (keys) {
+        keys.retireKey(enrollmentId, retired);
+        return true;
+      });
+      await publishWhatIsFiled();
+      expect(inPublished()[retired], 'x-wing retired',
+          reason: 'the precondition: the X-Wing key was retired and the '
+              'retirement published');
+
+      await start(const [SecretSharingAlgos.xWing]);
+
+      final filed = await inKeyfile();
+      final fresh = [
+        for (final e in filed.entries)
+          if (e.value == 'x-wing active') e.key
+      ];
+      expect(fresh, hasLength(1), reason: 'a new active X-Wing key is filed');
+      expect(fresh.single, isNot(retired));
+      expect(inPublished()[fresh.single], 'x-wing active',
+          reason: 'and advertised');
+      expect(filed[retired], 'x-wing retired',
+          reason: 'the retired key stays retired in the keyfile');
+      expect(inPublished()[retired], 'x-wing retired',
+          reason: 'and stays listed as retired in the published package, so '
+              'a peer holding an envelope sealed to it can see whose key it '
+              'was');
+      final retiredPrivate = (await encMaterials(
+              part: CryptographicMaterialRole.privateDecapsulation))
+          .singleWhere((m) => m.keyId == retired);
+      expect(retiredPrivate.bytes.bytes, isNotEmpty,
+          reason: 'its private half is kept, which is the only thing that '
+              'opens what was already sealed to it');
+    });
+
+    test(
+        'A client with nothing to add publishes a key package that differs '
+        'from the keyfile again', () async {
+      await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
+      await publishWhatIsFiled();
+      await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
+      final filed = await inKeyfile();
+      expect(inPublished(), isNot(filed),
+          reason: 'the precondition: an X-Wing key was filed and not '
+              'published, as a stop between the two leaves it');
+
+      await start(const [SecretSharingAlgos.mlKem1024]);
+
+      expect(updates, hasLength(1));
+      expect(inPublished(), filed,
+          reason: 'the key package is published again from the keyfile as '
+              'the start found it: every key it holds, at the status it '
+              'holds it');
     });
   });
 }

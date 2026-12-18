@@ -1055,14 +1055,15 @@ final preference = AtClientPreference(
   enrollment of this Atsign whose key package offers only X-Wing, and a
   warning names it. Keeping X-Wing second in `sealsToKeyAlgorithms` reaches
   all of these instead.
-- On an Atsign that already has X-Wing keys, the client's next start retires
-  the X-Wing key in its key package. A retired key stays listed, so nothing
-  new is sealed to it, and its private half is kept, so what was sealed to it
-  still opens. The namespace keys it seeds gain an ML-KEM-1024 key but keep
-  offering X-Wing until a client whose list omits X-Wing rotates each (see
-  **Rotation** above), so a peer on the default settings goes on sealing to
-  X-Wing until then. A rotation mints only the rotating client's list, and
-  keeps the earlier generation's private halves.
+- On an Atsign that already has X-Wing keys, the client's next start adds
+  an ML-KEM-1024 key to its key package and leaves the X-Wing key active and
+  offered, so a peer on the default settings goes on sealing to it under
+  X-Wing: narrowing the list does not retire a key. The namespace keys it
+  seeds gain an ML-KEM-1024 key but keep offering X-Wing until a client whose
+  list omits X-Wing rotates each (see **Rotation** above), so a peer on the
+  default settings goes on sealing to them under X-Wing until then. A
+  rotation mints only the rotating client's list, and keeps the earlier
+  generation's private halves.
 - To stop offering X-Wing before a namespace key's year is up, rotate it
   from a client with these lists, once every enrollment of the Atsign has
   started with them, since a namespace key's private reaches none whose key

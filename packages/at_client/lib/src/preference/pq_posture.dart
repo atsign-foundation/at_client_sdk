@@ -74,10 +74,10 @@ class PqPosture {
   /// that peers can seal to it — the receiver's side, where
   /// [sealsToKeyAlgorithms] is the sender's.
   ///
-  /// Removing an entry retires that key in the enrollment's key package, while
-  /// a namespace key goes on offering it until a client whose list omits it
-  /// rotates the namespace key. Either way, what was already sealed to it
-  /// still opens.
+  /// Removing an entry retires nothing: the enrollment's key package goes on
+  /// offering that key, and a namespace key goes on offering it until a client
+  /// whose list omits it rotates the namespace key. What was already sealed to
+  /// it still opens.
   final List<String> keyEstablishmentAlgorithms;
 
   /// A posture none of the named stages defines.
