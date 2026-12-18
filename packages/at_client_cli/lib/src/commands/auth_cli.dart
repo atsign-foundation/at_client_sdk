@@ -1951,7 +1951,9 @@ Future<void> passPhraseDecryptAtKeys(ArgResults ar) async {
 /// [defaults]; the posture is final on a preference, so it is fixed at
 /// construction. With [announcePosture] false, at_client's default is taken
 /// without saying so, for a command no posture changes. [storagePath] is the
-/// client's store, where not at_activate's own.
+/// client's store, where not at_activate's own. [connections] is required so
+/// that every caller says whose connections the settings carry: a host's
+/// test's, or with null the real ones.
 @visibleForTesting
 Future<EnrollerSettings> enrollerSettingsFrom(ArgResults ar,
     {required String program,
@@ -1959,7 +1961,7 @@ Future<EnrollerSettings> enrollerSettingsFrom(ArgResults ar,
     ProgramDefaults defaults = ProgramDefaults.none,
     bool announcePosture = true,
     String? storagePath,
-    AtActivateConnections? connections}) async {
+    required AtActivateConnections? connections}) async {
   final atSign = AtUtils.fixAtSign(ar[AuthCliArgs.argNameAtSign]);
 
   // rootServer is now an alias of root-server, ArgParser handles both automatically

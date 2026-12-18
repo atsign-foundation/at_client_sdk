@@ -311,6 +311,7 @@ void main() {
                 .parse(enrollArgs().skip(1).toList()),
             program: 'at_activate',
             programVersion: null,
+            connections: null,
             defaults: const ProgramDefaults(
                 posture: PqPosture.pqActive,
                 kems: [SecretSharingAlgos.mlKem1024, SecretSharingAlgos.xWing]),
@@ -361,6 +362,7 @@ void main() {
                 .toList()),
             program: 'at_activate',
             programVersion: null,
+            connections: null,
             announcePosture: false))
         .preference;
     expect(preference.keyEstablishmentAlgorithms, ['ml-kem-1024', 'x-wing']);
@@ -907,6 +909,7 @@ void main() {
                   .parse(onboardArgs().skip(1).toList() + extra),
               program: 'at_activate',
               programVersion: null,
+              connections: null,
               announcePosture: false);
 
       final asking = await settingsFrom(['--allow-bad-registrar-certs']);
@@ -917,6 +920,7 @@ void main() {
               .parse(enrollArgs().skip(1).toList()),
           program: 'at_activate',
           programVersion: null,
+          connections: null,
           announcePosture: false);
 
       expect(asking.allowBadRegistrarCerts, isTrue,
@@ -1113,6 +1117,7 @@ void main() {
       final preference = (await enrollerSettingsFrom(parsed,
               program: 'at_activate',
               programVersion: null,
+              connections: null,
               announcePosture: false))
           .preference;
 
