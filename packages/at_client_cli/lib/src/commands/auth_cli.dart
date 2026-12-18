@@ -279,6 +279,10 @@ Future<int> wrappedMain(List<String> arguments,
           connections: connections,
           atLookUp: atLookUp);
 
+  AtClient? commandClient;
+  Future<AtClient> openForCommand({bool waitForPqStartup = true}) async =>
+      commandClient = await open(waitForPqStartup: waitForPqStartup);
+
   // Execute the command
   try {
     defaults.kemsIn(commandArgResults);
@@ -319,7 +323,7 @@ Future<int> wrappedMain(List<String> arguments,
         // enrollment requests is used solely to defend against ddos attacks
         // where users are bombarded with spurious enrollment requests.
         await readSecret(commandArgResults, sppSecret, needed: () => true);
-        await setSpp(commandArgResults, await open(waitForPqStartup: false));
+        await setSpp(commandArgResults, await openForCommand(waitForPqStartup: false));
 
       case AuthCliCommand.otp:
         // generate a one-time-passcode for this atSign. This is a passcode
@@ -329,7 +333,7 @@ Future<int> wrappedMain(List<String> arguments,
         // already-authenticated authorized atClient - the passcode on
         // enrollment requests is used solely to defend against ddos attacks
         // where users are bombarded with spurious enrollment requests.
-        await outputOtp(commandArgResults, await open(waitForPqStartup: false));
+        await outputOtp(commandArgResults, await openForCommand(waitForPqStartup: false));
 
       case AuthCliCommand.interactive:
         // Interactive session for various enrollment management activities:
@@ -337,26 +341,26 @@ Future<int> wrappedMain(List<String> arguments,
         // - setting spp, generating otp, etc
         refuseStandardInputSecret(commandArgResults,
             reads: 'interactive reads its commands');
-        await interactive(commandArgResults, await open(),
+        await interactive(commandArgResults, await openForCommand(),
             args: argsFor(defaults, const []), programVersion: programVersion);
 
       case AuthCliCommand.list:
-        await list(commandArgResults, await open());
+        await list(commandArgResults, await openForCommand());
 
       case AuthCliCommand.fetch:
-        await fetch(commandArgResults, await open(waitForPqStartup: false));
+        await fetch(commandArgResults, await openForCommand(waitForPqStartup: false));
 
       case AuthCliCommand.approve:
-        await approve(commandArgResults, await open());
+        await approve(commandArgResults, await openForCommand());
 
       case AuthCliCommand.auto:
-        await autoApprove(commandArgResults, await open());
+        await autoApprove(commandArgResults, await openForCommand());
 
       case AuthCliCommand.deny:
-        await deny(commandArgResults, await open(waitForPqStartup: false));
+        await deny(commandArgResults, await openForCommand(waitForPqStartup: false));
 
       case AuthCliCommand.revoke:
-        await revoke(commandArgResults, await open(waitForPqStartup: false));
+        await revoke(commandArgResults, await openForCommand(waitForPqStartup: false));
 
       case AuthCliCommand.enroll:
         // App which doesn't have auth keys and is not the first app.
@@ -379,11 +383,11 @@ Future<int> wrappedMain(List<String> arguments,
 
       case AuthCliCommand.unrevoke:
         await unrevoke(
-            commandArgResults, await open(waitForPqStartup: false));
+            commandArgResults, await openForCommand(waitForPqStartup: false));
 
       case AuthCliCommand.delete:
         await deleteEnrollment(
-            commandArgResults, await open(waitForPqStartup: false));
+            commandArgResults, await openForCommand(waitForPqStartup: false));
       case AuthCliCommand.decrypt:
         await passPhraseDecryptAtKeys(commandArgResults);
 
@@ -420,6 +424,12 @@ Future<int> wrappedMain(List<String> arguments,
     stderr.writeln();
     stderr.writeln('Please try again or contact support@atsign.com');
     return 1;
+  } finally {
+    final client = commandClient;
+    if (client != null && !client.isStopped) {
+      await client.stop().catchError((Object e) =>
+          logger.info('stopping the $name client failed: $e'));
+    }
   }
 
   return 0;

@@ -364,6 +364,9 @@ from `package:at_client_cli/testing.dart`. Every connection to an atServer is
 then built by its `lookUps` and every atServer address asked of its
 `atDirectory`, and its optional `storage` gives each client's store. `onboard`
 given no CRAM secret still asks the registrar for one, so a test passes `-c`.
+A test that replaces standard input answers `hasTerminal`, and `echoMode`
+when it says there is a terminal: at_activate reads them to decide whether to
+ask for a secret.
 
 ## Moving from at_onboarding_cli and at_cli_commons
 

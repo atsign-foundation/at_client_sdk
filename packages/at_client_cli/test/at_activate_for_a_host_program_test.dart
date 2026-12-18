@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -161,8 +162,7 @@ void main() {
           reason: 'pqActive authenticates with ML-DSA-65; at_client\'s '
               'default posture, legacy, with rsa2048');
       expect(_dataSigningAlgorithms(request), ['mldsa65'],
-          reason: 'pqActive signs data with ML-DSA-65, where pqReady keeps '
-              'rsa2048');
+          reason: 'pqActive signs data with ML-DSA-65');
     });
 
     test('enroll', () async {
@@ -182,13 +182,17 @@ void main() {
     test('approve', () async {
       final keys = await keyfile();
 
-      final run_ = await run(commandArgs('approve', keys, ['-i', 'e-1']),
-          defaults: const ProgramDefaults(posture: PqPosture.pqActive),
-          atLookUp: _openingServer().lookUp);
+      final server = _heldServer();
 
-      expect(run_.err, contains('Connected'),
-          reason: 'the control: the client was opened');
-      expect(_postureOf(_openedClient()), _postureOf(PqPosture.pqActive));
+      final running = run(commandArgs('approve', keys, ['-i', 'e-1']),
+          defaults: const ProgramDefaults(posture: PqPosture.pqActive),
+          atLookUp: server.lookUp);
+      final client = await _clientWhileRunning();
+      final posture = _postureOf(client);
+      server.release();
+      await running;
+
+      expect(posture, _postureOf(PqPosture.pqActive));
     });
   });
 
@@ -273,14 +277,18 @@ void main() {
   test('--kems sets the KEMs an approving command seals to', () async {
     final keys = await keyfile();
 
-    final run_ = await run(
+    final server = _heldServer();
+
+    final running = run(
         commandArgs('approve', keys,
             ['-i', 'e-1', '--posture', 'pqActive', '--kems', 'ml-kem-1024']),
-        atLookUp: _openingServer().lookUp);
+        atLookUp: server.lookUp);
+    final client = await _clientWhileRunning();
+    final sealsTo = client.getPreferences()!.sealsToKeyAlgorithms;
+    server.release();
+    await running;
 
-    expect(run_.err, contains('Connected'));
-    expect(_openedClient().getPreferences()!.sealsToKeyAlgorithms,
-        ['ml-kem-1024']);
+    expect(sealsTo, ['ml-kem-1024']);
   });
 
   test("a host's default KEMs apply when --kems is unset", () async {
@@ -788,6 +796,23 @@ void main() {
       expect(settings.storageFor(approvingAtSign), same(store));
     });
 
+    test(
+        "at_activate's own command stops its client, so a host can run "
+        'another in the same process', () async {
+      final opening = _TestAtServer(_openingServer());
+      final keys = await keyfile();
+
+      final first = await runMain(commandArgs('otp', keys),
+          connections: opening.connections);
+      final second = await runMain(commandArgs('otp', keys),
+          connections: opening.connections);
+
+      expect(opening.connectedAs.where((a) => a == approvingAtSign).length,
+          greaterThanOrEqualTo(2),
+          reason: 'the control: both runs opened a client\n${first.err}');
+      expect(second.err, isNot(contains('already live')), reason: second.err);
+    });
+
     test("a host's test atServer answers the hint for keys not on this machine",
         () async {
       final asking = _TestAtServer(_enrollmentServer());
@@ -1061,8 +1086,38 @@ Object _postureOf(Object of) {
   };
 }
 
-/// The one client the run opened.
-AtClient _openedClient() => AtClientImpl.atClientInstanceMap.values.single;
+/// The one client a run has open, once it has opened it: a command stops
+/// its client when it ends, so this is read while it runs.
+Future<AtClient> _clientWhileRunning() async {
+  for (var i = 0; i < 500; i++) {
+    final open = AtClientImpl.atClientInstanceMap.values;
+    if (open.isNotEmpty) return open.single;
+    await Future.delayed(const Duration(milliseconds: 10));
+  }
+  throw StateError('the run opened no client within 5 seconds');
+}
+
+/// An atServer a client authenticates to that refuses everything, holding
+/// each command sent once a client is live until [release], so a test can
+/// read the client while the command runs.
+({MockAtLookupImpl lookUp, void Function() release}) _heldServer() {
+  final lookUp = lookUpAnswering(() async => true);
+  final released = Completer<void>();
+  Future<String> held(Invocation _) async {
+    if (AtClientImpl.atClientInstanceMap.isNotEmpty) await released.future;
+    throw StateError('refused by the mocked atServer');
+  }
+
+  when(() => lookUp.executeCommand(any(), auth: any(named: 'auth')))
+      .thenAnswer(held);
+  when(() => lookUp.executeVerb(any())).thenAnswer(held);
+  return (
+    lookUp: lookUp,
+    release: () {
+      if (!released.isCompleted) released.complete();
+    }
+  );
+}
 
 /// Whitespace in [text] collapsed, so a wrapped help line reads whole.
 String _flat(String text) => text.replaceAll(RegExp(r'\s+'), ' ');
