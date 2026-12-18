@@ -287,7 +287,7 @@ class OnboardingUtil {
 
   /// Method to get verification code from user input
   /// validates code locally and retries taking user input if invalid
-  /// Returns only when the user has provided a 4-length String only containing numbers and alphabets
+  /// Returns only when the user has provided a 4-length String only containing numbers and alphabets.
   /// Throws a [VerificationCodeInputEndedException] when standard input ends
   /// first.
   String getVerificationCodeFromUser() {
