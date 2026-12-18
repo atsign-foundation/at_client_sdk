@@ -29,7 +29,7 @@ void main() {
           AtEnrollmentPendingException(atSign, ['e-1']),
           absentHint: const [],
           keyfile: null,
-          passphraseGiven: false));
+          passPhrase: PassPhraseHint.none));
 
       expect(lines, [
         'This keyfile holds only a pending enrollment request for $atSign '
@@ -48,7 +48,7 @@ void main() {
           AtEnrollmentPendingException(atSign, ['e-1', 'e-2']),
           absentHint: const [],
           keyfile: null,
-          passphraseGiven: false));
+          passPhrase: PassPhraseHint.none));
 
       expect(lines, [
         'This keyfile holds only pending enrollment requests for $atSign '
@@ -67,7 +67,7 @@ void main() {
               source: '/keys/alice.atKeys'),
           absentHint: const [],
           keyfile: '/keys/alice.atKeys',
-          passphraseGiven: false));
+          passPhrase: PassPhraseHint.none));
 
       expect(lines, [
         'The keyfile at /keys/alice.atKeys holds only pending enrollment '
@@ -89,7 +89,7 @@ void main() {
               source: '/keys/alice.atKeys'),
           absentHint: const [],
           keyfile: '/keys/alice.atKeys',
-          passphraseGiven: true));
+          passPhrase: PassPhraseHint.option));
 
       expect(
           lines,
@@ -104,14 +104,14 @@ void main() {
       expect(
           cancelCommand(atSign,
               keyfile: '/keys/@alice_key.atKeys',
-              passphraseGiven: false,
+              passPhrase: PassPhraseHint.none,
               windows: false),
           'at_activate cancel -a $atSign -k /keys/@alice_key.atKeys',
           reason: 'on a POSIX shell the path is as it is');
       expect(
           cancelCommand(atSign,
               keyfile: r'C:\keys\@alice_key.atKeys',
-              passphraseGiven: false,
+              passPhrase: PassPhraseHint.none,
               windows: true),
           r'at_activate cancel -a @alice -k C:\keys\@alice_key.atKeys',
           reason: 'on Windows the path is as it is');
@@ -124,7 +124,7 @@ void main() {
       expect(
           cancelCommand(atSign,
               keyfile: "/keys/it's mine/@alice_key.atKeys",
-              passphraseGiven: false,
+              passPhrase: PassPhraseHint.none,
               windows: false),
           "at_activate cancel -a $atSign -k "
           r"'/keys/it'\''s mine/@alice_key.atKeys'",
@@ -137,7 +137,7 @@ void main() {
       expect(
           cancelCommand(atSign,
               keyfile: r'C:\my keys\@alice_key.atKeys',
-              passphraseGiven: true,
+              passPhrase: PassPhraseHint.option,
               windows: true),
           r'at_activate cancel -a @alice -k "C:\my keys\@alice_key.atKeys" '
           '-P <passphrase>',
@@ -151,7 +151,7 @@ void main() {
           AtNoCredentialException(atSign, source: '/keys/alice.atKeys'),
           absentHint: const [],
           keyfile: '/keys/alice.atKeys',
-          passphraseGiven: false));
+          passPhrase: PassPhraseHint.none));
 
       expect(lines, [
         'The keyfile at /keys/alice.atKeys holds no credential for $atSign: '
@@ -166,7 +166,7 @@ void main() {
       final noCredential = AtNoCredentialException(atSign);
 
       final lines = stderrOf(() => reportKeysProblem(noCredential,
-          absentHint: const [], keyfile: null, passphraseGiven: false));
+          absentHint: const [], keyfile: null, passPhrase: PassPhraseHint.none));
 
       expect(lines, [noCredential.message, keysProblemFooter]);
     });
@@ -185,12 +185,13 @@ void main() {
                   'incorrect')),
           absentHint: const [],
           keyfile: keyfile,
-          passphraseGiven: false));
+          passPhrase: PassPhraseHint.none));
 
       expect(lines, [
         'Could not read the keys for $atSign at $keyfile: the passphrase is '
             'wrong or missing.',
-        '  If the keyfile has a passphrase, pass it with -P.',
+        '  If the keyfile has a passphrase, give it with -P or '
+            '--pass-phrase-file.',
         keysProblemFooter,
       ]);
     });
@@ -205,7 +206,7 @@ void main() {
               'version this build has no code for'));
 
       final lines = stderrOf(() => reportKeysProblem(unusable,
-          absentHint: const [], keyfile: keyfile, passphraseGiven: false));
+          absentHint: const [], keyfile: keyfile, passPhrase: PassPhraseHint.none));
 
       expect(lines, [unusable.message, keysProblemFooter]);
       expect(lines.first, contains('envelope version this build has no code'));
