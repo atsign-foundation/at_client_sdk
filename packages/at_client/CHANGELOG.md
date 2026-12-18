@@ -1,3 +1,9 @@
+## 4.5.2
+
+- fix: a client whose enrollment may only read a namespace no longer tries
+  to delete the envelopes it receives there, nor warns at every start that it
+  could not; they stay until they expire.
+
 ## 4.5.1
 
 - fix: requires `at_chops` 3.10.0 or later.

@@ -27,6 +27,10 @@ import 'package:at_commons/at_commons.dart'
         StoppedException;
 import 'package:at_client/src/mixins/envelope_signing.dart'
     show verifyEnvelopeSignatureOrRefuse;
+import 'package:at_client/src/enroll/authorised_namespaces.dart'
+    show mayWriteIn;
+import 'package:at_client/src/lifecycle/enrollments.dart'
+    show AtClientEnrollments;
 import 'package:at_client/src/secret_sharing/algo_ids.dart';
 import 'package:at_client/src/secret_sharing/enrollment_directory.dart'
     show KeyPackageStatus, NamespaceMember;
@@ -110,8 +114,9 @@ typedef SecretRequestPolicy = FutureOr<bool> Function(
 /// only lets enrollments authorized for `appNamespace` get/scan/sync the
 /// envelope. Within that scope the envelope syncs to all of the atSign's
 /// clients like any self key, but only the addressed APKAM keypair can decrypt
-/// it. The recipient deletes the envelope after consuming it; unconsumed
-/// envelopes expire via [envelopeTtl].
+/// it. The recipient deletes the envelope after consuming it when its
+/// enrollment may write in `appNamespace`; an envelope it may only read, and
+/// any unconsumed one, expires via [envelopeTtl].
 mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// Marker segment in envelope key names — see [EnvelopeAddressing], which
   /// owns the address format.
@@ -743,10 +748,12 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   }
 
   /// Scans for envelopes addressed to this client; verifies, decrypts, emits
-  /// and deletes each. Returns how many envelopes were consumed. Safe to call
-  /// concurrently with the periodic sweep, a sync-triggered sweep, and a
-  /// wake-up sweep — each envelope key is claimed synchronously before any
-  /// await, so the same payload is never emitted twice.
+  /// and deletes each, except one in a namespace this client's enrollment may
+  /// only read, which stays until its ttl. Returns how many envelopes were
+  /// consumed. Safe to call concurrently with the periodic sweep, a
+  /// sync-triggered sweep, and a wake-up sweep — each envelope key is claimed
+  /// synchronously before any await, so the same payload is never emitted
+  /// twice.
   ///
   /// An envelope another sweep is still handling is waited for rather than
   /// skipped, so whatever it files is filed by the time this returns. When
@@ -838,6 +845,11 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
           'handler failed; it is kept for a retry at the next start: $e');
       return _Swept.skipped;
     }
+    if (!await _mayDelete(envelopeKey)) {
+      logger.finer('Kept consumed envelope $envelopeKey: this enrollment may '
+          'not delete in its namespace, so it stays until its ttl');
+      return _Swept.consumed;
+    }
     try {
       await atClient.delete(envelopeKey,
           deleteRequestOptions: DeleteRequestOptions()
@@ -849,6 +861,23 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
           logger, e, 'Failed to delete consumed envelope $envelopeKey: $e');
     }
     return _Swept.consumed;
+  }
+
+  /// Whether this client's enrollment may delete [envelopeKey]: false when
+  /// its grants give no write access to the key's namespace, true when they
+  /// do or cannot be read.
+  Future<bool> _mayDelete(AtKey envelopeKey) async {
+    final Map<String, String> grants;
+    try {
+      grants = (await atClient.ownGrants()).namespaces;
+    } on StoppedException {
+      rethrow;
+    } on AtException {
+      return true;
+    }
+    final namespace = envelopeKey.namespace;
+    return mayWriteIn(grants,
+        namespace == null ? envelopeKey.key : '${envelopeKey.key}.$namespace');
   }
 
   /// Verifies and decrypts one envelope. Returns null (after logging) for
