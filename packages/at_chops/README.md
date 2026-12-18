@@ -290,6 +290,9 @@ system names, so an app that opts in takes OpenSSL updates from `openssl3`
 releases even where the system has a newer OpenSSL; `AT_CHOPS_LIBCRYPTO_PATH`
 overrides it. Pass `loadedPath` to `tryLoadLibCrypto` to see which library
 opened: `package:openssl3/src/third_party/openssl.g.dart` means the bundled one.
+A bundled library that cannot be opened, because it is missing from the app or
+the system refuses it, is passed over without a warning, so an app that needs it
+checks `loadedPath` at start-up.
 
 ## Running Tests
 

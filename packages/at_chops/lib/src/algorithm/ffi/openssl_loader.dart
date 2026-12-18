@@ -39,8 +39,10 @@ const String _openssl3CodeAssetId =
 ///
 /// If [loadedPath] is provided, what opened is written to it: the env-var
 /// path, `package:openssl3/src/third_party/openssl.g.dart` for the bundled
-/// library, or the system name. Callers can tell which was used, and an app
-/// that opts in can confirm the bundled library is in use.
+/// library, or the system name. Callers can tell which was used. A bundled
+/// library that cannot be opened, because it is missing from the app or the
+/// system refuses it, is passed over without a warning, so an app that needs
+/// it checks `loadedPath` at start-up.
 DynamicLibrary? tryLoadLibCrypto({StringBuffer? loadedPath}) {
   final envPath = Platform.environment[_envVar];
   if (envPath != null) {
