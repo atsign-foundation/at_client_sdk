@@ -1631,10 +1631,7 @@ void main() {
   group(
       'Given an enrollment holding X-Wing and ML-KEM-1024 keys, and a retire '
       'call that waits for start-up', () {
-    test(
-        'when the client stops while the retire call waits for start-up, then '
-        'the call throws StoppedException, and the keyfile and the published '
-        'key package are left as they were', () async {
+    test('The retire call refuses once its client has stopped', () async {
       const owner = '@bootstrap🛠';
       const enrollmentId = 'b-1';
       when(() => client.enrollmentId).thenReturn(enrollmentId);

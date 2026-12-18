@@ -819,9 +819,7 @@ void main() {
               'lock and reads it again: this is every start after the first');
     });
 
-    test(
-        'A client whose KEM list omits an algorithm the enrollment holds '
-        'active logs, once for that key, that it stays and how to retire it',
+    test('A start says that an active key its KEM list omits stays advertised',
         () async {
       await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
       await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);
@@ -1511,9 +1509,8 @@ void main() {
 
     group('Given a running client whose periodic reload is still running', () {
       test(
-          'when the retire call files its retirement before it finishes, then '
-          'the client ends holding the retired key as retired, as the key '
-          'package says', () async {
+          'A reload that read the keyfile before a retire does not put the '
+          'retired key back', () async {
         final xWing = await fileHeldKey(SecretSharingAlgos.xWing, tagged: true);
         final mlKem =
             await fileHeldKey(SecretSharingAlgos.mlKem1024, tagged: true);

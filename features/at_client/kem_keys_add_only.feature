@@ -14,8 +14,10 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
   requests name its old key, and responders ignore them.
 
   Races: two programs with different lists settle on one active key per
-  algorithm; the retire call waits for the client's own start-up; a retire
-  whose publish failed is finished by calling it again. A second program
+  algorithm; the retire call waits for the client's own start-up and refuses
+  once the client has stopped; a periodic reload that read the keyfile before
+  a retire never puts the retired key back; a retire whose publish failed is
+  finished by calling it again. A second program
   starting at the moment of a retire can advertise the retired key as active
   until its next start, and nothing sealed is lost; the start reads the
   keyfile again just before it publishes, so the window is that publish.
@@ -36,6 +38,14 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
       When a client whose KEM list is [ml-kem-1024] starts on it
       Then both keys are still active in the keyfile and in the published key package
       And the keyfile is not written
+
+    Scenario: A start says that an active key its KEM list omits stays advertised
+      # packages/at_client/test/key_package_minting_test.dart
+      #   test 'A start says that an active key its KEM list omits stays advertised'
+      Given an enrollment holding active X-Wing and ML-KEM-1024 keys
+      And a client whose KEM list names ML-KEM-1024 alone
+      When the client starts
+      Then it logs once that the X-Wing key stays advertised and that the retire call retires it
 
     Scenario: A client whose KEM list names an algorithm the enrollment lacks adds a key for it
       # packages/at_client/test/key_package_minting_test.dart
@@ -96,6 +106,15 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
       When it asks to retire an algorithm
       Then the call acts only after start-up has finished
 
+    @race
+    Scenario: The retire call refuses once its client has stopped
+      # packages/at_client/test/pq_client_bootstrap_test.dart
+      #   test 'The retire call refuses once its client has stopped'
+      Given a retire call waiting for the client's start-up
+      When the client stops before start-up completes
+      Then the call throws StoppedException
+      And the keyfile and the published key package are as they were
+
     Scenario: The retire call refuses the enrollment's last active key
       # packages/at_client/test/key_package_minting_test.dart
       #   test 'The retire call refuses the enrollment's last active key'
@@ -145,6 +164,15 @@ Feature: A client's start-up adds KEM keys to its enrollment and never retires o
       When the running client's next periodic sweep runs
       Then it holds that key as retired
       And it still opens what was sealed to it
+
+    @race
+    Scenario: A reload that read the keyfile before a retire does not put the retired key back
+      # packages/at_client/test/key_package_minting_test.dart
+      #   test 'A reload that read the keyfile before a retire does not put the retired key back'
+      Given a running client whose periodic reload has read its keyfile and not yet finished
+      And the retire call files and publishes a retirement meanwhile
+      When the periodic reload finishes
+      Then the client holds the key as retired, as the keyfile and the published key package list it
 
     @dos
     Scenario: A running client whose keyfile has not changed reloads nothing
