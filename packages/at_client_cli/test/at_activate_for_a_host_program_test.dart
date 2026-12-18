@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
 import 'package:at_client_cli/testing.dart' show AtActivateConnections;
+import 'package:at_client_cli/src/register/onboarding_util.dart'
+    show OnboardingUtil;
 import 'package:at_client_cli/src/commands/auth_cli.dart'
     show EnrollerSettings, enrollerSettingsFrom, wrappedMain;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart'
@@ -806,6 +808,7 @@ void main() {
     final enrolling = _TestAtServer(_enrollmentServer());
     final opening = _TestAtServer(_openingServer());
     final asking = _TestAtServer(_enrollmentServer());
+    final cancelling = _TestAtServer(_enrollmentServer());
     final keys = await keyfile();
     AtClient? opened;
 
@@ -824,6 +827,9 @@ void main() {
     final status = await runMain(
         ['status', '-a', approvingAtSign, '-r', '127.0.0.1:1'],
         connections: asking.connections);
+    final cancelled = await runMain(
+        commandArgs('cancel', '${dir.path}/absent.atKeys'),
+        connections: cancelling.connections);
 
     expect(enrolling.server.sent, contains(startsWith('enroll:request:')),
         reason: enrolled.err);
@@ -834,6 +840,8 @@ void main() {
     expect(status.err, contains('refused by the mocked atServer'),
         reason: 'the public key was asked of the test atServer');
     expect(asking.connectedAs, contains(approvingAtSign));
+    expect(cancelled.code, 1, reason: cancelled.err);
+    expect(cancelled.err, contains('has no pending enrollment request'));
     for (final server in [enrolling, opening, asking]) {
       expect(server.askedFor, contains(approvingAtSign),
           reason: 'every address is asked of the test atDirectory');
@@ -866,6 +874,62 @@ void main() {
 
       expect(run_.code, 0, reason: run_.err);
       expect(stores, [approvingAtSign]);
+    });
+
+    test("createAtClient's client runs in at_activate's namespace", () async {
+      final atSign = '@inns${DateTime.now().microsecondsSinceEpoch}';
+      final keys = '${dir.path}/inns.atKeys';
+      await FileAtKeysIo(filePath: (_) => keys)
+          .write(atSign, randomLegacyKeys());
+
+      final opening = expectLater(
+          createAtClient(
+              atSign: atSign,
+              atKeysFilePath: keys,
+              rootDomain: '127.0.0.1:${await refusedPort()}',
+              posture: PqPosture.legacy,
+              waitForPqStartup: false,
+              maxConnectAttempts: 1),
+          throwsA(isA<UnAuthenticatedException>()));
+      final namespace =
+          (await _clientWhileRunning()).getPreferences()!.namespace;
+      await opening;
+
+      expect(namespace, 'at_activate');
+    });
+
+    test('a bad registrar certificate is accepted only by the run that asks',
+        () async {
+      Future<EnrollerSettings> settingsFrom(List<String> extra) async =>
+          enrollerSettingsFrom(
+              AuthCliArgs()
+                  .createOnboardCommandParser()
+                  .parse(onboardArgs().skip(1).toList() + extra),
+              program: 'at_activate',
+              programVersion: null,
+              announcePosture: false);
+
+      final asking = await settingsFrom(['--allow-bad-registrar-certs']);
+      final next = await settingsFrom([]);
+      final enrolling = await enrollerSettingsFrom(
+          AuthCliArgs()
+              .createEnrollCommandParser()
+              .parse(enrollArgs().skip(1).toList()),
+          program: 'at_activate',
+          programVersion: null,
+          announcePosture: false);
+
+      expect(asking.allowBadRegistrarCerts, isTrue,
+          reason: 'the control: the flag reached the settings');
+      expect(next.allowBadRegistrarCerts, isFalse,
+          reason: 'a later onboard in this process did not inherit it');
+      expect(enrolling.allowBadRegistrarCerts, isFalse,
+          reason: 'enroll has no such option');
+      expect(
+          OnboardingUtil(null, allowBadCertificates: true).allowBadCertificates,
+          isTrue);
+      expect(OnboardingUtil(null).allowBadCertificates, isFalse,
+          reason: 'a registrar client built after one that asked');
     });
 
     test("onboard and enroll open a host's test store", () {
@@ -911,6 +975,16 @@ void main() {
           const Duration(hours: 2, minutes: 30).inMilliseconds);
     });
 
+    test('enroll with no -e asks for keys that never expire', () async {
+      final server = _enrollmentServer();
+
+      final run_ = await run(enrollArgs(), atLookUp: server.lookUp);
+
+      expect(server.sent, contains(startsWith('enroll:request:')),
+          reason: run_.err);
+      expect(_enrollmentRequest(server.sent)['apkamKeysExpiryInMillis'], 0);
+    });
+
     test('an -e that is not a duration is refused by name before enroll sends',
         () async {
       final server = _enrollmentServer();
@@ -932,6 +1006,30 @@ void main() {
       expect(run_.code, 1);
       expect(run_.err, contains('--expiry "" is not a duration'));
       expect(server.sent, isEmpty);
+    });
+
+    test('spp with an empty -e sets its passcode with no expiry of its own',
+        () async {
+      final server = _openingServer();
+
+      final run_ = await run(
+          commandArgs('spp', await keyfile(), ['-s', 'ABC123', '-e', '']),
+          atLookUp: server.lookUp);
+
+      expect(run_.err, isNot(contains('is not a duration')), reason: run_.err);
+      expect(server.sent.where((c) => c.startsWith('otp:put:')),
+          ['otp:put:ABC123:ttl:${AtClient.defaultSppExpiry.inMilliseconds}\n'],
+          reason: 'the client was given no expiry, so its default applies');
+    });
+
+    test('otp with an empty -e asks for a passcode with no expiry', () async {
+      final server = _openingServer();
+
+      final run_ = await run(commandArgs('otp', await keyfile(), ['-e', '']),
+          atLookUp: server.lookUp);
+
+      expect(run_.err, isNot(contains('is not a duration')), reason: run_.err);
+      expect(server.sent.where((c) => c.startsWith('otp:get')), ['otp:get\n']);
     });
 
     for (final command in ['otp', 'spp']) {
@@ -1004,6 +1102,22 @@ void main() {
 
       expect(_advertisedKems(_enrollmentRequest(server.sent)), ['ml-kem-1024'],
           reason: "as NoPorts' released --kems reads it");
+    });
+
+    test('--kems naming a KEM twice counts it once', () async {
+      final parsed = AuthCliArgs().createEnrollCommandParser().parse(
+          enrollArgs(['--posture', 'pqActive', '--kems', 'x-wing,x-wing'])
+              .skip(1)
+              .toList());
+
+      final preference = (await enrollerSettingsFrom(parsed,
+              program: 'at_activate',
+              programVersion: null,
+              announcePosture: false))
+          .preference;
+
+      expect(preference.keyEstablishmentAlgorithms, ['x-wing']);
+      expect(preference.sealsToKeyAlgorithms, ['x-wing']);
     });
 
     test('--kems accepts every KEM at_client mints, and xwing for x-wing', () {
@@ -1085,6 +1199,40 @@ void main() {
       expect(run_.err, contains('"ml-kem-768" is not a KEM at_client mints'));
       expect(run_.out, isNot(contains('Version:')));
     });
+
+    for (final (item, refusal) in [
+      (
+        'sshrvd:',
+        'item "sshrvd:" names no access; give each item as '
+            'namespace:access, such as sshrvd:rw'
+      ),
+      (
+        ':rw',
+        'item ":rw" names no namespace; give each item as namespace:access'
+      ),
+      (
+        'sshrvd:rw:x',
+        'item "sshrvd:rw:x" has more than one colon; give each item as '
+            'namespace:access'
+      ),
+    ]) {
+      test('a --namespaces item "$item" is refused before anything is sent',
+          () async {
+        final server = _enrollmentServer();
+        final args = enrollArgs();
+        args[args.indexOf('wavi:rw')] = 'sshnp:rw,$item';
+
+        final run_ = await run(args, atLookUp: server.lookUp);
+
+        expect(run_.code, 1);
+        expect(
+            run_.err,
+            contains('Argument error for command enroll: --namespaces '
+                '$refusal'));
+        expect(server.sent, isEmpty);
+        expect(File('${dir.path}/new.atKeys').existsSync(), isFalse);
+      });
+    }
 
     test('a --namespaces item that is empty is refused as empty', () async {
       final server = _enrollmentServer();
@@ -1198,7 +1346,9 @@ void main() {
         expect(
             () => mainWith(requiredKem: 'ml-kem-768'),
             throwsA(isA<ArgumentError>()
-                .having((e) => e.name, 'name', 'requiredKem')));
+                .having((e) => e.name, 'name', 'requiredKem')
+                .having(
+                    (e) => e.message, 'message', contains('at_client mints'))));
       });
     });
   });

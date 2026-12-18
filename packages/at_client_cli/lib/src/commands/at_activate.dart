@@ -5,7 +5,7 @@ import 'package:at_client_cli/src/commands/at_activate_connections.dart';
 import 'package:at_client_cli/src/commands/auth_cli.dart' as auth_cli;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart';
 
-/// Opens a client on the keyfile, atSign and atDirectory a command line
+/// Opens a client on the keyfile, Atsign and atDirectory a command line
 /// names, as at_activate's own commands open theirs.
 ///
 /// A [posture] named here is used exactly as given; with none, the client
@@ -14,11 +14,15 @@ import 'package:at_client_cli/src/commands/auth_cli_args.dart';
 /// true unless given, holds the call until the client's post-quantum startup
 /// has finished, for at most 30 seconds. The client's preference namespace,
 /// which its post-quantum start-up acts in, is [namespace], or none when that
-/// is not given.
+/// is not given; with none, the start-up steps that act in a namespace, such
+/// as offering and requesting the signing root's private key, are skipped.
+///
+/// The client syncs nothing and keeps an empty in-memory store, so a command
+/// reads and writes with `useRemoteAtServer: true`.
 ///
 /// at_activate stops each client it opens this way once the command has
 /// returned or thrown, and one still opening then once it has opened. A
-/// command stops a client itself before opening another for the same atSign,
+/// command stops a client itself before opening another for the same Atsign,
 /// which at_client refuses while the first is live.
 typedef ClientOpener = Future<AtClient> Function(
     {PqPosture? posture, bool waitForPqStartup, String? namespace});

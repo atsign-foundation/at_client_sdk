@@ -446,7 +446,7 @@ void postureArgumentTests() {
 
     test('an approver with no --posture runs at at_client\'s default', () {
       final parsed = args.createStatusCommandParser().parse([]);
-      expect(AuthCliArgs.postureForApprover(parsed),
+      expect(ProgramDefaults.none.postureFor(parsed).posture,
           same(AtClientPreference().posture),
           reason: 'the same default as an enroller: at_client decides, and a '
               'post-quantum approval under a posture with no post-quantum '
@@ -472,7 +472,8 @@ void postureArgumentTests() {
     test('an approver may name legacy', () {
       final parsed =
           args.createStatusCommandParser().parse(['--posture', 'legacy']);
-      expect(AuthCliArgs.postureForApprover(parsed), same(PqPosture.legacy),
+      expect(ProgramDefaults.none.postureFor(parsed).posture,
+          same(PqPosture.legacy),
           reason: 'listing, passcodes and a legacy approval all run there; '
               'only a post-quantum approval is refused, by at_client');
     });
@@ -522,7 +523,8 @@ void postureArgumentTests() {
     test('an approver may still name pqActive', () {
       final parsed =
           args.createStatusCommandParser().parse(['--posture', 'pqActive']);
-      expect(AuthCliArgs.postureForApprover(parsed), same(PqPosture.pqActive),
+      expect(ProgramDefaults.none.postureFor(parsed).posture,
+          same(PqPosture.pqActive),
           reason: 'a named posture wins over the inherited default');
     });
 

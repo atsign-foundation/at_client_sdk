@@ -196,16 +196,6 @@ class AuthCliArgs {
     );
   }
 
-  /// The posture an **approver** command runs at under at_activate's own
-  /// defaults: whatever `--posture` named, else at_client's default. A program
-  /// that gives at_activate a default posture has its commands run at that
-  /// instead of at_client's default, which this does not know. A legacy
-  /// posture configures none of the post-quantum providers, so approving a
-  /// post-quantum enrolment under it is refused by at_client when the request
-  /// is read, not here.
-  static PqPosture postureForApprover(ArgResults results) =>
-      postureIn(results) ?? AtClientPreference().posture;
-
   /// The tries `--mca` gives a command's connection to come online.
   static int maxConnectAttemptsIn(ArgResults results) {
     final named = results[argNameMaxConnectAttempts] as String;
@@ -241,7 +231,6 @@ class AuthCliArgs {
     final refusal = ArgumentError('--$argNameExpiry '
         '"${clipForMessage(named, quote: '"')}" is not a duration; give it '
         'as 2d,1h,10m,20s,999ms or any part of that');
-    if (named.isEmpty) throw refusal;
     try {
       return parseDuration(named);
     } on FormatException {

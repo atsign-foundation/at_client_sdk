@@ -352,10 +352,13 @@ Future<void> main(List<String> args) async => exit(await AtActivate.main(args,
 A client the opener opens at a posture it names runs at that posture as
 given; one that names none runs at the posture and KEMs in force. A client
 opens in the namespace the opener is given, none when it is given none, and
-its post-quantum startup acts in that namespace. at_activate stops every
-client the opener opened once the command ends; a command stops one itself
-before opening another for the same atSign. Each client `createAtClient` or
-the opener opens keeps its store in memory, so nothing is written to disk.
+its post-quantum startup acts in that namespace; with none, the startup steps
+that act in a namespace, such as offering and requesting the signing root's
+private key, are skipped. at_activate stops every client the opener opened
+once the command ends; a command stops one itself before opening another for
+the same Atsign. Each client `createAtClient` or the opener opens keeps its
+store in memory, so nothing is written to disk, and syncs nothing: a command
+reads and writes with `useRemoteAtServer: true`.
 
 A program's tests can run at_activate's commands, its own included, against
 an atServer of the test's: pass `AtActivate.main` an `AtActivateConnections`

@@ -695,12 +695,11 @@ Future<bool> onboard(ArgResults argResults,
   stderr.writeln(
       '${chalk.blue('[Information]')} Onboarding your atSign. This may take up to 2 minutes.');
   try {
-    if (argResults[AuthCliArgs.argNameAllowBadRegistrarCerts]) {
+    if (settings.allowBadRegistrarCerts) {
       logger.shout('*************');
       logger.shout('************* Will ignore bad (expired, invalid, etc)'
           ' registrar certificates');
       logger.shout('*************');
-      OnboardingUtil.allowBadCertificates = true;
     }
     if (settings.preference.cramSecret == null) {
       OnboardingUtil.usableRegistrarApiKey(settings.registrarApiKey);
@@ -739,7 +738,8 @@ Future<void> activate(String atSign, EnrollerSettings settings,
   final atKeysFilePath = settings.atKeysFilePath;
   AtFileUtil.ensureWritable(File(atKeysFilePath));
   preference.cramSecret ??= await _cramSecretFromRegistrar(
-      atSign, settings.registrarUrl, settings.registrarApiKey);
+      atSign, settings.registrarUrl, settings.registrarApiKey,
+      allowBadCertificates: settings.allowBadRegistrarCerts);
   if (await _isActivated(atSign, settings, atLookUp)) {
     throw AtClientException.message('atsign $atSign is already activated');
   }
@@ -785,10 +785,13 @@ Future<void> awaitStartupTail(AtClient client) async {
 
 /// The CRAM secret for [atSign] from the registrar: it emails a verification
 /// code to the atSign's owner, who types it in here. The registrar is asked
-/// with [registrarApiKey], or with the built-in key when that is not set.
+/// with [registrarApiKey], or with the built-in key when that is not set, and
+/// accepts a bad registrar certificate only with [allowBadCertificates].
 Future<String> _cramSecretFromRegistrar(
-    String atSign, String registrarUrl, String? registrarApiKey) async {
-  final util = OnboardingUtil(registrarApiKey);
+    String atSign, String registrarUrl, String? registrarApiKey,
+    {required bool allowBadCertificates}) async {
+  final util = OnboardingUtil(registrarApiKey,
+      allowBadCertificates: allowBadCertificates);
   await util.requestAuthenticationOtp(atSign, authority: registrarUrl);
   final otp = util.getVerificationCodeFromUser();
   return util.getCramKey(atSign, otp, authority: registrarUrl);
@@ -900,8 +903,8 @@ Future<bool> enroll(ArgResults argResults,
 /// The namespaces and access `--namespaces` names in [list], a comma-separated
 /// list of `namespace:access`.
 ///
-/// Throws [ArgumentError] naming an item that names no access, or saying one
-/// is empty.
+/// Throws [ArgumentError] naming an item that names no namespace or no
+/// access, or has more than one colon, or saying one is empty.
 Map<String, String> _namespacesIn(String list) {
   final namespaces = <String, String>{};
   for (final item in list.split(',')) {
@@ -910,14 +913,25 @@ Map<String, String> _namespacesIn(String list) {
           'empty item; give each item as namespace:access');
     }
     final parts = item.split(':');
-    if (parts.length < 2) {
-      final shown = clipForMessage(item.trim(), quote: '"');
+    final shown = clipForMessage(item.trim(), quote: '"');
+    if (parts.length > 2) {
+      throw ArgumentError('--${AuthCliArgs.argNameNamespaceAccessList} item '
+          '"$shown" has more than one colon; give each item as '
+          'namespace:access');
+    }
+    final namespace = parts[0].replaceAll('"', '').trim();
+    final access = parts.length == 2 ? parts[1].replaceAll('"', '').trim() : '';
+    if (namespace.isEmpty) {
+      throw ArgumentError('--${AuthCliArgs.argNameNamespaceAccessList} item '
+          '"$shown" names no namespace; give each item as namespace:access');
+    }
+    if (access.isEmpty) {
+      final named = clipForMessage(namespace, quote: '"');
       throw ArgumentError('--${AuthCliArgs.argNameNamespaceAccessList} item '
           '"$shown" names no access; give each item as namespace:access, '
-          'such as $shown:rw');
+          'such as $named:rw');
     }
-    namespaces[parts[0].replaceAll('"', '').trim()] =
-        parts[1].replaceAll('"', '').trim();
+    namespaces[namespace] = access;
   }
   return namespaces;
 }
@@ -1977,6 +1991,9 @@ Future<EnrollerSettings> enrollerSettingsFrom(ArgResults ar,
       passPhraseHint: passPhraseHintIn(ar, passPhraseSecret),
       registrarUrl: ar[AuthCliArgs.argNameRegistrarFqdn],
       registrarApiKey: Platform.environment[registrarApiKeyVariable],
+      allowBadRegistrarCerts:
+          ar.options.contains(AuthCliArgs.argNameAllowBadRegistrarCerts) &&
+              ar[AuthCliArgs.argNameAllowBadRegistrarCerts],
       storagePath: storagePath,
       connections: connections);
 }
@@ -2001,6 +2018,10 @@ class EnrollerSettings {
   final PassPhraseHint? _passPhraseHint;
   final String registrarUrl;
   final String? registrarApiKey;
+
+  /// Whether the registrar's certificate is accepted when it is expired,
+  /// invalid or for another host; only `onboard` offers it.
+  final bool allowBadRegistrarCerts;
   final String? storagePath;
 
   /// Where a test's run connects and keeps its stores, or null for the
@@ -2013,6 +2034,7 @@ class EnrollerSettings {
       PassPhraseHint? passPhraseHint,
       this.registrarUrl = RegistrarApiConstants.apiHostProd,
       this.registrarApiKey,
+      this.allowBadRegistrarCerts = false,
       this.storagePath,
       this.connections})
       : _passPhraseHint = passPhraseHint;

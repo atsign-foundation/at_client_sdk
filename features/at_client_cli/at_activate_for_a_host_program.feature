@@ -7,10 +7,10 @@ Feature: a program runs at_activate as its own, with its own defaults and comman
   commands to change them. at_activate itself, given none of these, behaves
   as it does today.
 
-  Races: each run builds its own parser and its own in-memory store, so two
-  runs in one process share neither. A client a host's command is still
-  opening when the command ends is stopped once it opens, so none outlives
-  the run.
+  Races: each run builds its own parser, and every command but onboard and
+  enroll its own in-memory store; the log level a run sets holds for the
+  whole process. A client a host's command is still opening when the command
+  ends is stopped once it opens, so none outlives the run.
   Replay: no protocol change.
   DoS: none new; a host's command is the host's own code in its own process.
   Forgery: a refused --kems or --namespaces item is quoted clipped, as other

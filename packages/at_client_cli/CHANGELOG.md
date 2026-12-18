@@ -13,10 +13,10 @@
 - feat: a program running at_activate as its own, through `AtActivate.main`,
   can set the posture and KEMs its commands default to, require a KEM, and
   add commands of its own (`AtActivateCommand`), whose clients at_activate
-  stops when the command ends; its `Version:` lines name its version beside
-  at_client_cli's.
+  stops when the command ends, as at_activate's own commands now do; its
+  `Version:` lines name its version beside at_client_cli's.
 - feat: `at_activate --kems` chooses the KEMs a command's client mints keys
-  for and seals to.
+  for and seals to; a bad `--kems` makes any command exit 1.
 - feat: `package:at_client_cli/testing.dart`'s `AtActivateConnections` points
   an `AtActivate.main` run, its commands and a program's own, at a test's
   atServer.
@@ -25,7 +25,8 @@
 - feat: `awaitStartupTail` is exported, so a program's own command can wait
   for its client's post-quantum startup.
 - fix: `at_activate enroll --namespaces sshnp:rw,sshrvd` says `sshrvd` names
-  no access, where it said only "Invalid value".
+  no access, where it said only "Invalid value"; an item with an empty
+  namespace or access, or more than one colon, is refused the same way.
 - fix: an `--expiry` that is not a duration, such as `2h30m` for `2h,30m`, is
   refused by name, where it ended with "Invalid duration format".
 - fix: `createAtClient`, and at_activate's commands other than `onboard` and
