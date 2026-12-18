@@ -9,9 +9,11 @@ import 'dart:async'
         runZoned,
         runZonedGuarded;
 import 'dart:convert';
+import 'dart:io' show Directory;
 import 'dart:math' show Random;
 import 'dart:typed_data';
 
+import 'package:at_auth/at_auth_io.dart' show FileAtKeysIo;
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
@@ -3785,14 +3787,19 @@ void main() {
   /// client holds what another process filed".
   group('A running client holds what another process filed', () {
     const enrollmentId = 'enroll-r';
-    late _ReadCountingKeysIo keysIo;
+    late WrittenAtKeysIo keysIo;
+
+    /// The counting keyfile the group starts on, which [keysIo] is until a
+    /// test moves it.
+    late _ReadCountingKeysIo counting;
     late _ReloadCountingSharer running;
 
     /// The listener [running] registered with the client's sync service.
     SyncProgressListener? syncListener;
 
     setUp(() async {
-      keysIo = _ReadCountingKeysIo();
+      counting = _ReadCountingKeysIo();
+      keysIo = counting;
       await keysIo.write(
           atSign,
           await keysHoldingApkam(
@@ -3802,11 +3809,12 @@ void main() {
 
     tearDown(() => running.stopListening());
 
-    /// A client of the enrollment on [keysIo], whose KEM list is
+    /// A client of the enrollment on [keysIo], or on [on], whose KEM list is
     /// [algorithms].
-    MockAtClient clientOnKeyfile(List<String> algorithms) {
+    MockAtClient clientOnKeyfile(List<String> algorithms,
+        {WrittenAtKeysIo? on}) {
       final client = buildMockClient(enrollmentId);
-      when(() => client.atKeysIo).thenReturn(keysIo);
+      when(() => client.atKeysIo).thenReturn(on ?? keysIo);
       when(() => client.getPreferences()).thenReturn(
           AtClientPreference(keyEstablishmentAlgorithms: algorithms));
       final sync = client.syncService;
@@ -3841,12 +3849,13 @@ void main() {
       return kid;
     }
 
-    /// Another process of the enrollment on the same keyfile, whose KEM list
-    /// is [algorithms]; each key package it publishes is added to
-    /// [published].
+    /// Another process of the enrollment on the same keyfile, through [on]
+    /// when given, whose KEM list is [algorithms]; each key package it
+    /// publishes is added to [published].
     KeyPackageMinting anotherProcess(
-            List<String> algorithms, List<KeyPackage> published) =>
-        KeyPackageMinting(clientOnKeyfile(algorithms),
+            List<String> algorithms, List<KeyPackage> published,
+            {WrittenAtKeysIo? on}) =>
+        KeyPackageMinting(clientOnKeyfile(algorithms, on: on),
             updater: _RecordingUpdater((request) async => published.add(
                 KeyPackage.fromPayload(
                     SignedEnvelope.fromJson(request.metadata!['keyPackage']
@@ -3984,17 +3993,63 @@ void main() {
           reason: 'holding it retired as it opens it');
     });
 
+    test(
+        'A running client on a keyfile in a file holds, at each periodic '
+        'sweep, what another handle on that file added and then retired',
+        () async {
+      final dir = await Directory.systemTemp.createTemp('keyfile_');
+      addTearDown(() => dir.delete(recursive: true));
+      final path = '${dir.path}/running.atKeys';
+      final own = FileAtKeysIo(filePath: (_) => path);
+      await own.write(atSign, await keysIo.read(atSign));
+      keysIo = own;
+      final other = FileAtKeysIo(filePath: (_) => path);
+      final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      expect(running.heldStatuses, {mlKem: KeyEntryStatus.active},
+          reason: 'the precondition: it holds the ML-KEM-1024 key alone');
+
+      final published = <KeyPackage>[];
+      await anotherProcess(const [
+        SecretSharingAlgos.mlKem1024,
+        SecretSharingAlgos.xWing
+      ], published, on: other)
+          .reconcileKeyPackage();
+      final xWing = published.single.keys
+          .singleWhere((key) => key.alg == SecretSharingAlgos.xWing)
+          .kid;
+      expect(running.heldKpids, isNot(contains(xWing)),
+          reason: 'the precondition: the other handle filed an X-Wing key '
+              'this client does not hold yet');
+      await backgroundSweep(tick);
+
+      expect(running.heldStatuses,
+          {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.active},
+          reason: 'it holds the key the other handle added');
+
+      await anotherProcess(const [SecretSharingAlgos.mlKem1024], [], on: other)
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+      expect(running.heldStatuses[xWing], KeyEntryStatus.active,
+          reason: 'the precondition: the other handle retired the key this '
+              'client holds active');
+      await backgroundSweep(tick);
+
+      expect(running.heldStatuses,
+          {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.retired},
+          reason: 'it holds the key as retired');
+    });
+
     test('A running client whose keyfile has not changed reloads nothing',
         () async {
       await fileKey(SecretSharingAlgos.mlKem1024);
       final tick = await startRunning();
-      final reads = keysIo.reads;
+      final reads = counting.reads;
 
       await backgroundSweep(tick);
 
       expect(running.reloads, 0, reason: 'nothing is reloaded');
       expect(held, hasLength(1), reason: 'nor is its listener restarted');
-      expect(keysIo.reads - reads, 1,
+      expect(counting.reads - reads, 1,
           reason: 'an unchanged keyfile costs one read of it per sweep');
     });
 
@@ -4013,7 +4068,7 @@ void main() {
       final xWing = published.single.keys
           .singleWhere((key) => key.alg == SecretSharingAlgos.xWing)
           .kid;
-      final reads = keysIo.reads;
+      final reads = counting.reads;
       final listings = scanRoutedRemote.length;
       const bursts = 20;
       final envelopeKey = 'x.$mlKem.__ssenv.myapp$atSign';
@@ -4035,7 +4090,7 @@ void main() {
         await pumpEventQueue();
       }
 
-      expect(keysIo.reads - reads, 0, reason: 'the keyfile is not read');
+      expect(counting.reads - reads, 0, reason: 'the keyfile is not read');
       expect(scanRoutedRemote.length - listings, 2 * bursts,
           reason: 'the precondition: every wake-up and every sync progress '
               'event started a sweep that listed envelopes');
@@ -4047,7 +4102,7 @@ void main() {
       expect(running.heldStatuses,
           {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.active},
           reason: 'the key is held from the next periodic sweep');
-      expect(keysIo.reads - reads, 1, reason: 'which reads the keyfile once');
+      expect(counting.reads - reads, 1, reason: 'which reads the keyfile once');
     });
 
     test(
@@ -4056,10 +4111,10 @@ void main() {
         'sweeps', () async {
       await fileKey(SecretSharingAlgos.mlKem1024);
       final tick = await startRunning();
-      final reads = keysIo.reads;
+      final reads = counting.reads;
       final listings = scanRoutedRemote.length;
       final gate = Completer<void>();
-      keysIo.gate = gate;
+      counting.gate = gate;
 
       tick();
       await pumpEventQueue();
@@ -4068,7 +4123,7 @@ void main() {
         await pumpEventQueue();
       }
 
-      expect(keysIo.reads - reads, 1,
+      expect(counting.reads - reads, 1,
           reason: 'the first tick\'s reload is waiting on the keyfile, and '
               'the second tick starts no reload of its own');
       expect(scanRoutedRemote.length - listings, 1,
@@ -4078,13 +4133,13 @@ void main() {
       for (var i = 0; i < 200 && scanRoutedRemote.length - listings < 2; i++) {
         await pumpEventQueue();
       }
-      keysIo.gate = null;
+      counting.gate = null;
       expect(scanRoutedRemote.length - listings, 2,
           reason: 'the precondition: the first tick swept once its reload '
               'finished');
       await backgroundSweep(tick);
 
-      expect(keysIo.reads - reads, 2,
+      expect(counting.reads - reads, 2,
           reason: 'a tick after the reload finished reloads again');
     });
 
@@ -4183,16 +4238,16 @@ void main() {
           .where((m) => m.contains('the passphrase no longer opens it'));
       logs.records.clear();
 
-      keysIo.failure = Exception('the passphrase no longer opens it');
+      counting.failure = Exception('the passphrase no longer opens it');
       await backgroundSweep(tick);
       await backgroundSweep(tick);
       expect(unread(), hasLength(1),
           reason: 'a keyfile that stays unreadable is warned about once, '
               'not at every sweep');
 
-      keysIo.failure = null;
+      counting.failure = null;
       await backgroundSweep(tick);
-      keysIo.failure = Exception('the passphrase no longer opens it');
+      counting.failure = Exception('the passphrase no longer opens it');
       await backgroundSweep(tick);
       expect(unread(), hasLength(2),
           reason: 'once a sweep has read it, failing again is warned about '
