@@ -64,6 +64,18 @@ void main() {
           'the library tryLoadLibCrypto returned is not the one '
           'openssl3 reports for itself',
     );
+    expect(
+      run.report['supports'],
+      {
+        'ML-KEM-768': true,
+        'ML-DSA-65': true,
+        'AES-256-GCM': true,
+        'AES-256-CTR': true,
+      },
+      reason:
+          'at_chops cannot use every FFI algorithm through the bundled '
+          'library',
+    );
   });
 
   test('AT_CHOPS_LIBCRYPTO_PATH wins over the bundled library', () async {
