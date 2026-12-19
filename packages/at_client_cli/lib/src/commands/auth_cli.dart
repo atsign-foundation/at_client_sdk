@@ -1373,12 +1373,7 @@ Future<void> setSpp(ArgResults argResults, AtClient atClient) async {
 Future<void> outputOtp(ArgResults argResults, AtClient atClient) async {
   AuthCliArgs.expiryIn(argResults, emptyIsUnset: true);
   String? otpExpiry = argResults[AuthCliArgs.argNameExpiry];
-  try {
-    String otp = await requestEnrollmentOtp(atClient, otpExpiry: otpExpiry);
-    stdout.writeln(otp);
-  } catch (e) {
-    stderr.writeln(e);
-  }
+  stdout.writeln(await requestEnrollmentOtp(atClient, otpExpiry: otpExpiry));
 }
 
 /// Only usable if there are atKeys already available.

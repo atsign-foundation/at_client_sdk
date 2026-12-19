@@ -1049,6 +1049,19 @@ void main() {
       expect(server.sent.where((c) => c.startsWith('otp:get')), ['otp:get\n']);
     });
 
+    test('otp the atServer refuses exits 1 and prints no passcode', () async {
+      final server = _openingServer();
+
+      final run_ = await run(commandArgs('otp', await keyfile()),
+          atLookUp: server.lookUp);
+
+      expect(server.sent.where((c) => c.startsWith('otp:get')), ['otp:get\n'],
+          reason: 'the control: the request was sent');
+      expect(run_.code, 1);
+      expect(run_.err, contains('refused by the mocked atServer'));
+      expect(run_.out, isEmpty);
+    });
+
     for (final command in ['otp', 'spp']) {
       test('$command refuses an -e that is not a duration before it connects',
           () async {

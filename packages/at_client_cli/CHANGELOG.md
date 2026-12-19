@@ -36,6 +36,8 @@
 - fix: `at_activate enroll --namespaces sshnp:rw,sshrvd` says `sshrvd` names
   no access, where it said only "Invalid value"; an item with an empty
   namespace or access, or more than one colon, is refused the same way.
+- fix: `at_activate otp` exits 1 when its request fails, where it exited 0
+  and printed no passcode.
 - fix: an `--expiry` that is not a duration, such as `2h30m` for `2h,30m`, is
   refused by name, where it ended with "Invalid duration format"; a negative
   one is refused too, where it was sent to the atServer.
