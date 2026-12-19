@@ -341,7 +341,7 @@ void main() {
     final advertised = _advertisedKems(_enrollmentRequest(server.sent));
     expect(advertised, PqPosture.pqActive.keyEstablishmentAlgorithms);
     expect(advertised, ['x-wing'],
-        reason: 'what pqActive mints when this was written');
+        reason: 'what pqActive mints');
   });
 
   test('--kems reads xwing as x-wing', () async {
@@ -431,6 +431,7 @@ void main() {
     final run_ = await run(enrollArgs(['--kems', 'x-wing']),
         defaults: const ProgramDefaults(
             posture: PqPosture.pqActive,
+            kems: [SecretSharingAlgos.mlKem1024],
             requiredKem: SecretSharingAlgos.mlKem1024),
         atLookUp: server.lookUp);
 
@@ -509,7 +510,8 @@ void main() {
     AtClient? opened;
 
     final run_ = await run(
-        commandArgs('conveyor', keys, ['--kems', 'ml-kem-1024']),
+        commandArgs('conveyor', keys,
+            ['--kems', 'ml-kem-1024', '--posture', 'pqActive']),
         defaults: const ProgramDefaults(posture: PqPosture.pqActive),
         commands: [
           _conveyor((args, open) async {
@@ -1013,7 +1015,7 @@ void main() {
       expect(
           run_.err,
           contains(
-              '--expiry "-1h" must be from 1ms to 36525d, or 0s for no expiry'));
+              '--expiry "-1h" must be whole milliseconds, at least 1ms, or 0s for no expiry'));
       expect(server.sent, isEmpty);
     });
 
@@ -1065,6 +1067,16 @@ void main() {
       expect(run_.out, isEmpty);
     });
 
+    test('otp with -e asks for a passcode that lasts that long', () async {
+      final server = _openingServer();
+
+      await run(commandArgs('otp', await keyfile(), ['-e', '10m']),
+          atLookUp: server.lookUp);
+
+      expect(server.sent.where((c) => c.startsWith('otp:get')),
+          ['otp:get:ttl:600000\n']);
+    });
+
     for (final command in ['otp', 'spp']) {
       test('$command refuses an -e that is not a duration before it connects',
           () async {
@@ -1091,7 +1103,7 @@ void main() {
 
         expect(run_.code, 1);
         expect(
-            run_.err, contains('--expiry "0s" must be from 1ms to 36525d\n'));
+            run_.err, contains('--expiry "0s" must be whole milliseconds, at least 1ms\n'));
         expect(run_.err, isNot(contains('Connecting')));
         expect(server.sent, isEmpty);
       });
@@ -1115,7 +1127,7 @@ void main() {
 
         expect(run_.code, 1);
         expect(
-            run_.err, contains('--expiry "-1h" must be from 1ms to 36525d\n'));
+            run_.err, contains('--expiry "-1h" must be whole milliseconds, at least 1ms\n'));
         expect(run_.err, isNot(contains('Connecting')));
         expect(server.sent, isEmpty);
       });
@@ -1195,12 +1207,13 @@ void main() {
     });
 
     test('--kems accepts every KEM at_client mints, and xwing for x-wing', () {
-      expect(AuthCliArgs.kemNames.values.toSet(),
-          SecretSharingAlgos.keyAlgos.toSet());
+      List<String>? read(String kems) => ProgramDefaults.none.kemsIn(
+          AuthCliArgs().createEnrollCommandParser().parse(['--kems', kems]));
+
       for (final kem in SecretSharingAlgos.keyAlgos) {
-        expect(AuthCliArgs.kemNames[kem], kem);
+        expect(read(kem), [kem]);
       }
-      expect(AuthCliArgs.kemNames['xwing'], SecretSharingAlgos.xWing);
+      expect(read('xwing'), [SecretSharingAlgos.xWing]);
     });
 
     test('--kems help lists the KEMs at_client mints, xwing as a spelling',
@@ -1358,7 +1371,7 @@ void main() {
 
         expect(run_.code, 0, reason: run_.err);
         expect(
-            run_.err, contains('--expiry "0s" must be from 1ms to 36525d\n'));
+            run_.err, contains('--expiry "0s" must be whole milliseconds, at least 1ms\n'));
         expect(server.sent.where((c) => c.startsWith('otp:')), isEmpty);
         expect(run_.out, contains('Version: '),
             reason: 'the control: the next line ran');

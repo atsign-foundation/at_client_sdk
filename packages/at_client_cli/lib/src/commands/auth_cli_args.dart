@@ -145,7 +145,7 @@ class AuthCliArgs {
   /// The spellings a `--kems` argument may name a KEM by, each mapped to
   /// at_client's name for it: every KEM at_client mints by its own name, and
   /// `xwing` for `x-wing`.
-  static final Map<String, String> kemNames = Map.unmodifiable({
+  static final Map<String, String> _kemNames = Map.unmodifiable({
     for (final kem in SecretSharingAlgos.keyAlgos) kem: kem,
     'xwing': SecretSharingAlgos.xWing,
   });
@@ -178,13 +178,13 @@ class AuthCliArgs {
 
   /// The posture `--posture` names in [results], else at_client's default.
   ///
-  /// at_activate's own commands no longer call this. They also apply the
+  /// at_activate's own commands do not call this. They also apply the
   /// default posture a program gives `AtActivate.main` and the KEMs
   /// `--kems` names, which this ignores. A program running at_activate sets
   /// its default with `AtActivate.main`'s `defaultPosture`; for the value this
   /// returns, call `AuthCliArgs.postureIn(results) ??
   /// AtClientPreference().posture`.
-  @Deprecated('at_activate no longer calls this; use AtActivate.main\'s '
+  @Deprecated('at_activate does not call this; use AtActivate.main\'s '
       'defaultPosture, or postureIn(results) ?? AtClientPreference().posture '
       'for the same value')
   static PqPosture postureForApprover(ArgResults results) =>
@@ -232,39 +232,6 @@ class AuthCliArgs {
   static EnrollmentKeyExchangeMode? keyExchangeIn(ArgResults results) {
     final named = results[argNameKeyExchange];
     return named == null ? null : keyExchangeNames[named];
-  }
-
-  /// The longest `--expiry` a command accepts: the longest an atServer
-  /// gives an enrollment's keys.
-  static const _maxExpiry = Duration(days: 36525);
-
-  /// The duration `--expiry` names in [results], or null when it is not
-  /// given, or given empty and [emptyIsUnset].
-  ///
-  /// Throws [ArgumentError] naming a value that is not a duration, an empty
-  /// one included unless [emptyIsUnset], or that is not a whole number of
-  /// milliseconds from 1ms to 36525 days. Zero is read only when
-  /// [zeroIsNever], for a command where it means no expiry.
-  static Duration? expiryIn(ArgResults results,
-      {bool emptyIsUnset = false, bool zeroIsNever = false}) {
-    final String? named = results[argNameExpiry];
-    if (named == null || (emptyIsUnset && named.isEmpty)) return null;
-    final typed = '--$argNameExpiry "${clipForMessage(named, quote: '"')}"';
-    final Duration expiry;
-    try {
-      expiry = parseDuration(named);
-    } on FormatException {
-      throw ArgumentError('$typed is not a duration; give it as '
-          '2d,1h,10m,20s,999ms or any part of that');
-    }
-    if (expiry == Duration.zero && zeroIsNever) return expiry;
-    if (expiry < const Duration(milliseconds: 1) ||
-        expiry > _maxExpiry ||
-        expiry.inMicroseconds % Duration.microsecondsPerMillisecond != 0) {
-      throw ArgumentError('$typed must be from 1ms to ${_maxExpiry.inDays}d'
-          '${zeroIsNever ? ', or 0s for no expiry' : ''}');
-    }
-    return expiry;
   }
 
   /// How long `--approval-timeout` gives the wait for an enrollment's
@@ -643,8 +610,8 @@ class AuthCliArgs {
         help: fileOptionHelp('semi-permanent enrollment passcode'));
     p.addOption(argNameExpiry,
         abbr: argAbbrExpiry,
-        help: 'The duration for which the SPP remains active, from 1ms to '
-            '${_maxExpiry.inDays}d. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
+        help:
+            'The duration for which the SPP remains active. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
         mandatory: false);
     return p;
   }
@@ -704,8 +671,8 @@ class AuthCliArgs {
     );
     p.addOption(argNameExpiry,
         abbr: argAbbrExpiry,
-        help: 'The duration for which the APKAM keys remains active, from 1ms '
-            'to ${_maxExpiry.inDays}d, or 0s for no expiry. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
+        help: 'The duration for which the APKAM keys remains active, or 0s '
+            'for no expiry. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
         mandatory: false);
     p.addOption(
       argNameMaxRetries,
@@ -967,7 +934,7 @@ class ProgramDefaults {
     for (final entry in typed.split(',')) {
       final spelt = entry.trim();
       if (spelt.isEmpty) continue;
-      final kem = AuthCliArgs.kemNames[spelt.toLowerCase()];
+      final kem = AuthCliArgs._kemNames[spelt.toLowerCase()];
       if (kem == null) {
         throw ArgumentError('--${AuthCliArgs.argNameKems}: '
             '"${clipForMessage(spelt, quote: '"')}" is not a KEM at_client '
@@ -986,4 +953,39 @@ class ProgramDefaults {
     }
     return named;
   }
+}
+
+/// The duration `--expiry` names in [results], or null when it is not
+/// given, or given empty and [emptyIsUnset].
+///
+/// Throws [ArgumentError] naming a value that is not a duration, an empty
+/// one included unless [emptyIsUnset], or that is not a whole number of
+/// milliseconds, at least 1ms. Zero is read only when [zeroIsNever], for a
+/// command where it means no expiry. The atServer sets the longest it
+/// accepts.
+Duration? expiryIn(ArgResults results,
+    {bool emptyIsUnset = false, bool zeroIsNever = false}) {
+  final String? named = results[AuthCliArgs.argNameExpiry];
+  if (named == null || (emptyIsUnset && named.isEmpty)) return null;
+  final typed = '--${AuthCliArgs.argNameExpiry} '
+      '"${clipForMessage(named, quote: '"')}"';
+  final Duration expiry;
+  try {
+    expiry = parseDuration(named);
+  } on FormatException {
+    throw ArgumentError('$typed is not a duration; give it as '
+        '2d,1h,10m,20s,999ms or any part of that');
+  }
+  final typedNegative = named.trimLeft().startsWith('-');
+  if (expiry.isNegative && !typedNegative) {
+    throw ArgumentError('$typed is too long');
+  }
+  if (expiry == Duration.zero && zeroIsNever) return expiry;
+  if (typedNegative ||
+      expiry < const Duration(milliseconds: 1) ||
+      expiry.inMicroseconds % Duration.microsecondsPerMillisecond != 0) {
+    throw ArgumentError('$typed must be whole milliseconds, at least 1ms'
+        '${zeroIsNever ? ', or 0s for no expiry' : ''}');
+  }
+  return expiry;
 }

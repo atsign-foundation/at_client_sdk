@@ -39,7 +39,8 @@ final class AtActivateCommand {
   final String usage;
 
   /// Runs the command on its arguments, opening any client it needs with
-  /// the opener it is given, and answers the run's exit code.
+  /// the opener it is given, and answers the run's exit code. Its arguments
+  /// are the ones every command shares; it can declare no option of its own.
   ///
   /// An [ArgumentError] it throws is reported with the command's usage, and
   /// keys it cannot use with the report at_activate's own commands give. Any

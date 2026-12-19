@@ -27,7 +27,7 @@ export 'src/cli_base.dart';
 export 'src/commands/at_activate.dart';
 export 'src/commands/at_activate_connections.dart';
 export 'src/commands/auth_cli.dart' show awaitStartupTail, createAtClient;
-export 'src/commands/auth_cli_args.dart' hide ProgramDefaults;
+export 'src/commands/auth_cli_args.dart' hide ProgramDefaults, expiryIn;
 export 'src/keys/cli_keys.dart';
 export 'src/register/at_register.dart';
 export 'src/register/register.dart' hide onboardRegistered;

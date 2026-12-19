@@ -348,8 +348,9 @@ Future<void> main(List<String> args) async => exit(await AtActivate.main(args,
     ]));
 ```
 
-A client the opener opens at a posture it names runs at that posture as
-given; one that names none runs at the posture and KEMs in force. A client
+A client the opener opens runs at the posture it names, or at the posture in
+force when it names none; `--kems` or the program's default KEMs apply to it
+either way. A client
 opens in the namespace the opener is given, none when it is given none, and
 its post-quantum startup acts in that namespace; with none, the startup steps
 that act in a namespace, such as offering and requesting the signing root's

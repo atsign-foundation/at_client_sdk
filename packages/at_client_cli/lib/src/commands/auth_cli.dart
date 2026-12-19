@@ -13,7 +13,7 @@ import 'package:at_client_cli/src/util/keys_problem.dart';
 import 'package:at_client_cli/src/util/secret_input.dart';
 import 'package:at_client_cli/src/commands/parser_usage.dart';
 import 'package:at_client_cli/src/commands/auth_cli_args.dart'
-    show ProgramDefaults;
+    show ProgramDefaults, expiryIn;
 import 'package:at_client_cli/src/register/onboarding_util.dart';
 import 'package:at_client_cli/src/register/registrar_api_constants.dart';
 import 'package:at_utils/at_progress.dart';
@@ -330,10 +330,12 @@ Future<int> wrappedMain(List<String> arguments,
         // already-authenticated authorized atClient - the passcode on
         // enrollment requests is used solely to defend against ddos attacks
         // where users are bombarded with spurious enrollment requests.
-        AuthCliArgs.expiryIn(commandArgResults, emptyIsUnset: true);
+        final expiry =
+            expiryIn(commandArgResults, emptyIsUnset: true);
         await readSecret(commandArgResults, sppSecret, needed: () => true);
         await setSpp(
-            commandArgResults, await openForCommand(waitForPqStartup: false));
+            commandArgResults, await openForCommand(waitForPqStartup: false),
+            expiry: expiry);
 
       case AuthCliCommand.otp:
         // generate a one-time-passcode for this atSign. This is a passcode
@@ -343,9 +345,10 @@ Future<int> wrappedMain(List<String> arguments,
         // already-authenticated authorized atClient - the passcode on
         // enrollment requests is used solely to defend against ddos attacks
         // where users are bombarded with spurious enrollment requests.
-        AuthCliArgs.expiryIn(commandArgResults, emptyIsUnset: true);
-        await outputOtp(
-            commandArgResults, await openForCommand(waitForPqStartup: false));
+        final expiry =
+            expiryIn(commandArgResults, emptyIsUnset: true);
+        await outputOtp(await openForCommand(waitForPqStartup: false),
+            expiry: expiry);
 
       case AuthCliCommand.interactive:
         // Interactive session for various enrollment management activities:
@@ -861,7 +864,7 @@ Future<bool> enroll(ArgResults argResults,
   final approvalTimeout = AuthCliArgs.approvalTimeoutIn(argResults);
   // NOTE: no --expiry means keys that never expire, sent as 0ms.
   final apkamKeysExpiry =
-      AuthCliArgs.expiryIn(argResults, zeroIsNever: true) ?? Duration.zero;
+      expiryIn(argResults, zeroIsNever: true) ?? Duration.zero;
   final namespaces =
       _namespacesIn(argResults[AuthCliArgs.argNameNamespaceAccessList]);
   final settings = await enrollerSettingsFrom(argResults,
@@ -1358,23 +1361,21 @@ int _refuseLiveKeys(String atSign, String store) {
 }
 
 @visibleForTesting
-Future<void> setSpp(ArgResults argResults, AtClient atClient) async {
+Future<void> setSpp(ArgResults argResults, AtClient atClient,
+    {required Duration? expiry}) async {
   final spp = (await readSecret(argResults, sppSecret, needed: () => true))!;
-  final sppExpiry = AuthCliArgs.expiryIn(argResults, emptyIsUnset: true);
   if (invalidSpp(spp)) {
     throw ArgumentError(invalidSppMsg);
   }
 
-  final passcode = await atClient.enrollments.spp(spp, expiry: sppExpiry);
+  final passcode = await atClient.enrollments.spp(spp, expiry: expiry);
   stdout.writeln('SPP set: ${passcode.value}'
       '${passcode.expiry == null ? '' : ', valid until ${passcode.expiry}'}');
 }
 
 @visibleForTesting
-Future<void> outputOtp(ArgResults argResults, AtClient atClient) async {
-  AuthCliArgs.expiryIn(argResults, emptyIsUnset: true);
-  String? otpExpiry = argResults[AuthCliArgs.argNameExpiry];
-  stdout.writeln(await requestEnrollmentOtp(atClient, otpExpiry: otpExpiry));
+Future<void> outputOtp(AtClient atClient, {required Duration? expiry}) async {
+  stdout.writeln((await atClient.enrollments.otp(expiry: expiry)).value);
 }
 
 /// Only usable if there are atKeys already available.
@@ -1459,10 +1460,14 @@ Future<void> interactive(ArgResults argResults, AtClient atClient,
               ' may not be used in interactive session');
 
         case AuthCliCommand.spp:
-          await setSpp(commandArgResults, atClient);
+          await setSpp(commandArgResults, atClient,
+              expiry:
+                  expiryIn(commandArgResults, emptyIsUnset: true));
 
         case AuthCliCommand.otp:
-          await outputOtp(commandArgResults, atClient);
+          await outputOtp(atClient,
+              expiry:
+                  expiryIn(commandArgResults, emptyIsUnset: true));
 
         case AuthCliCommand.list:
           await list(commandArgResults, atClient);
