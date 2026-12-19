@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:args/args.dart';
 import 'package:at_client/at_client.dart'
     show
@@ -44,7 +42,7 @@ final class AtActivateRun {
   /// them.
   final ArgResults args;
 
-  /// Opens a client as a command added the 1.3.0 way is given to.
+  /// The opener a command made with [AtActivateCommand.new] is given.
   final ClientOpener open;
 
   final Future<({bool isPrimary, Map<String, String> namespaces})> Function()
@@ -57,25 +55,30 @@ final class AtActivateRun {
   ///
   /// Nothing is written: not the keyfile, not local storage, not the atServer.
   /// Primary keys and keys that record their grants answer with no
-  /// connection; otherwise one connection, built by the run's
+  /// connection. Otherwise one connection to the atServer, found through the
+  /// atDirectory the command line names and built by the run's
   /// [AtActivateConnections] when the program gave them, authenticates, reads
   /// the enrollment's own record and is closed whatever happens, even once the
-  /// command has returned. Each call reads afresh and nothing is kept.
+  /// command has returned. It makes one attempt to connect:
+  /// `--max-connect-attempts` does not apply to it. Each call reads afresh and
+  /// nothing is kept.
   ///
   /// A command may drop the future: a failure it then has is not reported,
-  /// and does not change the exit code. Keys it cannot use throw
-  /// [AtKeysUnusableException] and its subtypes, which a command that lets them
-  /// escape has reported as at_activate's own commands report them, and a
-  /// refusal by the atServer throws [AtCredentialRefusedException], printed as
-  /// any other exception a command throws.
+  /// and does not change the exit code. The connection of a dropped ask is not
+  /// cut short when the run ends, so a program that returns from `main`
+  /// without calling `exit` stays alive until the ask finishes or times out.
   ///
-  /// When the keyfile is encrypted, its pass phrase has already been read, so
-  /// a call asks for no input.
-  Future<({bool isPrimary, Map<String, String> namespaces})> grantsHeld() {
-    final answer = _grants();
-    unawaited(answer.then((_) {}, onError: (_) {}));
-    return answer;
-  }
+  /// Keys it cannot use throw [AtKeysUnusableException] and its subtypes,
+  /// which at_activate reports as it does for its own commands when the
+  /// command lets them escape, and a refusal by the atServer throws
+  /// [AtCredentialRefusedException], printed as any other exception a command
+  /// throws.
+  ///
+  /// When the keyfile is encrypted, the pass phrase is read here by the route
+  /// the command line names, unless the command has read it already; the read
+  /// blocks the program, as [AtActivateCommand.inRun] says.
+  Future<({bool isPrimary, Map<String, String> namespaces})> grantsHeld() =>
+      _grants()..ignore();
 }
 
 /// A command a program adds to at_activate: run as at_activate's own
@@ -88,17 +91,13 @@ final class AtActivateCommand {
   /// The command [name], whose `--help` prints [usage], run by [run] with an
   /// [AtActivateRun] holding the arguments, the opener and the grants ask.
   ///
-  /// Before [run] is called, when the keyfile the command line names is
-  /// encrypted, at_activate reads its pass phrase by the route the command
-  /// line names, so the opener and the grants ask need no further input. A
-  /// pass phrase it cannot read, or that the command line gives no way to
-  /// read, ends the run, exit 1, without calling [run]; the failure is
-  /// reported as at_activate's own commands report it. A pass phrase that is
-  /// read but wrong is not found out until the keys are read.
-  /// The read blocks the program: signal handlers the program subscribed
-  /// before `AtActivate.main` do not run until it ends, and an interrupt
-  /// ends the process as it does a program with none. A command added the
-  /// 1.3.0 way reads nothing before it runs.
+  /// at_activate reads no pass phrase before [run] is called. Reading the
+  /// keyfile's pass phrase from standard input, when that is not a terminal,
+  /// blocks the program, so no signal handler runs during it. A command that
+  /// watches signals first calls `await AuthCliArgs.passPhraseIn(run.args)`,
+  /// before it subscribes: that reads the pass phrase once for the run, by the
+  /// route the command line names, so `open` and `grantsHeld()` read nothing
+  /// more, and an interrupt during the read ends the process.
   ///
   /// [run]'s results and exceptions are reported as [AtActivateCommand.new]'s
   /// are. The [AtActivateCommand.run] of a command made this way throws
@@ -135,18 +134,16 @@ final class AtActivateCommand {
           'called by at_activate with an AtActivateRun, not through run.');
 }
 
-/// Runs [command] on [args]: a command added the 1.3.0 way with [args] and
-/// [open], one added with [AtActivateCommand.inRun] with an [AtActivateRun]
-/// that asks [grants], after [readPassPhrase] has run.
+/// Runs [command] on [args]: one made with [AtActivateCommand.new] with [args]
+/// and [open], one made with [AtActivateCommand.inRun] with an
+/// [AtActivateRun] that asks [grants].
 Future<int> runHostCommand(AtActivateCommand command, ArgResults args,
     ClientOpener open,
-    {required Future<void> Function() readPassPhrase,
-    required Future<({bool isPrimary, Map<String, String> namespaces})>
+    {required Future<({bool isPrimary, Map<String, String> namespaces})>
             Function()
         grants}) async {
   final inRun = command._inRun;
   if (inRun == null) return command.run(args, open);
-  await readPassPhrase();
   return inRun(AtActivateRun._(args, open, grants));
 }
 

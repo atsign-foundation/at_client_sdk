@@ -102,6 +102,7 @@ void main() {
       String program = 'noports_test',
       String? programVersion = '6.1.0',
       bool connected = true,
+      AtActivateConnections? connections,
       MockAtLookupImpl? atLookUp,
       FakeStdin? stdin}) async {
     final out = CapturedOutput();
@@ -112,7 +113,7 @@ void main() {
             programVersion: programVersion,
             defaults: ProgramDefaults.none,
             commands: commands,
-            connections: connected ? server.connections : null,
+            connections: connections ?? (connected ? server.connections : null),
             atLookUp: atLookUp),
         stdin: () => stdin ?? FakeStdin(),
         stdout: () => out,
@@ -168,6 +169,25 @@ void main() {
           reason: 'the control: the description holds the program');
       expect(inRunOpened.single.isStopped, isTrue,
           reason: 'at_activate stops the client the opener opened');
+
+      final encrypted = await keyfile(name: 'encrypted', passPhrase: 'phrase');
+      final stdin = FakeStdin(input: 'phrase\n');
+      var readsWhenCalled = -1;
+      final reading =
+          AtActivateCommand.inRun('conveyor', usage: 'Asks.', run: (r) async {
+        readsWhenCalled = stdin.reads;
+        return 0;
+      });
+
+      final third = await run(
+          commandArgs(encrypted, ['--pass-phrase-file', '-']),
+          commands: [reading],
+          stdin: stdin);
+
+      expect(third.code, 0, reason: third.err.text);
+      expect(readsWhenCalled, 0,
+          reason: 'at_activate reads no pass phrase before the command is '
+              'called, though its keyfile needs one and a route is named');
     });
 
     /// Catalogue: features/at_client_cli/at_activate_run.feature
@@ -288,202 +308,70 @@ void main() {
     });
   });
 
-  group('The keyfile\'s pass phrase', () {
-    /// What a test does inside the command, once it has been called.
-    Future<void> Function()? beforeAsking;
-    setUp(() => beforeAsking = null);
-
-    /// A command that records how much of standard input [stdin] had been
-    /// read when it was called, then asks for its grants and opens a client.
-    AtActivateCommand reading(FakeStdin stdin, List<int> reads,
-            List<_Grants> answers, List<String> events) =>
-        AtActivateCommand.inRun('conveyor', usage: 'Asks.', run: (r) async {
+  group('A command that reads the pass phrase first', () {
+    /// Catalogue: features/at_client_cli/at_activate_run.feature
+    test('A command that reads the pass phrase first is not asked again',
+        () async {
+      final keys = await keyfile(passPhrase: 'a pass phrase');
+      final routes = <String,
+          ({List<String> extra, FakeStdin stdin, bool readsStandardInput})>{
+        '-P': (
+          extra: ['-P', 'a pass phrase'],
+          stdin: FakeStdin(),
+          readsStandardInput: false,
+        ),
+        'a file': (
+          extra: ['--pass-phrase-file', '${dir.path}/phrase'],
+          stdin: FakeStdin(),
+          readsStandardInput: false,
+        ),
+        'standard input': (
+          extra: ['--pass-phrase-file', '-'],
+          stdin: FakeStdin(input: 'a pass phrase\n'),
+          readsStandardInput: true,
+        ),
+        'a prompt': (
+          extra: const <String>[],
+          stdin: FakeStdin(hasTerminal: true, input: 'a pass phrase\n'),
+          readsStandardInput: true,
+        ),
+      };
+      for (final MapEntry(key: route, value: given) in routes.entries) {
+        final (:extra, :stdin, :readsStandardInput) = given;
+        final phrases = <String?>[];
+        final reads = <int>[];
+        final answers = <_Grants>[];
+        File('${dir.path}/phrase').writeAsStringSync('a pass phrase\n');
+        final command = AtActivateCommand.inRun('conveyor', usage: 'Asks.',
+            run: (r) async {
           reads.add(stdin.reads);
-          events.addAll(stdin.events);
-          await beforeAsking?.call();
+          phrases.add(await AuthCliArgs.passPhraseIn(r.args));
+          reads.add(stdin.reads);
+          File('${dir.path}/phrase').deleteSync();
           answers.add(await r.grantsHeld());
           await r.open(waitForPqStartup: false);
           reads.add(stdin.reads);
           return 0;
         });
 
-    /// Catalogue: features/at_client_cli/at_activate_run.feature
-    test('The keyfile\'s pass phrase is read before the command runs',
-        () async {
-      final keys = await keyfile(passPhrase: 'a pass phrase');
-      final routes = <String, ({List<String> extra, FakeStdin stdin})>{
-        'standard input': (
-          extra: ['--pass-phrase-file', '-'],
-          stdin: FakeStdin(input: 'a pass phrase\n'),
-        ),
-        'a file': (
-          extra: ['--pass-phrase-file', '${dir.path}/phrase'],
-          stdin: FakeStdin(),
-        ),
-        'a prompt': (
-          extra: const <String>[],
-          stdin: FakeStdin(hasTerminal: true, input: 'a pass phrase\n'),
-        ),
-      };
-      for (final MapEntry(key: route, value: (:extra, :stdin))
-          in routes.entries) {
-        final reads = <int>[];
-        final answers = <_Grants>[];
-        final events = <String>[];
-        File('${dir.path}/phrase').writeAsStringSync('a pass phrase\n');
-        beforeAsking = () async {
-          File('${dir.path}/phrase').deleteSync();
-        };
-
         final run_ = await run(commandArgs(keys, extra),
-            commands: [reading(stdin, reads, answers, events)],
+            commands: [command],
             stdin: stdin,
             atLookUp: _openingServer().lookUp);
 
         expect(run_.code, 0, reason: '$route: ${run_.err.text}');
+        expect(phrases, ['a pass phrase'], reason: route);
         expect(answers, hasLength(1), reason: route);
-        if (route == 'standard input') {
-          expect(reads.first, greaterThan(0),
-              reason: '$route: read before the command is called');
-        }
-        if (route == 'a prompt') {
-          expect(events, contains('read(echo=false)'),
-              reason: '$route: asked for, hidden, before the command');
-        }
-        expect(reads.last, reads.first,
+        expect(reads.first, 0, reason: '$route: nothing read before the call');
+        expect(reads[1] > 0, readsStandardInput,
+            reason: '$route: the call read standard input, or did not need to');
+        expect(reads.last, reads[1],
             reason: '$route: the grants ask and the opener read nothing more');
-      }
-    });
-
-    /// Catalogue: features/at_client_cli/at_activate_run.feature
-    test('A keyfile that needs no pass phrase', () async {
-      final plain = await keyfile();
-      final lines = <String, List<String>>{
-        'a keyfile that needs none, a pass phrase named':
-            commandArgs(plain, ['--pass-phrase-file', '-']),
-        'no keyfile': commandArgs('${dir.path}/absent.atKeys',
-            ['--pass-phrase-file', '-']),
-      };
-
-      for (final MapEntry(key: name, value: line) in lines.entries) {
-        final stdin = FakeStdin(hasTerminal: true, input: 'unused\n');
-        final seen = <FakeStdin>[];
-        final command = AtActivateCommand.inRun('conveyor', usage: 'Asks.',
-            run: (r) async {
-          seen.add(stdin);
-          expect(stdin.events, isEmpty,
-              reason: '$name: nothing was read before the command');
-          return 0;
-        });
-
-        final run_ = await run(line, commands: [command], stdin: stdin);
-
-        expect(run_.code, 0, reason: '$name: ${run_.err.text}');
-        expect(seen, hasLength(1), reason: '$name: the command was called');
-      }
-    });
-  });
-
-  group('The pass phrase cannot be read', () {
-    /// Catalogue: features/at_client_cli/at_activate_run.feature
-    test('a route the command line names cannot supply it', () async {
-      final keys = await keyfile(passPhrase: 'a pass phrase');
-      final lines = <String, ({List<String> extra, FakeStdin stdin})>{
-        'a file that is not there': (
-          extra: ['--pass-phrase-file', '${dir.path}/absent'],
-          stdin: FakeStdin(),
-        ),
-        'standard input that holds none': (
-          extra: ['--pass-phrase-file', '-'],
-          stdin: FakeStdin(),
-        ),
-        'it is given two ways': (
-          extra: ['-P', 'a pass phrase', '--pass-phrase-file', '-'],
-          stdin: FakeStdin(),
-        ),
-      };
-
-      for (final MapEntry(key: name, value: (:extra, :stdin))
-          in lines.entries) {
-        var called = 0;
-        final command = AtActivateCommand.inRun('conveyor', usage: 'Asks.',
-            run: (r) async {
-          called++;
-          return 0;
-        });
-        final builtIn = await run(
-            ['list', ...commandArgs(keys, extra).skip(1)],
-            stdin: stdin,
-            atLookUp: _openingServer().lookUp);
-
-        final run_ = await run(commandArgs(keys, extra),
-            commands: [command], stdin: FakeStdin(input: ''));
-
-        expect(called, 0, reason: '$name: the command is not called');
-        expect(run_.code, 1, reason: name);
-        final said = _argumentErrorOf(run_.err.text, 'conveyor');
-        expect(said, isNotNull, reason: '$name: ${run_.err.text}');
-        expect(said, _argumentErrorOf(builtIn.err.text, 'list'),
-            reason: '$name: reported as at_activate\'s own commands report it');
-      }
-    });
-
-    /// Catalogue: features/at_client_cli/at_activate_run.feature
-    test('the command line gives no route that could', () async {
-      final keys = await keyfile(passPhrase: 'a pass phrase');
-      final lines = <String, List<String>>{
-        'no route is named': const [],
-        'the pass phrase is empty': ['-P', ''],
-      };
-
-      for (final MapEntry(key: name, value: extra) in lines.entries) {
-        var called = 0;
-        final command = AtActivateCommand.inRun('conveyor', usage: 'Asks.',
-            run: (r) async {
-          called++;
-          return 0;
-        });
-        final builtIn = await run(['list', ...commandArgs(keys, extra).skip(1)],
-            atLookUp: _openingServer().lookUp);
-        server.built.clear();
-
-        final run_ = await run(commandArgs(keys, extra), commands: [command]);
-
-        expect(called, 0, reason: '$name: the command is not called');
-        expect(run_.code, 1, reason: '$name: ${run_.err.text}');
-        expect(run_.err.text, contains('passphrase is wrong or missing'),
-            reason: name);
-        expect(run_.err.text, _withoutConnecting(builtIn.err.text),
-            reason: '$name: reported as at_activate\'s own commands report it');
-        expect(run_.out.text, isEmpty, reason: name);
-        expect(server.built, isEmpty, reason: '$name: nothing connected');
-      }
-    });
-
-    /// Catalogue: features/at_client_cli/at_activate_run.feature
-    test('nothing is entered at a terminal', () async {
-      final keys = await keyfile(passPhrase: 'a pass phrase');
-      for (final input in ['', '\n']) {
-        var called = 0;
-        final command = AtActivateCommand.inRun('conveyor', usage: 'Asks.',
-            run: (r) async {
-          called++;
-          return 0;
-        });
-        final builtIn = await run(['list', ...commandArgs(keys).skip(1)],
-            stdin: FakeStdin(hasTerminal: true, input: input),
-            atLookUp: _openingServer().lookUp);
-
-        final run_ = await run(commandArgs(keys),
-            commands: [command],
-            stdin: FakeStdin(hasTerminal: true, input: input));
-
-        expect(called, 0, reason: 'the command is not called');
-        expect(run_.code, 1, reason: run_.err.text);
-        expect(_argumentErrorOf(run_.err.text, 'conveyor'),
-            'No pass phrase was entered.');
-        expect(_argumentErrorOf(builtIn.err.text, 'list'),
-            'No pass phrase was entered.');
+        if (route == 'a prompt') {
+          expect(stdin.events.where((e) => e == 'read(echo=false)'),
+              hasLength(1),
+              reason: '$route: one hidden line asked for');
+        }
       }
     });
   });
@@ -608,6 +496,39 @@ void main() {
       }
     });
   });
+
+  group('Beyond the scenarios', () {
+    test('an Atsign given without its @ reaches a store factory spelt in full',
+        () async {
+      final keys = await keyfile();
+      final stores = <String>[];
+      final opened = <AtClient>[];
+      final command =
+          AtActivateCommand.inRun('conveyor', usage: 'Opens.', run: (r) async {
+        opened.add(await r.open(waitForPqStartup: false));
+        return 0;
+      });
+      final line = commandArgs(keys)
+        ..[2] = approvingAtSign.substring(1);
+
+      final run_ = await run(line,
+          commands: [command],
+          connections: AtActivateConnections(
+              lookUps: server.connections.lookUps,
+              atDirectory: server.atDirectory,
+              storage: (atSign) {
+                stores.add(atSign);
+                return InMemoryAtClientStorage(
+                    atSign: atSign, closedByClient: true);
+              }),
+          atLookUp: _openingServer().lookUp);
+
+      expect(line[2], isNot(startsWith('@')), reason: 'the control');
+      expect(run_.code, 0, reason: run_.err.text);
+      expect(stores, [approvingAtSign]);
+      expect(opened.single.getCurrentAtSign(), approvingAtSign);
+    });
+  });
 }
 
 class _FakeVerbBuilder extends Fake implements VerbBuilder {}
@@ -713,12 +634,3 @@ Future<Map<String, dynamic>> _fromOf(AtAuthenticator authenticator) async {
 /// [err] without the line a client's opening prints before it connects.
 String _withoutConnecting(String err) =>
     err.replaceFirst('Connecting ... \n', '');
-
-/// The `Argument error for command <name>: ...` line in [err], or null.
-String? _argumentErrorOf(String err, String name) {
-  final prefix = 'Argument error for command $name: ';
-  for (final line in err.split('\n')) {
-    if (line.startsWith(prefix)) return line.substring(prefix.length);
-  }
-  return null;
-}

@@ -357,18 +357,29 @@ connections, and writes nothing:
 ```dart
 AtActivateCommand.inRun('grants',
     usage: 'Prints the namespaces this keyfile may use.', run: (run) async {
+  await AuthCliArgs.passPhraseIn(run.args);
   print((await run.grantsHeld()).namespaces);
   return 0;
 }),
 ```
 
 Primary keys and keys that record their grants answer with no connection;
-otherwise one connection is made and closed. Each call reads afresh, and a
-command may drop the future it returns. Before the command is called, when
-the keyfile is encrypted, at_activate reads its pass phrase by the route the
-command line names, so the call and the opener ask for no input; a program
-that subscribed to signals before `AtActivate.main` does not see one during
-that read. A command added the 1.3.0 way reads nothing before it runs.
+otherwise one connection to the atServer is made, found through the
+atDirectory the command line names, and closed. It is one attempt:
+`--max-connect-attempts` does not apply to it. Each call reads afresh, and a
+command may drop the future it returns; a dropped ask's connection is not cut
+short when the run ends, so a program that returns from `main` without
+calling `exit` stays alive until the ask finishes or times out.
+
+at_activate reads no pass phrase before the command is called. Reading the
+keyfile's pass phrase from standard input, when that is not a terminal,
+blocks the program, so no signal handler runs during it. A command that
+watches signals first calls `await AuthCliArgs.passPhraseIn(run.args)`, as
+the snippet above does, before it subscribes: that reads the pass phrase
+once for the run, by the route the command line names, so `open` and
+`grantsHeld()` read nothing more, and an interrupt during the read ends the
+process. A command made with the plain `AtActivateCommand` constructor is run
+as it always was.
 
 A client the opener opens runs at the posture it names, or at the posture in
 force when it names none; `--kems` or the program's default KEMs apply to it

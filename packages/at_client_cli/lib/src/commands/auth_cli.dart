@@ -316,8 +316,6 @@ Future<int> wrappedMain(List<String> arguments,
     defaults.kemsIn(commandArgResults);
     if (hostCommand != null) {
       return await runHostCommand(hostCommand, commandArgResults, open,
-          readPassPhrase: () =>
-              _passPhraseOfKeyfile(commandArgResults, refuseKeys: grantsHeld),
           grants: grantsHeld);
     }
     switch (cliCommand!) {
@@ -478,25 +476,6 @@ Future<int> wrappedMain(List<String> arguments,
 Future<void> _stopCommandClient(AtClient client, String command) =>
     client.stop().catchError(
         (Object e) => logger.info('stopping the $command client failed: $e'));
-
-/// Reads the pass phrase of the keyfile [results] name, by the route they
-/// name, when that keyfile is encrypted; reads nothing, and returns, when
-/// there is no such keyfile or it is not encrypted. Read once for [results],
-/// so the opener and the grants ask reuse it.
-///
-/// A pass phrase that is read, right or wrong, returns. Throws
-/// [ArgumentError] when the route cannot supply it: given two ways, a file
-/// that cannot be read or holds nothing, or nothing entered at a terminal.
-/// When no route is named and standard input is not a terminal, or the route
-/// names an empty value, [refuseKeys] is called, which must refuse the keys as
-/// the opener does, by throwing [AtKeysUnusableException] before any
-/// connection.
-Future<void> _passPhraseOfKeyfile(ArgResults results,
-    {required Future<void> Function() refuseKeys}) async {
-  if (!keyfileNeedsPassPhrase(AuthCliArgs.keyfileIn(results))) return;
-  final passPhrase = await AuthCliArgs.passPhraseIn(results);
-  if (passPhrase == null || passPhrase.isEmpty) await refuseKeys();
-}
 
 /// Check the status of an atSign - returns
 ///  - 4 if the atDirectory cannot be reached
@@ -2188,11 +2167,11 @@ typedef _Connection = ({
   SecondaryAddressFinder atDirectory,
 });
 
-/// The values a command's client and its grants ask each connect with, so
-/// the two cannot disagree: [atSign] as [AtUtils.fixAtSign] spells it, the
-/// atDirectory [rootDomain] names, a preference in [namespace] that names
-/// [program] as [namedAs] does, or [appName] at [appVersion] when there is
-/// none, the keyfile at [atKeysFilePath] opened with [passPhrase], and the
+/// The values a command's client and its grants ask each connect with, both
+/// taken from this one derivation: [atSign] as [AtUtils.fixAtSign] spells
+/// it, the atDirectory [rootDomain] names, a preference in [namespace] that
+/// names [program] as [namedAs] does, or [appName] at [appVersion] when there
+/// is none, the keyfile at [atKeysFilePath] opened with [passPhrase], and the
 /// connection factory and atDirectory of [connections] when a program gave
 /// them.
 _Connection _connectionTo(

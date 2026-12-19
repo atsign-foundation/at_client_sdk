@@ -2,9 +2,8 @@
 
 - feat: a command a program adds to at_activate with `AtActivateCommand.inRun`
   is handed an `AtActivateRun`, whose `grantsHeld()` answers the grants of the
-  keyfile's credential without opening a client. An encrypted keyfile's pass
-  phrase is read before such a command runs. Commands added the 1.3.0 way run
-  as before. Requires `at_client` 4.7.0 or later.
+  keyfile's credential without opening a client. Commands added as in 1.3.0 run
+  unchanged. Requires `at_client` 4.7.0 or later.
 
 ## 1.3.0
 
