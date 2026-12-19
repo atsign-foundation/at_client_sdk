@@ -378,7 +378,8 @@ void main() {
                     ...extra,
                   ]),
                   program: 'at_activate',
-                  programVersion: null))
+                  programVersion: null,
+                  connections: null))
               .passPhraseHint;
 
       expect(await hintFor(['--pass-phrase-file', file.path]),
@@ -550,7 +551,8 @@ void main() {
                       '-r', '127.0.0.1:${atDirectory.port}',
                       ...extra,
                     ]),
-                    client),
+                    client,
+                    expiry: null),
                 throwsA(isA<_AskedToSet>())),
             stdin: () => input,
             stdout: () => CapturedOutput(),
