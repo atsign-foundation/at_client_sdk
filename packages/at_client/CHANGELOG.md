@@ -1,3 +1,20 @@
+## 4.6.0
+
+- feat: a program can retire its enrollment's KEM key of one algorithm with
+  `AtClientSecretSharing.retireKeyEstablishmentAlgorithm`. The key stays
+  listed as retired, so nothing new is sealed to it, and what was sealed to
+  it still opens.
+- fix: a client's start-up no longer retires a KEM key its
+  `keyEstablishmentAlgorithms` omits; it only adds keys. The key stays in
+  the enrollment's key package, and peers can go on sealing to it.
+- fix: a running client picks up a KEM key that another program on the same
+  file or keychain keyfile adds or retires, so it opens envelopes sealed to a
+  new key without a restart, within a minute, at its periodic sweep. An
+  app's own `loadApkamKeys` is now called before each periodic sweep.
+- fix: a client whose enrollment may only read a namespace no longer tries
+  to delete the envelopes it receives there, nor warns at every start that it
+  could not; they stay until they expire.
+
 ## 4.5.1
 
 - fix: requires `at_chops` 3.10.0 or later.

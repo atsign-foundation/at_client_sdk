@@ -291,7 +291,9 @@ class OnboardingUtil {
 
   /// Method to get verification code from user input
   /// validates code locally and retries taking user input if invalid
-  /// Returns only when the user has provided a 4-length String only containing numbers and alphabets
+  /// Returns only when the user has provided a 4-length String only containing numbers and alphabets.
+  /// Throws a [VerificationCodeInputEndedException] when standard input ends
+  /// first.
   String getVerificationCodeFromUser() {
     String? otp;
     stdout.write(
@@ -312,9 +314,18 @@ class OnboardingUtil {
   String _readCode() {
     final line = stdin.readLineSync();
     if (line == null) {
-      throw ArgumentError(
-          'The input ended before the verification code was entered.');
+      throw VerificationCodeInputEndedException();
     }
     return line.toUpperCase();
   }
+}
+
+/// The input ended before a verification code was entered.
+class VerificationCodeInputEndedException extends at_client.AtClientException {
+  VerificationCodeInputEndedException()
+      : super.message(
+            'The input ended before the verification code was entered.');
+
+  @override
+  String toString() => message;
 }

@@ -105,12 +105,13 @@ class PqStartupGates {
   /// holds.
   final bool refreshOwnLinks;
 
-  /// Active: brings this enrollment's advertised key package into line with
-  /// `AtClientPreference.keyEstablishmentAlgorithms` — filing and advertising
-  /// an encapsulation keypair for every algorithm the list names and the
-  /// keyfile does not hold, the client's own where it holds one, and retiring
-  /// every one it holds that the list no longer names. Inert once the keyfile
-  /// holds what the list names.
+  /// Active: adds to this enrollment's advertised key package what
+  /// `AtClientPreference.keyEstablishmentAlgorithms` names — filing and
+  /// advertising an encapsulation keypair for every algorithm the list names
+  /// and the keyfile holds no active key for, the client's own where it holds
+  /// one. It retires nothing, so a key whose algorithm the list omits stays
+  /// active and advertised. Inert once the keyfile holds what the list names
+  /// and the published package matches it.
   final bool reconcileKeyPackage;
 
   /// Active: mints and publishes this atSign's namespace keys. ANDed with
@@ -221,7 +222,8 @@ class PqClientBootstrap {
         ? null
         : NskeyPrivateFiling.checkedAgainst(() => ring,
             keysIo: keysIo, atSign: _atSign);
-    sharing = AtClientSecretSharing.forClient(_atClient);
+    sharing = AtClientSecretSharing.forClient(_atClient)
+      ..clientStartupComplete = startupComplete;
     // NOTE: wired in the constructor rather than in a startup step, because a
     // request can arrive as soon as the client listens. Left null, the gate
     // fails closed.
@@ -690,8 +692,8 @@ class PqClientBootstrap {
     }
   }
 
-  /// Brings this enrollment's advertised key package into line with
-  /// `AtClientPreference.keyEstablishmentAlgorithms`.
+  /// Adds to this enrollment's advertised key package what
+  /// `AtClientPreference.keyEstablishmentAlgorithms` names and it lacks.
   ///
   /// Runs **after** the signing keys and before anything that publishes,
   /// because the key package is signed by whatever key `_apsk` advertises:

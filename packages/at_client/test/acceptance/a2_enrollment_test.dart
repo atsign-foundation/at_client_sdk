@@ -290,6 +290,18 @@ void main() {
         clauses: ['an existing key keeps its own algorithm'],
       );
       provenIn(
+        'packages/at_client/test/pairwise_secret_sharing_test.dart',
+        'The retire call retires the named algorithm',
+        proves: 'the retire call on a keyfile holding X-Wing and ML-KEM-1024 '
+            'keys: the X-Wing key is retired in the keyfile before the key '
+            'package naming it retired is published, an envelope sealed to it '
+            'beforehand still opens, and a sender reading the new package '
+            'seals to ML-KEM-1024. Its refusals and its wait for start-up are '
+            'the "A program retires a KEM key by asking" group of '
+            'key_package_minting_test.dart',
+        clauses: ['a program retires a key by asking'],
+      );
+      provenIn(
         'packages/at_client/test/key_package_registration_test.dart',
         'an unimplemented algorithm fails rather than minting something else',
         proves: 'the failing-closed arm — the mint throws rather than quietly '

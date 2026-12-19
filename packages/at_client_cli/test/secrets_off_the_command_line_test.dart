@@ -11,7 +11,7 @@ import 'package:at_client_cli/src/commands/auth_cli.dart'
         setSpp,
         wrappedMain;
 import 'package:at_client_cli/src/register/onboarding_util.dart'
-    show OnboardingUtil;
+    show OnboardingUtil, VerificationCodeInputEndedException;
 import 'package:at_client_cli/src/util/keys_problem.dart' show PassPhraseHint;
 import 'package:at_client_cli/src/util/secret_input.dart'
     show readSecret, sppSecret;
@@ -849,7 +849,9 @@ void main() {
       IOOverrides.runZoned(
           () => expect(
               () => OnboardingUtil(null).getVerificationCodeFromUser(),
-              throwsA(isA<ArgumentError>().having((e) => e.message, 'message',
+              throwsA(isA<VerificationCodeInputEndedException>().having(
+                  (e) => e.message,
+                  'message',
                   contains('input ended before the verification code')))),
           stdin: () => FakeStdin(),
           stdout: () => CapturedOutput(),
