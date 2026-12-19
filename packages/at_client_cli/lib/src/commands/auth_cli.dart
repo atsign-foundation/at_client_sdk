@@ -777,8 +777,9 @@ const Duration startupTailBound = Duration(seconds: 30);
 /// the command; stopped before it finishes, an atSign could send
 /// post-quantum and not receive.
 ///
-/// A program's own command needs this only for a client its [ClientOpener]
-/// opened with `waitForPqStartup: false`; the opener has otherwise waited.
+/// A [ClientOpener] calls this before it returns unless it is told
+/// `waitForPqStartup: false`; a command that opened its client that way calls
+/// this itself when what it does next needs the startup finished.
 Future<void> awaitStartupTail(AtClient client) async {
   if (client is! AtClientImpl) return;
   await client.pqBootstrap?.startupComplete.timeout(startupTailBound,

@@ -941,16 +941,17 @@ void main() {
   test(
       'an --expiry the atServer refuses ends the command with the atServer\'s '
       'reason', () async {
-    final server = _openingServer();
+    final server = _otpServerGrantingUpTo(const Duration(days: 36525));
 
-    final run_ = await run(commandArgs('otp', await keyfile(), ['-e', '400d']),
+    final run_ = await run(
+        commandArgs('otp', await keyfile(), ['-e', '40000d']),
         atLookUp: server.lookUp);
 
     expect(server.sent.where((c) => c.startsWith('otp:get')),
-        ['otp:get:ttl:34560000000\n'],
+        ['otp:get:ttl:3456000000000\n'],
         reason: 'the control: at_activate sent it as typed');
     expect(run_.code, 1);
-    expect(run_.err, contains('refused by the mocked atServer'));
+    expect(run_.err, contains(_otpTooLong));
     expect(run_.out, isEmpty);
   });
 
@@ -968,6 +969,25 @@ void main() {
     expect(server.sent.where((c) => c.startsWith('otp:')), isEmpty);
     expect(run_.out, contains('Version: '),
         reason: 'the control: the next line ran');
+  });
+
+  test(
+      'an --expiry refused for spp in an interactive session is refused before '
+      'the passcode is asked for', () async {
+    final server = _openingServer();
+    final input = FakeStdin(
+        hasTerminal: true, input: 'spp -e 0s\nversion\nexit\n');
+
+    final run_ = await run(commandArgs('interactive', await keyfile()),
+        stdin: input, atLookUp: server.lookUp);
+
+    expect(run_.code, 0, reason: run_.err);
+    expect(run_.err,
+        contains('Argument error for command spp: --expiry "0s" '));
+    expect(run_.out, contains('Version: '),
+        reason: 'the control: the next line ran as a command, so it was not '
+            'read as the passcode');
+    expect(server.sent.where((c) => c.startsWith('otp:')), isEmpty);
   });
 
   test('otp whose request fails exits 1 and prints no passcode', () async {
@@ -1588,6 +1608,27 @@ Future<List<Map<String, dynamic>>> _clientConfigsOn(
     throw StateError('refused by the mocked atServer');
   });
   return (lookUp: lookUp, sent: sent);
+}
+
+const _otpTooLong = 'the mocked atServer grants no longer a passcode';
+
+/// An atServer a client authenticates to that issues a passcode for an otp
+/// request asking up to [longest], and refuses a longer one with
+/// [_otpTooLong]; it records what it is sent.
+({MockAtLookupImpl lookUp, List<String> sent}) _otpServerGrantingUpTo(
+    Duration longest) {
+  final server = _openingServer();
+  when(() => server.lookUp.executeCommand(any(), auth: any(named: 'auth')))
+      .thenAnswer((i) async {
+    final command = i.positionalArguments.first as String;
+    server.sent.add(command);
+    final ttl = RegExp(r'^otp:get:ttl:(\d+)\n$').firstMatch(command)?.group(1);
+    if (ttl == null || int.parse(ttl) > longest.inMilliseconds) {
+      throw StateError(_otpTooLong);
+    }
+    return 'data:ABC123';
+  });
+  return server;
 }
 
 /// The conveyor command, running [handler].

@@ -961,8 +961,8 @@ class ProgramDefaults {
 /// Throws [ArgumentError] naming a value that is not a duration, an empty
 /// one included unless [emptyIsUnset], or that is not a whole number of
 /// milliseconds, at least 1ms. Zero is read only when [zeroIsNever], for a
-/// command where it means no expiry. The atServer sets the longest it
-/// accepts.
+/// command where it means no expiry. No upper limit is applied here; an
+/// atServer may refuse a longer one.
 Duration? expiryIn(ArgResults results,
     {bool emptyIsUnset = false, bool zeroIsNever = false}) {
   final String? named = results[AuthCliArgs.argNameExpiry];
