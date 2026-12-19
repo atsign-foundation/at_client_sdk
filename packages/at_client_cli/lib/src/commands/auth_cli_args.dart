@@ -234,26 +234,34 @@ class AuthCliArgs {
     return named == null ? null : keyExchangeNames[named];
   }
 
+  /// The longest `--expiry` a command accepts.
+  static const maxExpiry = Duration(days: 36525);
+
   /// The duration `--expiry` names in [results], or null when it is not
   /// given, or given empty and [emptyIsUnset].
   ///
   /// Throws [ArgumentError] naming a value that is not a duration, an empty
-  /// one included unless [emptyIsUnset], or that is below zero.
-  static Duration? expiryIn(ArgResults results, {bool emptyIsUnset = false}) {
+  /// one included unless [emptyIsUnset], or that is not a whole number of
+  /// milliseconds from 1ms to [maxExpiry]. Zero is read only when
+  /// [zeroIsNever], for a command where it means no expiry.
+  static Duration? expiryIn(ArgResults results,
+      {bool emptyIsUnset = false, bool zeroIsNever = false}) {
     final String? named = results[argNameExpiry];
     if (named == null || (emptyIsUnset && named.isEmpty)) return null;
-    final refusal = ArgumentError('--$argNameExpiry '
-        '"${clipForMessage(named, quote: '"')}" is not a duration; give it '
-        'as 2d,1h,10m,20s,999ms or any part of that');
+    final typed = '--$argNameExpiry "${clipForMessage(named, quote: '"')}"';
     final Duration expiry;
     try {
       expiry = parseDuration(named);
     } on FormatException {
-      throw refusal;
+      throw ArgumentError('$typed is not a duration; give it as '
+          '2d,1h,10m,20s,999ms or any part of that');
     }
-    if (expiry.isNegative) {
-      throw ArgumentError('--$argNameExpiry '
-          '"${clipForMessage(named, quote: '"')}" must not be negative');
+    if (expiry == Duration.zero && zeroIsNever) return expiry;
+    if (expiry < const Duration(milliseconds: 1) ||
+        expiry > maxExpiry ||
+        expiry.inMicroseconds % Duration.microsecondsPerMillisecond != 0) {
+      throw ArgumentError('$typed must be from 1ms to ${maxExpiry.inDays}d'
+          '${zeroIsNever ? ', or 0s for no expiry' : ''}');
     }
     return expiry;
   }
@@ -634,8 +642,8 @@ class AuthCliArgs {
         help: fileOptionHelp('semi-permanent enrollment passcode'));
     p.addOption(argNameExpiry,
         abbr: argAbbrExpiry,
-        help:
-            'The duration for which the SPP remains active. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
+        help: 'The duration for which the SPP remains active, from 1ms to '
+            '${maxExpiry.inDays}d. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
         mandatory: false);
     return p;
   }
@@ -652,8 +660,8 @@ class AuthCliArgs {
     ArgParser p = createSharedArgParser(hide: true);
     p.addOption(argNameExpiry,
         abbr: argAbbrExpiry,
-        help:
-            'The duration for which the OTP remains active. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
+        help: 'The duration for which the OTP remains active, from 1ms to '
+            '${maxExpiry.inDays}d. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
         mandatory: false);
     return p;
   }
@@ -695,8 +703,8 @@ class AuthCliArgs {
     );
     p.addOption(argNameExpiry,
         abbr: argAbbrExpiry,
-        help:
-            'The duration for which the APKAM keys remains active. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
+        help: 'The duration for which the APKAM keys remains active, from 1ms '
+            'to ${maxExpiry.inDays}d, or 0s for no expiry. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
         mandatory: false);
     p.addOption(
       argNameMaxRetries,

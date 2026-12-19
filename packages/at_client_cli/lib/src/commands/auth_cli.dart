@@ -860,7 +860,8 @@ Future<bool> enroll(ArgResults argResults,
   }
   final approvalTimeout = AuthCliArgs.approvalTimeoutIn(argResults);
   // NOTE: no --expiry means keys that never expire, sent as 0ms.
-  final apkamKeysExpiry = AuthCliArgs.expiryIn(argResults) ?? Duration.zero;
+  final apkamKeysExpiry =
+      AuthCliArgs.expiryIn(argResults, zeroIsNever: true) ?? Duration.zero;
   final namespaces =
       _namespacesIn(argResults[AuthCliArgs.argNameNamespaceAccessList]);
   final settings = await enrollerSettingsFrom(argResults,

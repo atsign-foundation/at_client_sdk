@@ -362,10 +362,14 @@ void main() {
   });
 
   group('AuthCliArgs.expiryIn', () {
-    Duration? parsed(String expiry) => AuthCliArgs.expiryIn(
-        AuthCliArgs().createEnrollCommandParser().parse(['--expiry=$expiry']));
+    Duration? parsed(String expiry, {bool zeroIsNever = false}) =>
+        AuthCliArgs.expiryIn(
+            AuthCliArgs()
+                .createEnrollCommandParser()
+                .parse(['--expiry=$expiry']),
+            zeroIsNever: zeroIsNever);
 
-    test('reads each unit, alone and combined', () {
+    test('reads each unit, alone and combined, from 1ms to 36525d', () {
       for (final (given, expected) in const [
         (
           '2d,1h,10m,20s,999ms',
@@ -374,18 +378,52 @@ void main() {
         ),
         ('1w', Duration(days: 7)),
         ('5min', Duration(minutes: 5)),
-        ('999ms', Duration(milliseconds: 999)),
-        ('3us', Duration(microseconds: 3)),
-        ('0s', Duration.zero),
+        ('3600s', Duration(hours: 1)),
+        ('1ms', Duration(milliseconds: 1)),
+        ('1000us', Duration(milliseconds: 1)),
+        ('36525d', Duration(days: 36525)),
       ]) {
         expect(parsed(given), expected, reason: given);
+        expect(parsed(given, zeroIsNever: true), expected, reason: given);
       }
     });
 
-    test('refuses a repeated unit, a bare number, a fraction and a negative',
+    test('reads zero only where it means no expiry', () {
+      expect(parsed('0s', zeroIsNever: true), Duration.zero);
+      expect(() => parsed('0s'), throwsArgumentError);
+    });
+
+    test('refuses what is not a duration, by name', () {
+      for (final given in ['1h,2h', '5', '1.5h', '1h 2h']) {
+        expect(
+            () => parsed(given, zeroIsNever: true),
+            throwsA(isA<ArgumentError>().having((e) => e.message, 'message',
+                contains('"$given" is not a duration'))),
+            reason: given);
+      }
+    });
+
+    test('refuses a duration outside 1ms to 36525d, or not whole milliseconds',
         () {
-      for (final given in ['1h,2h', '5', '1.5h', '1h 2h', '-1h', '-1ms']) {
-        expect(() => parsed(given), throwsArgumentError, reason: given);
+      for (final given in [
+        '-1h',
+        '-1ms',
+        '500us',
+        '3us',
+        '1500us',
+        '36525d,1ms',
+        '36526d',
+        '200000000d',
+        '-200000000d',
+        '106751991d',
+      ]) {
+        for (final zeroIsNever in [true, false]) {
+          expect(
+              () => parsed(given, zeroIsNever: zeroIsNever),
+              throwsA(isA<ArgumentError>().having((e) => e.message, 'message',
+                  contains('"$given" must be from 1ms to 36525d'))),
+              reason: given);
+        }
       }
     });
   });

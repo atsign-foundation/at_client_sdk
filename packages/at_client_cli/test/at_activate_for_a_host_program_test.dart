@@ -1010,7 +1010,10 @@ void main() {
           await run(enrollArgs(['--expiry=-1h']), atLookUp: server.lookUp);
 
       expect(run_.code, 1);
-      expect(run_.err, contains('--expiry "-1h" must not be negative'));
+      expect(
+          run_.err,
+          contains(
+              '--expiry "-1h" must be from 1ms to 36525d, or 0s for no expiry'));
       expect(server.sent, isEmpty);
     });
 
@@ -1079,6 +1082,29 @@ void main() {
     }
 
     for (final command in ['otp', 'spp']) {
+      test('$command refuses a zero -e before it connects', () async {
+        final server = _openingServer();
+
+        final run_ = await run(
+            commandArgs(command, await keyfile(), ['-e', '0s']),
+            atLookUp: server.lookUp);
+
+        expect(run_.code, 1);
+        expect(
+            run_.err, contains('--expiry "0s" must be from 1ms to 36525d\n'));
+        expect(server.sent, isEmpty);
+      });
+    }
+
+    test('enroll with -e 0s asks for keys that never expire', () async {
+      final server = _enrollmentServer();
+
+      await run(enrollArgs(['-e', '0s']), atLookUp: server.lookUp);
+
+      expect(_enrollmentRequest(server.sent)['apkamKeysExpiryInMillis'], 0);
+    });
+
+    for (final command in ['otp', 'spp']) {
       test('$command refuses a negative -e before it connects', () async {
         final server = _openingServer();
 
@@ -1087,7 +1113,8 @@ void main() {
             atLookUp: server.lookUp);
 
         expect(run_.code, 1);
-        expect(run_.err, contains('--expiry "-1h" must not be negative'));
+        expect(
+            run_.err, contains('--expiry "-1h" must be from 1ms to 36525d\n'));
         expect(run_.err, isNot(contains('Connecting')));
         expect(server.sent, isEmpty);
       });
