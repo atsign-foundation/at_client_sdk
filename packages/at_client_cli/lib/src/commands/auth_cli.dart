@@ -8,6 +8,8 @@ import 'package:at_auth/at_auth_io.dart'
     show FileAtKeysIo, fileRetrofitSerializer;
 import 'package:at_lookup/at_lookup_io.dart';
 import 'package:at_client_cli/at_client_cli.dart';
+import 'package:at_client_cli/src/commands/at_activate.dart'
+    show runHostCommand;
 import 'package:at_client_cli/src/util/at_file_util.dart';
 import 'package:at_client_cli/src/util/keys_problem.dart';
 import 'package:at_client_cli/src/util/secret_input.dart';
@@ -288,6 +290,24 @@ Future<int> wrappedMain(List<String> arguments,
     return client;
   }
 
+  Future<({bool isPrimary, Map<String, String> namespaces})>
+      grantsHeld() async {
+    final connection = _connectionTo(
+        program: program,
+        programVersion: programVersion,
+        atSign: commandArgResults[AuthCliArgs.argNameAtSign],
+        atKeysFilePath: commandArgResults[AuthCliArgs.argNameAtKeys],
+        rootDomain: commandArgResults[AuthCliArgs.argNameRootServer],
+        passPhrase: await AuthCliArgs.passPhraseIn(commandArgResults),
+        connections: connections);
+    return Atsign(connection.atSign).grantsHeldBy(
+        keys: connection.keys,
+        rootDomain: connection.rootDomain,
+        lookUps: connection.lookUps,
+        secondaryAddressFinder: connection.atDirectory,
+        particulars: connection.preference.atClientParticulars);
+  }
+
   Future<AtClient> openForCommand({bool waitForPqStartup = true}) =>
       open(waitForPqStartup: waitForPqStartup, namespace: commandNamespace);
 
@@ -295,7 +315,9 @@ Future<int> wrappedMain(List<String> arguments,
   try {
     defaults.kemsIn(commandArgResults);
     if (hostCommand != null) {
-      return await hostCommand.run(commandArgResults, open);
+      return await runHostCommand(hostCommand, commandArgResults, open,
+          readPassPhrase: () => _passPhraseOfKeyfile(commandArgResults),
+          grants: grantsHeld);
     }
     switch (cliCommand!) {
       case AuthCliCommand.help:
@@ -455,6 +477,17 @@ Future<int> wrappedMain(List<String> arguments,
 Future<void> _stopCommandClient(AtClient client, String command) =>
     client.stop().catchError(
         (Object e) => logger.info('stopping the $command client failed: $e'));
+
+/// Reads the pass phrase of the keyfile [results] name, by the route they
+/// name, when that keyfile is encrypted; reads nothing otherwise. Read once
+/// for [results], so the opener and the grants ask reuse it.
+///
+/// Throws [ArgumentError] when it cannot be read.
+Future<void> _passPhraseOfKeyfile(ArgResults results) async {
+  if (keyfileNeedsPassPhrase(AuthCliArgs.keyfileIn(results))) {
+    await AuthCliArgs.passPhraseIn(results);
+  }
+}
 
 /// Check the status of an atSign - returns
 ///  - 4 if the atDirectory cannot be reached
@@ -2136,6 +2169,59 @@ Future<AtClient> createAtClient(
         waitForPqStartup: waitForPqStartup,
         maxConnectAttempts: maxConnectAttempts);
 
+/// What a command's connection to its atServer is made of.
+typedef _Connection = ({
+  String atSign,
+  AtClientPreference preference,
+  AtRootDomain rootDomain,
+  FileAtKeysIo keys,
+  AtLookUpFactory lookUps,
+  SecondaryAddressFinder atDirectory,
+});
+
+/// The values a command's client and its grants ask each connect with, so
+/// the two cannot disagree: [atSign] as [AtUtils.fixAtSign] spells it, the
+/// atDirectory [rootDomain] names, a preference in [namespace] that names
+/// [program] as [namedAs] does, or [appName] at [appVersion] when there is
+/// none, the keyfile at [atKeysFilePath] opened with [passPhrase], and the
+/// connection factory and atDirectory of [connections] when a program gave
+/// them.
+_Connection _connectionTo(
+    {required String? program,
+    required String? programVersion,
+    String? namespace,
+    String? appName,
+    String? appVersion,
+    required String atSign,
+    String? atKeysFilePath,
+    String? rootDomain,
+    String? passPhrase,
+    PqPosture? posture,
+    AtActivateConnections? connections}) {
+  atSign = AtUtils.fixAtSign(atSign);
+  final parsedRootDomain =
+      AtRootDomain.parse(rootDomain ?? AuthCliArgs.defaultAtDirectoryFqdn);
+  final preference = AuthCliArgs.preferenceUnder(posture)
+    ..namespace = namespace
+    ..rootDomain = parsedRootDomain.rootDomain
+    ..rootPort = parsedRootDomain.rootPort;
+  if (program != null) {
+    namedAs(program, programVersion, preference);
+  } else {
+    preference.atClientParticulars
+      ..appName = appName
+      ..appVersion = appVersion;
+  }
+  return (
+    atSign: atSign,
+    preference: preference,
+    rootDomain: parsedRootDomain,
+    keys: CliKeys.fileFor(atSign, path: atKeysFilePath, passPhrase: passPhrase),
+    lookUps: connections?.lookUps ?? secureSocketLookUps(),
+    atDirectory: connections?.atDirectory ?? _atDirectoryOf(preference),
+  );
+}
+
 /// [createAtClient]'s client, whose `from:` names [program] as [namedAs]
 /// names it when [program] is set, and [appName] at [appVersion] when it is
 /// not, in [namespace]. [atLookUp] is a connection to use instead of one
@@ -2156,34 +2242,31 @@ Future<AtClient> _commandClient(
     AtActivateConnections? connections,
     AtLookUp? atLookUp}) async {
   const retryInterval = Duration(seconds: 3);
-  atSign = AtUtils.fixAtSign(atSign);
-  final parsedRootDomain =
-      AtRootDomain.parse(rootDomain ?? AuthCliArgs.defaultAtDirectoryFqdn);
-  final preference = AuthCliArgs.preferenceUnder(posture)
-    ..namespace = namespace
-    ..rootDomain = parsedRootDomain.rootDomain
-    ..rootPort = parsedRootDomain.rootPort;
-  if (program != null) {
-    namedAs(program, programVersion, preference);
-  } else {
-    preference.atClientParticulars
-      ..appName = appName
-      ..appVersion = appVersion;
-  }
+  final connection = _connectionTo(
+      program: program,
+      programVersion: programVersion,
+      namespace: namespace,
+      appName: appName,
+      appVersion: appVersion,
+      atSign: atSign,
+      atKeysFilePath: atKeysFilePath,
+      rootDomain: rootDomain,
+      passPhrase: passPhrase,
+      posture: posture,
+      connections: connections);
+  atSign = connection.atSign;
 
   stderr.write(chalk.brightBlue('\r\x1b[KConnecting ... '));
   final AtClient client;
   try {
     client = await Atsign(atSign).open(
-        keys: CliKeys.fileFor(atSign,
-            path: atKeysFilePath, passPhrase: passPhrase),
-        preference: preference,
+        keys: connection.keys,
+        preference: connection.preference,
         storage: connections?.storage?.call(atSign) ??
             InMemoryAtClientStorage(atSign: atSign, closedByClient: true),
         atLookUp: atLookUp,
-        lookUps: connections?.lookUps ?? secureSocketLookUps(),
-        secondaryAddressFinder:
-            connections?.atDirectory ?? _atDirectoryOf(preference),
+        lookUps: connection.lookUps,
+        secondaryAddressFinder: connection.atDirectory,
         serviceFactory: ServiceFactoryWithNoOpSyncService());
   } on AtOpenRefusedException catch (e) {
     stderr.writeln(chalk.brightRed(e.message));

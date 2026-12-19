@@ -348,6 +348,28 @@ Future<void> main(List<String> args) async => exit(await AtActivate.main(args,
     ]));
 ```
 
+A command that needs the grants of its keyfile's credential, and not a
+client, is added with `AtActivateCommand.inRun`. Its function is handed an
+`AtActivateRun`: the same arguments, the same opener, and `grantsHeld()`,
+which answers as `Atsign.grantsHeldBy` does, through the program's
+connections, and writes nothing:
+
+```dart
+AtActivateCommand.inRun('grants',
+    usage: 'Prints the namespaces this keyfile may use.', run: (run) async {
+  print((await run.grantsHeld()).namespaces);
+  return 0;
+}),
+```
+
+Primary keys and keys that record their grants answer with no connection;
+otherwise one connection is made and closed. Each call reads afresh, and a
+command may drop the future it returns. Before the command is called, when
+the keyfile is encrypted, at_activate reads its pass phrase by the route the
+command line names, so the call and the opener ask for no input; a program
+that subscribed to signals before `AtActivate.main` does not see one during
+that read. A command added the 1.3.0 way reads nothing before it runs.
+
 A client the opener opens runs at the posture it names, or at the posture in
 force when it names none; `--kems` or the program's default KEMs apply to it
 either way. A client

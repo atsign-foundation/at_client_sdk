@@ -24,7 +24,7 @@ export 'package:at_utils/at_utils_io.dart'
     show CLILoggingHandler, FileLoggingHandler, StdErrLoggingHandler;
 
 export 'src/cli_base.dart';
-export 'src/commands/at_activate.dart';
+export 'src/commands/at_activate.dart' hide runHostCommand;
 export 'src/commands/at_activate_connections.dart';
 export 'src/commands/auth_cli.dart' show awaitStartupTail, createAtClient;
 export 'src/commands/auth_cli_args.dart' hide ProgramDefaults, expiryIn;
