@@ -1115,7 +1115,8 @@ class LocalSecondary implements Secondary {
         ?.executeCommand(enrollFetchCommand(enrollmentId), auth: true);
     if (answer == null) return null;
     final record = enrollmentFromFetchAnswer(answer);
-    _logger.info('Enrollment Details Map : ${record.namespace}');
+    _logger.info('Namespaces of the fetched enrollment record: '
+        '${record.namespace}');
     return record;
   }
 

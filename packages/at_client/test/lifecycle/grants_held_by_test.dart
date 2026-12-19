@@ -11,7 +11,9 @@ import 'package:at_lookup/at_lookup.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import '../test_utils/fake_at_server.dart';
 import '../test_utils/hive_store.dart';
+import '../test_utils/ml_dsa_keyfile.dart';
 import '../test_utils/mocks.dart';
 import '../test_utils/transport.dart';
 
@@ -192,8 +194,38 @@ void main() {
     expect(jsonEncode((await writes.read(atSign)).toJson()), before,
         reason: 'the keys document is unchanged');
     expect(writes.writes, 0, reason: 'nothing was written to the keys');
-    expect(Directory(dir.path).listSync(), isEmpty,
-        reason: 'nothing was stored on the device');
+  });
+
+  /// Catalogue: features/at_client/grants_held_by.feature
+  test('Keys that record no grants, in the typed keyfile shape', () async {
+    atServerHolds({'sshnp': 'rw'});
+
+    final grants =
+        await held(await typedKeyfile(atSign, enrollmentId: 'e-1'));
+
+    expect(grants.isPrimary, isFalse);
+    expect(grants.namespaces, {'sshnp': 'rw'});
+    expect(built, 1);
+    verifyOneFetchAndClosed();
+  });
+
+  /// Catalogue: features/at_client/grants_held_by.feature
+  group('Nothing is stored on the device', () {
+    test('a read touches no file or directory', () async {
+      atServerHolds({'sshnp': 'rw'});
+      final keys = InMemoryAtKeysIo.holding(atSign, keysAs('e-1'));
+
+      final touched = await _filesTouchedBy(() => held(keys));
+
+      expect(touched, isEmpty);
+    });
+
+    test('the recorder sees a file the work opens', () async {
+      final touched =
+          await _filesTouchedBy(() async => File('${dir.path}/control'));
+
+      expect(touched, ['${dir.path}/control']);
+    });
   });
 
   /// Catalogue: features/at_client/grants_held_by.feature
@@ -284,19 +316,174 @@ void main() {
   });
 
   /// Catalogue: features/at_client/grants_held_by.feature
-  test('The connection is closed when the fetch fails', () async {
-    when(() => lookUp.executeCommand(fetch, auth: true))
-        .thenThrow(AtTimeoutException('no answer from the atServer'));
+  group('The connection is closed', () {
+    final keys = InMemoryAtKeysIo.holding(atSign, keysAs('e-1'));
 
-    await expectLater(held(InMemoryAtKeysIo.holding(atSign, keysAs('e-1'))),
-        throwsA(isA<AtTimeoutException>()));
-    verify(() => lookUp.close()).called(1);
+    test('after the fetch, whatever it answers', () async {
+      atServerHolds({'sshnp': 'rw'});
+
+      await held(keys);
+
+      verifyInOrder([
+        () => lookUp.executeCommand(fetch, auth: true),
+        () => lookUp.close(),
+      ]);
+    });
+
+    test('when the fetch fails', () async {
+      when(() => lookUp.executeCommand(fetch, auth: true))
+          .thenThrow(AtTimeoutException('no answer from the atServer'));
+
+      await expectLater(held(keys), throwsA(isA<AtTimeoutException>()));
+      verify(() => lookUp.close()).called(1);
+    });
+
+    test('when the credential is refused', () async {
+      when(() => lookUp.pkamAuthenticate()).thenAnswer((_) async => false);
+
+      await expectLater(
+          held(keys), throwsA(isA<AtCredentialRefusedException>()));
+      verify(() => lookUp.close()).called(1);
+    });
+
+    test('and a close that throws leaves the answer as it was', () async {
+      atServerHolds({'sshnp': 'rw'});
+      when(() => lookUp.close()).thenThrow(StateError('socket already gone'));
+
+      final grants = await held(keys);
+
+      expect(grants.namespaces, {'sshnp': 'rw'});
+      verify(() => lookUp.close()).called(1);
+    });
+
+    test('and a close that throws leaves the fetch\'s error as it was',
+        () async {
+      when(() => lookUp.executeCommand(fetch, auth: true))
+          .thenThrow(AtTimeoutException('no answer from the atServer'));
+      when(() => lookUp.close()).thenThrow(StateError('socket already gone'));
+
+      await expectLater(held(keys), throwsA(isA<AtTimeoutException>()));
+      verify(() => lookUp.close()).called(1);
+    });
+  });
+
+  /// Catalogue: features/at_client/grants_held_by.feature
+  group('A failure of the fetch itself is an AtException', () {
+    final keys = InMemoryAtKeysIo.holding(atSign, keysAs('e-1'));
+
+    Matcher failsAs(Matcher type, String code) => throwsA(allOf(
+        type,
+        isNot(isA<AtLookUpException>()),
+        isA<AtException>().having((e) => e.originalError, 'originalError',
+            isA<AtLookUpException>().having((e) => e.errorCode, 'code', code))));
+
+    test('an error reply names its code', () async {
+      when(() => lookUp.executeCommand(fetch, auth: true)).thenThrow(
+          AtLookUpException.errorReply('AT0003', 'Invalid syntax'));
+
+      await expectLater(
+          held(keys), failsAs(isA<InvalidSyntaxException>(), 'AT0003'));
+      verify(() => lookUp.close()).called(1);
+    });
+
+    test('an empty reply, which at_lookup throws as AT0014', () async {
+      when(() => lookUp.executeCommand(fetch, auth: true))
+          .thenThrow(AtLookUpException('AT0014', 'Request timed out'));
+
+      await expectLater(held(keys), failsAs(isA<AtException>(), 'AT0014'));
+      verify(() => lookUp.close()).called(1);
+    });
+
+    test('an error reply over a real connection', () async {
+      final server = FakeAtServer(atSign: atSign, runsClientAuthenticator: true)
+        ..answerVerb = (command) =>
+            command.startsWith('enroll:fetch') ? 'error:AT0003-Invalid' : null;
+
+      await expectLater(
+          Atsign(atSign).grantsHeldBy(
+              keys: InMemoryAtKeysIo.holding(atSign, keysAs('e-1')),
+              rootDomain: rootDomain,
+              lookUps: server.lookUps,
+              secondaryAddressFinder: server.addressFinder),
+          failsAs(isA<InvalidSyntaxException>(), 'AT0003'));
+    });
+
+    test('a refusal on the fetch is a refusal of the credential', () async {
+      final refusals = <String, Object>{
+        'a re-authentication the atServer refuses':
+            AtAuthErrorReplyException('the atServer refused the PKAM: AT0027',
+                errorCode: 'AT0027'),
+        'an error reply that names the enrollment revoked':
+            AtLookUpException.errorReply('AT0027', 'enrollment e-1 is revoked'),
+      };
+      for (final MapEntry(key: name, value: error) in refusals.entries) {
+        when(() => lookUp.executeCommand(fetch, auth: true)).thenThrow(error);
+
+        await expectLater(
+            held(keys),
+            throwsA(isA<AtCredentialRefusedException>().having(
+                (e) => e.state.cause, 'cause', AtConnectionCause.revoked)),
+            reason: name);
+      }
+    });
+  });
+
+  /// Catalogue: features/at_client/grants_held_by.feature
+  group('The connection names the app', () {
+    const prefix = 'from:$atSign:clientConfig:';
+
+    Future<Map<String, dynamic>> configSentWith(
+        AtClientParticulars? particulars) async {
+      final server = FakeAtServer(atSign: atSign, runsClientAuthenticator: true)
+        ..answerVerb = (command) =>
+            command.startsWith('enroll:fetch') ? record({'sshnp': 'rw'}) : null;
+
+      await Atsign(atSign).grantsHeldBy(
+          keys: InMemoryAtKeysIo.holding(atSign, keysAs('e-1')),
+          rootDomain: rootDomain,
+          lookUps: server.lookUps,
+          secondaryAddressFinder: server.addressFinder,
+          particulars: particulars);
+
+      expect(server.froms, hasLength(1),
+          reason: 'the control: one connection authenticated');
+      expect(server.froms.single, startsWith(prefix));
+      return jsonDecode(server.froms.single.substring(prefix.length).trim())
+          as Map<String, dynamic>;
+    }
+
+    test('in the from: of the connection', () async {
+      final config = await configSentWith(AtClientParticulars()
+        ..appName = 'acme_chat'
+        ..appVersion = '2.3.1');
+
+      expect(config['appName'], 'acme_chat');
+      expect(config['appVersion'], '2.3.1');
+    });
+  });
+
+  /// Catalogue: features/at_client/grants_held_by.feature
+  test('The keys are read once on the fetch path', () async {
+    final keys = _CountingAtKeysIo();
+    await keys.write(atSign, keysAs('e-1'));
+    final server = FakeAtServer(atSign: atSign, runsClientAuthenticator: true)
+      ..answerVerb = (command) =>
+          command.startsWith('enroll:fetch') ? record({'sshnp': 'rw'}) : null;
+    keys.reads = 0;
+
+    await Atsign(atSign).grantsHeldBy(
+        keys: keys,
+        rootDomain: rootDomain,
+        lookUps: server.lookUps,
+        secondaryAddressFinder: server.addressFinder);
+
+    expect(server.froms, hasLength(1),
+        reason: 'the control: the authenticator ran against the keys');
+    expect(keys.reads, 1);
   });
 
   /// Catalogue: features/at_client/own_grants.feature
-  group(
-      'A record that cannot be read as grants is an AtException, as it is '
-      'for a client', () {
+  group('A record that cannot be read as grants is an AtEnrollmentException', () {
     final cases = <String, ({String? answer, String cause})>{
       'no namespaces': (answer: record(null), cause: 'holds no namespaces'),
       'an access that is not text': (
@@ -327,9 +514,17 @@ void main() {
 
 class _FakeVerbBuilder extends Fake implements VerbBuilder {}
 
-/// Keys that count the writes made to them after they were loaded.
+/// Keys that count the writes made to them after they were loaded, and the
+/// reads made of them.
 class _CountingAtKeysIo extends InMemoryAtKeysIo {
   int writes = 0;
+  int reads = 0;
+
+  @override
+  FutureOr<AtKeys> read(String atsign) {
+    reads++;
+    return super.read(atsign);
+  }
 
   static Future<_CountingAtKeysIo> holding(String atSign, AtKeys keys) async {
     final io = _CountingAtKeysIo();
@@ -348,5 +543,35 @@ class _CountingAtKeysIo extends InMemoryAtKeysIo {
   FutureOr<void> flush(Atsign atsign, AtKeys atKeys) {
     writes++;
     return super.flush(atsign, atKeys);
+  }
+}
+
+/// The paths of every file, directory or link [work] makes the platform
+/// build, in order.
+Future<List<String>> _filesTouchedBy(Future<void> Function() work) async {
+  final overrides = _RecordingIO();
+  await IOOverrides.runWithIOOverrides(work, overrides);
+  return overrides.touched;
+}
+
+base class _RecordingIO extends IOOverrides {
+  final List<String> touched = [];
+
+  @override
+  File createFile(String path) {
+    touched.add(path);
+    return super.createFile(path);
+  }
+
+  @override
+  Directory createDirectory(String path) {
+    touched.add(path);
+    return super.createDirectory(path);
+  }
+
+  @override
+  Link createLink(String path) {
+    touched.add(path);
+    return super.createLink(path);
   }
 }

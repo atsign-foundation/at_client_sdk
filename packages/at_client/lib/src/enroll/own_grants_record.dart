@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:at_auth/at_auth.dart' show AtKeys;
 import 'package:at_client/src/response/enrollment.dart';
+import 'package:at_commons/at_builders.dart' show EnrollVerbBuilder;
 import 'package:at_commons/at_commons.dart';
 
 /// The grants of one credential: whether it is its Atsign's primary keys,
@@ -18,19 +19,15 @@ Grants primaryGrants() => (
     );
 
 /// The command that fetches [enrollmentId]'s own record.
-String enrollFetchCommand(String enrollmentId) =>
-    'enroll:fetch:{"enrollmentId":"$enrollmentId"}\n';
+String enrollFetchCommand(String enrollmentId) => (EnrollVerbBuilder()
+      ..operation = EnrollOperationEnum.fetch
+      ..enrollmentId = enrollmentId)
+    .buildCommand();
 
 /// The record an `enroll:fetch` [answer] holds.
-Enrollment enrollmentFromFetchAnswer(String answer) {
-  final Map details = jsonDecode(answer.replaceFirst(RegExp('^data:'), ''));
-  return Enrollment()
-    ..appName = details['appName']
-    ..deviceName = details['deviceName']
-    ..namespace = details['namespace']
-    ..encryptedAPKAMSymmetricKey = details['encryptedAPKAMSymmetricKey']
-    ..status = details['status'];
-}
+Enrollment enrollmentFromFetchAnswer(String answer) => Enrollment.fromJSON(
+    jsonDecode(answer.replaceFirst(RegExp('^data:'), ''))
+        as Map<String, dynamic>);
 
 /// The grants [keys] record for [enrollmentId], as an approved [Enrollment],
 /// or null when they record none: keys written by an activation or a

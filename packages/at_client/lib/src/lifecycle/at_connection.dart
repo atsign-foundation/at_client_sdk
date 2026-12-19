@@ -447,14 +447,12 @@ String? _replyCode(UnAuthenticatedException e) =>
 bool _readsUnreachable(String message) =>
     _unreachableText.any((pattern) => message.contains(pattern));
 
-/// `open` was refused, and this device holds nothing for the principal, so
-/// there is no client to hand back: the first open of a principal on a device
-/// must be online.
+/// The atServer refused the keys: thrown by `Atsign.authenticatesAs` and
+/// `Atsign.grantsHeldBy`.
 ///
-/// [state] carries the cause: revoked, unauthenticated, an expired or
-/// unapproved enrollment, or an atSign the atDirectory has no atServer for.
-/// Thrown by `Atsign.authenticatesAs` when the atServer refused the keys:
-/// [state] is the refusal `open` would have reported, with its cause.
+/// [state] is the refusal `open` would have reported, with its cause: revoked,
+/// unauthenticated, an expired or unapproved enrollment, or an atSign the
+/// atDirectory has no atServer for.
 class AtCredentialRefusedException extends AtException {
   final String atSign;
   final AtConnectionState state;
@@ -472,6 +470,12 @@ class AtCredentialRefusedException extends AtException {
       };
 }
 
+/// `open` was refused, and this device holds nothing for the principal, so
+/// there is no client to hand back: the first open of a principal on a device
+/// must be online.
+///
+/// [state] carries the cause: revoked, unauthenticated, an expired or
+/// unapproved enrollment, or an atSign the atDirectory has no atServer for.
 class AtOpenRefusedException extends AtException {
   final String atSign;
   final AtConnectionState state;
