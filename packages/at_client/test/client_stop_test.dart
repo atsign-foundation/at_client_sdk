@@ -14,7 +14,6 @@ import 'package:at_persistence_secondary_server/at_persistence_secondary_server.
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-import 'storage/storage_contract.dart' show FakeClient;
 import 'test_utils/mocks.dart';
 import 'test_utils/recorded_logs.dart';
 import 'test_utils/hive_store.dart';
@@ -532,16 +531,16 @@ void main() {
     Future<AtClientImpl> client(String atSign,
             {AtClientStorage? storage}) async =>
         await buildAtClient(
-        atSign: atSign,
-        namespace: 'wavi',
-        preference: AtClientPreference()
-          ..hiveStoragePath = dir.path
-          ..namespace = 'wavi'
-          ..monitorAutoStart = false,
-        secondaryAddressFinder: defaultAtDirectory,
-        atKeysIo: noKeysFor(atSign),
-        lookUps: recording,
-        storage: storage ?? hiveStoreAt(atSign, dir.path)) as AtClientImpl;
+            atSign: atSign,
+            namespace: 'wavi',
+            preference: AtClientPreference()
+              ..hiveStoragePath = dir.path
+              ..namespace = 'wavi'
+              ..monitorAutoStart = false,
+            secondaryAddressFinder: defaultAtDirectory,
+            atKeysIo: noKeysFor(atSign),
+            lookUps: recording,
+            storage: storage ?? hiveStoreAt(atSign, dir.path)) as AtClientImpl;
 
     test('a second stop waits for the teardown the first one started',
         () async {
@@ -641,38 +640,17 @@ void main() {
       expect(ended, isTrue);
     });
 
-    test(
-        'closing an in-memory store returns while a listener on its changes '
-        'is paused', () async {
-      final storage = InMemoryAtClientStorage(atSign: '@pausedstore');
-      await storage.attach(FakeClient('@pausedstore', 'e1'));
-      var ended = false;
-      final subscription =
-          storage.keyStore.changes.listen((_) {}, onDone: () => ended = true);
-      subscription.pause();
-      expect(subscription.isPaused, isTrue,
-          reason: 'the listener must be paused when the close starts');
-
-      await storage.close().timeout(const Duration(seconds: 5),
-          onTimeout: () => fail('close waited for a listener that is '
-              'paused, and an application is free to pause one'));
-
-      expect(ended, isFalse, reason: 'a paused listener has taken nothing');
-      subscription.resume();
-      await Future.delayed(Duration.zero);
-      expect(ended, isTrue,
-          reason: 'it is told the stream has ended once it resumes');
-    });
-
+    /// Catalogue: features/at_client/in_memory_store_close.feature
     test(
         'stopping a client returns while a listener on its in-memory '
         'store\'s changes is paused', () async {
-      final storage =
-          InMemoryAtClientStorage(atSign: '@pausedclient', closedByClient: true);
+      final storage = InMemoryAtClientStorage(
+          atSign: '@pausedclient', closedByClient: true);
       final running = await client('@pausedclient', storage: storage);
+      var ended = false;
       final subscription =
-          storage.keyStore.changes.listen((_) {}, onDone: () {});
-      addTearDown(subscription.resume);
+          storage.keyStore.changes.listen((_) {}, onDone: () => ended = true);
+      addTearDown(subscription.cancel);
       subscription.pause();
       expect(subscription.isPaused, isTrue,
           reason: 'the listener must be paused when the stop starts');
@@ -682,6 +660,10 @@ void main() {
               'that is paused, and an application is free to pause one'));
 
       subscription.resume();
+      await Future.delayed(Duration.zero);
+      expect(ended, isTrue,
+          reason: 'the stop closed the store, so its listener is told the '
+              'stream has ended once it resumes');
     });
 
     test('ends a collection it built, and the collection\'s scheduler',

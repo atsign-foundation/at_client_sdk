@@ -53,4 +53,28 @@ void main() {
     expect(await again.keyStore.getKeys().then((s) => s.toList()), isEmpty);
     await again.close();
   });
+
+  /// Catalogue: features/at_client/in_memory_store_close.feature
+  test(
+      'closing an in-memory store returns while a listener on its changes '
+      'is paused', () async {
+    final storage = InMemoryAtClientStorage(atSign: '@pausedstore');
+    await storage.attach(FakeClient('@pausedstore', 'e1'));
+    var ended = false;
+    final subscription =
+        storage.keyStore.changes.listen((_) {}, onDone: () => ended = true);
+    subscription.pause();
+    expect(subscription.isPaused, isTrue,
+        reason: 'the listener must be paused when the close starts');
+
+    await storage.close().timeout(const Duration(seconds: 5),
+        onTimeout: () => fail('close waited for a listener that is '
+            'paused, and an application is free to pause one'));
+
+    expect(ended, isFalse, reason: 'a paused listener has taken nothing');
+    subscription.resume();
+    await Future.delayed(Duration.zero);
+    expect(ended, isTrue,
+        reason: 'it is told the stream has ended once it resumes');
+  });
 }

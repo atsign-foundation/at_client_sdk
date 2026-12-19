@@ -12,7 +12,7 @@ Feature: Closing an in-memory store does not wait for its listeners
   it stayed paused.
 
   Scenario: closing an in-memory store returns while a listener on its changes is paused
-    # packages/at_client/test/client_stop_test.dart
+    # packages/at_client/test/storage/in_memory_at_client_storage_test.dart
     #   test 'closing an in-memory store returns while a listener on its changes is paused'
     Given an open InMemoryAtClientStorage
     And a listener on its keystore's changes that is paused

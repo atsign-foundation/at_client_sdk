@@ -1,7 +1,8 @@
 ## 4.6.1
 
 - fix: closing an in-memory store, or stopping a client that closes one, no
-  longer waits for a paused listener on the keystore's changes.
+  longer waits for listeners on the keystore's changes, so a paused one
+  cannot hold it.
 
 ## 4.6.0
 
