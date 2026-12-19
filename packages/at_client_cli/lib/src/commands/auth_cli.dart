@@ -316,7 +316,8 @@ Future<int> wrappedMain(List<String> arguments,
     defaults.kemsIn(commandArgResults);
     if (hostCommand != null) {
       return await runHostCommand(hostCommand, commandArgResults, open,
-          readPassPhrase: () => _passPhraseOfKeyfile(commandArgResults),
+          readPassPhrase: () =>
+              _passPhraseOfKeyfile(commandArgResults, refuseKeys: grantsHeld),
           grants: grantsHeld);
     }
     switch (cliCommand!) {
@@ -479,14 +480,22 @@ Future<void> _stopCommandClient(AtClient client, String command) =>
         (Object e) => logger.info('stopping the $command client failed: $e'));
 
 /// Reads the pass phrase of the keyfile [results] name, by the route they
-/// name, when that keyfile is encrypted; reads nothing otherwise. Read once
-/// for [results], so the opener and the grants ask reuse it.
+/// name, when that keyfile is encrypted; reads nothing, and returns, when
+/// there is no such keyfile or it is not encrypted. Read once for [results],
+/// so the opener and the grants ask reuse it.
 ///
-/// Throws [ArgumentError] when it cannot be read.
-Future<void> _passPhraseOfKeyfile(ArgResults results) async {
-  if (keyfileNeedsPassPhrase(AuthCliArgs.keyfileIn(results))) {
-    await AuthCliArgs.passPhraseIn(results);
-  }
+/// A pass phrase that is read, right or wrong, returns. Throws
+/// [ArgumentError] when the route cannot supply it: given two ways, a file
+/// that cannot be read or holds nothing, or nothing entered at a terminal.
+/// When no route is named and standard input is not a terminal, or the route
+/// names an empty value, [refuseKeys] is called, which must refuse the keys as
+/// the opener does, by throwing [AtKeysUnusableException] before any
+/// connection.
+Future<void> _passPhraseOfKeyfile(ArgResults results,
+    {required Future<void> Function() refuseKeys}) async {
+  if (!keyfileNeedsPassPhrase(AuthCliArgs.keyfileIn(results))) return;
+  final passPhrase = await AuthCliArgs.passPhraseIn(results);
+  if (passPhrase == null || passPhrase.isEmpty) await refuseKeys();
 }
 
 /// Check the status of an atSign - returns

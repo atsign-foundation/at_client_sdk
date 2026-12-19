@@ -91,7 +91,10 @@ final class AtActivateCommand {
   /// Before [run] is called, when the keyfile the command line names is
   /// encrypted, at_activate reads its pass phrase by the route the command
   /// line names, so the opener and the grants ask need no further input. A
-  /// pass phrase it cannot read ends the run, exit 1, without calling [run].
+  /// pass phrase it cannot read, or that the command line gives no way to
+  /// read, ends the run, exit 1, without calling [run]; the failure is
+  /// reported as at_activate's own commands report it. A pass phrase that is
+  /// read but wrong is not found out until the keys are read.
   /// The read blocks the program: signal handlers the program subscribed
   /// before `AtActivate.main` do not run until it ends, and an interrupt
   /// ends the process as it does a program with none. A command added the

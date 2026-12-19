@@ -382,9 +382,11 @@ void main() {
         expect(seen, hasLength(1), reason: '$name: the command was called');
       }
     });
+  });
 
+  group('The pass phrase cannot be read', () {
     /// Catalogue: features/at_client_cli/at_activate_run.feature
-    test('The pass phrase cannot be read', () async {
+    test('a route the command line names cannot supply it', () async {
       final keys = await keyfile(passPhrase: 'a pass phrase');
       final lines = <String, ({List<String> extra, FakeStdin stdin})>{
         'a file that is not there': (
@@ -423,6 +425,65 @@ void main() {
         expect(said, isNotNull, reason: '$name: ${run_.err.text}');
         expect(said, _argumentErrorOf(builtIn.err.text, 'list'),
             reason: '$name: reported as at_activate\'s own commands report it');
+      }
+    });
+
+    /// Catalogue: features/at_client_cli/at_activate_run.feature
+    test('the command line gives no route that could', () async {
+      final keys = await keyfile(passPhrase: 'a pass phrase');
+      final lines = <String, List<String>>{
+        'no route is named': const [],
+        'the pass phrase is empty': ['-P', ''],
+      };
+
+      for (final MapEntry(key: name, value: extra) in lines.entries) {
+        var called = 0;
+        final command = AtActivateCommand.inRun('conveyor', usage: 'Asks.',
+            run: (r) async {
+          called++;
+          return 0;
+        });
+        final builtIn = await run(['list', ...commandArgs(keys, extra).skip(1)],
+            atLookUp: _openingServer().lookUp);
+        server.built.clear();
+
+        final run_ = await run(commandArgs(keys, extra), commands: [command]);
+
+        expect(called, 0, reason: '$name: the command is not called');
+        expect(run_.code, 1, reason: '$name: ${run_.err.text}');
+        expect(run_.err.text, contains('passphrase is wrong or missing'),
+            reason: name);
+        expect(run_.err.text, _withoutConnecting(builtIn.err.text),
+            reason: '$name: reported as at_activate\'s own commands report it');
+        expect(run_.out.text, isEmpty, reason: name);
+        expect(server.built, isEmpty, reason: '$name: nothing connected');
+      }
+    });
+
+    /// Catalogue: features/at_client_cli/at_activate_run.feature
+    test('nothing is entered at a terminal', () async {
+      final keys = await keyfile(passPhrase: 'a pass phrase');
+      for (final input in ['', '\n']) {
+        var called = 0;
+        final command = AtActivateCommand.inRun('conveyor', usage: 'Asks.',
+            run: (r) async {
+          called++;
+          return 0;
+        });
+        final builtIn = await run(['list', ...commandArgs(keys).skip(1)],
+            stdin: FakeStdin(hasTerminal: true, input: input),
+            atLookUp: _openingServer().lookUp);
+
+        final run_ = await run(commandArgs(keys),
+            commands: [command],
+            stdin: FakeStdin(hasTerminal: true, input: input));
+
+        expect(called, 0, reason: 'the command is not called');
+        expect(run_.code, 1, reason: run_.err.text);
+        expect(_argumentErrorOf(run_.err.text, 'conveyor'),
+            'No pass phrase was entered.');
+        expect(_argumentErrorOf(builtIn.err.text, 'list'),
+            'No pass phrase was entered.');
       }
     });
   });
