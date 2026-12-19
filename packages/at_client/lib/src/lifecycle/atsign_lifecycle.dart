@@ -314,20 +314,17 @@ extension AtsignLifecycle on Atsign {
         lookUps: lookUps,
         secondaryAddressFinder: secondaryAddressFinder,
         clientConfig: clientConfigOf(particulars)));
+    final String? answer;
     try {
-      return await grantsOfRecord(enrollmentId, () async {
-        try {
-          final answer = await _reportingRefusal(() =>
-              lookUp.executeCommand(enrollFetchCommand(enrollmentId),
-                  auth: true));
-          return answer == null ? null : enrollmentFromFetchAnswer(answer);
-        } on AtLookUpException catch (e) {
-          throw atExceptionOf(e);
-        }
-      });
+      answer = await _reportingRefusal(() =>
+          lookUp.executeCommand(enrollFetchCommand(enrollmentId), auth: true));
+    } on AtLookUpException catch (e) {
+      throw atExceptionOf(e);
     } finally {
       await _closeQuietly(lookUp);
     }
+    return grantsOfRecord(enrollmentId,
+        () async => answer == null ? null : enrollmentFromFetchAnswer(answer));
   }
 
   /// Runs [attempt], and throws a refusal of the credential it fails with as

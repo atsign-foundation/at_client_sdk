@@ -451,8 +451,8 @@ bool _readsUnreachable(String message) =>
 /// `Atsign.grantsHeldBy`.
 ///
 /// [state] is the refusal `open` would have reported, with its cause: revoked,
-/// unauthenticated, an expired or unapproved enrollment, or an atSign the
-/// atDirectory has no atServer for.
+/// unauthenticated, or an enrollment that is expired, not yet approved or
+/// denied.
 class AtCredentialRefusedException extends AtException {
   final String atSign;
   final AtConnectionState state;
