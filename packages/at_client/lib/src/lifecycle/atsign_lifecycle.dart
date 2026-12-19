@@ -5,7 +5,9 @@ import 'package:at_chops/at_chops.dart' show SigningAlgoType;
 import 'package:at_client/src/client/at_client_factory.dart';
 import 'package:at_client/src/client/at_client_impl.dart';
 import 'package:at_client/src/client/at_client_spec.dart';
+import 'package:at_client/src/enroll/at_sign_credential.dart';
 import 'package:at_client/src/enroll/first_enrollment.dart';
+import 'package:at_client/src/enroll/own_grants_record.dart';
 import 'package:at_client/src/enroll/signing_key_mint.dart'
     show mintAdvertisedSigningKey;
 import 'package:at_client/src/lifecycle/at_connection.dart';
@@ -264,6 +266,73 @@ extension AtsignLifecycle on Atsign {
     }
     await lookUp.close();
     return enrollmentId;
+  }
+
+  /// The grants of the credential [keys] hold, read without a client: whether
+  /// it is this Atsign's primary keys, and the namespaces and access its
+  /// enrollment holds, as `ownGrants` of a client opened on the same keys
+  /// answers them. Nothing is written: not [keys], not local storage, not the
+  /// atServer.
+  ///
+  /// Primary keys are answered `*: rw` and `__manage: rw`. Keys that record
+  /// their grants answer with them. Neither makes a connection. Otherwise one
+  /// connection authenticates as the enrollment, fetches its own record with
+  /// `enroll:fetch`, and is closed whatever happens. It answers what the
+  /// credential was granted; `authenticatesAs` answers whether the atServer
+  /// still accepts it.
+  ///
+  /// Refuses unusable [keys] before any connection, as `open` does:
+  /// [AtEnrollmentPendingException] for keys holding only a pending request,
+  /// [AtKeysUnusableException] or [AtNoCredentialException] for keys with no
+  /// credential for this Atsign. A refusal of the credential throws
+  /// [AtCredentialRefusedException] carrying the cause `open` would have
+  /// reported; a failure to reach the atServer is thrown as it is. Throws an
+  /// [AtException] when the record cannot be read, holds no namespaces, or
+  /// holds an access that is not text. With no grants recorded, an atServer
+  /// that takes the connection and says nothing is waited for as
+  /// `AtNetworkTimeouts` allow, 30 seconds by default between its bytes and
+  /// 90 in all, and then [AtTimeoutException] is thrown.
+  ///
+  /// [lookUps] builds the connection, which finds the atServer through
+  /// [secondaryAddressFinder]. [particulars] name the app on the connection's
+  /// `from:`, as a client's `AtClientPreference.atClientParticulars` do.
+  Future<({bool isPrimary, Map<String, String> namespaces})> grantsHeldBy({
+    required AtKeysIo keys,
+    required AtRootDomain rootDomain,
+    required AtLookUpFactory lookUps,
+    required SecondaryAddressFinder secondaryAddressFinder,
+    AtClientParticulars? particulars,
+  }) async {
+    final stored = await _refuseUnusableKeys(keys);
+    final enrollmentId = stored.enrollmentToAuthenticateAs();
+    if (isAtSignCredential(enrollmentId)) return primaryGrants();
+    final recorded = enrollmentRecordedIn(stored, enrollmentId);
+    if (recorded != null) {
+      return grantsOfRecord(enrollmentId, () async => recorded);
+    }
+    final String? answer;
+    final AtLookUp lookUp;
+    try {
+      lookUp = await authenticatedLookUp(this, keys, rootDomain,
+          enrollmentId: enrollmentId,
+          lookUps: lookUps,
+          secondaryAddressFinder: secondaryAddressFinder,
+          clientConfig: clientConfigOf(particulars));
+    } catch (e) {
+      final state = classifyConnectionFailure(e);
+      if (state != null && state.isRefused) {
+        throw AtCredentialRefusedException(this, state);
+      }
+      rethrow;
+    }
+    try {
+      answer = await lookUp.executeCommand(enrollFetchCommand(enrollmentId),
+          auth: true);
+    } finally {
+      await lookUp.close();
+    }
+    return grantsOfRecord(enrollmentId,
+        () async => answer == null ? null : enrollmentFromFetchAnswer(answer));
   }
 
   /// Activates this atSign with its one-time [cramSecret], writing the keys
@@ -608,9 +677,9 @@ extension AtsignLifecycle on Atsign {
         secondaryAddressFinder: secondaryAddressFinder);
   }
 
-  /// Throws [AtKeysUnusableException] unless [keys] hold a credential for
-  /// this atSign.
-  Future<void> _refuseUnusableKeys(AtKeysIo keys) async {
+  /// What [keys] hold, and throws [AtKeysUnusableException] unless they hold
+  /// a credential for this atSign.
+  Future<AtKeys> _refuseUnusableKeys(AtKeysIo keys) async {
     final AtKeys stored;
     try {
       stored = await _readOwnKeys(keys);
@@ -644,6 +713,7 @@ extension AtsignLifecycle on Atsign {
               source: keys.describeSource(this), error: e),
           stackTrace);
     }
+    return stored;
   }
 
   /// What [keys] hold for this atSign. Throws [AtKeysSourceAbsentException]

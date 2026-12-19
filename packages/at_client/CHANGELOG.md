@@ -1,3 +1,8 @@
+## 4.7.0
+
+- feat: `Atsign.grantsHeldBy` reads the grants a keyfile's credential holds
+  without building a client; it writes nothing.
+
 ## 4.6.0
 
 - feat: a program can retire its enrollment's KEM key of one algorithm with
