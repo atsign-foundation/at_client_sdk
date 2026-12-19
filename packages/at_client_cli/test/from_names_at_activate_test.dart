@@ -54,7 +54,8 @@ void main() {
           if (cramSecret != null) ...['-c', cramSecret],
         ]),
         program: program,
-        programVersion: null);
+        programVersion: null,
+        connections: null);
     return EnrollerSettings(settings.preference,
         atKeysFilePath: keysPath, storagePath: '${dir.path}/storage');
   }

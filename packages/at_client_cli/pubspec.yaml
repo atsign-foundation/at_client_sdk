@@ -17,7 +17,7 @@ dependencies:
   args: ^2.6.0
   at_auth: ^4.2.0
   at_chops: ^3.10.0
-  at_client: ^4.5.0
+  at_client: ^4.6.0
   at_commons: ^5.26.0
   at_lookup: ^4.1.0
   at_utils: ^4.0.0

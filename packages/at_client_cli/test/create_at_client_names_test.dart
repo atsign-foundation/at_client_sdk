@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:at_client_cli/at_client_cli.dart';
-import 'package:at_client_cli/src/commands/auth_cli.dart' show deleteStorage;
 import 'package:test/test.dart';
 
 import 'from_recorder.dart';
@@ -88,7 +87,6 @@ void main() {
     }
     AtClientImpl.atClientInstanceMap.clear();
     AtClientManager.getInstance().reset();
-    deleteStorage();
     dir.deleteSync(recursive: true);
   });
 

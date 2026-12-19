@@ -378,7 +378,8 @@ void main() {
                     ...extra,
                   ]),
                   program: 'at_activate',
-                  programVersion: null))
+                  programVersion: null,
+                  connections: null))
               .passPhraseHint;
 
       expect(await hintFor(['--pass-phrase-file', file.path]),
