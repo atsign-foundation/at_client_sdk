@@ -1179,7 +1179,10 @@ void main() {
             contains("At a post-quantum posture, a command's client adds a "
                 'key for each KEM the list names that its enrollment lacks, '
                 'and retires none.'));
-        expect(help, isNot(contains('changes nothing for a keyfile')));
+        expect(
+            help,
+            contains('A legacy enrollment has no KEM keys, so --kems changes '
+                'nothing for a keyfile enrolled at --posture legacy.'));
       }
     });
 
