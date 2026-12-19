@@ -1003,6 +1003,17 @@ void main() {
       expect(server.sent, isEmpty);
     });
 
+    test('a negative -e is refused by name before enroll sends', () async {
+      final server = _enrollmentServer();
+
+      final run_ =
+          await run(enrollArgs(['--expiry=-1h']), atLookUp: server.lookUp);
+
+      expect(run_.code, 1);
+      expect(run_.err, contains('--expiry "-1h" must not be negative'));
+      expect(server.sent, isEmpty);
+    });
+
     test('an empty -e is refused before enroll sends, not read as no expiry',
         () async {
       final server = _enrollmentServer();
@@ -1049,6 +1060,21 @@ void main() {
 
         expect(run_.code, 1);
         expect(run_.err, contains('--expiry "2h30m" is not a duration'));
+        expect(run_.err, isNot(contains('Connecting')));
+        expect(server.sent, isEmpty);
+      });
+    }
+
+    for (final command in ['otp', 'spp']) {
+      test('$command refuses a negative -e before it connects', () async {
+        final server = _openingServer();
+
+        final run_ = await run(
+            commandArgs(command, await keyfile(), ['-e', '-1h']),
+            atLookUp: server.lookUp);
+
+        expect(run_.code, 1);
+        expect(run_.err, contains('--expiry "-1h" must not be negative'));
         expect(run_.err, isNot(contains('Connecting')));
         expect(server.sent, isEmpty);
       });

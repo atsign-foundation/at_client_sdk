@@ -361,6 +361,35 @@ void main() {
         reason: 'the denial cleared the request');
   });
 
+  group('AuthCliArgs.expiryIn', () {
+    Duration? parsed(String expiry) => AuthCliArgs.expiryIn(
+        AuthCliArgs().createEnrollCommandParser().parse(['--expiry=$expiry']));
+
+    test('reads each unit, alone and combined', () {
+      for (final (given, expected) in const [
+        (
+          '2d,1h,10m,20s,999ms',
+          Duration(
+              days: 2, hours: 1, minutes: 10, seconds: 20, milliseconds: 999)
+        ),
+        ('1w', Duration(days: 7)),
+        ('5min', Duration(minutes: 5)),
+        ('999ms', Duration(milliseconds: 999)),
+        ('3us', Duration(microseconds: 3)),
+        ('0s', Duration.zero),
+      ]) {
+        expect(parsed(given), expected, reason: given);
+      }
+    });
+
+    test('refuses a repeated unit, a bare number, a fraction and a negative',
+        () {
+      for (final given in ['1h,2h', '5', '1.5h', '1h 2h', '-1h', '-1ms']) {
+        expect(() => parsed(given), throwsArgumentError, reason: given);
+      }
+    });
+  });
+
   group('AuthCliArgs.approvalTimeoutIn', () {
     Duration? parsed(List<String> args) => AuthCliArgs.approvalTimeoutIn(
         AuthCliArgs().createEnrollCommandParser().parse(args));

@@ -238,18 +238,24 @@ class AuthCliArgs {
   /// given, or given empty and [emptyIsUnset].
   ///
   /// Throws [ArgumentError] naming a value that is not a duration, an empty
-  /// one included unless [emptyIsUnset].
+  /// one included unless [emptyIsUnset], or that is below zero.
   static Duration? expiryIn(ArgResults results, {bool emptyIsUnset = false}) {
     final String? named = results[argNameExpiry];
     if (named == null || (emptyIsUnset && named.isEmpty)) return null;
     final refusal = ArgumentError('--$argNameExpiry '
         '"${clipForMessage(named, quote: '"')}" is not a duration; give it '
         'as 2d,1h,10m,20s,999ms or any part of that');
+    final Duration expiry;
     try {
-      return parseDuration(named);
+      expiry = parseDuration(named);
     } on FormatException {
       throw refusal;
     }
+    if (expiry.isNegative) {
+      throw ArgumentError('--$argNameExpiry '
+          '"${clipForMessage(named, quote: '"')}" must not be negative');
+    }
+    return expiry;
   }
 
   /// How long `--approval-timeout` gives the wait for an enrollment's
