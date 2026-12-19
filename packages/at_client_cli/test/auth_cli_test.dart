@@ -478,6 +478,22 @@ void postureArgumentTests() {
               'only a post-quantum approval is refused, by at_client');
     });
 
+    test('the deprecated postureForApprover gives --posture, else at_client\'s '
+        'default', () {
+      final parser = args.createStatusCommandParser();
+      expect(
+          // ignore: deprecated_member_use_from_same_package
+          AuthCliArgs.postureForApprover(
+              parser.parse(['--posture', 'pqActive'])),
+          same(PqPosture.pqActive));
+      expect(
+          // ignore: deprecated_member_use_from_same_package
+          AuthCliArgs.postureForApprover(parser.parse([])),
+          same(AtClientPreference().posture),
+          reason: 'what 1.2.1 returned, kept for a caller of the published '
+              'API');
+    });
+
     test('a bare invocation runs onboard, with a warning that hides secrets',
         () {
       final implicit =

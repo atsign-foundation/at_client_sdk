@@ -1181,7 +1181,7 @@ void main() {
                 'and retires none.'));
         expect(
             help,
-            contains('At --posture legacy, --kems changes nothing for a '
+            contains('At the legacy posture, --kems changes nothing for a '
                 'keyfile holding no post-quantum keys.'));
       }
     });

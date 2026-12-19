@@ -176,6 +176,20 @@ class AuthCliArgs {
       .map((entry) => entry.key)
       .firstWhere((_) => true, orElse: () => 'custom');
 
+  /// The posture `--posture` names in [results], else at_client's default.
+  ///
+  /// at_activate's own commands no longer call this. They also apply the
+  /// default posture a program gives `AtActivate.main` and the KEMs
+  /// `--kems` names, which this ignores. A program running at_activate sets
+  /// its default with `AtActivate.main`'s `defaultPosture`; for the value this
+  /// returns, call `AuthCliArgs.postureIn(results) ??
+  /// AtClientPreference().posture`.
+  @Deprecated('at_activate no longer calls this; use AtActivate.main\'s '
+      'defaultPosture, or postureIn(results) ?? AtClientPreference().posture '
+      'for the same value')
+  static PqPosture postureForApprover(ArgResults results) =>
+      postureIn(results) ?? AtClientPreference().posture;
+
   /// The posture an **enroller** command — `onboard` or `enroll` — runs at:
   /// whatever `--posture` named, else at_client's default, the one
   /// `AtClientPreference()` carries.
@@ -525,7 +539,7 @@ class AuthCliArgs {
             '${_requiredKem()}. Naming them narrows sealing too: a peer '
             'offering none of them is refused. At a post-quantum posture, a '
             'command\'s client adds a key for each KEM the list names that '
-            'its enrollment lacks, and retires none. At --posture legacy, '
+            'its enrollment lacks, and retires none. At the legacy posture, '
             '--kems changes nothing for a keyfile holding no post-quantum '
             'keys. Unset, every command uses ${_unsetKems()}',
         mandatory: false,

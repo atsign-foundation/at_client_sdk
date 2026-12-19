@@ -61,11 +61,11 @@ abstract final class AtActivate {
   /// at_client_cli's.
   ///
   /// With `--posture` unset, every command that opens a client runs at
-  /// [defaultPosture], without saying so, or at at_client's default when that is null. With `--kems`
-  /// unset, the posture in force mints keys for, and seals to,
-  /// [defaultKems], or its own lists when that is null. A `--kems` list must
-  /// hold [requiredKem] when it is given. KEMs are named as at_client names
-  /// them. [commands] are added after at_activate's own.
+  /// [defaultPosture], without saying so, or at at_client's default when that
+  /// is null. With `--kems` unset, the posture in force mints keys for, and
+  /// seals to, [defaultKems], or its own lists when that is null. A `--kems`
+  /// list must hold [requiredKem] when it is given. KEMs are named as
+  /// at_client names them. [commands] are added after at_activate's own.
   ///
   /// [connections], when given, are where the run connects and keeps its
   /// stores; a test passes its own.

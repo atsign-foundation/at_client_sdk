@@ -2,6 +2,11 @@
 
 - fix: requires `at_client` 4.6.0 or later, so a command's client adds the
   KEM keys its list names and never retires one at start-up.
+- fix: `AuthCliArgs.postureForApprover` is deprecated. at_activate's commands
+  no longer call it, and it ignores a program's default posture and `--kems`;
+  use `AtActivate.main`'s `defaultPosture`, or
+  `AuthCliArgs.postureIn(results) ?? AtClientPreference().posture` for the
+  same value.
 - feat: `at_activate` takes the enrollment passcode, semi-permanent passcode,
   CRAM secret and keyfile pass phrase from a file or standard input
   (`--passcode-file`, `--spp-file`, `--cramkey-file`, `--pass-phrase-file`),
