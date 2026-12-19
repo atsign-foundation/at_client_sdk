@@ -25,8 +25,8 @@ String enrollFetchCommand(String enrollmentId) => (EnrollVerbBuilder()
     .buildCommand();
 
 /// The record an `enroll:fetch` [answer] holds.
-Enrollment enrollmentFromFetchAnswer(String answer) => Enrollment.fromJSON(
-    jsonDecode(answer.replaceFirst(RegExp('^data:'), ''))
+Enrollment enrollmentFromFetchAnswer(String answer) =>
+    Enrollment.fromJSON(jsonDecode(answer.replaceFirst(RegExp('^data:'), ''))
         as Map<String, dynamic>);
 
 /// The grants [keys] record for [enrollmentId], as an approved [Enrollment],

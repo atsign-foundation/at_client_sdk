@@ -200,8 +200,7 @@ void main() {
   test('Keys that record no grants, in the typed keyfile shape', () async {
     atServerHolds({'sshnp': 'rw'});
 
-    final grants =
-        await held(await typedKeyfile(atSign, enrollmentId: 'e-1'));
+    final grants = await held(await typedKeyfile(atSign, enrollmentId: 'e-1'));
 
     expect(grants.isPrimary, isFalse);
     expect(grants.namespaces, {'sshnp': 'rw'});
@@ -316,6 +315,16 @@ void main() {
   });
 
   /// Catalogue: features/at_client/grants_held_by.feature
+  test('A connection lost during the fetch is thrown as it is', () async {
+    when(() => lookUp.executeCommand(any(), auth: any(named: 'auth')))
+        .thenThrow(const SocketException('Broken pipe'));
+
+    await expectLater(held(InMemoryAtKeysIo.holding(atSign, keysAs('e-1'))),
+        throwsA(isA<SocketException>()));
+    verify(() => lookUp.close()).called(1);
+  });
+
+  /// Catalogue: features/at_client/grants_held_by.feature
   group('The connection is closed', () {
     final keys = InMemoryAtKeysIo.holding(atSign, keysAs('e-1'));
 
@@ -374,12 +383,15 @@ void main() {
     Matcher failsAs(Matcher type, String code) => throwsA(allOf(
         type,
         isNot(isA<AtLookUpException>()),
-        isA<AtException>().having((e) => e.originalError, 'originalError',
-            isA<AtLookUpException>().having((e) => e.errorCode, 'code', code))));
+        isA<AtException>().having(
+            (e) => e.originalError,
+            'originalError',
+            isA<AtLookUpException>()
+                .having((e) => e.errorCode, 'code', code))));
 
     test('an error reply names its code', () async {
-      when(() => lookUp.executeCommand(fetch, auth: true)).thenThrow(
-          AtLookUpException.errorReply('AT0003', 'Invalid syntax'));
+      when(() => lookUp.executeCommand(fetch, auth: true))
+          .thenThrow(AtLookUpException.errorReply('AT0003', 'Invalid syntax'));
 
       await expectLater(
           held(keys), failsAs(isA<InvalidSyntaxException>(), 'AT0003'));
@@ -410,9 +422,9 @@ void main() {
 
     test('a refusal on the fetch is a refusal of the credential', () async {
       final refusals = <String, Object>{
-        'a re-authentication the atServer refuses':
-            AtAuthErrorReplyException('the atServer refused the PKAM: AT0027',
-                errorCode: 'AT0027'),
+        'a re-authentication the atServer refuses': AtAuthErrorReplyException(
+            'the atServer refused the PKAM: AT0027',
+            errorCode: 'AT0027'),
         'an error reply that names the enrollment revoked':
             AtLookUpException.errorReply('AT0027', 'enrollment e-1 is revoked'),
       };
@@ -483,7 +495,8 @@ void main() {
   });
 
   /// Catalogue: features/at_client/own_grants.feature
-  group('A record that cannot be read as grants is an AtEnrollmentException', () {
+  group('A record that cannot be read as grants is an AtEnrollmentException',
+      () {
     final cases = <String, ({String? answer, String cause})>{
       'no namespaces': (answer: record(null), cause: 'holds no namespaces'),
       'an access that is not text': (
