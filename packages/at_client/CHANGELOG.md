@@ -1,3 +1,8 @@
+## 4.6.1
+
+- fix: closing an in-memory store, or stopping a client that closes one, no
+  longer waits for a paused listener on the keystore's changes.
+
 ## 4.6.0
 
 - feat: a program can retire its enrollment's KEM key of one algorithm with
