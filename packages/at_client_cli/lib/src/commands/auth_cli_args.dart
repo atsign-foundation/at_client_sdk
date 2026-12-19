@@ -234,15 +234,16 @@ class AuthCliArgs {
     return named == null ? null : keyExchangeNames[named];
   }
 
-  /// The longest `--expiry` a command accepts.
-  static const maxExpiry = Duration(days: 36525);
+  /// The longest `--expiry` a command accepts: the longest an atServer
+  /// gives an enrollment's keys.
+  static const _maxExpiry = Duration(days: 36525);
 
   /// The duration `--expiry` names in [results], or null when it is not
   /// given, or given empty and [emptyIsUnset].
   ///
   /// Throws [ArgumentError] naming a value that is not a duration, an empty
   /// one included unless [emptyIsUnset], or that is not a whole number of
-  /// milliseconds from 1ms to [maxExpiry]. Zero is read only when
+  /// milliseconds from 1ms to 36525 days. Zero is read only when
   /// [zeroIsNever], for a command where it means no expiry.
   static Duration? expiryIn(ArgResults results,
       {bool emptyIsUnset = false, bool zeroIsNever = false}) {
@@ -258,9 +259,9 @@ class AuthCliArgs {
     }
     if (expiry == Duration.zero && zeroIsNever) return expiry;
     if (expiry < const Duration(milliseconds: 1) ||
-        expiry > maxExpiry ||
+        expiry > _maxExpiry ||
         expiry.inMicroseconds % Duration.microsecondsPerMillisecond != 0) {
-      throw ArgumentError('$typed must be from 1ms to ${maxExpiry.inDays}d'
+      throw ArgumentError('$typed must be from 1ms to ${_maxExpiry.inDays}d'
           '${zeroIsNever ? ', or 0s for no expiry' : ''}');
     }
     return expiry;
@@ -643,7 +644,7 @@ class AuthCliArgs {
     p.addOption(argNameExpiry,
         abbr: argAbbrExpiry,
         help: 'The duration for which the SPP remains active, from 1ms to '
-            '${maxExpiry.inDays}d. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
+            '${_maxExpiry.inDays}d. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
         mandatory: false);
     return p;
   }
@@ -660,8 +661,8 @@ class AuthCliArgs {
     ArgParser p = createSharedArgParser(hide: true);
     p.addOption(argNameExpiry,
         abbr: argAbbrExpiry,
-        help: 'The duration for which the OTP remains active, from 1ms to '
-            '${maxExpiry.inDays}d. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
+        help:
+            'The duration for which the OTP remains active. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
         mandatory: false);
     return p;
   }
@@ -704,7 +705,7 @@ class AuthCliArgs {
     p.addOption(argNameExpiry,
         abbr: argAbbrExpiry,
         help: 'The duration for which the APKAM keys remains active, from 1ms '
-            'to ${maxExpiry.inDays}d, or 0s for no expiry. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
+            'to ${_maxExpiry.inDays}d, or 0s for no expiry. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
         mandatory: false);
     p.addOption(
       argNameMaxRetries,

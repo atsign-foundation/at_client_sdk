@@ -1092,6 +1092,7 @@ void main() {
         expect(run_.code, 1);
         expect(
             run_.err, contains('--expiry "0s" must be from 1ms to 36525d\n'));
+        expect(run_.err, isNot(contains('Connecting')));
         expect(server.sent, isEmpty);
       });
     }
@@ -1345,6 +1346,22 @@ void main() {
             reason: "the control: at_activate's own commands are listed");
         expect(listing, isNot(contains('conveyor')));
         expect(run_.err, contains('Unknown command: conveyor'));
+      });
+
+      test('otp refuses an -e out of range and the session carries on',
+          () async {
+        final server = _openingServer();
+
+        final run_ = await run(commandArgs('interactive', await keyfile()),
+            stdin: FakeStdin(input: 'otp -e 0s\nversion\nexit\n'),
+            atLookUp: server.lookUp);
+
+        expect(run_.code, 0, reason: run_.err);
+        expect(
+            run_.err, contains('--expiry "0s" must be from 1ms to 36525d\n'));
+        expect(server.sent.where((c) => c.startsWith('otp:')), isEmpty);
+        expect(run_.out, contains('Version: '),
+            reason: 'the control: the next line ran');
       });
 
       test("version names the program's version beside at_client_cli's",
