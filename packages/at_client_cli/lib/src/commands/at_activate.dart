@@ -8,9 +8,9 @@ import 'package:at_client_cli/src/commands/auth_cli_args.dart';
 /// Opens a client on the keyfile, Atsign and atDirectory a command line
 /// names, as at_activate's own commands open theirs.
 ///
-/// A [posture] named here is used exactly as given; with none, the client
-/// runs at the posture in force, `--posture` or the program's default, with
-/// `--kems` or the program's default KEMs applied to it. [waitForPqStartup],
+/// The client runs at the [posture] named here, else at the posture in force,
+/// `--posture` or the program's default, with `--kems` or the program's
+/// default KEMs applied to it either way. [waitForPqStartup],
 /// true unless given, holds the call until the client's post-quantum startup
 /// has finished, for at most 30 seconds. The client's preference namespace,
 /// which its post-quantum start-up acts in, is [namespace], or none when that

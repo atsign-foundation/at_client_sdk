@@ -522,9 +522,20 @@ void main() {
         atLookUp: _openingServer().lookUp);
 
     expect(run_.code, 0, reason: run_.err);
-    expect(opened!.getPreferences()!.posture, same(PqPosture.legacy),
-        reason: 'a named posture is used exactly as given, --kems not '
-            'applied to it');
+    final posture = opened!.getPreferences()!.posture;
+    expect(posture.keyEstablishmentAlgorithms, ['ml-kem-1024'],
+        reason: '--kems applies to a named posture too');
+    expect(posture.sealsToKeyAlgorithms, ['ml-kem-1024']);
+    for (final (name, field) in <(String, Object Function(PqPosture))>[
+      ('authenticationKeyAlgorithm', (p) => p.authenticationKeyAlgorithm),
+      ('keyExchangeMode', (p) => p.keyExchangeMode),
+      ('writesPqByDefault', (p) => p.writesPqByDefault),
+      ('mintLegacyMaterial', (p) => p.mintLegacyMaterial),
+    ]) {
+      expect(field(posture), field(PqPosture.legacy),
+          reason: '$name is legacy\'s, the posture named, not the one in '
+              'force');
+    }
     expect(opened!.atKeysIo!.describeSource(approvingAtSign), keys);
   });
 

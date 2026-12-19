@@ -895,14 +895,15 @@ class ProgramDefaults {
   AuthCliArgs args([Iterable<String> commands = const []]) =>
       AuthCliArgs._of(this, commands);
 
-  /// The posture a command run with [results] runs at: the one `--posture`
-  /// names, else [posture], else at_client's default, with the KEMs
-  /// [kemsIn] reads applied to it. `notice` is non-null exactly when
+  /// The posture a command run with [results] runs at: [given], else the one
+  /// `--posture` names, else [posture], else at_client's default, with the
+  /// KEMs [kemsIn] reads applied to it. `notice` is non-null exactly when
   /// at_client's default was taken, and is for an enroller command to print.
   ///
   /// Throws [ArgumentError] when `--kems` is refused.
-  ({PqPosture posture, String? notice}) postureFor(ArgResults results) {
-    final named = AuthCliArgs.postureIn(results) ?? posture;
+  ({PqPosture posture, String? notice}) postureFor(ArgResults results,
+      {PqPosture? given}) {
+    final named = given ?? AuthCliArgs.postureIn(results) ?? posture;
     final inForce = named == null
         ? AuthCliArgs.postureForEnroller(results)
         : (posture: named, notice: null);

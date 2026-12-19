@@ -119,7 +119,7 @@ Feature: a program runs at_activate as its own, with its own defaults and comman
   Scenario: a host's command can open a client at a posture it names
     Given a program runs AtActivate.main with a command of its own named conveyor
     When conveyor's handler opens a client naming posture legacy
-    Then the client is opened on the keyfile -k named, at posture legacy
+    Then the client is opened on the keyfile -k named, at posture legacy with the KEMs in force
 
   Scenario: a host's command's client opens in no namespace unless it names one
     Given a program runs AtActivate.main with a command of its own named conveyor
