@@ -2,8 +2,6 @@
 
 - feat: `Atsign.grantsHeldBy` reads the grants a keyfile's credential holds
   without building a client; it writes nothing.
-- fix: the info log of a fetched enrollment record prints its namespaces
-  only.
 
 ## 4.6.0
 
