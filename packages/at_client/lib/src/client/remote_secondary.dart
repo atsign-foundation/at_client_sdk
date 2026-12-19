@@ -21,6 +21,12 @@ import 'package:at_lookup/at_lookup.dart';
 import 'package:at_utils/at_utils.dart';
 import 'package:meta/meta.dart';
 
+/// The exception [e], which a command threw as an `AtLookUpException`, is
+/// reported as: the one its code stands for, with [e] as its original error.
+@internal
+AtException atExceptionOf(AtLookUpException e) =>
+    AtExceptionUtils.get(e.errorCode, e.errorMessage)..originalError = e;
+
 /// Contains methods used to execute verbs on remote secondary server of the atSign.
 class RemoteSecondary implements Secondary {
   late final AtSignLogger logger;
@@ -173,7 +179,7 @@ class RemoteSecondary implements Secondary {
           ? _KeyNotFoundReply(e.errorMessage)
           : AtNotifyErrorReplyException(e.errorMessage, errorCode: e.errorCode);
     }
-    return AtExceptionUtils.get(e.errorCode, e.errorMessage)..originalError = e;
+    return atExceptionOf(e);
   }
 
   Future<String> executeAndParse(VerbBuilder builder) async {
@@ -254,8 +260,7 @@ class RemoteSecondary implements Secondary {
       rethrow;
     } on AtLookUpException catch (e) {
       _reportFailure(e);
-      final exception = AtExceptionUtils.get(e.errorCode, e.errorMessage)
-        ..originalError = e;
+      final exception = atExceptionOf(e);
       throw exception
         ..stack(AtChainedException(Intent.fetchData,
             ExceptionScenario.remoteVerbExecutionFailed, exception.message));

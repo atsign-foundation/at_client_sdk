@@ -5,6 +5,7 @@ import 'package:at_chops/at_chops.dart' show SigningAlgoType;
 import 'package:at_client/src/client/at_client_factory.dart';
 import 'package:at_client/src/client/at_client_impl.dart';
 import 'package:at_client/src/client/at_client_spec.dart';
+import 'package:at_client/src/client/remote_secondary.dart' show atExceptionOf;
 import 'package:at_client/src/enroll/at_sign_credential.dart';
 import 'package:at_client/src/enroll/first_enrollment.dart';
 import 'package:at_client/src/enroll/own_grants_record.dart';
@@ -250,20 +251,12 @@ extension AtsignLifecycle on Atsign {
     AtClientParticulars? particulars,
   }) async {
     final enrollmentId = (await keys.read(this)).enrollmentToAuthenticateAs();
-    final AtLookUp lookUp;
-    try {
-      lookUp = await authenticatedLookUp(this, keys, rootDomain,
-          enrollmentId: enrollmentId,
-          lookUps: lookUps,
-          secondaryAddressFinder: secondaryAddressFinder,
-          clientConfig: clientConfigOf(particulars));
-    } catch (e) {
-      final state = classifyConnectionFailure(e);
-      if (state != null && state.isRefused) {
-        throw AtCredentialRefusedException(this, state);
-      }
-      rethrow;
-    }
+    final lookUp = await _reportingRefusal(() => authenticatedLookUp(
+        this, keys, rootDomain,
+        enrollmentId: enrollmentId,
+        lookUps: lookUps,
+        secondaryAddressFinder: secondaryAddressFinder,
+        clientConfig: clientConfigOf(particulars)));
     await lookUp.close();
     return enrollmentId;
   }
@@ -284,12 +277,17 @@ extension AtsignLifecycle on Atsign {
   /// Refuses unusable [keys] before any connection, as `open` does:
   /// [AtEnrollmentPendingException] for keys holding only a pending request,
   /// [AtKeysUnusableException] or [AtNoCredentialException] for keys with no
-  /// credential for this Atsign. A refusal of the credential throws
+  /// credential for this Atsign. A refusal of the credential, whether by the
+  /// authentication or by the fetch that follows it, throws
   /// [AtCredentialRefusedException] carrying the cause `open` would have
-  /// reported; a failure to reach the atServer is thrown as it is. Throws an
-  /// [AtException] when the record cannot be read, holds no namespaces, or
-  /// holds an access that is not text. With no grants recorded, an atServer
-  /// that takes the connection and says nothing is waited for as
+  /// reported; a failure to reach the atServer is thrown as it is.
+  ///
+  /// Every other failure of the read is an [AtException]: an atServer's
+  /// `error:` reply to the fetch, or an empty one, is thrown as the exception
+  /// its code stands for, as `RemoteSecondary` throws it; a record that
+  /// cannot be read, holds no namespaces, or holds an access that is not text
+  /// is an [AtEnrollmentException]. With no grants recorded, an atServer that
+  /// takes the connection and says nothing is waited for as
   /// `AtNetworkTimeouts` allow, 30 seconds by default between its bytes and
   /// 90 in all, and then [AtTimeoutException] is thrown.
   ///
@@ -310,14 +308,34 @@ extension AtsignLifecycle on Atsign {
     if (recorded != null) {
       return grantsOfRecord(enrollmentId, () async => recorded);
     }
-    final String? answer;
-    final AtLookUp lookUp;
+    final lookUp = await _reportingRefusal(() => authenticatedLookUp(
+        this, handshakeKeysIo(this, stored), rootDomain,
+        enrollmentId: enrollmentId,
+        lookUps: lookUps,
+        secondaryAddressFinder: secondaryAddressFinder,
+        clientConfig: clientConfigOf(particulars)));
     try {
-      lookUp = await authenticatedLookUp(this, keys, rootDomain,
-          enrollmentId: enrollmentId,
-          lookUps: lookUps,
-          secondaryAddressFinder: secondaryAddressFinder,
-          clientConfig: clientConfigOf(particulars));
+      return await grantsOfRecord(enrollmentId, () async {
+        try {
+          final answer = await _reportingRefusal(() =>
+              lookUp.executeCommand(enrollFetchCommand(enrollmentId),
+                  auth: true));
+          return answer == null ? null : enrollmentFromFetchAnswer(answer);
+        } on AtLookUpException catch (e) {
+          throw atExceptionOf(e);
+        }
+      });
+    } finally {
+      await _closeQuietly(lookUp);
+    }
+  }
+
+  /// Runs [attempt], and throws a refusal of the credential it fails with as
+  /// an [AtCredentialRefusedException] carrying the cause `open` would have
+  /// reported; any other failure is rethrown as it came.
+  Future<T> _reportingRefusal<T>(Future<T> Function() attempt) async {
+    try {
+      return await attempt();
     } catch (e) {
       final state = classifyConnectionFailure(e);
       if (state != null && state.isRefused) {
@@ -325,14 +343,17 @@ extension AtsignLifecycle on Atsign {
       }
       rethrow;
     }
+  }
+
+  /// Closes [lookUp], logging a failure to close it rather than throwing, so
+  /// the answer or the error the caller is about to get stands.
+  Future<void> _closeQuietly(AtLookUp lookUp) async {
     try {
-      answer = await lookUp.executeCommand(enrollFetchCommand(enrollmentId),
-          auth: true);
-    } finally {
       await lookUp.close();
+    } catch (e) {
+      AtSignLogger('AtsignLifecycle ($this)')
+          .warning('Could not close the connection: $e');
     }
-    return grantsOfRecord(enrollmentId,
-        () async => answer == null ? null : enrollmentFromFetchAnswer(answer));
   }
 
   /// Activates this atSign with its one-time [cramSecret], writing the keys
