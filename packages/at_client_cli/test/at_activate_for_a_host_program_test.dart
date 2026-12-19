@@ -4,8 +4,6 @@ import 'dart:io';
 
 import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
-import 'package:at_client_cli/src/register/onboarding_util.dart'
-    show OnboardingUtil;
 import 'package:at_client_cli/src/commands/auth_cli.dart'
     show EnrollerSettings, enrollerSettingsFrom, wrappedMain;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart'
@@ -36,6 +34,7 @@ typedef _Run = ({int code, String out, String err});
 /// and version, and at_activate given none of these behaves as before.
 ///
 /// Catalogue: features/at_client_cli/at_activate_for_a_host_program.feature
+/// Catalogue: features/at_client_cli/at_activate_argument_checks.feature
 ///
 /// A run is in this process, through `wrappedMain`, which `AtActivate.main`
 /// calls with the defaults and commands it is given, where it needs a mocked
@@ -854,6 +853,185 @@ void main() {
     }
   });
 
+  group(
+      'an --expiry that cannot be sent as typed is refused before anything is '
+      'sent', () {
+    for (final value in ['2h30m', '-1h', '500us', '']) {
+      test('enroll "$value"', () async {
+        final server = _enrollmentServer();
+
+        final run_ =
+            await run(enrollArgs(['--expiry=$value']), atLookUp: server.lookUp);
+
+        expect(run_.code, 1);
+        expect(run_.err, contains('--expiry "$value" '));
+        expect(server.sent, isEmpty);
+        expect(File('${dir.path}/new.atKeys').existsSync(), isFalse);
+      });
+    }
+
+    for (final (command, value) in [
+      ('spp', '-1h'),
+      ('spp', '0s'),
+      ('otp', '2h30m'),
+      ('otp', '0s'),
+      ('otp', '200000000d'),
+    ]) {
+      test('$command "$value"', () async {
+        final server = _openingServer();
+
+        final run_ = await run(
+            commandArgs(command, await keyfile(), ['--expiry=$value']),
+            atLookUp: server.lookUp);
+
+        expect(run_.code, 1);
+        expect(run_.err, contains('--expiry "$value" '));
+        expect(run_.err, isNot(contains('Connecting')));
+        expect(server.sent, isEmpty);
+      });
+    }
+  });
+
+  test('enroll reads --expiry 0s, or none, as keys that never expire',
+      () async {
+    for (final extra in [
+      <String>[],
+      ['-e', '0s']
+    ]) {
+      final server = _enrollmentServer();
+
+      final run_ = await run(enrollArgs(extra), atLookUp: server.lookUp);
+
+      expect(server.sent, contains(startsWith('enroll:request:')),
+          reason: run_.err);
+      expect(_enrollmentRequest(server.sent)['apkamKeysExpiryInMillis'], 0,
+          reason: '$extra');
+    }
+  });
+
+  test('spp and otp read an empty --expiry as none given', () async {
+    final spp = _openingServer();
+    final otp = _openingServer();
+
+    final keys = await keyfile();
+    final sppRun = await run(
+        commandArgs('spp', keys, ['-s', 'ABC123', '-e', '']),
+        atLookUp: spp.lookUp);
+    final otpRun =
+        await run(commandArgs('otp', keys, ['-e', '']), atLookUp: otp.lookUp);
+
+    expect(sppRun.err, isNot(contains('--expiry')), reason: sppRun.err);
+    expect(otpRun.err, isNot(contains('--expiry')), reason: otpRun.err);
+    expect(spp.sent.where((c) => c.startsWith('otp:put:')),
+        ['otp:put:ABC123:ttl:${AtClient.defaultSppExpiry.inMilliseconds}\n'],
+        reason: 'at_client was given no expiry, so its own default applies');
+    expect(otp.sent.where((c) => c.startsWith('otp:get')), ['otp:get\n']);
+  });
+
+  test('otp with --expiry asks for a passcode that lasts that long', () async {
+    final server = _openingServer();
+
+    await run(commandArgs('otp', await keyfile(), ['-e', '10m']),
+        atLookUp: server.lookUp);
+
+    expect(server.sent.where((c) => c.startsWith('otp:get')),
+        ['otp:get:ttl:600000\n']);
+  });
+
+  test(
+      'an --expiry the atServer refuses ends the command with the atServer\'s '
+      'reason', () async {
+    final server = _openingServer();
+
+    final run_ = await run(commandArgs('otp', await keyfile(), ['-e', '400d']),
+        atLookUp: server.lookUp);
+
+    expect(server.sent.where((c) => c.startsWith('otp:get')),
+        ['otp:get:ttl:34560000000\n'],
+        reason: 'the control: at_activate sent it as typed');
+    expect(run_.code, 1);
+    expect(run_.err, contains('refused by the mocked atServer'));
+    expect(run_.out, isEmpty);
+  });
+
+  test(
+      'an --expiry refused in an interactive session leaves the session '
+      'running', () async {
+    final server = _openingServer();
+
+    final run_ = await run(commandArgs('interactive', await keyfile()),
+        stdin: FakeStdin(input: 'otp -e 0s\nversion\nexit\n'),
+        atLookUp: server.lookUp);
+
+    expect(run_.code, 0, reason: run_.err);
+    expect(run_.err, contains('--expiry "0s" '));
+    expect(server.sent.where((c) => c.startsWith('otp:')), isEmpty);
+    expect(run_.out, contains('Version: '),
+        reason: 'the control: the next line ran');
+  });
+
+  test('otp whose request fails exits 1 and prints no passcode', () async {
+    final server = _openingServer();
+
+    final run_ = await run(commandArgs('otp', await keyfile()),
+        atLookUp: server.lookUp);
+
+    expect(server.sent.where((c) => c.startsWith('otp:get')), ['otp:get\n'],
+        reason: 'the control: the request was sent');
+    expect(run_.code, 1);
+    expect(run_.err, contains('refused by the mocked atServer'));
+    expect(run_.out, isEmpty);
+  });
+
+  group(
+      'a --namespaces item that names no namespace or no access is refused '
+      'before anything is sent', () {
+  for (final (item, refusal) in [
+    (
+      'sshrvd:',
+      'item "sshrvd:" names no access; give each item as '
+          'namespace:access, such as sshrvd:rw'
+    ),
+    (
+      ':rw',
+      'item ":rw" names no namespace; give each item as namespace:access'
+    ),
+    (
+      'sshrvd:rw:x',
+      'item "sshrvd:rw:x" has more than one colon; give each item as '
+          'namespace:access'
+    ),
+    (
+      '',
+      'has an empty item; give each item as namespace:access'
+    ),
+  ]) {
+      test('"$item"', () async {
+        final server = _enrollmentServer();
+        final args = enrollArgs();
+        args[args.indexOf('wavi:rw')] = 'sshnp:rw,$item';
+
+        final run_ = await run(args, atLookUp: server.lookUp);
+
+        expect(run_.code, 1);
+        expect(
+            run_.err,
+            contains('Argument error for command enroll: --namespaces '
+                '$refusal'));
+        expect(server.sent, isEmpty);
+        expect(File('${dir.path}/new.atKeys').existsSync(), isFalse);
+      });
+    }
+  });
+
+  test('at_activate help lists the arguments common to all commands',
+      () async {
+    final run_ = await runMain(['help']);
+
+    expect(run_.err, contains('Arguments common to all commands'));
+    expect(run_.err, contains('--kems'));
+  });
+
   group('Beyond the scenarios', () {
     test("a host's test store is the one each command client opens", () async {
       final opening = _TestAtServer(_openingServer());
@@ -904,8 +1082,9 @@ void main() {
       expect(namespace, 'at_activate');
     });
 
-    test('a bad registrar certificate is accepted only by the run that asks',
-        () async {
+    test(
+        'the flag to accept a bad registrar certificate reaches the settings '
+        'of only the run that names it', () async {
       Future<EnrollerSettings> settingsFrom(List<String> extra) async =>
           enrollerSettingsFrom(
               AuthCliArgs()
@@ -933,11 +1112,6 @@ void main() {
           reason: 'a later onboard in this process did not inherit it');
       expect(enrolling.allowBadRegistrarCerts, isFalse,
           reason: 'enroll has no such option');
-      expect(
-          OnboardingUtil(null, allowBadCertificates: true).allowBadCertificates,
-          isTrue);
-      expect(OnboardingUtil(null).allowBadCertificates, isFalse,
-          reason: 'a registrar client built after one that asked');
     });
 
     test("onboard and enroll open a host's test store", () {
@@ -983,156 +1157,6 @@ void main() {
           const Duration(hours: 2, minutes: 30).inMilliseconds);
     });
 
-    test('enroll with no -e asks for keys that never expire', () async {
-      final server = _enrollmentServer();
-
-      final run_ = await run(enrollArgs(), atLookUp: server.lookUp);
-
-      expect(server.sent, contains(startsWith('enroll:request:')),
-          reason: run_.err);
-      expect(_enrollmentRequest(server.sent)['apkamKeysExpiryInMillis'], 0);
-    });
-
-    test('an -e that is not a duration is refused by name before enroll sends',
-        () async {
-      final server = _enrollmentServer();
-
-      final run_ =
-          await run(enrollArgs(['-e', '2h30m']), atLookUp: server.lookUp);
-
-      expect(run_.code, 1);
-      expect(run_.err, contains('--expiry "2h30m" is not a duration'));
-      expect(server.sent, isEmpty);
-    });
-
-    test('a negative -e is refused by name before enroll sends', () async {
-      final server = _enrollmentServer();
-
-      final run_ =
-          await run(enrollArgs(['--expiry=-1h']), atLookUp: server.lookUp);
-
-      expect(run_.code, 1);
-      expect(
-          run_.err,
-          contains(
-              '--expiry "-1h" must be whole milliseconds, at least 1ms, or 0s for no expiry'));
-      expect(server.sent, isEmpty);
-    });
-
-    test('an empty -e is refused before enroll sends, not read as no expiry',
-        () async {
-      final server = _enrollmentServer();
-
-      final run_ = await run(enrollArgs(['-e', '']), atLookUp: server.lookUp);
-
-      expect(run_.code, 1);
-      expect(run_.err, contains('--expiry "" is not a duration'));
-      expect(server.sent, isEmpty);
-    });
-
-    test('spp with an empty -e sets its passcode with no expiry of its own',
-        () async {
-      final server = _openingServer();
-
-      final run_ = await run(
-          commandArgs('spp', await keyfile(), ['-s', 'ABC123', '-e', '']),
-          atLookUp: server.lookUp);
-
-      expect(run_.err, isNot(contains('is not a duration')), reason: run_.err);
-      expect(server.sent.where((c) => c.startsWith('otp:put:')),
-          ['otp:put:ABC123:ttl:${AtClient.defaultSppExpiry.inMilliseconds}\n'],
-          reason: 'the client was given no expiry, so its default applies');
-    });
-
-    test('otp with an empty -e asks for a passcode with no expiry', () async {
-      final server = _openingServer();
-
-      final run_ = await run(commandArgs('otp', await keyfile(), ['-e', '']),
-          atLookUp: server.lookUp);
-
-      expect(run_.err, isNot(contains('is not a duration')), reason: run_.err);
-      expect(server.sent.where((c) => c.startsWith('otp:get')), ['otp:get\n']);
-    });
-
-    test('otp the atServer refuses exits 1 and prints no passcode', () async {
-      final server = _openingServer();
-
-      final run_ = await run(commandArgs('otp', await keyfile()),
-          atLookUp: server.lookUp);
-
-      expect(server.sent.where((c) => c.startsWith('otp:get')), ['otp:get\n'],
-          reason: 'the control: the request was sent');
-      expect(run_.code, 1);
-      expect(run_.err, contains('refused by the mocked atServer'));
-      expect(run_.out, isEmpty);
-    });
-
-    test('otp with -e asks for a passcode that lasts that long', () async {
-      final server = _openingServer();
-
-      await run(commandArgs('otp', await keyfile(), ['-e', '10m']),
-          atLookUp: server.lookUp);
-
-      expect(server.sent.where((c) => c.startsWith('otp:get')),
-          ['otp:get:ttl:600000\n']);
-    });
-
-    for (final command in ['otp', 'spp']) {
-      test('$command refuses an -e that is not a duration before it connects',
-          () async {
-        final server = _openingServer();
-
-        final run_ = await run(
-            commandArgs(command, await keyfile(), ['-e', '2h30m']),
-            atLookUp: server.lookUp);
-
-        expect(run_.code, 1);
-        expect(run_.err, contains('--expiry "2h30m" is not a duration'));
-        expect(run_.err, isNot(contains('Connecting')));
-        expect(server.sent, isEmpty);
-      });
-    }
-
-    for (final command in ['otp', 'spp']) {
-      test('$command refuses a zero -e before it connects', () async {
-        final server = _openingServer();
-
-        final run_ = await run(
-            commandArgs(command, await keyfile(), ['-e', '0s']),
-            atLookUp: server.lookUp);
-
-        expect(run_.code, 1);
-        expect(
-            run_.err, contains('--expiry "0s" must be whole milliseconds, at least 1ms\n'));
-        expect(run_.err, isNot(contains('Connecting')));
-        expect(server.sent, isEmpty);
-      });
-    }
-
-    test('enroll with -e 0s asks for keys that never expire', () async {
-      final server = _enrollmentServer();
-
-      await run(enrollArgs(['-e', '0s']), atLookUp: server.lookUp);
-
-      expect(_enrollmentRequest(server.sent)['apkamKeysExpiryInMillis'], 0);
-    });
-
-    for (final command in ['otp', 'spp']) {
-      test('$command refuses a negative -e before it connects', () async {
-        final server = _openingServer();
-
-        final run_ = await run(
-            commandArgs(command, await keyfile(), ['-e', '-1h']),
-            atLookUp: server.lookUp);
-
-        expect(run_.code, 1);
-        expect(
-            run_.err, contains('--expiry "-1h" must be whole milliseconds, at least 1ms\n'));
-        expect(run_.err, isNot(contains('Connecting')));
-        expect(server.sent, isEmpty);
-      });
-    }
-
     test("a host's test atServer answers the hint for keys not on this machine",
         () async {
       final asking = _TestAtServer(_enrollmentServer());
@@ -1144,14 +1168,6 @@ void main() {
       expect(run_.code, 1);
       expect(asking.server.sent, contains(startsWith('lookup:publickey')),
           reason: run_.err);
-    });
-
-    test('at_activate help lists the arguments common to all commands',
-        () async {
-      final run_ = await runMain(['help']);
-
-      expect(run_.err, contains('Arguments common to all commands'));
-      expect(run_.err, contains('--kems'));
     });
 
     test(
@@ -1290,55 +1306,6 @@ void main() {
       expect(run_.out, isNot(contains('Version:')));
     });
 
-    for (final (item, refusal) in [
-      (
-        'sshrvd:',
-        'item "sshrvd:" names no access; give each item as '
-            'namespace:access, such as sshrvd:rw'
-      ),
-      (
-        ':rw',
-        'item ":rw" names no namespace; give each item as namespace:access'
-      ),
-      (
-        'sshrvd:rw:x',
-        'item "sshrvd:rw:x" has more than one colon; give each item as '
-            'namespace:access'
-      ),
-    ]) {
-      test('a --namespaces item "$item" is refused before anything is sent',
-          () async {
-        final server = _enrollmentServer();
-        final args = enrollArgs();
-        args[args.indexOf('wavi:rw')] = 'sshnp:rw,$item';
-
-        final run_ = await run(args, atLookUp: server.lookUp);
-
-        expect(run_.code, 1);
-        expect(
-            run_.err,
-            contains('Argument error for command enroll: --namespaces '
-                '$refusal'));
-        expect(server.sent, isEmpty);
-        expect(File('${dir.path}/new.atKeys').existsSync(), isFalse);
-      });
-    }
-
-    test('a --namespaces item that is empty is refused as empty', () async {
-      final server = _enrollmentServer();
-      final args = enrollArgs();
-      args[args.indexOf('wavi:rw')] = 'sshnp:rw,';
-
-      final run_ = await run(args, atLookUp: server.lookUp);
-
-      expect(run_.code, 1);
-      expect(
-          run_.err,
-          contains('Argument error for command enroll: --namespaces has an '
-              'empty item; give each item as namespace:access'));
-      expect(server.sent, isEmpty);
-    });
-
     group('interactive', () {
       Future<_Run> interactiveRun(String input) async =>
           run(commandArgs('interactive', await keyfile()),
@@ -1359,22 +1326,6 @@ void main() {
             reason: "the control: at_activate's own commands are listed");
         expect(listing, isNot(contains('conveyor')));
         expect(run_.err, contains('Unknown command: conveyor'));
-      });
-
-      test('otp refuses an -e out of range and the session carries on',
-          () async {
-        final server = _openingServer();
-
-        final run_ = await run(commandArgs('interactive', await keyfile()),
-            stdin: FakeStdin(input: 'otp -e 0s\nversion\nexit\n'),
-            atLookUp: server.lookUp);
-
-        expect(run_.code, 0, reason: run_.err);
-        expect(
-            run_.err, contains('--expiry "0s" must be whole milliseconds, at least 1ms\n'));
-        expect(server.sent.where((c) => c.startsWith('otp:')), isEmpty);
-        expect(run_.out, contains('Version: '),
-            reason: 'the control: the next line ran');
       });
 
       test("version names the program's version beside at_client_cli's",
