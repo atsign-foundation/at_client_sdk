@@ -17,7 +17,7 @@ from the SDK, and does not add at_client to its pubspec. The barrel
 re-exports at_client, its storage backends and mixins, so `AtClient`,
 `Atsign`, `SignedEnvelope` and `verifySignedEnvelope` all come from that one
 import. A test may also import `package:at_client_cli/testing.dart`, for
-`TestEnvelopeSigner` and `AtActivateConnections`.
+`TestEnvelopeSigner`.
 
 The lifecycle itself is [`at_client`](../at_client)'s — `Atsign.activate`,
 `Atsign.open` and `Atsign.enroll` do the work, and this package gives them a
@@ -359,8 +359,8 @@ store in memory, so nothing is written to disk, and syncs nothing: a command
 reads and writes with `useRemoteAtServer: true`.
 
 A program's tests can run at_activate's commands, its own included, against
-an atServer of the test's: pass `AtActivate.main` an `AtActivateConnections`
-from `package:at_client_cli/testing.dart`. Every connection to an atServer is
+an atServer of the test's: pass `AtActivate.main` an
+`AtActivateConnections`. Every connection to an atServer is
 then built by its `lookUps` and every atServer address asked of its
 `atDirectory`, and its optional `storage` gives each client's store. `onboard`
 given no CRAM secret still asks the registrar for one, so a test passes `-c`.

@@ -67,8 +67,8 @@ abstract final class AtActivate {
   /// hold [requiredKem] when it is given. KEMs are named as at_client names
   /// them. [commands] are added after at_activate's own.
   ///
-  /// [connections], from `package:at_client_cli/testing.dart`, are where a
-  /// test's run connects and keeps its stores.
+  /// [connections], when given, are where the run connects and keeps its
+  /// stores; a test passes its own.
   ///
   /// Throws [ArgumentError], before anything runs, for a command named as
   /// one of at_activate's own or as another in [commands], for

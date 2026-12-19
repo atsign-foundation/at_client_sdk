@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
-import 'package:at_client_cli/testing.dart' show AtActivateConnections;
 import 'package:at_client_cli/src/register/onboarding_util.dart'
     show OnboardingUtil;
 import 'package:at_client_cli/src/commands/auth_cli.dart'

@@ -24,7 +24,6 @@ import 'package:chalkdart/chalk.dart';
 import 'package:meta/meta.dart';
 import 'package:at_client_cli/src/version.dart' show packageVersion;
 
-import 'package:at_client_cli/src/commands/at_activate_connections.dart';
 import 'package:at_client_cli/src/commands/auth_cli_arg_validation.dart';
 
 final AtSignLogger logger = AtSignLogger(' CLI ');
