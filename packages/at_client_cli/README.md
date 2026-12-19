@@ -138,11 +138,9 @@ an rsa2048 enrollment with the pq key exchange is refused.
 preferred first, from `x-wing` and `ml-kem-1024` (`xwing` is read as
 `x-wing`); an enrollment request advertises a key for the first. Naming them
 narrows sealing too: a peer offering none of them is refused. At a
-post-quantum posture, a command's client brings its enrollment's KEM keys
-into line with the list in force,
-minting what the list names and retiring what it does not, so give every
-program using one keyfile the same list. Unset, the
-posture's own lists apply.
+post-quantum posture, a command's client adds a key for each KEM the list
+names that its enrollment lacks, and retires none. Unset, the posture's own
+lists apply.
 
 On an atSign that has published any namespace key, enroll a device with
 `--posture pqReady` or above, so its approval conveys the namespace keys. A

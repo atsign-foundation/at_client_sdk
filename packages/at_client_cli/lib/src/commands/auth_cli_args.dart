@@ -524,11 +524,9 @@ class AuthCliArgs {
             'comma-separated list of $_acceptedKems'
             '${_requiredKem()}. Naming them narrows sealing too: a peer '
             'offering none of them is refused. At a post-quantum posture, a '
-            'command\'s client brings its enrollment\'s KEM keys into line '
-            'with the list in force, minting what the list names and retiring '
-            'what it does not, so give every program using one keyfile the '
-            'same list. Unset, every '
-            'command uses ${_unsetKems()}',
+            'command\'s client adds a key for each KEM the list names that '
+            'its enrollment lacks, and retires none. Unset, every command '
+            'uses ${_unsetKems()}',
         mandatory: false,
         hide: hide);
     return p;

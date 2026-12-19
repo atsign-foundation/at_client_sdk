@@ -1166,9 +1166,9 @@ void main() {
       for (final help in [plain, hosted]) {
         expect(
             help,
-            contains("At a post-quantum posture, a command's client brings "
-                "its enrollment's KEM keys into line with the list in force, "
-                'minting what the list names and retiring what it does not'));
+            contains("At a post-quantum posture, a command's client adds a "
+                'key for each KEM the list names that its enrollment lacks, '
+                'and retires none.'));
         expect(help, isNot(contains('changes nothing for a keyfile')));
       }
     });
