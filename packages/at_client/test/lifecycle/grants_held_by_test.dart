@@ -494,7 +494,7 @@ void main() {
     expect(keys.reads, 1);
   });
 
-  /// Catalogue: features/at_client/own_grants.feature
+  /// Catalogue: features/at_client/grants_held_by.feature
   group('A record that cannot be read as grants is an AtEnrollmentException',
       () {
     final cases = <String, ({String? answer, String cause})>{

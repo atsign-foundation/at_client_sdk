@@ -28,6 +28,10 @@ Feature: The grants a keyfile's credential holds, read without a client
   Scenario: Keys that record no grants
     # packages/at_client/test/lifecycle/grants_held_by_test.dart
     #   test 'Keys that record no grants'
+    #   test 'Keys that record no grants, in the typed keyfile shape'
+    #   group 'Nothing is stored on the device'
+    #   test 'The keys are read once on the fetch path'
+    #   group 'The connection is closed'
     Given keys for an approved enrollment that record no grants
     When a program reads the grants those keys hold
     Then one authenticated connection fetches that enrollment's own record and is closed
@@ -67,6 +71,30 @@ Feature: The grants a keyfile's credential holds, read without a client
   Scenario: The atServer cannot be reached
     # packages/at_client/test/lifecycle/grants_held_by_test.dart
     #   test 'The atServer cannot be reached'
+    #   test 'A connection lost during the fetch is thrown as it is'
     Given keys that record no grants, and no atServer in reach
     When a program reads the grants those keys hold
     Then the read fails with the connection's error, and gives no grants
+
+  Scenario: The atServer answers the fetch with an error
+    # packages/at_client/test/lifecycle/grants_held_by_test.dart
+    #   group 'A failure of the fetch itself is an AtException'
+    #   group 'The connection is closed'
+    Given keys that record no grants, and an atServer that answers the fetch with an error or refuses it
+    When a program reads the grants those keys hold
+    Then an error fails the read as the error its code stands for, and a refusal as a refused credential
+    And the connection is closed, and no grants are given
+
+  Scenario: A record that cannot be read as grants
+    # packages/at_client/test/lifecycle/grants_held_by_test.dart
+    #   group 'A record that cannot be read as grants is an AtEnrollmentException'
+    Given keys that record no grants, and an atServer whose record for the enrollment cannot be read, names no namespaces, or holds an access that is not text
+    When a program reads the grants those keys hold
+    Then the read fails saying the enrollment's grants cannot be read, and gives no grants
+
+  Scenario: The connection names the program
+    # packages/at_client/test/lifecycle/grants_held_by_test.dart
+    #   group 'The connection names the app'
+    Given keys that record no grants, and a program that gives its name and version
+    When that program reads the grants those keys hold
+    Then the connection's `from:` names the program
