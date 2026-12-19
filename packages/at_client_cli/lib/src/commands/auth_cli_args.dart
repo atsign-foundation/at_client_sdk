@@ -525,9 +525,9 @@ class AuthCliArgs {
             '${_requiredKem()}. Naming them narrows sealing too: a peer '
             'offering none of them is refused. At a post-quantum posture, a '
             'command\'s client adds a key for each KEM the list names that '
-            'its enrollment lacks, and retires none. A legacy enrollment has '
-            'no KEM keys, so --kems changes nothing for a keyfile enrolled at '
-            '--posture legacy. Unset, every command uses ${_unsetKems()}',
+            'its enrollment lacks, and retires none. At --posture legacy, '
+            '--kems changes nothing for a keyfile holding no post-quantum '
+            'keys. Unset, every command uses ${_unsetKems()}',
         mandatory: false,
         hide: hide);
     return p;

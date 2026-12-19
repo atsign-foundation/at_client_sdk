@@ -176,7 +176,7 @@ Feature: a program runs at_activate as its own, with its own defaults and comman
   # Testing a host program
 
   Scenario: a host's test runs at_activate's own commands on the connections it gives
-    Given a host's test passes AtActivate.main an AtActivateConnections from package:at_client_cli/testing.dart
+    Given a host's test passes AtActivate.main an AtActivateConnections
     When it runs enroll, a command of the host's that opens a client, and status
     Then each connects through the test's lookUps, status asks the test's atDirectory, and nothing reaches the atDirectory -r names
 

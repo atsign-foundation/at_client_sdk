@@ -1,6 +1,7 @@
 ## 1.3.0
 
-- fix: requires `at_client` 4.6.0 or later.
+- fix: requires `at_client` 4.6.0 or later, so a command's client adds the
+  KEM keys its list names and never retires one at start-up.
 - feat: `at_activate` takes the enrollment passcode, semi-permanent passcode,
   CRAM secret and keyfile pass phrase from a file or standard input
   (`--passcode-file`, `--spp-file`, `--cramkey-file`, `--pass-phrase-file`),

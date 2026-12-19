@@ -1181,8 +1181,8 @@ void main() {
                 'and retires none.'));
         expect(
             help,
-            contains('A legacy enrollment has no KEM keys, so --kems changes '
-                'nothing for a keyfile enrolled at --posture legacy.'));
+            contains('At --posture legacy, --kems changes nothing for a '
+                'keyfile holding no post-quantum keys.'));
       }
     });
 
