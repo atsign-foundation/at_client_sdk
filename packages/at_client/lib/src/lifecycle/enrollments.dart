@@ -5,6 +5,7 @@ import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/crypto/nskey/pq_signing_chain.dart'
     show ChainResult, ChainVerdict, PqSigningChain;
 import 'package:at_client/src/enroll/at_sign_credential.dart';
+import 'package:at_client/src/enroll/own_grants_record.dart';
 import 'package:at_client/src/mixins/at_client_envelope_signer.dart'
     show AtClientEnvelopeSigner;
 import 'package:at_client/src/response/at_notification.dart';
@@ -258,47 +259,12 @@ extension AtClientEnrollments on AtClient {
   /// seconds by default for each network operation.
   Future<({bool isPrimary, Map<String, String> namespaces})> ownGrants() async {
     final enrollmentId = this.enrollmentId;
-    if (isAtSignCredential(enrollmentId)) {
-      return (
-        isPrimary: true,
-        namespaces: const {
-          EnrollmentConstants.allNamespaces: 'rw',
-          EnrollmentConstants.enrollManageNamespace: 'rw',
-        }
-      );
-    }
+    if (isAtSignCredential(enrollmentId)) return primaryGrants();
     final local = getLocalSecondary();
     if (local == null) {
       throw AtEnrollmentException('Cannot read the grants of enrollment '
           '$enrollmentId: this client has no local secondary');
     }
-    final Enrollment? record;
-    try {
-      record = await local.getEnrollmentDetails();
-    } on AtException {
-      rethrow;
-    } on StoppedException {
-      rethrow;
-    } catch (e) {
-      throw AtEnrollmentException('Cannot read the grants of enrollment '
-          '$enrollmentId: its record could not be read (${e.runtimeType})');
-    }
-    final namespaces = record?.namespace;
-    if (namespaces == null) {
-      throw AtEnrollmentException('Cannot read the grants of enrollment '
-          '$enrollmentId: its record holds no namespaces');
-    }
-    final grants = <String, String>{};
-    for (final MapEntry(key: namespace, value: access) in namespaces.entries) {
-      if (access is! String) {
-        throw AtEnrollmentException('Cannot read the grants of enrollment '
-            '$enrollmentId: its record holds an access that is not text');
-      }
-      grants[namespace] = access;
-    }
-    return (
-      isPrimary: false,
-      namespaces: Map<String, String>.unmodifiable(grants)
-    );
+    return grantsOfRecord(enrollmentId, local.getEnrollmentDetails);
   }
 }

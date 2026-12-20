@@ -301,7 +301,9 @@ When a verb cannot go on, it says why:
 
 `Atsign.authenticatesAs(keys: ..., rootDomain: ..., lookUps: ...,
 secondaryAddressFinder: ..., particulars: ...)` answers which enrollment a
-keys store authenticates as without building a client.
+keys store authenticates as without building a client, and
+`Atsign.grantsHeldBy(...)`, taking the same arguments, answers the grants its
+credential holds as `client.ownGrants()` does, writing nothing.
 Flutter apps get the same verbs behind dialogs in
 [`at_client_flutter`](../at_client_flutter); CLI apps get them behind
 [`at_client_cli`](../at_client_cli)'s `CLIBase` and `at_activate` commands.

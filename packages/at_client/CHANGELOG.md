@@ -1,3 +1,14 @@
+## 4.7.0
+
+- feat: `Atsign.grantsHeldBy` reads the grants a keyfile's credential holds
+  without building a client; it writes nothing.
+
+## 4.6.1
+
+- fix: closing an in-memory store, or stopping a client that closes one, no
+  longer waits for listeners on the keystore's changes, so a paused one
+  cannot hold it.
+
 ## 4.6.0
 
 - feat: a program can retire its enrollment's KEM key of one algorithm with
