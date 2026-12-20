@@ -248,9 +248,11 @@ as `packages/at_client_web` (`@atsign/at_client_web`), to be published only unde
 to `dart2js`) from `trunk`. It resolves the workspace's dependencies at dispatch time
 (`dart pub get` in `packages/at_client_web`) and attaches the declared target's files to a
 prerelease of this repository: `at_client_web.js` and `at_client_web.js.sha256` under
-`at_client_web-bridge-<first 12 characters of the commit SHA>` for `dart2js` (the tag is
-unchanged), or `at_client_web.wasm` and `at_client_web.mjs` under
-`at_client_web-bridge-wasm-<sha12>` for `dart2wasm` (advisory, OQ-16). Both targets also attach
+`at_client_web-bridge-<version>` for `dart2js`, or `at_client_web.wasm` and `at_client_web.mjs`
+under `at_client_web-bridge-wasm-<version>` for `dart2wasm` (advisory, OQ-16). The `<version>` is the
+`version:` in `packages/at_client_web/pubspec.yaml`: bump it, and make its heading the first one in
+the package `CHANGELOG.md`, before dispatch; a re-dispatch of a version already released fails. The
+release notes and `targetCommitish` name the commit. Both targets also attach
 `bridge-manifest.json`. One `SHA256SUMS` covers the target's compiled files plus the manifest —
 the dart2js `.sha256` sidecar is a copy of the js digest and is not hashed itself — and each
 published file plus `SHA256SUMS` carries a build provenance attestation. The bundle is built
@@ -277,13 +279,13 @@ traceable.
 
 ```mermaid
 flowchart LR
-  A["dispatch from trunk: target dart2js or dart2wasm"] --> B{"tag or release already published?"}
-  B -- yes --> N["notice: nothing published"]
-  B -- no --> C["build: contents read"]
+  A["dispatch from trunk: target dart2js or dart2wasm"] --> B{"pubspec version valid, first CHANGELOG heading is that version, tag and release not yet published?"}
+  B -- no --> N["fail: error names the cause, nothing published"]
+  B -- yes --> C["build: contents read"]
   C --> C1["tool/build.sh --target, then its manifest bytes compared with the committed bridge-manifest.json"]
   C1 --> D["one artifact"]
   D --> E["release: contents, id-token, attestations write"]
-  E --> E1["tag and asset list derived from target and commit"]
+  E --> E1["tag from the package version, asset list from the target; the commit stays in the notes, --target and the attestation"]
   E1 --> F{"bundle and SHA256SUMS exactly the expected set, manifest included?"}
   F -- no --> X["fail: nothing published"]
   F -- yes --> G["sha256sum --strict, attest"]
