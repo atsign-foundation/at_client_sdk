@@ -8,6 +8,7 @@ import 'package:at_client/at_client.dart'
         PqPosture,
         SecretSharingAlgos;
 import 'package:at_client_cli/src/util/secret_input.dart';
+import 'package:at_client_cli/src/util/usage_mistake.dart';
 import 'package:at_client_cli/src/util/utils.dart'
     show getDefaultAtKeysFilePath, getHomeDirectory;
 import 'package:at_commons/at_commons.dart';
@@ -958,7 +959,7 @@ class ProgramDefaults {
 /// The duration `--expiry` names in [results], or null when it is not
 /// given, or given empty and [emptyIsUnset].
 ///
-/// Throws [ArgumentError] naming a value that is not a duration, an empty
+/// Throws [UsageMistake] naming a value that is not a duration, an empty
 /// one included unless [emptyIsUnset], or that is not a whole number of
 /// milliseconds, at least 1ms. Zero is read only when [zeroIsNever], for a
 /// command where it means no expiry. No upper limit is applied here; an
@@ -973,18 +974,18 @@ Duration? expiryIn(ArgResults results,
   try {
     expiry = parseDuration(named);
   } on FormatException {
-    throw ArgumentError('$typed is not a duration; give it as '
+    throw UsageMistake('$typed is not a duration; give it as '
         '2d,1h,10m,20s,999ms or any part of that');
   }
   final typedNegative = named.trimLeft().startsWith('-');
   if (expiry.isNegative && !typedNegative) {
-    throw ArgumentError('$typed is too long');
+    throw UsageMistake('$typed is too long');
   }
   if (expiry == Duration.zero && zeroIsNever) return expiry;
   if (typedNegative ||
       expiry < const Duration(milliseconds: 1) ||
       expiry.inMicroseconds % Duration.microsecondsPerMillisecond != 0) {
-    throw ArgumentError('$typed must be whole milliseconds, at least 1ms'
+    throw UsageMistake('$typed must be whole milliseconds, at least 1ms'
         '${zeroIsNever ? ', or 0s for no expiry' : ''}');
   }
   return expiry;

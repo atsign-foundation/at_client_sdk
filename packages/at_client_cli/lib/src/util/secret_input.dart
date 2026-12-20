@@ -6,6 +6,7 @@ import 'package:args/args.dart';
 import 'package:at_auth/at_auth.dart' show AtKeysPassphraseEnvelopeCodec;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart';
 import 'package:at_client_cli/src/util/keys_problem.dart' show PassPhraseHint;
+import 'package:at_client_cli/src/util/usage_mistake.dart';
 import 'package:at_utils/at_utils.dart' show AtUtils;
 
 /// The file option that carries the enrollment passcode.
@@ -98,7 +99,7 @@ final Expando<Map<String, Future<String?>>> _read = Expando('secrets read');
 /// waits for that read. A read that fails is not remembered, so a later call
 /// reads again.
 ///
-/// Throws [ArgumentError] when it was given two ways, when standard input is
+/// Throws [UsageMistake] when it was given two ways, when standard input is
 /// named for two secrets, when the file cannot be read or holds nothing, and
 /// when it is needed but was given no way with no terminal to ask at.
 Future<String?> readSecret(ArgResults args, SecretOption secret,
@@ -120,7 +121,7 @@ Future<String?> _readOnce(ArgResults args, SecretOption secret,
   final viaOption = _given(args, secret.option);
   final viaFile = _given(args, secret.fileOption);
   if (viaOption && viaFile) {
-    throw ArgumentError('The ${secret.what} was given twice, with '
+    throw UsageMistake('The ${secret.what} was given twice, with '
         '${secret.named} and with --${secret.fileOption}. Give it one way.');
   }
   if (viaFile) {
@@ -132,7 +133,7 @@ Future<String?> _readOnce(ArgResults args, SecretOption secret,
   if (viaOption) return args[secret.option] as String?;
   if (!needed()) return null;
   if (standardInputIsTerminal()) return _prompt(secret, args);
-  throw ArgumentError('No ${secret.what} was given. Give it with '
+  throw UsageMistake('No ${secret.what} was given. Give it with '
       '${secret.named}, or with --${secret.fileOption} naming a file, or - '
       'for standard input.');
 }
@@ -149,13 +150,13 @@ bool standardInputIsTerminal() {
   }
 }
 
-/// Throws [ArgumentError] when [args] name standard input for a secret,
+/// Throws [UsageMistake] when [args] name standard input for a secret,
 /// which the command [reads] from itself, as in `interactive reads its
 /// commands`.
 void refuseStandardInputSecret(ArgResults args, {required String reads}) {
   final named = _standardInputNamedIn(args);
   if (named.isNotEmpty) {
-    throw ArgumentError('$reads from standard input, so - cannot be given '
+    throw UsageMistake('$reads from standard input, so - cannot be given '
         'for --${named.first}.');
   }
 }
@@ -205,7 +206,7 @@ List<String> _standardInputNamedIn(ArgResults args) => [
 void _refuseStandardInputTwice(ArgResults args) {
   final named = _standardInputNamedIn(args);
   if (named.length > 1) {
-    throw ArgumentError('Standard input can carry only one secret, but - was '
+    throw UsageMistake('Standard input can carry only one secret, but - was '
         'given for ${named.map((name) => '--$name').join(' and ')}.');
   }
 }
@@ -217,10 +218,10 @@ String _fromFile(String path, SecretOption secret) {
     content =
         path == '-' ? _readStandardInput() : File(path).readAsStringSync();
   } on FileSystemException catch (e) {
-    throw ArgumentError('Could not read the ${secret.what} from $where: '
+    throw UsageMistake('Could not read the ${secret.what} from $where: '
         '${e.osError?.message ?? e.message}');
   } on FormatException {
-    throw ArgumentError('Could not read the ${secret.what} from $where: it '
+    throw UsageMistake('Could not read the ${secret.what} from $where: it '
         'is not UTF-8 text.');
   }
   final value = content.endsWith('\r\n')
@@ -229,7 +230,7 @@ String _fromFile(String path, SecretOption secret) {
           ? content.substring(0, content.length - 1)
           : content;
   if (value.isEmpty) {
-    throw ArgumentError(path == '-'
+    throw UsageMistake(path == '-'
         ? 'Standard input holds no ${secret.what}.'
         : '--${secret.fileOption} $path holds no ${secret.what}.');
   }
@@ -268,7 +269,7 @@ Future<String> _prompt(SecretOption secret, ArgResults args) async {
     terminal.echoMode = false;
   } on StdinException {
     await interrupted.cancel();
-    throw ArgumentError('This terminal cannot hide what is typed, so the '
+    throw UsageMistake('This terminal cannot hide what is typed, so the '
         '${secret.what} was not asked for. Give it with ${secret.named}, or '
         'with --${secret.fileOption} naming a file.');
   }
@@ -282,11 +283,11 @@ Future<String> _prompt(SecretOption secret, ArgResults args) async {
           ? await Isolate.run(_readLine)
           : terminal.readLineSync(encoding: utf8);
     } on FormatException {
-      throw ArgumentError('The ${secret.what} typed is not UTF-8 text.');
+      throw UsageMistake('The ${secret.what} typed is not UTF-8 text.');
     }
     stderr.writeln();
     if (line == null || line.isEmpty) {
-      throw ArgumentError('No ${secret.what} was entered.');
+      throw UsageMistake('No ${secret.what} was entered.');
     }
     return line;
   } finally {

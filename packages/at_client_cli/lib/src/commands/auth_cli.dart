@@ -13,6 +13,7 @@ import 'package:at_client_cli/src/commands/at_activate.dart'
 import 'package:at_client_cli/src/util/at_file_util.dart';
 import 'package:at_client_cli/src/util/keys_problem.dart';
 import 'package:at_client_cli/src/util/secret_input.dart';
+import 'package:at_client_cli/src/util/usage_mistake.dart';
 import 'package:at_client_cli/src/commands/parser_usage.dart';
 import 'package:at_client_cli/src/commands/auth_cli_args.dart'
     show ProgramDefaults, expiryIn;
@@ -377,8 +378,10 @@ Future<int> wrappedMain(List<String> arguments,
         // - setting spp, generating otp, etc
         refuseStandardInputSecret(commandArgResults,
             reads: 'interactive reads its commands');
-        await interactive(commandArgResults, await openForCommand(),
+        final sessionFailed = await interactive(
+            commandArgResults, await openForCommand(),
             args: argsFor(defaults, const []), programVersion: programVersion);
+        if (sessionFailed) return 1;
 
       case AuthCliCommand.list:
         await list(commandArgResults, await openForCommand());
@@ -1390,7 +1393,7 @@ Future<void> setSpp(ArgResults argResults, AtClient atClient,
     {required Duration? expiry}) async {
   final spp = (await readSecret(argResults, sppSecret, needed: () => true))!;
   if (invalidSpp(spp)) {
-    throw ArgumentError(invalidSppMsg);
+    throw UsageMistake(invalidSppMsg);
   }
 
   final passcode = await atClient.enrollments.spp(spp, expiry: expiry);
@@ -1409,17 +1412,48 @@ Future<void> outputOtp(AtClient atClient, {required Duration? expiry}) async {
 /// 'status', 'decrypt' and 'interactive' itself, and a host's own commands.
 /// [args] parses each line, and `version` prints [programVersion] as
 /// [versionLine] does.
-Future<void> interactive(ArgResults argResults, AtClient atClient,
+///
+/// At a terminal, a line that fails is reported and the next line runs. A
+/// usage mistake (an option the parser refuses, a missing mandatory option or
+/// a [UsageMistake]) is reported as an argument error and does not fail the
+/// session. Anything else, an [ArgumentError] raised while a request runs
+/// included, is reported as `ERROR: <command> : <cause>` and fails it, as does
+/// a line that is not UTF-8 text. Answers whether the session failed.
+///
+/// When standard input is not a terminal, which includes a console backed by
+/// a pipe, the first line that fails or cannot be run is reported and ends the
+/// session as failed, naming its line number; the lines after it are not run.
+Future<bool> interactive(ArgResults argResults, AtClient atClient,
     {required AuthCliArgs args, required String? programVersion}) async {
   const String exitHint =
       'Type "exit" or "quit" to end the interactive session.';
   stderr.writeln(exitHint);
   // TODO Factor out code which is shared between here and main()
+  bool failed = false;
+  final bool piped = !standardInputIsTerminal();
+  int lineNumber = 0;
+  bool stopsHere() {
+    if (piped) {
+      stderr.writeln(
+          'Stopped at line $lineNumber; the lines after it were not run.');
+    }
+    return piped;
+  }
+
   while (true) {
     stderr.write(r'$ ');
-    final String? line = stdin.readLineSync()?.trim();
+    final String? line;
+    lineNumber++;
+    try {
+      line = stdin.readLineSync()?.trim();
+    } on FormatException {
+      stderr.writeln('That line is not UTF-8 text.');
+      if (stopsHere()) return true;
+      failed = true;
+      continue;
+    }
     if (line == null || line == 'exit' || line == 'quit') {
-      return;
+      return failed;
     }
     if (line.isEmpty) {
       continue;
@@ -1431,43 +1465,52 @@ Future<void> interactive(ArgResults argResults, AtClient atClient,
       cliCommand = AuthCliCommand.values.byName(arguments.first);
     } catch (e) {
       stderr.writeln('Unknown command: ${arguments.first}');
+      if (stopsHere()) return true;
       continue;
     }
 
-    final ArgResults topLevelResults = args.parser.parse(arguments);
-
-    if (topLevelResults.wasParsed(AuthCliArgs.argNameHelp)) {
-      args.sharedArgsParser
-          .printAllCommandsUsage(header: 'Arguments common to all commands: ');
-      args.parser.printAllCommandsUsage(showSubCommandParams: true);
-      stderr.writeln();
-      continue;
+    final ArgParser commandParser = args.parser.commands[cliCommand.name]!;
+    void reportUsageMistake(Object? message) {
+      stderr.writeln('Argument error for command ${cliCommand.name}: $message');
+      commandParser.printAllCommandsUsage(header: 'Usage: ${cliCommand.name}');
     }
 
-    if (topLevelResults.command == null) {
-      stderr.writeln('No command was parsed');
-      continue;
-    }
-
-    ArgResults commandArgResults = topLevelResults.command!;
-    if (commandArgResults.name != cliCommand.name) {
-      stderr.writeln('detected command ${cliCommand.name}'
-          ' but parsed command ${commandArgResults.name} ');
-      continue;
-    }
-
-    // Parse the command options
-    ArgParser commandParser = args.parser.commands[cliCommand.name]!;
-
-    if (commandArgResults.wasParsed(AuthCliArgs.argNameHelp)) {
-      commandParser.printAllCommandsUsage(
-          header: 'Usage: ${cliCommand.name}', showSubCommandParams: true);
-      stderr.writeln('\n${cliCommand.usage}\n');
-      continue;
-    }
-
-    // Execute the command
     try {
+      final ArgResults topLevelResults = args.parser.parse(arguments);
+
+      if (topLevelResults.wasParsed(AuthCliArgs.argNameHelp)) {
+        args.sharedArgsParser.printAllCommandsUsage(
+            header: 'Arguments common to all commands: ');
+        args.parser.printAllCommandsUsage(showSubCommandParams: true);
+        stderr.writeln();
+        continue;
+      }
+
+      if (topLevelResults.command == null) {
+        stderr.writeln('No command was parsed');
+        if (stopsHere()) return true;
+        continue;
+      }
+
+      ArgResults commandArgResults = topLevelResults.command!;
+      if (commandArgResults.name != cliCommand.name) {
+        stderr.writeln('detected command ${cliCommand.name}'
+            ' but parsed command ${commandArgResults.name} ');
+        if (stopsHere()) return true;
+        continue;
+      }
+
+      if (commandArgResults.wasParsed(AuthCliArgs.argNameHelp)) {
+        commandParser.printAllCommandsUsage(
+            header: 'Usage: ${cliCommand.name}', showSubCommandParams: true);
+        stderr.writeln('\n${cliCommand.usage}\n');
+        continue;
+      }
+
+      if (!_refusedInSession.contains(cliCommand)) {
+        _requireMandatoryOptions(commandParser, commandArgResults,
+            sessionOwned: args.sharedArgsParser);
+      }
       refuseStandardInputSecret(commandArgResults,
           reads: 'interactive reads its commands');
       switch (cliCommand) {
@@ -1483,6 +1526,7 @@ Future<void> interactive(ArgResults argResults, AtClient atClient,
         case AuthCliCommand.decrypt:
           stderr.writeln('The "${cliCommand.name}" command'
               ' may not be used in interactive session');
+          if (stopsHere()) return true;
 
         case AuthCliCommand.spp:
           await setSpp(commandArgResults, atClient,
@@ -1521,10 +1565,42 @@ Future<void> interactive(ArgResults argResults, AtClient atClient,
         case AuthCliCommand.version:
           stdout.writeln(versionLine(programVersion));
       }
-    } on ArgumentError catch (e) {
+    } on UsageMistake catch (e) {
+      reportUsageMistake(e.message);
+      if (stopsHere()) return true;
+    } on ArgParserException catch (e) {
+      reportUsageMistake(e.message);
+      if (stopsHere()) return true;
+    } catch (e) {
+      failed = true;
       stderr.writeln(
-          'Argument error for command ${cliCommand.name}: ${e.message}');
-      commandParser.printAllCommandsUsage(header: 'Usage: ${cliCommand.name}');
+          '${chalk.bold(chalk.brightRed('ERROR: ${cliCommand.name}'))} : $e');
+      if (stopsHere()) return true;
+    }
+  }
+}
+
+const _refusedInSession = {
+  AuthCliCommand.onboard,
+  AuthCliCommand.interactive,
+  AuthCliCommand.status,
+  AuthCliCommand.enroll,
+  AuthCliCommand.cancel,
+  AuthCliCommand.decrypt,
+};
+
+/// Throws [UsageMistake] naming the first mandatory option of [parser] that
+/// [results] lacks, in the words reading it would give.
+///
+/// The options in [sessionOwned] are left out: the session already holds
+/// what they name.
+void _requireMandatoryOptions(ArgParser parser, ArgResults results,
+    {required ArgParser sessionOwned}) {
+  for (final option in parser.options.values) {
+    if (option.mandatory &&
+        !sessionOwned.options.containsKey(option.name) &&
+        !results.wasParsed(option.name)) {
+      throw UsageMistake('Option ${option.name} is mandatory.');
     }
   }
 }
@@ -1654,7 +1730,7 @@ Future<List<Enrollment>> _fetchOrListAndFilter(
   String? drx,
 }) async {
   if (eId == null && arx == null && drx == null) {
-    throw ArgumentError('At least one of'
+    throw UsageMistake('At least one of'
         ' --${AuthCliArgs.argNameEnrollmentId},'
         ' --${AuthCliArgs.argNameAppNameRegex}'
         ' or --${AuthCliArgs.argNameDeviceNameRegex}'
