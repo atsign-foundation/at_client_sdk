@@ -85,7 +85,7 @@ class SecretOption {
   String get named => abbr == null ? '--$option' : '-$abbr';
 }
 
-final Expando<Map<String, String?>> _read = Expando('secrets read');
+final Expando<Map<String, Future<String?>>> _read = Expando('secrets read');
 
 /// The secret [secret] names on [args], read once per [args]: its option's
 /// value, else the content of the file its file option names (standard input
@@ -94,13 +94,28 @@ final Expando<Map<String, String?>> _read = Expando('secrets read');
 /// terminal, what is typed at a hidden prompt. Null when it was given no way
 /// and is not [needed].
 ///
+/// A call made while an earlier one for the same secret is still reading
+/// waits for that read. A read that fails is not remembered, so a later call
+/// reads again.
+///
 /// Throws [ArgumentError] when it was given two ways, when standard input is
 /// named for two secrets, when the file cannot be read or holds nothing, and
 /// when it is needed but was given no way with no terminal to ask at.
 Future<String?> readSecret(ArgResults args, SecretOption secret,
-    {required bool Function() needed}) async {
+    {required bool Function() needed}) {
   final read = _read[args] ??= {};
-  if (read.containsKey(secret.option)) return read[secret.option];
+  final remembered = read[secret.option];
+  if (remembered != null) return remembered;
+  final reading = _readOnce(args, secret, needed: needed);
+  read[secret.option] = reading;
+  reading.then<void>((_) {}, onError: (Object _) {
+    read.remove(secret.option);
+  });
+  return reading;
+}
+
+Future<String?> _readOnce(ArgResults args, SecretOption secret,
+    {required bool Function() needed}) async {
   _refuseStandardInputTwice(args);
   final viaOption = _given(args, secret.option);
   final viaFile = _given(args, secret.fileOption);
@@ -108,24 +123,18 @@ Future<String?> readSecret(ArgResults args, SecretOption secret,
     throw ArgumentError('The ${secret.what} was given twice, with '
         '${secret.named} and with --${secret.fileOption}. Give it one way.');
   }
-  final String? value;
   if (viaFile) {
     final path = args[secret.fileOption] as String;
-    value = path == '-' && standardInputIsTerminal()
+    return path == '-' && standardInputIsTerminal()
         ? await _prompt(secret, args)
         : _fromFile(path, secret);
-  } else if (viaOption) {
-    value = args[secret.option] as String?;
-  } else if (!needed()) {
-    value = null;
-  } else if (standardInputIsTerminal()) {
-    value = await _prompt(secret, args);
-  } else {
-    throw ArgumentError('No ${secret.what} was given. Give it with '
-        '${secret.named}, or with --${secret.fileOption} naming a file, or - '
-        'for standard input.');
   }
-  return read[secret.option] = value;
+  if (viaOption) return args[secret.option] as String?;
+  if (!needed()) return null;
+  if (standardInputIsTerminal()) return _prompt(secret, args);
+  throw ArgumentError('No ${secret.what} was given. Give it with '
+      '${secret.named}, or with --${secret.fileOption} naming a file, or - '
+      'for standard input.');
 }
 
 /// Whether standard input is a terminal a person can type at. `/dev/null`

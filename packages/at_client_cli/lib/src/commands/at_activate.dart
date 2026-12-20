@@ -1,6 +1,11 @@
 import 'package:args/args.dart';
 import 'package:at_client/at_client.dart'
-    show AtClient, PqPosture, SecretSharingAlgos;
+    show
+        AtClient,
+        AtCredentialRefusedException,
+        AtKeysUnusableException,
+        PqPosture,
+        SecretSharingAlgos;
 import 'package:at_client_cli/src/commands/at_activate_connections.dart';
 import 'package:at_client_cli/src/commands/auth_cli.dart' as auth_cli;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart';
@@ -27,11 +32,97 @@ import 'package:at_client_cli/src/commands/auth_cli_args.dart';
 typedef ClientOpener = Future<AtClient> Function(
     {PqPosture? posture, bool waitForPqStartup, String? namespace});
 
+/// What at_activate hands a command added with [AtActivateCommand.inRun]: the
+/// arguments every command shares, the opener, and the grants of the keyfile
+/// the command line names.
+final class AtActivateRun {
+  AtActivateRun._(this.args, this.open, this._grants);
+
+  /// The arguments every command shares, as [AtActivateCommand.run] takes
+  /// them.
+  final ArgResults args;
+
+  /// The opener a command made with [AtActivateCommand.new] is given.
+  final ClientOpener open;
+
+  final Future<({bool isPrimary, Map<String, String> namespaces})> Function()
+      _grants;
+
+  /// The grants of the credential in the keyfile the command line names, as
+  /// `Atsign.grantsHeldBy` answers them, without opening a client: whether it
+  /// is the Atsign's primary credential, and the namespaces and access it
+  /// holds.
+  ///
+  /// Nothing is written: not the keyfile, not local storage, not the atServer.
+  /// Primary keys and keys that record their grants answer with no
+  /// connection. Otherwise one connection to the atServer, found through the
+  /// program's atDirectory when its [AtActivateConnections] gave one, else the
+  /// one the command line names, and built by those connections when the
+  /// program gave them, authenticates, reads the enrollment's own record and
+  /// is closed whatever happens, even once the command has returned. It makes
+  /// one attempt to connect: `--max-connect-attempts` does not apply to it.
+  /// Each call reads afresh and nothing is kept.
+  ///
+  /// A command awaits the future, or first awaits
+  /// `AuthCliArgs.passPhraseIn(run.args)`: the call reads the pass phrase,
+  /// unless the command read it already, so at a terminal it can show a
+  /// hidden prompt, and a run that ends while that prompt is waiting leaves
+  /// it waiting with the terminal not echoing. A failure of a future the
+  /// command did not await is not reported and does not change the exit
+  /// code, and its connection is not cut short when the run ends, so a
+  /// program that returns from `main` without calling `exit` stays alive
+  /// until the ask finishes or times out.
+  ///
+  /// Keys it cannot use throw [AtKeysUnusableException] and its subtypes,
+  /// which at_activate reports as it does for its own commands when the
+  /// command lets them escape, and a refusal by the atServer throws
+  /// [AtCredentialRefusedException], printed as any other exception a command
+  /// throws.
+  ///
+  /// The pass phrase is read here, unless the command has read it already,
+  /// whenever the command line names a route to it, even for a keyfile that is
+  /// not encrypted, and when the keyfile is encrypted and standard input is a
+  /// terminal. It is asked for at a hidden prompt when standard input is a
+  /// terminal and the keyfile is encrypted with no route named, or
+  /// `--pass-phrase-file -` names it, for any keyfile. A read from standard
+  /// input that is not a terminal blocks the program, as
+  /// [AtActivateCommand.inRun] says; a prompt at a terminal does not. An
+  /// encrypted keyfile with no route and no terminal reads nothing, and its
+  /// keys are refused.
+  Future<({bool isPrimary, Map<String, String> namespaces})> grantsHeld() =>
+      _grants()..ignore();
+}
+
 /// A command a program adds to at_activate: run as at_activate's own
 /// commands are, taking the arguments every command shares.
 final class AtActivateCommand {
   /// The command [name], whose `--help` prints [usage], run by [run].
-  const AtActivateCommand(this.name, {required this.usage, required this.run});
+  const AtActivateCommand(this.name, {required this.usage, required this.run})
+      : _inRun = null;
+
+  /// The command [name], whose `--help` prints [usage], run by [run] with an
+  /// [AtActivateRun] holding the arguments, the opener and the grants ask.
+  ///
+  /// at_activate reads no pass phrase before [run] is called. Reading the
+  /// keyfile's pass phrase from standard input, when that is not a terminal,
+  /// blocks the program, so no signal handler runs during it. A command that
+  /// watches signals first calls `await AuthCliArgs.passPhraseIn(run.args)`,
+  /// before it subscribes: that reads the pass phrase once for the run, by the
+  /// route the command line names, so once it has returned `open` and
+  /// `grantsHeld()` read nothing more; a read that failed is not remembered.
+  /// An interrupt during the read ends the process: by at_activate's prompt
+  /// handler, which restores the terminal and exits 130, while a hidden prompt
+  /// is showing, and otherwise, in any other blocking read, as it does any
+  /// program with no handler.
+  ///
+  /// [run]'s results and exceptions are reported as [AtActivateCommand.new]'s
+  /// are. The [AtActivateCommand.run] of a command made this way throws
+  /// [UnsupportedError] when called.
+  const AtActivateCommand.inRun(this.name,
+      {required this.usage,
+      required Future<int> Function(AtActivateRun run) run})
+      : _inRun = run,
+        run = _runOfAnInRunCommand;
 
   final String name;
 
@@ -47,7 +138,30 @@ final class AtActivateCommand {
   /// other exception it throws is printed as `ERROR: <name> : <exception>`
   /// followed by a line asking the user to try again or contact
   /// support@atsign.com. Each exits 1.
+  ///
+  /// On a command made with [AtActivateCommand.inRun] this throws
+  /// [UnsupportedError]; at_activate calls that command's own function.
   final Future<int> Function(ArgResults args, ClientOpener open) run;
+
+  final Future<int> Function(AtActivateRun run)? _inRun;
+
+  static Future<int> _runOfAnInRunCommand(
+          ArgResults args, ClientOpener open) =>
+      throw UnsupportedError('A command made with AtActivateCommand.inRun is '
+          'called by at_activate with an AtActivateRun, not through run.');
+}
+
+/// Runs [command] on [args]: one made with [AtActivateCommand.new] with [args]
+/// and [open], one made with [AtActivateCommand.inRun] with an
+/// [AtActivateRun] that asks [grants].
+Future<int> runHostCommand(AtActivateCommand command, ArgResults args,
+    ClientOpener open,
+    {required Future<({bool isPrimary, Map<String, String> namespaces})>
+            Function()
+        grants}) async {
+  final inRun = command._inRun;
+  if (inRun == null) return command.run(args, open);
+  return inRun(AtActivateRun._(args, open, grants));
 }
 
 /// The at_activate tool, for a program that runs it under its own name: the

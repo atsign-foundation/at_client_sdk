@@ -61,6 +61,7 @@ void main() {
     test('when it embeds the tools, then their entry points are nameable', () {
       expect(AtActivate.main, isA<Function>());
       expect(AtActivateCommand, isA<Type>());
+      expect(AtActivateRun, isA<Type>());
       expect(ClientOpener, isA<Type>());
       expect(awaitStartupTail, isA<Function>());
       expect(AtRegister.main, isA<Function>());

@@ -348,6 +348,50 @@ Future<void> main(List<String> args) async => exit(await AtActivate.main(args,
     ]));
 ```
 
+A command that needs the grants of its keyfile's credential, and not a
+client, is added with `AtActivateCommand.inRun`. Its function is handed an
+`AtActivateRun`: the same arguments, the same opener, and `grantsHeld()`,
+which answers as `Atsign.grantsHeldBy` does, through the program's
+connections, and writes nothing:
+
+```dart
+AtActivateCommand.inRun('grants',
+    usage: 'Prints the namespaces this keyfile may use.', run: (run) async {
+  await AuthCliArgs.passPhraseIn(run.args);
+  print((await run.grantsHeld()).namespaces);
+  return 0;
+}),
+```
+
+Primary keys and keys that record their grants answer with no connection;
+otherwise one connection to the atServer is made, found through the
+program's atDirectory when its `AtActivateConnections` gave one, else the one
+the command line names, and closed. It is one attempt:
+`--max-connect-attempts` does not apply to it. Each call reads afresh. A
+command awaits the future it returns, or first awaits
+`AuthCliArgs.passPhraseIn(run.args)` as the snippet above does: the call reads
+the pass phrase, unless the command read it already, so at a terminal it can
+show a hidden prompt, and a run that ends while that prompt is waiting leaves
+it waiting with the terminal not echoing. A failure of a future the command
+did not await is not reported and does not change the exit code, and its
+connection is not cut short when the run ends, so a program that returns from
+`main` without calling `exit` stays alive until the ask finishes or times out.
+
+at_activate reads no pass phrase before the command is called. Reading the
+keyfile's pass phrase from standard input, when that is not a terminal,
+blocks the program, so no signal handler runs during it. A command that
+watches signals first calls `await AuthCliArgs.passPhraseIn(run.args)`, as
+the snippet above does, before it subscribes: that reads the pass phrase
+once for the run, by the route the command line names, so once it has
+returned `open` and `grantsHeld()` read nothing more; a read that failed is
+not remembered. An interrupt during the read ends the process: by
+at_activate's prompt handler, which restores the terminal and exits 130, while
+a hidden prompt is showing, and otherwise, in any other blocking read, as it
+does any program with no handler. The prompt is hidden at a terminal for an
+encrypted keyfile with no route named, and for `--pass-phrase-file -` with any
+keyfile. A command made with the plain `AtActivateCommand` constructor is run
+as it always was.
+
 A client the opener opens runs at the posture it names, or at the posture in
 force when it names none; `--kems` or the program's default KEMs apply to it
 either way. A client

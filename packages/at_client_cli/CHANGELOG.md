@@ -1,3 +1,13 @@
+## 1.4.0
+
+- feat: a command a program adds to at_activate with `AtActivateCommand.inRun`
+  is handed an `AtActivateRun`, whose `grantsHeld()` answers the grants of the
+  keyfile's credential without opening a client. Commands added as in 1.3.0 run
+  unchanged. Requires `at_client` 4.7.0 or later.
+- fix: two reads of the same secret started together at a terminal, such as
+  two calls to `open` at once, now share one hidden prompt instead of
+  prompting twice.
+
 ## 1.3.0
 
 - fix: requires `at_client` 4.6.0 or later, so a command's client adds the
