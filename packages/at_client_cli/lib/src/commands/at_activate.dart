@@ -56,17 +56,19 @@ final class AtActivateRun {
   /// Nothing is written: not the keyfile, not local storage, not the atServer.
   /// Primary keys and keys that record their grants answer with no
   /// connection. Otherwise one connection to the atServer, found through the
-  /// atDirectory the command line names and built by the run's
-  /// [AtActivateConnections] when the program gave them, authenticates, reads
-  /// the enrollment's own record and is closed whatever happens, even once the
-  /// command has returned. It makes one attempt to connect:
-  /// `--max-connect-attempts` does not apply to it. Each call reads afresh and
-  /// nothing is kept.
+  /// program's atDirectory when its [AtActivateConnections] gave one, else the
+  /// one the command line names, and built by those connections when the
+  /// program gave them, authenticates, reads the enrollment's own record and
+  /// is closed whatever happens, even once the command has returned. It makes
+  /// one attempt to connect: `--max-connect-attempts` does not apply to it.
+  /// Each call reads afresh and nothing is kept.
   ///
   /// A command may drop the future: a failure it then has is not reported,
   /// and does not change the exit code. The connection of a dropped ask is not
   /// cut short when the run ends, so a program that returns from `main`
   /// without calling `exit` stays alive until the ask finishes or times out.
+  /// A dropped ask still reads the pass phrase, so at a terminal it can
+  /// prompt for it, unless the command read it first.
   ///
   /// Keys it cannot use throw [AtKeysUnusableException] and its subtypes,
   /// which at_activate reports as it does for its own commands when the
@@ -74,9 +76,14 @@ final class AtActivateRun {
   /// [AtCredentialRefusedException], printed as any other exception a command
   /// throws.
   ///
-  /// When the keyfile is encrypted, the pass phrase is read here by the route
-  /// the command line names, unless the command has read it already; the read
-  /// blocks the program, as [AtActivateCommand.inRun] says.
+  /// The pass phrase is read here, unless the command has read it already,
+  /// whenever the command line names a route to it, even for a keyfile that is
+  /// not encrypted, and when the keyfile is encrypted and standard input is a
+  /// terminal, where it is asked for at a hidden prompt. A read from standard
+  /// input that is not a terminal blocks the program, as
+  /// [AtActivateCommand.inRun] says; a prompt at a terminal does not. An
+  /// encrypted keyfile with no route and no terminal reads nothing, and its
+  /// keys are refused.
   Future<({bool isPrimary, Map<String, String> namespaces})> grantsHeld() =>
       _grants()..ignore();
 }
@@ -96,8 +103,12 @@ final class AtActivateCommand {
   /// blocks the program, so no signal handler runs during it. A command that
   /// watches signals first calls `await AuthCliArgs.passPhraseIn(run.args)`,
   /// before it subscribes: that reads the pass phrase once for the run, by the
-  /// route the command line names, so `open` and `grantsHeld()` read nothing
-  /// more, and an interrupt during the read ends the process.
+  /// route the command line names, so once it has returned `open` and
+  /// `grantsHeld()` read nothing more; a read that failed is not remembered.
+  /// An interrupt during the read ends the process: as it does any program
+  /// with no handler when standard input is not a terminal, and by
+  /// at_activate's prompt handler, which restores the terminal and exits 130,
+  /// when it is.
   ///
   /// [run]'s results and exceptions are reported as [AtActivateCommand.new]'s
   /// are. The [AtActivateCommand.run] of a command made this way throws
@@ -106,7 +117,7 @@ final class AtActivateCommand {
       {required this.usage,
       required Future<int> Function(AtActivateRun run) run})
       : _inRun = run,
-        run = _notAnInRun;
+        run = _runOfAnInRunCommand;
 
   final String name;
 
@@ -129,7 +140,8 @@ final class AtActivateCommand {
 
   final Future<int> Function(AtActivateRun run)? _inRun;
 
-  static Future<int> _notAnInRun(ArgResults args, ClientOpener open) =>
+  static Future<int> _runOfAnInRunCommand(
+          ArgResults args, ClientOpener open) =>
       throw UnsupportedError('A command made with AtActivateCommand.inRun is '
           'called by at_activate with an AtActivateRun, not through run.');
 }

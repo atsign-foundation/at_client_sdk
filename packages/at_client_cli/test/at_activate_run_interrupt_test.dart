@@ -100,8 +100,9 @@ void main() {
         reason: 'the command is at its read');
 
     program.kill(ProcessSignal.sigint);
-    final exitCode =
-        await program.exitCode.timeout(const Duration(seconds: 30));
+    final exitCode = await program.exitCode.timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => fail('Ctrl-C ended it, and nothing else did'));
 
     expect(exitCode, -ProcessSignal.sigint.signalNumber,
         reason: 'Ctrl-C ended it, and nothing else did');

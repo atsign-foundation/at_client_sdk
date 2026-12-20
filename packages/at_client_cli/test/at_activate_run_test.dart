@@ -101,7 +101,6 @@ void main() {
       {List<AtActivateCommand> commands = const [],
       String program = 'noports_test',
       String? programVersion = '6.1.0',
-      bool connected = true,
       AtActivateConnections? connections,
       MockAtLookupImpl? atLookUp,
       FakeStdin? stdin}) async {
@@ -113,7 +112,7 @@ void main() {
             programVersion: programVersion,
             defaults: ProgramDefaults.none,
             commands: commands,
-            connections: connections ?? (connected ? server.connections : null),
+            connections: connections ?? server.connections,
             atLookUp: atLookUp),
         stdin: () => stdin ?? FakeStdin(),
         stdout: () => out,
@@ -374,6 +373,83 @@ void main() {
         }
       }
     });
+
+    test('a grants ask beside an open at a terminal asks for the pass phrase '
+        'once', () async {
+      final keys = await keyfile(passPhrase: 'a pass phrase');
+      final stdin = FakeStdin(hasTerminal: true, input: 'a pass phrase\n');
+      final answers = <_Grants>[];
+      final opened = <AtClient>[];
+      final command =
+          AtActivateCommand.inRun('conveyor', usage: 'Asks.', run: (r) async {
+        final grants = r.grantsHeld();
+        opened.add(await r.open(waitForPqStartup: false));
+        answers.add(await grants);
+        return 0;
+      });
+
+      final run_ = await run(commandArgs(keys),
+          commands: [command],
+          stdin: stdin,
+          atLookUp: _openingServer().lookUp);
+
+      expect(run_.code, 0, reason: run_.err.text);
+      expect(answers.single.isPrimary, isTrue);
+      expect(opened, hasLength(1));
+      expect(stdin.reads, 1, reason: 'one hidden line asked for');
+      expect(stdin.events, ['echo=false', 'read(echo=false)', 'echo=true'],
+          reason: 'echo is turned off once, and back on once, after the read');
+      expect(run_.err.text.split('Enter the pass phrase'), hasLength(2),
+          reason: 'one prompt printed');
+    });
+
+    test('two grants asks at a terminal ask for the pass phrase once',
+        () async {
+      final keys = await keyfile(passPhrase: 'a pass phrase');
+      final stdin = FakeStdin(hasTerminal: true, input: 'a pass phrase\n');
+      final answers = <_Grants>[];
+      final command =
+          AtActivateCommand.inRun('conveyor', usage: 'Asks.', run: (r) async {
+        answers.addAll(await Future.wait([r.grantsHeld(), r.grantsHeld()]));
+        return 0;
+      });
+
+      final run_ =
+          await run(commandArgs(keys), commands: [command], stdin: stdin);
+
+      expect(run_.code, 0, reason: run_.err.text);
+      expect(answers, hasLength(2));
+      expect(stdin.reads, 1, reason: 'one hidden line asked for');
+      expect(run_.err.text.split('Enter the pass phrase'), hasLength(2),
+          reason: 'one prompt printed');
+    });
+
+    test('a pass phrase read that failed is not remembered', () async {
+      final keys = await keyfile(passPhrase: 'a pass phrase');
+      final stdin =
+          FakeStdin(hasTerminal: true, input: '\na pass phrase\n');
+      final failures = <Object>[];
+      final answers = <_Grants>[];
+      final command =
+          AtActivateCommand.inRun('conveyor', usage: 'Asks.', run: (r) async {
+        try {
+          await r.grantsHeld();
+        } on ArgumentError catch (e) {
+          failures.add(e);
+        }
+        answers.add(await r.grantsHeld());
+        return 0;
+      });
+
+      final run_ =
+          await run(commandArgs(keys), commands: [command], stdin: stdin);
+
+      expect(failures.single.toString(), contains('No pass phrase was entered'),
+          reason: 'the control: the first read failed');
+      expect(run_.code, 0, reason: run_.err.text);
+      expect(answers, hasLength(1));
+      expect(stdin.reads, 2, reason: 'the later ask read again');
+    });
   });
 
   group('Errors that escape the command', () {
@@ -454,6 +530,10 @@ void main() {
         server = _AtServer();
         final unhandled = <Object>[];
         final done = Completer<void>();
+        final closed = Completer<void>();
+        when(() => server.lookUp.close()).thenAnswer((_) async {
+          if (!closed.isCompleted) closed.complete();
+        });
 
         // NOTE: the completers are made inside the guarded zone; a future
         // made outside it cannot carry an error into it.
@@ -479,7 +559,10 @@ void main() {
             verifyNever(() => server.lookUp.close());
 
             await finish(pkam);
-            await Future<void>.delayed(const Duration(milliseconds: 100));
+            await closed.future.timeout(const Duration(seconds: 5));
+            // NOTE: the ask fails after it closes, on microtasks alone; one
+            // turn of the event loop lets that, and any report of it, end.
+            await Future<void>.delayed(Duration.zero);
 
             expect((run_.out.text, run_.err.text), printed,
                 reason: '$name: nothing more is printed');
@@ -498,6 +581,19 @@ void main() {
   });
 
   group('Beyond the scenarios', () {
+    test('the run field of an inRun command throws UnsupportedError', () {
+      final command = AtActivateCommand.inRun('conveyor',
+          usage: 'Asks.', run: (r) async => 0);
+      Future<AtClient> unopened(
+              {PqPosture? posture,
+              bool waitForPqStartup = true,
+              String? namespace}) async =>
+          throw StateError('not opened');
+
+      expect(() => command.run(ArgParser().parse([]), unopened),
+          throwsUnsupportedError);
+    });
+
     test('an Atsign given without its @ reaches a store factory spelt in full',
         () async {
       final keys = await keyfile();
