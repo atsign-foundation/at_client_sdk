@@ -672,28 +672,47 @@ void main() {
           reason: 'the control: the onboarding went on to the end');
     });
 
-    test('the key-backup question ends the run when standard input ends',
-        () async {
-      final result = await Process.run(
-        'bash',
-        [
-          '-c',
-          'timeout 20s env AT_REGISTRAR_API_KEY=app-key-3f9c71 '
-              'dart bin/at_activate.dart onboard --atsign ${at}8incanteater '
-              '--keys ${dir.path}/test_keys.atKeys '
-              '--root-server 127.0.0.1:${atDirectory.port} '
-              '--registrarUrl 127.0.0.1:${await refusedPort()} < /dev/null'
-        ],
-        workingDirectory: Directory.current.path,
-      );
+    group('at_activate run as a program', () {
+      late Directory programDir;
+      late String program;
+      final dart = Platform.resolvedExecutable;
 
-      expect(result.stdout, contains('IMPORTANT - READ CAREFULLY'),
-          reason: 'the control: the question was asked');
-      expect(
-          result.stdout, contains('the input ended before Y or N was entered'));
-      expect(result.stdout, contains('Give -y to skip this question.'));
-      expect(result.exitCode, 1, reason: '${result.stdout}${result.stderr}');
-    }, timeout: const Timeout(Duration(seconds: 40)));
+      setUpAll(() async {
+        programDir =
+            Directory.systemTemp.createTempSync('at_activate_program_');
+        program = '${programDir.path}/at_activate.dill';
+        final compiled = await Process.run(
+            dart, ['compile', 'kernel', 'bin/at_activate.dart', '-o', program]);
+        if (compiled.exitCode != 0) {
+          fail('bin/at_activate.dart did not compile: ${compiled.stderr}');
+        }
+      });
+
+      tearDownAll(() => programDir.deleteSync(recursive: true));
+
+      test('the key-backup question ends the run when standard input ends',
+          () async {
+        final result = await Process.run(
+          'bash',
+          [
+            '-c',
+            'timeout 20s env AT_REGISTRAR_API_KEY=app-key-3f9c71 '
+                "'$dart' '$program' onboard --atsign ${at}8incanteater "
+                '--keys ${dir.path}/test_keys.atKeys '
+                '--root-server 127.0.0.1:${atDirectory.port} '
+                '--registrarUrl 127.0.0.1:${await refusedPort()} < /dev/null'
+          ],
+          workingDirectory: Directory.current.path,
+        );
+
+        expect(result.stdout, contains('IMPORTANT - READ CAREFULLY'),
+            reason: 'the control: the question was asked');
+        expect(result.stdout,
+            contains('the input ended before Y or N was entered'));
+        expect(result.stdout, contains('Give -y to skip this question.'));
+        expect(result.exitCode, 1, reason: '${result.stdout}${result.stderr}');
+      }, timeout: const Timeout(Duration(seconds: 40)));
+    });
   });
 
   test('an invalid atSign at a hidden prompt leaves the terminal echoing',
