@@ -1,3 +1,21 @@
+## 3.11.0
+
+- feat: `tryLoadLibCrypto` finds the OpenSSL that `openssl3` bundles, when your
+  app depends on `openssl3` 3.5.10+1 or a later 3.x and builds with
+  `dart build`.
+- build: requires Dart 3.14 or later.
+
+## 3.10.2
+
+- fix: `tryLoadLibCrypto` tries system library names only on macOS (the two
+  Homebrew paths), Linux and Android. Elsewhere it opens a library only at
+  `AT_CHOPS_LIBCRYPTO_PATH`.
+
+## 3.10.1
+
+- chore: no code change. Requires `pqcrypto` 0.5.0 or later, below 0.6, as
+  3.10.0 does; its entry below gives the wrong range.
+
 ## 3.10.0
 
 - fix: requires `pqcrypto` 0.4.6 or later, below 0.5. Keys and ciphertext are

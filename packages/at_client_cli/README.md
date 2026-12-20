@@ -92,6 +92,36 @@ The remaining commands run on the keyfile `-k` names (that one by default):
 | `interactive`                                      | a shell over the commands above                                                                                          |
 | `decrypt`                                          | writes a passphrase-protected keyfile out decrypted                                                                     |
 
+A secret need not go on the command line, where other users of the machine
+and the system journal can see it. Each of these options names a file holding
+the secret, or `-` for standard input, in place of the option that takes the
+secret itself:
+
+| File option         | In place of                                  | Used by                                        |
+| ------------------- | -------------------------------------------- | ---------------------------------------------- |
+| `--passcode-file`   | `-s` / `--passcode`, the enrollment passcode | `enroll`                                       |
+| `--spp-file`        | `-s` / `--spp`, the semi-permanent passcode  | `spp`                                          |
+| `--cramkey-file`    | `-c` / `--cramkey`, the CRAM secret          | `onboard` (it skips the key-backup question as `-c` does) |
+| `--pass-phrase-file`| `-P`, the pass phrase of an atKeys file      | every command that reads a keyfile, and `CLIBase` |
+
+One trailing newline is dropped, `-` at a terminal reads one hidden line, a
+secret given two ways is refused, and `-` can stand for only one secret per
+run. It stands for none in `interactive`, which reads its commands from
+standard input, nor in `onboard` with no CRAM secret, which reads the emailed
+verification code from it. At a terminal, `at_activate` (not
+`CLIBase`) asks, with the input hidden, for a passcode that
+`enroll` or `spp` needs, or the pass phrase of an encrypted keyfile, that was
+given no other way; with no terminal the command exits 1 naming `-s` or `-P` and its file option. `enroll` asks only
+when it is about to send a new request, never when it resumes one.
+
+Keep a file that holds a secret readable by its owner only (`chmod 600`).
+
+```sh
+# the passcode arrives on standard input, never in the process list
+printf '%s\n' "$PASSCODE" | at_activate enroll -a alice --app <app> --device <device> \
+    --namespaces <ns:rw,...> --passcode-file -
+```
+
 `--posture legacy|pqReady|pqActive` is accepted on every command and decides
 what a client built for it does post-quantum (see the
 [at_client README](../at_client/README.md#post-quantum-cryptography)).
@@ -103,6 +133,15 @@ at_client refuses such an approval when it reads the request; pass
 chooses how the enrollment's symmetric key travels, for the approver that
 will pick the request up; `pq` needs `--posture pqReady` or `pqActive`, since
 an rsa2048 enrollment with the pq key exchange is refused.
+
+`--kems` names the KEMs a command's client mints keys for and seals to,
+preferred first, from `x-wing` and `ml-kem-1024` (`xwing` is read as
+`x-wing`); an enrollment request advertises a key for the first. Naming them
+narrows sealing too: a peer offering none of them is refused. At a
+post-quantum posture, a command's client adds a key for each KEM the list
+names that its enrollment lacks, and retires none. At the legacy posture,
+`--kems` changes nothing for a keyfile holding no post-quantum keys. Unset, the
+posture's own lists apply.
 
 On an atSign that has published any namespace key, enroll a device with
 `--posture pqReady` or above, so its approval conveys the namespace keys. A
@@ -151,8 +190,9 @@ Future<void> main(List<String> args) async {
 ```
 
 `-a` names the atSign, `-k` its keyfile (`~/.atsign/keys/<atSign>_key.atKeys`
-by default), `-r` the atDirectory, `-s` the local store and `-P` the keyfile's
-pass-phrase; `--help` lists the rest. Keys it cannot use (a keyfile that is
+by default), `-r` the atDirectory, `-s` the local store and `-P` (or
+`--pass-phrase-file`, a path or `-` for standard input) the keyfile's pass
+phrase; `--help` lists the rest. Keys it cannot use (a keyfile that is
 missing or cannot be read, names another atSign, or holds no credential or no
 keypair it can sign with)
 throw `AtKeysUnusableException` before anything connects, once it has said on
@@ -279,8 +319,56 @@ Worked examples covering each flow are in [`example/bin/`](example/bin).
 A program that ships at_activate's commands under its own name runs
 `AtActivate.main(args, program: 'my_tool', programVersion: '1.2.3')`, so
 every connection its commands authenticate names `my_tool` at `1.2.3`
-rather than at_activate. With no `programVersion`, the version named is
+rather than at_activate, and every `Version:` line reads
+`Version: 1.2.3 (at_client_cli <version>)`. With no `programVersion`, every
+`Version:` line shows at_client_cli's version alone and the connections name
 `unknown`.
+
+It can also give the posture and KEMs its commands run at when `--posture`
+and `--kems` are unset, a KEM those default KEMs and every `--kems` list must
+hold (given only with default KEMs), and commands of
+its own, which take the arguments every command shares and open a client as
+at_activate's own commands do:
+
+```dart
+Future<void> main(List<String> args) async => exit(await AtActivate.main(args,
+    program: 'my_tool',
+    programVersion: '1.2.3',
+    defaultPosture: PqPosture.pqActive,
+    defaultKems: [SecretSharingAlgos.mlKem1024, SecretSharingAlgos.xWing],
+    requiredKem: SecretSharingAlgos.mlKem1024,
+    commands: [
+      AtActivateCommand('grants',
+          usage: 'Prints the namespaces this keyfile may use.',
+          run: (args, open) async {
+        final client = await open(waitForPqStartup: false);
+        print((await client.ownGrants()).namespaces);
+        return 0;
+      }),
+    ]));
+```
+
+A client the opener opens runs at the posture it names, or at the posture in
+force when it names none; `--kems` or the program's default KEMs apply to it
+either way. A client
+opens in the namespace the opener is given, none when it is given none, and
+its post-quantum startup acts in that namespace; with none, the startup steps
+that act in a namespace, such as offering and requesting the signing root's
+private key, are skipped. at_activate stops every client the opener opened
+once the command ends; a command stops one itself before opening another for
+the same Atsign. Each client `createAtClient` or the opener opens keeps its
+store in memory, so nothing is written to disk, and syncs nothing: a command
+reads and writes with `useRemoteAtServer: true`.
+
+A program's tests can run at_activate's commands, its own included, against
+an atServer of the test's: pass `AtActivate.main` an
+`AtActivateConnections`. Every connection to an atServer is
+then built by its `lookUps` and every atServer address asked of its
+`atDirectory`, and its optional `storage` gives each client's store. `onboard`
+given no CRAM secret still asks the registrar for one, so a test passes `-c`.
+A test that replaces standard input answers `hasTerminal`, and `echoMode`
+when it says there is a terminal: at_activate reads them to decide whether to
+ask for a secret.
 
 ## Moving from at_onboarding_cli and at_cli_commons
 

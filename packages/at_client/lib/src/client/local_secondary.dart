@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:at_auth/at_auth.dart' show AtKeys;
 import 'package:at_client/src/enroll/at_sign_credential.dart';
+import 'package:at_client/src/enroll/own_grants_record.dart';
 import 'package:at_client/src/enroll/authorised_namespaces.dart'
     show grantCovering;
 import 'package:at_client/src/client/at_client_spec.dart';
@@ -1109,20 +1110,14 @@ class LocalSecondary implements Secondary {
   /// an enrollment record, throws.
   @internal
   Future<Enrollment?> fetchEnrollmentFromAtServer(String enrollmentId) async {
-    final answer = await _atClient.getRemoteSecondary()?.executeCommand(
-        'enroll:fetch:{"enrollmentId":"$enrollmentId"}\n',
-        auth: true);
+    final answer = await _atClient
+        .getRemoteSecondary()
+        ?.executeCommand(enrollFetchCommand(enrollmentId), auth: true);
     if (answer == null) return null;
-    Map enrollmentDetailsMap =
-        jsonDecode(answer.replaceFirst(RegExp('^data:'), ''));
-    _logger.info('Enrollment Details Map : $enrollmentDetailsMap');
-    return Enrollment()
-      ..appName = enrollmentDetailsMap['appName']
-      ..deviceName = enrollmentDetailsMap['deviceName']
-      ..namespace = enrollmentDetailsMap['namespace']
-      ..encryptedAPKAMSymmetricKey =
-          enrollmentDetailsMap['encryptedAPKAMSymmetricKey']
-      ..status = enrollmentDetailsMap['status'];
+    final record = enrollmentFromFetchAnswer(answer);
+    _logger.info('Namespaces of the fetched enrollment record: '
+        '${record.namespace}');
+    return record;
   }
 
   /// The grants the keys store records for [enrollmentId], as an approved
@@ -1139,15 +1134,7 @@ class LocalSecondary implements Secondary {
           'enrollment $enrollmentId, so the atServer is asked: $e');
       return null;
     }
-    final snapshot = keys.enrollmentInfo(enrollmentId);
-    final grants = snapshot?.namespaces;
-    if (grants == null) return null;
-    return Enrollment()
-      ..enrollmentId = enrollmentId
-      ..appName = snapshot!.appName
-      ..deviceName = snapshot.deviceName
-      ..namespace = Map<String, dynamic>.from(grants)
-      ..status = EnrollmentStatus.approved.name;
+    return enrollmentRecordedIn(keys, enrollmentId);
   }
 
   /// The grants at_onboarding_cli 1.x recorded in local storage once the

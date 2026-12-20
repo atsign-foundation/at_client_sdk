@@ -299,7 +299,8 @@ void main() {
         holdsOnceInOrder([
           'Could not read the keys for $atSign at ${defaultKeyfile()}: the '
               'passphrase is wrong or missing.',
-          '  If the keyfile has a passphrase, pass it with -P.',
+          '  If the keyfile has a passphrase, give it with -P or '
+              '--pass-phrase-file.',
           footer,
         ]));
     expect(run.exitCode, 1);
@@ -464,7 +465,7 @@ void main() {
                 "'String' in type cast.",
             footer,
           ]));
-      expect(run.stderr.join('\n'), isNot(contains('pass it with -P')));
+      expect(run.stderr.join('\n'), isNot(contains('give it with -P')));
       expect(run.exitCode, 1);
     }, timeout: const Timeout(Duration(minutes: 2)));
   });

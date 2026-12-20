@@ -51,7 +51,7 @@ Feature: A CLI program says what is wrong with the keys once, and what to do nex
   Scenario: A passphrase-protected keyfile without its passphrase
     Given a passphrase-protected keyfile for @alice at <path>
     When the user runs "at_activate otp -a @alice" without -P
-    Then stderr holds, once, "Could not read the keys for @alice at <path>: the passphrase is wrong or missing." then "  If the keyfile has a passphrase, pass it with -P." then the footer, and it exits 1
+    Then stderr holds, once, "Could not read the keys for @alice at <path>: the passphrase is wrong or missing." then "  If the keyfile has a passphrase, give it with -P or --pass-phrase-file." then the footer, and it exits 1
 
   Scenario: A passphrase-protected keyfile refused for something other than its passphrase
     Given a passphrase-protected keyfile for @alice at <path> declaring an envelope version this build has no code for

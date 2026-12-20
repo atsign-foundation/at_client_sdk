@@ -90,7 +90,7 @@ void main() {
                     storagePath: '${dir.path}/storage'),
             app: app,
             device: device,
-            otp: 'ABC123',
+            otp: () async => 'ABC123',
             namespaces: namespaces,
             signingAlgo: SigningAlgoType.rsa2048,
             retryInterval: const Duration(milliseconds: 10),

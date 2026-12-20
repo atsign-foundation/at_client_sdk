@@ -360,10 +360,11 @@ class MemoryAtKeyValueStore
   /// Drops every record.
   Future<void> clear() async => _records.clear();
 
-  /// Ends the change stream; every operation after it throws `StateError`.
+  /// Ends the change stream, without waiting for its listeners to take the
+  /// end; every operation after it throws `StateError`.
   Future<void> close() async {
     _closed = true;
-    await _changes.close();
+    unawaited(_changes.close());
   }
 
   String _validated(String key) {

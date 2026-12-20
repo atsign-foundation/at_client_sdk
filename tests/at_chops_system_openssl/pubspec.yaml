@@ -1,0 +1,14 @@
+name: at_chops_system_openssl
+description: Proves an app that depends on at_chops and not on openssl3 still builds with dart compile exe.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  at_chops: ^3.11.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

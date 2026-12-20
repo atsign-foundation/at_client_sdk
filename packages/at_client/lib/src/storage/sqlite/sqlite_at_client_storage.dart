@@ -7,8 +7,10 @@ import 'package:path/path.dart' as p;
 
 /// Keystore and sync queue in one SQLite database at [dbPath].
 ///
-/// [dbPath] may be `:memory:`, which is what `InMemoryAtClientStorage`, from
-/// `package:at_client/memory.dart`, passes.
+/// [dbPath] may be `:memory:`, a database private to its connection that
+/// lives only as long as it is open. `InMemoryAtClientStorage`, from
+/// `package:at_client/memory.dart`, holds its records in memory without
+/// SQLite.
 class SqliteAtClientStorage extends AtClientStorageBase {
   SqliteAtClientStorage(
       {required this.atSign, required this.dbPath, super.closedByClient});

@@ -2,8 +2,16 @@ import 'dart:io';
 
 import 'package:args/args.dart';
 import 'package:at_client/at_client.dart'
-    show AtClientPreference, EnrollmentKeyExchangeMode, PqPosture;
+    show
+        AtClientPreference,
+        EnrollmentKeyExchangeMode,
+        PqPosture,
+        SecretSharingAlgos;
+import 'package:at_client_cli/src/util/secret_input.dart';
+import 'package:at_client_cli/src/util/utils.dart'
+    show getDefaultAtKeysFilePath, getHomeDirectory;
 import 'package:at_commons/at_commons.dart';
+import 'package:at_utils/at_utils.dart' show AtUtils;
 import 'package:duration/duration.dart';
 import 'package:meta/meta.dart';
 
@@ -97,6 +105,7 @@ class AuthCliArgs {
 
   final String atDirectoryFqdn;
   final String atRegistrarFqdn;
+  final ProgramDefaults _defaults;
 
   static const argNameHelp = 'help';
   static const argNameVerbose = 'verbose';
@@ -131,6 +140,21 @@ class AuthCliArgs {
   static const argNamePosture = 'posture';
   static const argNameKeyExchange = 'key-exchange';
   static const argNameApprovalTimeout = 'approval-timeout';
+  static const argNameKems = 'kems';
+
+  /// The spellings a `--kems` argument may name a KEM by, each mapped to
+  /// at_client's name for it: every KEM at_client mints by its own name, and
+  /// `xwing` for `x-wing`.
+  static final Map<String, String> _kemNames = Map.unmodifiable({
+    for (final kem in SecretSharingAlgos.keyAlgos) kem: kem,
+    'xwing': SecretSharingAlgos.xWing,
+  });
+
+  /// The KEMs `--kems` accepts as its help and refusals list them, in
+  /// at_client's order of preference.
+  static String get _acceptedKems => SecretSharingAlgos.keyAlgos
+      .map((kem) => kem == SecretSharingAlgos.xWing ? '$kem (or xwing)' : kem)
+      .join(', ');
 
   /// The postures a `--posture` argument may name.
   static const Map<String, PqPosture> postureNames = {
@@ -152,6 +176,20 @@ class AuthCliArgs {
       .map((entry) => entry.key)
       .firstWhere((_) => true, orElse: () => 'custom');
 
+  /// The posture `--posture` names in [results], else at_client's default.
+  ///
+  /// at_activate's own commands do not call this. They also apply the
+  /// default posture a program gives `AtActivate.main` and the KEMs
+  /// `--kems` names, which this ignores. A program running at_activate sets
+  /// its default with `AtActivate.main`'s `defaultPosture`; for the value this
+  /// returns, call `AuthCliArgs.postureIn(results) ??
+  /// AtClientPreference().posture`.
+  @Deprecated('at_activate does not call this; use AtActivate.main\'s '
+      'defaultPosture, or postureIn(results) ?? AtClientPreference().posture '
+      'for the same value')
+  static PqPosture postureForApprover(ArgResults results) =>
+      postureIn(results) ?? AtClientPreference().posture;
+
   /// The posture an **enroller** command — `onboard` or `enroll` — runs at:
   /// whatever `--posture` named, else at_client's default, the one
   /// `AtClientPreference()` carries.
@@ -171,13 +209,6 @@ class AuthCliArgs {
           '. Name --posture legacy, pqReady or pqActive to choose.',
     );
   }
-
-  /// The posture an **approver** command runs at: whatever `--posture` named,
-  /// else at_client's default. A legacy posture configures none of the
-  /// post-quantum providers, so approving a post-quantum enrolment under it
-  /// is refused by at_client when the request is read, not here.
-  static PqPosture postureForApprover(ArgResults results) =>
-      postureIn(results) ?? AtClientPreference().posture;
 
   /// The tries `--mca` gives a command's connection to come online.
   static int maxConnectAttemptsIn(ArgResults results) {
@@ -224,6 +255,32 @@ class AuthCliArgs {
     return limit;
   }
 
+  /// The keyfile a command run with [results] reads: the one -k names, else
+  /// the default one for the atSign -a names, or null when there is no home
+  /// directory to find that in.
+  static String? keyfileIn(ArgResults results) {
+    final String? named = results[argNameAtKeys];
+    if (named != null) return named;
+    final home = getHomeDirectory();
+    return home == null
+        ? null
+        : getDefaultAtKeysFilePath(
+            home, AtUtils.fixAtSign(results[argNameAtSign]));
+  }
+
+  /// The pass phrase of the keyfile [keyfileIn] names, from -P, from
+  /// --pass-phrase-file (`-` for standard input), or, when that keyfile is
+  /// encrypted and standard input is a terminal, typed at a hidden prompt;
+  /// null when none was given any of those ways, which opening an encrypted
+  /// keyfile then refuses. Read once for [results].
+  ///
+  /// Throws [ArgumentError] when it was given two ways.
+  static Future<String?> passPhraseIn(ArgResults results) =>
+      readSecret(results, passPhraseSecret,
+          needed: () =>
+              standardInputIsTerminal() &&
+              keyfileNeedsPassPhrase(keyfileIn(results)));
+
   /// A preference under [posture], or under whatever the at_client this was
   /// built against defaults to when [posture] is null.
   ///
@@ -256,8 +313,19 @@ class AuthCliArgs {
 
   AuthCliArgs(
       {this.atDirectoryFqdn = defaultAtDirectoryFqdn,
-      this.atRegistrarFqdn = defaultAtRegistrarFqdn}) {
+      this.atRegistrarFqdn = defaultAtRegistrarFqdn})
+      : _defaults = ProgramDefaults.none {
     _aap = createMainParser();
+    _sap = createSharedArgParser(hide: false);
+  }
+
+  AuthCliArgs._of(this._defaults, Iterable<String> commands)
+      : atDirectoryFqdn = defaultAtDirectoryFqdn,
+        atRegistrarFqdn = defaultAtRegistrarFqdn {
+    _aap = createMainParser();
+    for (final command in commands) {
+      _aap.addCommand(command, createSharedArgParser(hide: true));
+    }
     _sap = createSharedArgParser(hide: false);
   }
 
@@ -421,11 +489,17 @@ class AuthCliArgs {
       mandatory: false,
       hide: !forOnboard,
     );
+    p.addOption(cramSecretFileOption,
+        help: fileOptionHelp('CRAM secret'), hide: !forOnboard);
     p.addOption(argNamePassPhrase,
         abbr: 'P',
         help:
             'Pass Phrase to encrypt/decrypt the password protected atKeys file',
         mandatory: false,
+        hide: hide);
+    p.addOption(passPhraseFileOption,
+        help: '${fileOptionHelp('pass phrase')}. Without either, a terminal is '
+            'asked for the pass phrase of an encrypted atKeys file',
         hide: hide);
     // NOTE: no defaultsTo. An unset value must stay distinguishable so that
     // postureForEnroller can announce at_client's default when it takes it.
@@ -435,12 +509,43 @@ class AuthCliArgs {
             'read post-quantum data or approve a post-quantum enrolment; '
             'pqReady moves the credentials and keeps writes on the legacy '
             'provider; pqActive makes post-quantum writes the default. Unset, '
-            'every command runs at at_client\'s default posture',
+            'every command runs at ${_unsetPosture()}',
         mandatory: false,
         allowed: postureNames.keys,
         hide: hide);
+    // NOTE: no defaultsTo, as for --posture: unset, the posture's own lists
+    // apply, which a typed list would narrow.
+    p.addOption(argNameKems,
+        help: 'The KEMs to mint keys for and seal to, preferred first: a '
+            'comma-separated list of $_acceptedKems'
+            '${_requiredKem()}. Naming them narrows sealing too: a peer '
+            'offering none of them is refused. At a post-quantum posture, a '
+            'command\'s client adds a key for each KEM the list names that '
+            'its enrollment lacks, and retires none. At the legacy posture, '
+            '--kems changes nothing for a keyfile holding no post-quantum '
+            'keys. Unset, every command uses ${_unsetKems()}',
+        mandatory: false,
+        hide: hide);
     return p;
   }
+
+  /// What `--posture` help says an unset posture runs at.
+  String _unsetPosture() => switch (_defaults.posture) {
+        null => 'at_client\'s default posture',
+        final PqPosture posture => nameOf(posture),
+      };
+
+  /// What `--kems` help says a list must hold, or nothing.
+  String _requiredKem() => switch (_defaults.requiredKem) {
+        null => '',
+        final kem => ', which must hold $kem',
+      };
+
+  /// What `--kems` help says an unset list is.
+  String _unsetKems() => switch (_defaults.kems) {
+        null => 'the posture\'s own lists',
+        final List<String> kems => kems.join(','),
+      };
 
   @visibleForTesting
   ArgParser createHelpCommandParser() {
@@ -498,9 +603,11 @@ class AuthCliArgs {
     p.addOption(
       argNameSpp,
       abbr: argAbbrPasscode,
-      help: 'The semi-permanent enrollment passcode to set for this atSign',
-      mandatory: true,
+      help: 'The semi-permanent enrollment passcode to set for this atSign. '
+          'Without it or --$sppFileOption, a terminal is asked for it',
     );
+    p.addOption(sppFileOption,
+        help: fileOptionHelp('semi-permanent enrollment passcode'));
     p.addOption(argNameExpiry,
         abbr: argAbbrExpiry,
         help:
@@ -537,9 +644,11 @@ class AuthCliArgs {
     p.addOption(
       argNamePasscode,
       abbr: argAbbrPasscode,
-      help: 'The passcode to present with this enrollment request.',
-      mandatory: true,
+      help: 'The passcode to present with this enrollment request. Without '
+          'it or --$passcodeFileOption, a terminal is asked for it when a new '
+          'request is sent',
     );
+    p.addOption(passcodeFileOption, help: fileOptionHelp('passcode'));
     p.addOption(
       argNameAppName,
       abbr: 'p',
@@ -562,8 +671,8 @@ class AuthCliArgs {
     );
     p.addOption(argNameExpiry,
         abbr: argAbbrExpiry,
-        help:
-            'The duration for which the APKAM keys remains active. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
+        help: 'The duration for which the APKAM keys remains active, or 0s '
+            'for no expiry. The time duration can be passed as "2d,1h,10m,20s,999ms" for 2 days 1 hour 10 minutes 20 seconds 999 milliseconds',
         mandatory: false);
     p.addOption(
       argNameMaxRetries,
@@ -755,4 +864,128 @@ class AuthCliArgs {
     ArgParser p = createSharedArgParser(hide: true, forOnboard: false);
     return p;
   }
+}
+
+/// What a program running at_activate gives for what the command line
+/// leaves unset: the posture and the KEMs its commands run at, and the KEM
+/// every `--kems` list must hold.
+class ProgramDefaults {
+  /// The posture when `--posture` is unset, or null for at_client's default.
+  final PqPosture? posture;
+
+  /// The KEMs, as at_client names them, when `--kems` is unset, or null for
+  /// the posture's own.
+  final List<String>? kems;
+
+  /// The KEM, as at_client names it, that every `--kems` list must hold, or
+  /// null for none.
+  final String? requiredKem;
+
+  const ProgramDefaults({this.posture, this.kems, this.requiredKem});
+
+  /// at_activate's own: at_client's default posture and the posture's KEMs.
+  static const none = ProgramDefaults();
+
+  /// at_activate's arguments, their usage stating these defaults, with
+  /// [commands] added after its own, each taking the arguments every command
+  /// shares.
+  AuthCliArgs args([Iterable<String> commands = const []]) =>
+      AuthCliArgs._of(this, commands);
+
+  /// The posture a command run with [results] runs at: [given], else the one
+  /// `--posture` names, else [posture], else at_client's default, with the
+  /// KEMs [kemsIn] reads applied to it. `notice` is non-null exactly when
+  /// at_client's default was taken, and is for an enroller command to print.
+  ///
+  /// Throws [ArgumentError] when `--kems` is refused.
+  ({PqPosture posture, String? notice}) postureFor(ArgResults results,
+      {PqPosture? given}) {
+    final named = given ?? AuthCliArgs.postureIn(results) ?? posture;
+    final inForce = named == null
+        ? AuthCliArgs.postureForEnroller(results)
+        : (posture: named, notice: null);
+    return (
+      posture: _withKems(inForce.posture, results),
+      notice: inForce.notice
+    );
+  }
+
+  /// [posture] minting keys for, and sealing to, the KEMs [kemsIn] reads from
+  /// [results], or [posture] as it is when they name none.
+  PqPosture _withKems(PqPosture posture, ArgResults results) {
+    final named = kemsIn(results);
+    return named == null
+        ? posture
+        : posture.copyWith(
+            keyEstablishmentAlgorithms: named, sealsToKeyAlgorithms: named);
+  }
+
+  /// The KEMs `--kems` names in [results], in its order and as at_client
+  /// names them, else [kems]; null when neither names any. Entries are
+  /// trimmed and compared lowercased, `xwing` is read as `x-wing`, empty
+  /// entries are skipped and a repeated KEM counts once.
+  ///
+  /// Throws [ArgumentError] naming an entry that is not a KEM at_client
+  /// mints, for a list that names none, or for one lacking [requiredKem].
+  List<String>? kemsIn(ArgResults results) {
+    final String? typed = results[AuthCliArgs.argNameKems];
+    if (typed == null) return kems;
+    final named = <String>[];
+    for (final entry in typed.split(',')) {
+      final spelt = entry.trim();
+      if (spelt.isEmpty) continue;
+      final kem = AuthCliArgs._kemNames[spelt.toLowerCase()];
+      if (kem == null) {
+        throw ArgumentError('--${AuthCliArgs.argNameKems}: '
+            '"${clipForMessage(spelt, quote: '"')}" is not a KEM at_client '
+            'mints; give ${AuthCliArgs._acceptedKems}');
+      }
+      if (!named.contains(kem)) named.add(kem);
+    }
+    if (named.isEmpty) {
+      throw ArgumentError('--${AuthCliArgs.argNameKems} names no KEM; give '
+          'one or more of ${AuthCliArgs._acceptedKems}');
+    }
+    if (requiredKem != null && !named.contains(requiredKem)) {
+      throw ArgumentError('--${AuthCliArgs.argNameKems} '
+          '"${clipForMessage(typed, quote: '"')}": a list must hold '
+          '$requiredKem');
+    }
+    return named;
+  }
+}
+
+/// The duration `--expiry` names in [results], or null when it is not
+/// given, or given empty and [emptyIsUnset].
+///
+/// Throws [ArgumentError] naming a value that is not a duration, an empty
+/// one included unless [emptyIsUnset], or that is not a whole number of
+/// milliseconds, at least 1ms. Zero is read only when [zeroIsNever], for a
+/// command where it means no expiry. No upper limit is applied here; an
+/// atServer may refuse a longer one.
+Duration? expiryIn(ArgResults results,
+    {bool emptyIsUnset = false, bool zeroIsNever = false}) {
+  final String? named = results[AuthCliArgs.argNameExpiry];
+  if (named == null || (emptyIsUnset && named.isEmpty)) return null;
+  final typed = '--${AuthCliArgs.argNameExpiry} '
+      '"${clipForMessage(named, quote: '"')}"';
+  final Duration expiry;
+  try {
+    expiry = parseDuration(named);
+  } on FormatException {
+    throw ArgumentError('$typed is not a duration; give it as '
+        '2d,1h,10m,20s,999ms or any part of that');
+  }
+  final typedNegative = named.trimLeft().startsWith('-');
+  if (expiry.isNegative && !typedNegative) {
+    throw ArgumentError('$typed is too long');
+  }
+  if (expiry == Duration.zero && zeroIsNever) return expiry;
+  if (typedNegative ||
+      expiry < const Duration(milliseconds: 1) ||
+      expiry.inMicroseconds % Duration.microsecondsPerMillisecond != 0) {
+    throw ArgumentError('$typed must be whole milliseconds, at least 1ms'
+        '${zeroIsNever ? ', or 0s for no expiry' : ''}');
+  }
+  return expiry;
 }

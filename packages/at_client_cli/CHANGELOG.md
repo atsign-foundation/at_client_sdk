@@ -1,3 +1,54 @@
+## 1.3.0
+
+- fix: requires `at_client` 4.6.0 or later, so a command's client adds the
+  KEM keys its list names and never retires one at start-up.
+- fix: `AuthCliArgs.postureForApprover` is deprecated. at_activate's commands
+  no longer call it, and it ignores a program's default posture and `--kems`;
+  use `AtActivate.main`'s `defaultPosture`, or
+  `AuthCliArgs.postureIn(results) ?? AtClientPreference().posture` for the
+  same value.
+- feat: `at_activate` takes the enrollment passcode, semi-permanent passcode,
+  CRAM secret and keyfile pass phrase from a file or standard input
+  (`--passcode-file`, `--spp-file`, `--cramkey-file`, `--pass-phrase-file`),
+  so they stay off the command line; `CLIBase` takes `--pass-phrase-file`.
+- feat: at a terminal, `at_activate` asks for a passcode or an encrypted
+  keyfile's pass phrase it was not given, with the input hidden.
+- feat: `at_activate enroll` and `at_activate spp` no longer require `-s`.
+- fix: when standard input ends, `at_activate onboard` no longer loops at
+  the key-backup question, and says the input ended at the emailed
+  verification code; `--cramkey-file` skips that question as `-c` does.
+- fix: `at_register` exits 6 with a message, not a stack trace, when
+  standard input ends at the verification code prompt.
+- feat: a program running at_activate as its own, through `AtActivate.main`,
+  can set the posture and KEMs its commands default to, require a KEM, and
+  add commands of its own (`AtActivateCommand`), whose clients at_activate
+  stops when the command ends, as at_activate's own commands now do; its
+  `Version:` lines name its version beside at_client_cli's.
+- feat: `at_activate --kems` chooses the KEMs a command's client mints keys
+  for and seals to; a bad `--kems` makes any command exit 1.
+- feat: `AtActivateConnections` chooses where an `AtActivate.main` run, its
+  commands and a program's own, connect and keep their stores, so a test can
+  point it at its own atServer.
+- fix: `at_activate help` lists the arguments common to all commands, as
+  `--help` does.
+- feat: `awaitStartupTail` is exported, so a program's own command can wait
+  for its client's post-quantum startup.
+- fix: `at_activate enroll --namespaces sshnp:rw,sshrvd` says `sshrvd` names
+  no access, where it said only "Invalid value"; an item with an empty
+  namespace or access, or more than one colon, is refused the same way.
+- feat: `AuthCliArgs.argNameKems` names the `--kems` option.
+- fix: `at_activate otp` exits 1 when its request fails, where it exited 0
+  and printed no passcode; in `interactive` that ends the session, as a
+  failed `spp` does.
+- fix: an `--expiry` that is not a duration, such as `2h30m` for `2h,30m`, is
+  refused by name, where it ended with "Invalid duration format". It must
+  be whole milliseconds, at least 1ms; `enroll` also takes `0s`, for keys
+  that never expire.
+- fix: `createAtClient`, and at_activate's commands other than `onboard` and
+  `enroll`, keep their store in memory instead of making one on disk, under
+  `~/.atsign/storage/<atSign>/at_activate/` (or in `TEMP` on Windows), that
+  nothing read again.
+
 ## 1.2.1
 
 - fix: requires `at_chops` 3.10.0 or later.

@@ -22,7 +22,6 @@ const String badRegistrarApiKey =
 
 ///class containing utilities to perform registration of a free atsign
 class OnboardingUtil {
-  static bool allowBadCertificates = false;
   final logger = AtSignLogger(' OnboardingUtil ');
 
   // NOTE: the registrar API key is never logged, put in a URL or written to
@@ -31,11 +30,16 @@ class OnboardingUtil {
   final String registrarApiKey;
   IOClient? _ioClient;
 
+  /// Whether this client accepts a registrar certificate that is expired,
+  /// invalid or for another host.
+  final bool allowBadCertificates;
+
   /// A registrar client naming the app with [registrarApiKey], or with the
   /// built-in key when that is absent or blank. Throws
   /// [at_client.AtClientException], without quoting the key, when it holds a
-  /// character an HTTP header cannot carry.
-  OnboardingUtil(String? registrarApiKey)
+  /// character an HTTP header cannot carry. A bad registrar certificate is
+  /// accepted only with [allowBadCertificates].
+  OnboardingUtil(String? registrarApiKey, {this.allowBadCertificates = false})
       : registrarApiKey = usableRegistrarApiKey(registrarApiKey);
 
   /// The registrar API key to send: [registrarApiKey] when it is set and not
@@ -287,12 +291,14 @@ class OnboardingUtil {
 
   /// Method to get verification code from user input
   /// validates code locally and retries taking user input if invalid
-  /// Returns only when the user has provided a 4-length String only containing numbers and alphabets
+  /// Returns only when the user has provided a 4-length String only containing numbers and alphabets.
+  /// Throws a [VerificationCodeInputEndedException] when standard input ends
+  /// first.
   String getVerificationCodeFromUser() {
     String? otp;
     stdout.write(
         '${chalk.blue('[Action Required]')} Enter your verification code: ');
-    otp = stdin.readLineSync()!.toUpperCase();
+    otp = _readCode();
     while (!validateVerificationCode(otp!)) {
       stderr.writeln(
           '${chalk.red('[Unable to proceed]')} The verification code you entered is invalid.\n'
@@ -300,8 +306,26 @@ class OnboardingUtil {
           'If you cannot see the code in your inbox, please check your spam/junk/promotions folders.\n'
           '\n'
           '${chalk.blue('[Action Required]')} Enter your verification code:');
-      otp = stdin.readLineSync()!.toUpperCase();
+      otp = _readCode();
     }
     return otp;
   }
+
+  String _readCode() {
+    final line = stdin.readLineSync();
+    if (line == null) {
+      throw VerificationCodeInputEndedException();
+    }
+    return line.toUpperCase();
+  }
+}
+
+/// The input ended before a verification code was entered.
+class VerificationCodeInputEndedException extends at_client.AtClientException {
+  VerificationCodeInputEndedException()
+      : super.message(
+            'The input ended before the verification code was entered.');
+
+  @override
+  String toString() => message;
 }
