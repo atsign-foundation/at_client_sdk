@@ -155,6 +155,7 @@ void main() {
         contains('Argument error for command list: Could not find an option '
             'named "--bogus".'));
     expect(run_.err, isNot(contains('ERROR:')));
+    expect(run_.err, isNot(contains('Stopped at line')));
     expect(server.sent.where((c) => c.startsWith('enroll:')), isEmpty);
     expect(run_.out, contains('Version: '),
         reason: 'the control: the next line ran');

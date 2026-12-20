@@ -10,7 +10,8 @@
 - fix: a command that fails in an `at_activate interactive` session at a
   terminal, or a line with an option that does not exist, no longer ends the
   session; later lines run. When input comes from a pipe or a file, the session
-  still stops at the first line that failed, naming it, and exits 1.
+  stops at the first line that fails or cannot be run, an unknown command
+  included, names that line and exits 1.
 - fix: `at_activate spp` with a passcode it does not accept is reported as an
   argument error, where some said "Bad state: No element".
 

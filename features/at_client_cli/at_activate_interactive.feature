@@ -3,8 +3,8 @@ Feature: an at_activate interactive session survives a failed command at a termi
   A line typed at a terminal in at_activate interactive that fails is reported
   and the next line runs. A session that ends normally exits 1 if any request
   failed, and 0 otherwise. A session whose standard input is not a terminal,
-  a pipe or a file, stops at the first line that did not work and exits 1, so
-  a script never runs the lines after a failure.
+  a pipe or a file, stops at the first line that fails or cannot be run and
+  exits 1.
 
   Races: none; one line runs at a time, and the loop reads the next only when
   the last has finished.
@@ -94,7 +94,7 @@ Feature: an at_activate interactive session survives a failed command at a termi
   Scenario Outline: a piped session ends at a line it could not run
     Given an at_activate interactive session whose standard input is not a terminal and holds <line>, list and exit
     When the session runs
-    Then it prints what it prints for <line> at a terminal
+    Then it reports that line's problem
     And it prints Stopped at line 1; the lines after it were not run.
     And no list request is sent
     And it exits 1
@@ -106,7 +106,7 @@ Feature: an at_activate interactive session survives a failed command at a termi
       | enroll, which a session refuses                 |
       | a command missing a mandatory option            |
       | spp with a passcode file that cannot be read    |
-      | spp with no passcode, which a terminal asks for |
+      | spp with no passcode                            |
       | a line that is not UTF-8 text                   |
 
   Scenario: the line number counts every line read
