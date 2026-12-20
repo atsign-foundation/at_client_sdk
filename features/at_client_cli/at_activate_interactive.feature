@@ -26,7 +26,7 @@ Feature: an at_activate interactive session survives a failed command
   Scenario: a line that is not UTF-8 text is reported and the next line runs
     Given an at_activate interactive session
     When a line arrives that cannot be decoded as UTF-8
-    Then it is said not to be UTF-8 text and the next line runs
+    Then it is said not to be UTF-8 text, the next line runs, and the session exits 1 when it ends
 
   Scenario Outline: an input mistake is a usage error, in a session and as a one-shot command
     Given at_activate <line> is run as a one-shot command, or typed in an interactive session
@@ -34,10 +34,19 @@ Feature: an at_activate interactive session survives a failed command
     Then it names what is missing, as an argument error and not as ERROR
 
     Examples:
-      | line          |
-      | fetch         |
-      | delete        |
-      | spp -s !!!!!! |
+      | line                          |
+      | fetch                         |
+      | delete                        |
+      | spp -s !!!!!!                 |
+      | spp                           |
+      | spp -s ABC123 --spp-file keys |
+      | approve                       |
+      | otp --expiry soon             |
+
+  Scenario: a line that names standard input for a secret is a usage error
+    Given an at_activate interactive session, which reads its commands from standard input
+    When the user types spp --spp-file -
+    Then it is reported as an argument error and the next line runs
 
   Scenario Outline: any other failure of a line is reported the same way and the session carries on
     Given an at_activate interactive session
@@ -47,6 +56,7 @@ Feature: an at_activate interactive session survives a failed command
     Examples:
       | failure                                                               |
       | an Error thrown while the line's request is made                      |
+      | an ArgumentError thrown while the line's request is made              |
       | a FormatException thrown by the command, not by the parse of the line |
 
   Scenario Outline: a session that ends normally exits 1 if any request failed, and 0 otherwise

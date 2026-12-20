@@ -13,6 +13,7 @@ import 'package:at_client_cli/src/commands/at_activate.dart'
 import 'package:at_client_cli/src/util/at_file_util.dart';
 import 'package:at_client_cli/src/util/keys_problem.dart';
 import 'package:at_client_cli/src/util/secret_input.dart';
+import 'package:at_client_cli/src/util/usage_mistake.dart';
 import 'package:at_client_cli/src/commands/parser_usage.dart';
 import 'package:at_client_cli/src/commands/auth_cli_args.dart'
     show ProgramDefaults, expiryIn;
@@ -1392,7 +1393,7 @@ Future<void> setSpp(ArgResults argResults, AtClient atClient,
     {required Duration? expiry}) async {
   final spp = (await readSecret(argResults, sppSecret, needed: () => true))!;
   if (invalidSpp(spp)) {
-    throw ArgumentError(invalidSppMsg);
+    throw UsageMistake(invalidSppMsg);
   }
 
   final passcode = await atClient.enrollments.spp(spp, expiry: expiry);
@@ -1412,9 +1413,12 @@ Future<void> outputOtp(AtClient atClient, {required Duration? expiry}) async {
 /// [args] parses each line, and `version` prints [programVersion] as
 /// [versionLine] does.
 ///
-/// A line that fails is reported and the next line runs: a usage mistake as
-/// an argument error, anything else as `ERROR: <command> : <cause>`. Answers
-/// whether any line was reported the second way.
+/// A line that fails is reported and the next line runs. A usage mistake (an
+/// option the parser refuses, a missing mandatory option or a [UsageMistake])
+/// is reported as an argument error and does not fail the session. Anything
+/// else, an [ArgumentError] raised while a request runs included, is reported
+/// as `ERROR: <command> : <cause>` and fails it, as does a line that is not
+/// UTF-8 text. Answers whether the session failed.
 Future<bool> interactive(ArgResults argResults, AtClient atClient,
     {required AuthCliArgs args, required String? programVersion}) async {
   const String exitHint =
@@ -1429,6 +1433,7 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
       line = stdin.readLineSync()?.trim();
     } on FormatException {
       stderr.writeln('That line is not UTF-8 text.');
+      failed = true;
       continue;
     }
     if (line == null || line == 'exit' || line == 'quit') {
@@ -1483,6 +1488,8 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
         continue;
       }
 
+      _requireMandatoryOptions(commandParser, commandArgResults,
+          sessionOwned: args.sharedArgsParser);
       refuseStandardInputSecret(commandArgResults,
           reads: 'interactive reads its commands');
       switch (cliCommand) {
@@ -1536,7 +1543,7 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
         case AuthCliCommand.version:
           stdout.writeln(versionLine(programVersion));
       }
-    } on ArgumentError catch (e) {
+    } on UsageMistake catch (e) {
       reportUsageMistake(e.message);
     } on ArgParserException catch (e) {
       reportUsageMistake(e.message);
@@ -1544,6 +1551,22 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
       failed = true;
       stderr.writeln(
           '${chalk.bold(chalk.brightRed('ERROR: ${cliCommand.name}'))} : $e');
+    }
+  }
+}
+
+/// Throws [UsageMistake] naming the first mandatory option of [parser] that
+/// [results] lacks, in the words reading it would give.
+///
+/// The options in [sessionOwned] are left out: the session already holds
+/// what they name.
+void _requireMandatoryOptions(ArgParser parser, ArgResults results,
+    {required ArgParser sessionOwned}) {
+  for (final option in parser.options.values) {
+    if (option.mandatory &&
+        !sessionOwned.options.containsKey(option.name) &&
+        !results.wasParsed(option.name)) {
+      throw UsageMistake('Option ${option.name} is mandatory.');
     }
   }
 }
@@ -1673,7 +1696,7 @@ Future<List<Enrollment>> _fetchOrListAndFilter(
   String? drx,
 }) async {
   if (eId == null && arx == null && drx == null) {
-    throw ArgumentError('At least one of'
+    throw UsageMistake('At least one of'
         ' --${AuthCliArgs.argNameEnrollmentId},'
         ' --${AuthCliArgs.argNameAppNameRegex}'
         ' or --${AuthCliArgs.argNameDeviceNameRegex}'

@@ -147,7 +147,7 @@ void main() {
     expect(run_.err, contains('That line is not UTF-8 text.'));
     expect(run_.out, contains('Version: '),
         reason: 'the control: the next line ran');
-    expect(run_.code, 0, reason: run_.err);
+    expect(run_.code, 1, reason: run_.err);
   });
 
   group(
@@ -157,6 +157,14 @@ void main() {
       ('fetch', 'Option enrollmentId is mandatory.'),
       ('delete', 'Option enrollmentId is mandatory.'),
       ('spp -s !!!!!!', 'SPP must be alphanumeric and 6 to 16 characters long'),
+      ('spp', 'No semi-permanent passcode was given. Give it with -s, or '
+          'with --spp-file naming a file, or - for standard input.'),
+      ('spp -s ABC123 --spp-file keys', 'The semi-permanent passcode was given '
+          'twice, with -s and with --spp-file. Give it one way.'),
+      ('approve', 'At least one of --enrollmentId, --arx or --drx must be '
+          'provided'),
+      ('otp --expiry soon', '--expiry "soon" is not a duration; give it as '
+          '2d,1h,10m,20s,999ms or any part of that'),
     ]) {
       final command = line.split(' ').first;
       final extra = line.split(' ').skip(1).toList();
@@ -188,6 +196,21 @@ void main() {
     }
   });
 
+  test('a line that names standard input for a secret is a usage error',
+      () async {
+    final run_ = await session(_server(), 'spp --spp-file -\nversion\n');
+
+    expect(
+        run_.err,
+        contains('Argument error for command spp: interactive reads its '
+            'commands from standard input, so - cannot be given for '
+            '--spp-file.'));
+    expect(run_.err, isNot(contains('ERROR:')));
+    expect(run_.out, contains('Version: '),
+        reason: 'the control: the next line ran');
+    expect(run_.code, 0, reason: run_.err);
+  });
+
   group(
       'any other failure of a line is reported the same way and the session '
       'carries on', () {
@@ -201,6 +224,35 @@ void main() {
           contains('ERROR: otp : Bad state: the mocked atServer fell over'));
       expect(run_.out, contains('Version: '),
           reason: 'the control: the next line ran');
+    });
+
+    test('an ArgumentError thrown while the line\'s request is made', () async {
+      final server = _server(
+          enrollList: () async => _enrollListReply(status: 'frozen'));
+
+      final run_ = await session(server, 'list\nversion\n');
+
+      expect(server.sent.where((c) => c.startsWith('enroll:list')).length, 1,
+          reason: 'the control: the request was made and answered');
+      expect(run_.err,
+          contains('ERROR: list : Invalid argument(s): Unknown enroll status'));
+      expect(run_.err, isNot(contains('Argument error for command')));
+      expect(run_.out, contains('Version: '),
+          reason: 'the control: the next line ran');
+      expect(run_.code, 1, reason: run_.err);
+    });
+
+    test('a RangeError thrown while the line\'s request is made', () async {
+      final server = _server(
+          otp: () async => throw RangeError('the mocked atServer overflowed'));
+
+      final run_ = await session(server, 'otp\nversion\n');
+
+      expect(run_.err, contains('ERROR: otp : RangeError: '));
+      expect(run_.err, isNot(contains('Argument error for command')));
+      expect(run_.out, contains('Version: '),
+          reason: 'the control: the next line ran');
+      expect(run_.code, 1, reason: run_.err);
     });
 
     test(
@@ -257,9 +309,22 @@ void main() {
   });
 }
 
+/// The reply to an `enroll:list` that holds one enrollment with [status].
+String _enrollListReply({required String status}) => 'data:${jsonEncode({
+      'b0b0b0b0-1a2e-43e4-93bd-378f1d366ea7.new.enrollments.__manage'
+          '$approvingAtSign': {
+        'appName': 'wavi',
+        'deviceName': 'phone',
+        'namespace': {'wavi': 'rw'},
+        'status': status,
+      },
+    })}';
+
 /// An atServer that answers an `otp:get` with what [otp] returns or throws,
-/// and refuses everything else, naming it.
-_Server _server({Future<String> Function()? otp}) {
+/// an `enroll:list` likewise with [enrollList], and refuses everything else,
+/// naming it.
+_Server _server(
+    {Future<String> Function()? otp, Future<String> Function()? enrollList}) {
   final lookUp = lookUpAnswering(() async => true);
   final sent = <String>[];
   when(() => lookUp.executeCommand(any(), auth: any(named: 'auth')))
@@ -267,6 +332,9 @@ _Server _server({Future<String> Function()? otp}) {
     final command = i.positionalArguments.first as String;
     sent.add(command);
     if (otp != null && command.startsWith('otp:get')) return otp();
+    if (enrollList != null && command.startsWith('enroll:list')) {
+      return enrollList();
+    }
     throw StateError('the mocked atServer has no answer for: $command');
   });
   when(() => lookUp.executeVerb(any())).thenAnswer((i) async {
