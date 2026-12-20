@@ -4,8 +4,11 @@ name: at_client_web_bridge_release
 # with the contract manifest (bridge-manifest.json), a SHA256SUMS file, a build
 # provenance attestation and an SLSA provenance file, to a prerelease.
 # The target is chosen when the release is dispatched (workflow_dispatch) and
-# names the tag: at_client_web-bridge-<sha12> for dart2js (unchanged) and
-# at_client_web-bridge-wasm-<sha12> for dart2wasm. dart2js builds
+# names the tag, which carries the version in packages/at_client_web/pubspec.yaml:
+# at_client_web-bridge-<version> for dart2js and
+# at_client_web-bridge-wasm-<version> for dart2wasm. One CHANGELOG version is
+# one release per target: the first heading of the package CHANGELOG must be
+# that version, and a version already released fails the run. dart2js builds
 # at_client_web.js (and keeps at_client_web.js.sha256); dart2wasm builds
 # at_client_web.wasm and at_client_web.mjs. The manifest is the same for both.
 # It is started by hand from trunk; nothing triggers it automatically.
@@ -33,6 +36,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # What a plain semantic version is and which pubspec line holds it. Both
+  # jobs derive the tag from these two values, so they cannot drift apart.
+  VERSION_RE: '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z][0-9A-Za-z.-]*)?$'
+  VERSION_LINE_SED: 's/^version:[[:space:]]*\([^[:space:]#]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p'
+
 jobs:
   build:
     if: github.ref == 'refs/heads/trunk'
@@ -43,7 +52,6 @@ jobs:
     env:
       TARGET: ${{ inputs.target }}
     outputs:
-      exists: ${{ steps.tag.outputs.exists }}
       lock: ${{ steps.build.outputs.lock_sha }}
       dart: ${{ steps.build.outputs.dart_version }}
     steps:
@@ -56,7 +64,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Skip when the tag or release exists
+      - name: Derive the release tag and refuse a version already released
         id: tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -79,41 +87,56 @@ jobs:
           esac
           echo "ASSETS=${assets[*]}" >> "$GITHUB_ENV"
           echo "ABSENT=${absent[*]}" >> "$GITHUB_ENV"
-          tag="${prefix}${GITHUB_SHA::12}"
+          # The tag is the package version, so one CHANGELOG version is one
+          # release. The release job derives it again from the same line.
+          versions=$(sed -n "$VERSION_LINE_SED" packages/at_client_web/pubspec.yaml)
+          if ! [[ "$versions" =~ $VERSION_RE ]]; then
+            echo "::error::packages/at_client_web/pubspec.yaml needs exactly one plain semantic version: line, with no build metadata and no leading zeros"
+            exit 1
+          fi
+          version=$versions
+          first=$(grep -m1 '^## ' packages/at_client_web/CHANGELOG.md || true)
+          if [ "$first" != "## $version" ]; then
+            echo "::error::the first '## ' heading of packages/at_client_web/CHANGELOG.md is '$first', not '## $version'; rename it, or bump version: and add its CHANGELOG heading, before releasing"
+            exit 1
+          fi
+          tag="${prefix}${version}"
           set +e
-          tag_out=$(git ls-remote --exit-code --tags origin "refs/tags/$tag" 2>&1)
+          # Both refs are asked for: an annotated tag's own line names the tag
+          # object, and its peeled "^{}" line names the commit.
+          tag_out=$(git ls-remote --exit-code --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" 2>&1)
           tag_rc=$?
           set -e
           if [ "$tag_rc" -eq 0 ]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::tag $tag already exists; this run publishes nothing"
-          elif [ "$tag_rc" -ne 2 ]; then
+            commit=$(awk '$2 ~ /\^\{\}$/{print $1; exit}' <<< "$tag_out")
+            commit=${commit:-$(awk 'NR==1{print $1}' <<< "$tag_out")}
+            echo "::error::tag $tag already exists at commit $commit; bump version: in packages/at_client_web/pubspec.yaml and add its CHANGELOG heading"
+            exit 1
+          fi
+          if [ "$tag_rc" -ne 2 ]; then
             echo "git ls-remote failed ($tag_rc): $tag_out" >&2
             exit "$tag_rc"
-          else
-            set +e
-            release=$(gh api --include "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1)
-            release_rc=$?
-            set -e
-            if [ "$release_rc" -eq 0 ]; then
-              echo "exists=true" >> "$GITHUB_OUTPUT"
-              echo "::notice::release $tag already exists; this run publishes nothing"
-            else
-              # gh api prints the HTTP status line. Only a 404 means the
-              # release is absent; every other failure fails the step rather
-              # than being read as an absent release.
-              # The last status line is the response gh acted on; a redirect
-              # or an interim response appears before it.
-              status=$(awk '/^HTTP\//{code=$2} END{print code}' <<< "$release")
-              if [ "$status" != 404 ]; then
-                echo "gh api release lookup failed ($release_rc): $release" >&2
-                exit "$release_rc"
-              fi
-            fi
+          fi
+          set +e
+          release=$(gh api --include "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1)
+          release_rc=$?
+          set -e
+          if [ "$release_rc" -eq 0 ]; then
+            echo "::error::release $tag already exists without its tag; remove it, or bump version: in packages/at_client_web/pubspec.yaml and add its CHANGELOG heading"
+            exit 1
+          fi
+          # gh api prints the HTTP status line. Only a 404 means the release is
+          # absent; every other failure fails the step rather than being read
+          # as an absent release.
+          # The last status line is the response gh acted on; a redirect or an
+          # interim response appears before it.
+          status=$(awk '/^HTTP\//{code=$2} END{print code}' <<< "$release")
+          if [ "$status" != 404 ]; then
+            echo "gh api release lookup failed ($release_rc): $release" >&2
+            exit "$release_rc"
           fi
 
       - uses: ./actions/setup-flutter-and-dart
-        if: steps.tag.outputs.exists != 'true'
         with:
           # The stable channel, as the package's CI uses. The shared action
           # installs Flutter first and the Dart SDK last, so Flutter's bundled
@@ -122,7 +145,6 @@ jobs:
 
       - name: Build the bridge bundle
         id: build
-        if: steps.tag.outputs.exists != 'true'
         run: |
           cd packages/at_client_web
           # Resolve the workspace at dispatch time; no dependency lock is
@@ -142,7 +164,6 @@ jobs:
           cmp build/bridge-manifest.json bridge-manifest.json
 
       - name: Stage the release assets
-        if: steps.tag.outputs.exists != 'true'
         working-directory: packages/at_client_web/build
         run: |
           read -r -a assets <<< "$ASSETS"
@@ -170,7 +191,6 @@ jobs:
           cp "${assets[@]}" bridge-manifest.json SHA256SUMS release/
 
       - name: Upload the bundle
-        if: steps.tag.outputs.exists != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: at_client_web-bridge-${{ env.TARGET }}
@@ -180,7 +200,7 @@ jobs:
 
   release:
     needs: build
-    if: github.ref == 'refs/heads/trunk' && needs.build.outputs.exists != 'true'
+    if: github.ref == 'refs/heads/trunk'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -202,6 +222,8 @@ jobs:
 
       - name: Derive the release tag
         id: tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           case "$TARGET" in
             dart2js) prefix=at_client_web-bridge- ;;
@@ -211,9 +233,22 @@ jobs:
               exit 1
               ;;
           esac
-          # Derived here, from the target and the commit being released, so the
-          # write-scoped job trusts no tag it has not computed itself.
-          echo "name=${prefix}${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          # Derived here, from the target and the pubspec at the commit being
+          # released, so the write-scoped job trusts no tag it has not computed
+          # itself. The contents API read keeps this job free of a checkout.
+          if ! pubspec=$(gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/packages/at_client_web/pubspec.yaml?ref=$GITHUB_SHA"); then
+            echo "::error::could not read packages/at_client_web/pubspec.yaml at $GITHUB_SHA through the contents API"
+            exit 1
+          fi
+          versions=$(sed -n "$VERSION_LINE_SED" <<< "$pubspec")
+          if ! [[ "$versions" =~ $VERSION_RE ]]; then
+            echo "::error::packages/at_client_web/pubspec.yaml at $GITHUB_SHA needs exactly one plain semantic version: line"
+            exit 1
+          fi
+          version=$versions
+          echo "name=${prefix}${version}" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -282,8 +317,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.tag.outputs.name }}
+          VERSION: ${{ steps.tag.outputs.version }}
         run: |
-          notes="Bridge bundle for the ${TARGET} target, built from commit ${GITHUB_SHA} with Dart SDK ${DART_VERSION}. Dependencies were resolved at dispatch time; pubspec.lock sha256 ${LOCK_SHA}. Verify with SHA256SUMS and the build provenance attestations."
+          notes="Bridge bundle for the ${TARGET} target, version ${VERSION}, built from commit ${GITHUB_SHA} with Dart SDK ${DART_VERSION}. Dependencies were resolved at dispatch time; pubspec.lock sha256 ${LOCK_SHA}. Verify with SHA256SUMS and the build provenance attestations."
           if [ "$TARGET" = "dart2wasm" ]; then
             notes="$notes This dart2wasm bundle is a preview: dart2js remains the primary JS/TS target."
           fi
@@ -292,7 +328,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --prerelease --latest=false \
             --target "$GITHUB_SHA" \
-            --title "at_client_web bridge ${TARGET} ${GITHUB_SHA::12}" \
+            --title "at_client_web bridge ${TARGET} ${VERSION}" \
             --notes "$notes"
 
       - name: Pass the published files' hashes to the provenance job
