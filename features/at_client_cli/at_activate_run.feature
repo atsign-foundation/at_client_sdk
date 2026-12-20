@@ -33,7 +33,7 @@ Feature: A host program's at_activate command asks for the grants its keys hold
     Given an inRun command, and a keyfile for an approved enrollment that records no grants
     And a program that gave `AtActivate.main` its own connections
     When the command asks for its grants
-    Then one authenticated connection is made through the program's connections, to the atDirectory the command line names
+    Then one authenticated connection is made through the program's connections, found through the program's atDirectory
     And the command is told the grants the atServer holds for that enrollment
     And the keyfile is unchanged
 
