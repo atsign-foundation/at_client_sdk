@@ -1413,12 +1413,16 @@ Future<void> outputOtp(AtClient atClient, {required Duration? expiry}) async {
 /// [args] parses each line, and `version` prints [programVersion] as
 /// [versionLine] does.
 ///
-/// A line that fails is reported and the next line runs. A usage mistake (an
-/// option the parser refuses, a missing mandatory option or a [UsageMistake])
-/// is reported as an argument error and does not fail the session. Anything
-/// else, an [ArgumentError] raised while a request runs included, is reported
-/// as `ERROR: <command> : <cause>` and fails it, as does a line that is not
-/// UTF-8 text. Answers whether the session failed.
+/// At a terminal, a line that fails is reported and the next line runs. A
+/// usage mistake (an option the parser refuses, a missing mandatory option or
+/// a [UsageMistake]) is reported as an argument error and does not fail the
+/// session. Anything else, an [ArgumentError] raised while a request runs
+/// included, is reported as `ERROR: <command> : <cause>` and fails it, as does
+/// a line that is not UTF-8 text. Answers whether the session failed.
+///
+/// When standard input is not a terminal, which includes a console backed by
+/// a pipe, the first line that fails or cannot be run is reported and ends the
+/// session as failed, naming its line number; the lines after it are not run.
 Future<bool> interactive(ArgResults argResults, AtClient atClient,
     {required AuthCliArgs args, required String? programVersion}) async {
   const String exitHint =
@@ -1426,13 +1430,25 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
   stderr.writeln(exitHint);
   // TODO Factor out code which is shared between here and main()
   bool failed = false;
+  final bool piped = !standardInputIsTerminal();
+  int lineNumber = 0;
+  bool stopsHere() {
+    if (piped) {
+      stderr.writeln(
+          'Stopped at line $lineNumber; the lines after it were not run.');
+    }
+    return piped;
+  }
+
   while (true) {
     stderr.write(r'$ ');
     final String? line;
+    lineNumber++;
     try {
       line = stdin.readLineSync()?.trim();
     } on FormatException {
       stderr.writeln('That line is not UTF-8 text.');
+      if (stopsHere()) return true;
       failed = true;
       continue;
     }
@@ -1449,6 +1465,7 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
       cliCommand = AuthCliCommand.values.byName(arguments.first);
     } catch (e) {
       stderr.writeln('Unknown command: ${arguments.first}');
+      if (stopsHere()) return true;
       continue;
     }
 
@@ -1471,6 +1488,7 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
 
       if (topLevelResults.command == null) {
         stderr.writeln('No command was parsed');
+        if (stopsHere()) return true;
         continue;
       }
 
@@ -1478,6 +1496,7 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
       if (commandArgResults.name != cliCommand.name) {
         stderr.writeln('detected command ${cliCommand.name}'
             ' but parsed command ${commandArgResults.name} ');
+        if (stopsHere()) return true;
         continue;
       }
 
@@ -1507,6 +1526,7 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
         case AuthCliCommand.decrypt:
           stderr.writeln('The "${cliCommand.name}" command'
               ' may not be used in interactive session');
+          if (stopsHere()) return true;
 
         case AuthCliCommand.spp:
           await setSpp(commandArgResults, atClient,
@@ -1547,12 +1567,15 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
       }
     } on UsageMistake catch (e) {
       reportUsageMistake(e.message);
+      if (stopsHere()) return true;
     } on ArgParserException catch (e) {
       reportUsageMistake(e.message);
+      if (stopsHere()) return true;
     } catch (e) {
       failed = true;
       stderr.writeln(
           '${chalk.bold(chalk.brightRed('ERROR: ${cliCommand.name}'))} : $e');
+      if (stopsHere()) return true;
     }
   }
 }

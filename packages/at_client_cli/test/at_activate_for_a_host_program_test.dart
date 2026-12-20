@@ -961,7 +961,8 @@ void main() {
     final server = _openingServer();
 
     final run_ = await run(commandArgs('interactive', await keyfile()),
-        stdin: FakeStdin(input: 'otp -e 0s\nversion\nexit\n'),
+        stdin: FakeStdin(
+            hasTerminal: true, input: 'otp -e 0s\nversion\nexit\n'),
         atLookUp: server.lookUp);
 
     expect(run_.code, 0, reason: run_.err);
@@ -1329,7 +1330,7 @@ void main() {
     group('interactive', () {
       Future<_Run> interactiveRun(String input) async =>
           run(commandArgs('interactive', await keyfile()),
-              stdin: FakeStdin(input: input),
+              stdin: FakeStdin(hasTerminal: true, input: input),
               commands: [_conveyor((args, open) async => 0)],
               program: 'noports_test',
               programVersion: '6.1.0',

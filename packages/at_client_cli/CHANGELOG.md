@@ -7,9 +7,10 @@
 - fix: two reads of the same secret started together at a terminal, such as
   two calls to `open` at once, now share one hidden prompt instead of
   prompting twice.
-- fix: a command that fails in an `at_activate interactive` session, or a
-  line with an option that does not exist, no longer ends the session; later
-  lines run. The session exits 1 if a request failed.
+- fix: a command that fails in an `at_activate interactive` session at a
+  terminal, or a line with an option that does not exist, no longer ends the
+  session; later lines run. When input comes from a pipe or a file, the session
+  still stops at the first line that failed, naming it, and exits 1.
 - fix: `at_activate spp` with a passcode it does not accept is reported as an
   argument error, where some said "Bad state: No element".
 

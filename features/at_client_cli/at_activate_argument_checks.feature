@@ -53,7 +53,7 @@ Feature: at_activate checks what it is given before it sends anything
     Then at_activate prints the atServer's reason on stderr and exits 1
 
   Scenario: an --expiry refused in an interactive session leaves the session running
-    Given an at_activate interactive session
+    Given an at_activate interactive session at a terminal
     When the user types otp with an --expiry that cannot be sent as typed
     Then the value is named on stderr, nothing is sent, and the next line runs
 
