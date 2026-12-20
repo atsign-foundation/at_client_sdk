@@ -89,7 +89,7 @@ The remaining commands run on the keyfile `-k` names (that one by default):
 | `otp` / `spp`                                      | issues a one-time passcode, or sets a semi-permanent one, that a new enrollment quotes                                    |
 | `list`, `fetch`                                    | the enrollment roster, or one enrollment's record                                                                        |
 | `approve`, `deny`, `revoke`, `unrevoke`, `delete`  | decides an enrollment by its id; `auto` listens and approves the requests that match its app and device patterns        |
-| `interactive`                                      | a shell over the commands above                                                                                          |
+| `interactive`                                      | a shell over the commands above; a line that fails is reported and the next line runs, and the session exits 1 if a request failed |
 | `decrypt`                                          | writes a passphrase-protected keyfile out decrypted                                                                     |
 
 A secret need not go on the command line, where other users of the machine

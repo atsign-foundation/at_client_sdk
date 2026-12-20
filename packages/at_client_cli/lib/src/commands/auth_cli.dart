@@ -377,8 +377,10 @@ Future<int> wrappedMain(List<String> arguments,
         // - setting spp, generating otp, etc
         refuseStandardInputSecret(commandArgResults,
             reads: 'interactive reads its commands');
-        await interactive(commandArgResults, await openForCommand(),
+        final sessionFailed = await interactive(
+            commandArgResults, await openForCommand(),
             args: argsFor(defaults, const []), programVersion: programVersion);
+        if (sessionFailed) return 1;
 
       case AuthCliCommand.list:
         await list(commandArgResults, await openForCommand());
@@ -1409,17 +1411,22 @@ Future<void> outputOtp(AtClient atClient, {required Duration? expiry}) async {
 /// 'status', 'decrypt' and 'interactive' itself, and a host's own commands.
 /// [args] parses each line, and `version` prints [programVersion] as
 /// [versionLine] does.
-Future<void> interactive(ArgResults argResults, AtClient atClient,
+///
+/// A line that fails is reported and the next line runs: a usage mistake as
+/// an argument error, anything else as `ERROR: <command> : <cause>`. Answers
+/// whether any line was reported the second way.
+Future<bool> interactive(ArgResults argResults, AtClient atClient,
     {required AuthCliArgs args, required String? programVersion}) async {
   const String exitHint =
       'Type "exit" or "quit" to end the interactive session.';
   stderr.writeln(exitHint);
   // TODO Factor out code which is shared between here and main()
+  bool failed = false;
   while (true) {
     stderr.write(r'$ ');
     final String? line = stdin.readLineSync()?.trim();
     if (line == null || line == 'exit' || line == 'quit') {
-      return;
+      return failed;
     }
     if (line.isEmpty) {
       continue;
@@ -1434,40 +1441,42 @@ Future<void> interactive(ArgResults argResults, AtClient atClient,
       continue;
     }
 
-    final ArgResults topLevelResults = args.parser.parse(arguments);
-
-    if (topLevelResults.wasParsed(AuthCliArgs.argNameHelp)) {
-      args.sharedArgsParser
-          .printAllCommandsUsage(header: 'Arguments common to all commands: ');
-      args.parser.printAllCommandsUsage(showSubCommandParams: true);
-      stderr.writeln();
-      continue;
+    final ArgParser commandParser = args.parser.commands[cliCommand.name]!;
+    void reportUsageMistake(String? message) {
+      stderr.writeln('Argument error for command ${cliCommand.name}: $message');
+      commandParser.printAllCommandsUsage(header: 'Usage: ${cliCommand.name}');
     }
 
-    if (topLevelResults.command == null) {
-      stderr.writeln('No command was parsed');
-      continue;
-    }
-
-    ArgResults commandArgResults = topLevelResults.command!;
-    if (commandArgResults.name != cliCommand.name) {
-      stderr.writeln('detected command ${cliCommand.name}'
-          ' but parsed command ${commandArgResults.name} ');
-      continue;
-    }
-
-    // Parse the command options
-    ArgParser commandParser = args.parser.commands[cliCommand.name]!;
-
-    if (commandArgResults.wasParsed(AuthCliArgs.argNameHelp)) {
-      commandParser.printAllCommandsUsage(
-          header: 'Usage: ${cliCommand.name}', showSubCommandParams: true);
-      stderr.writeln('\n${cliCommand.usage}\n');
-      continue;
-    }
-
-    // Execute the command
     try {
+      final ArgResults topLevelResults = args.parser.parse(arguments);
+
+      if (topLevelResults.wasParsed(AuthCliArgs.argNameHelp)) {
+        args.sharedArgsParser.printAllCommandsUsage(
+            header: 'Arguments common to all commands: ');
+        args.parser.printAllCommandsUsage(showSubCommandParams: true);
+        stderr.writeln();
+        continue;
+      }
+
+      if (topLevelResults.command == null) {
+        stderr.writeln('No command was parsed');
+        continue;
+      }
+
+      ArgResults commandArgResults = topLevelResults.command!;
+      if (commandArgResults.name != cliCommand.name) {
+        stderr.writeln('detected command ${cliCommand.name}'
+            ' but parsed command ${commandArgResults.name} ');
+        continue;
+      }
+
+      if (commandArgResults.wasParsed(AuthCliArgs.argNameHelp)) {
+        commandParser.printAllCommandsUsage(
+            header: 'Usage: ${cliCommand.name}', showSubCommandParams: true);
+        stderr.writeln('\n${cliCommand.usage}\n');
+        continue;
+      }
+
       refuseStandardInputSecret(commandArgResults,
           reads: 'interactive reads its commands');
       switch (cliCommand) {
@@ -1522,9 +1531,13 @@ Future<void> interactive(ArgResults argResults, AtClient atClient,
           stdout.writeln(versionLine(programVersion));
       }
     } on ArgumentError catch (e) {
+      reportUsageMistake(e.message);
+    } on ArgParserException catch (e) {
+      reportUsageMistake(e.message);
+    } catch (e) {
+      failed = true;
       stderr.writeln(
-          'Argument error for command ${cliCommand.name}: ${e.message}');
-      commandParser.printAllCommandsUsage(header: 'Usage: ${cliCommand.name}');
+          '${chalk.bold(chalk.brightRed('ERROR: ${cliCommand.name}'))} : $e');
     }
   }
 }
