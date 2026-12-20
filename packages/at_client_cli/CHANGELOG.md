@@ -10,8 +10,8 @@
 - fix: a command that fails in an `at_activate interactive` session, or a
   line with an option that does not exist, no longer ends the session; later
   lines run. The session exits 1 if a request failed.
-- fix: `at_activate spp -s abc` says what a passcode must be, where it said
-  "Bad state: No element".
+- fix: `at_activate spp` with a passcode that is not letters and digits is
+  reported as an argument error, where it said "Bad state: No element".
 
 ## 1.3.0
 

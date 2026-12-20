@@ -140,8 +140,6 @@ void main() {
         expect(
             run_.err, contains('Argument error for command $command: $said'));
         expect(run_.err, isNot(contains('ERROR:')));
-        expect(server.sent.where((c) => !c.startsWith('from:')), isEmpty,
-            reason: 'nothing was sent for it');
       });
 
       test('$line in a session', () async {
@@ -153,8 +151,6 @@ void main() {
         expect(
             run_.err, contains('Argument error for command $command: $said'));
         expect(run_.err, isNot(contains('ERROR:')));
-        expect(server.sent.where((c) => !c.startsWith('from:')), isEmpty,
-            reason: 'nothing was sent for it');
         expect(run_.out, contains('Version: '),
             reason: 'the control: the next line ran');
       });

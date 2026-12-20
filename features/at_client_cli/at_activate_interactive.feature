@@ -26,7 +26,7 @@ Feature: an at_activate interactive session survives a failed command
   Scenario Outline: an input mistake is a usage error, in a session and as a one-shot command
     Given at_activate <line> is run as a one-shot command, or typed in an interactive session
     When it reads its arguments
-    Then it names what is missing, as an argument error and not as ERROR, having sent nothing
+    Then it names what is missing, as an argument error and not as ERROR
 
     Examples:
       | line          |

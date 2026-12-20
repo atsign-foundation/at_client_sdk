@@ -1442,7 +1442,7 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
     }
 
     final ArgParser commandParser = args.parser.commands[cliCommand.name]!;
-    void reportUsageMistake(String? message) {
+    void reportUsageMistake(Object? message) {
       stderr.writeln('Argument error for command ${cliCommand.name}: $message');
       commandParser.printAllCommandsUsage(header: 'Usage: ${cliCommand.name}');
     }
