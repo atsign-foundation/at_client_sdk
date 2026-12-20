@@ -1,19 +1,15 @@
 ## 1.4.0
 
-- feat: a command a program adds to at_activate with `AtActivateCommand.inRun`
-  is handed an `AtActivateRun`, whose `grantsHeld()` answers the grants of the
-  keyfile's credential without opening a client. Commands added as in 1.3.0 run
-  unchanged. Requires `at_client` 4.7.0 or later.
-- fix: two reads of the same secret started together at a terminal, such as
-  two calls to `open` at once, now share one hidden prompt instead of
-  prompting twice.
-- fix: a command that fails in an `at_activate interactive` session at a
-  terminal, or a line with an option that does not exist, no longer ends the
-  session; later lines run. When input comes from a pipe or a file, the session
-  stops at the first line that fails or cannot be run, an unknown command
-  included, names that line and exits 1.
+- feat: a command added with `AtActivateCommand.inRun` is handed an
+  `AtActivateRun`, whose `grantsHeld()` answers the keyfile's grants without
+  opening a client. Requires `at_client` 4.7.0 or later.
+- fix: two reads of the same secret started together at a terminal share one
+  hidden prompt.
+- fix: in an `at_activate interactive` session at a terminal, a failed command
+  or a mistyped option no longer ends the session. A session fed from a pipe or
+  a file stops at the first line that fails and exits 1.
 - fix: `at_activate spp` with a passcode it does not accept is reported as an
-  argument error, where some said "Bad state: No element".
+  argument error.
 
 ## 1.3.0
 
