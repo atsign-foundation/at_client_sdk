@@ -109,7 +109,7 @@ Future<String?> readSecret(ArgResults args, SecretOption secret,
   final reading = _readOnce(args, secret, needed: needed);
   read[secret.option] = reading;
   reading.then<void>((_) {}, onError: (Object _) {
-    if (identical(read[secret.option], reading)) read.remove(secret.option);
+    read.remove(secret.option);
   });
   return reading;
 }
@@ -249,6 +249,18 @@ String _readStandardInput() {
   return content.toString();
 }
 
+final Expando<List<Stdin>> _hidingEcho = Expando('terminals hiding a prompt');
+
+/// Turns terminal echo back on for each hidden prompt for [args] that is
+/// still waiting for a line, as when a command's run ends without awaiting a
+/// read that prompted. It does not cancel the read. Does nothing when no such
+/// prompt is waiting.
+void restoreEchoOfPendingPrompts(ArgResults args) {
+  for (final terminal in _hidingEcho[args] ?? const <Stdin>[]) {
+    terminal.echoMode = true;
+  }
+}
+
 Future<String> _prompt(SecretOption secret, ArgResults args) async {
   final atSign = args.options.contains(AuthCliArgs.argNameAtSign)
       ? args[AuthCliArgs.argNameAtSign] as String?
@@ -273,14 +285,17 @@ Future<String> _prompt(SecretOption secret, ArgResults args) async {
         'with --${secret.fileOption} naming a file.');
   }
   stderr.write(asking);
+  final hiding = _hidingEcho[args] ??= [];
+  hiding.add(terminal);
   try {
     // NOTE: another isolate cannot see a zone's IOOverrides, so a zone that
-    // supplies stdin is read in place.
+    // supplies stdin is read in place, on a later turn of the event loop as
+    // the isolate's read is.
     final String? line;
     try {
       line = IOOverrides.current == null
           ? await Isolate.run(_readLine)
-          : terminal.readLineSync(encoding: utf8);
+          : await Future(() => terminal.readLineSync(encoding: utf8));
     } on FormatException {
       throw ArgumentError('The ${secret.what} typed is not UTF-8 text.');
     }
@@ -290,6 +305,7 @@ Future<String> _prompt(SecretOption secret, ArgResults args) async {
     }
     return line;
   } finally {
+    hiding.remove(terminal);
     terminal.echoMode = true;
     await interrupted.cancel();
   }

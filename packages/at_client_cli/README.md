@@ -372,7 +372,9 @@ command may drop the future it returns; a dropped ask's connection is not cut
 short when the run ends, so a program that returns from `main` without
 calling `exit` stays alive until the ask finishes or times out. A dropped ask
 still reads the pass phrase, so at a terminal it can prompt for it, unless the
-command read it first.
+command read it first, as the snippet above does. When the run ends while that
+prompt is still waiting, at_activate turns the terminal's echo back on and
+leaves the prompt waiting.
 
 at_activate reads no pass phrase before the command is called. Reading the
 keyfile's pass phrase from standard input, when that is not a terminal,
@@ -381,10 +383,12 @@ watches signals first calls `await AuthCliArgs.passPhraseIn(run.args)`, as
 the snippet above does, before it subscribes: that reads the pass phrase
 once for the run, by the route the command line names, so once it has
 returned `open` and `grantsHeld()` read nothing more; a read that failed is
-not remembered. An interrupt during the read ends the process: as it does any
-program with no handler when standard input is not a terminal, and by
-at_activate's prompt handler, which restores the terminal and exits 130, when
-it is. A command made with the plain `AtActivateCommand` constructor is run
+not remembered. An interrupt during the read ends the process: by
+at_activate's prompt handler, which restores the terminal and exits 130, while
+a hidden prompt is showing, and otherwise, in any other blocking read, as it
+does any program with no handler. The prompt is hidden at a terminal for an
+encrypted keyfile with no route named, and for `--pass-phrase-file -` with any
+keyfile. A command made with the plain `AtActivateCommand` constructor is run
 as it always was.
 
 A client the opener opens runs at the posture it names, or at the posture in

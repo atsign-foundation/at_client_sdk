@@ -68,7 +68,10 @@ final class AtActivateRun {
   /// cut short when the run ends, so a program that returns from `main`
   /// without calling `exit` stays alive until the ask finishes or times out.
   /// A dropped ask still reads the pass phrase, so at a terminal it can
-  /// prompt for it, unless the command read it first.
+  /// prompt for it, unless the command read it first: a command that does not
+  /// want that calls `await AuthCliArgs.passPhraseIn(run.args)` first. When
+  /// the run ends while the prompt is still waiting, at_activate turns the
+  /// terminal's echo back on and leaves the prompt waiting.
   ///
   /// Keys it cannot use throw [AtKeysUnusableException] and its subtypes,
   /// which at_activate reports as it does for its own commands when the
@@ -79,7 +82,9 @@ final class AtActivateRun {
   /// The pass phrase is read here, unless the command has read it already,
   /// whenever the command line names a route to it, even for a keyfile that is
   /// not encrypted, and when the keyfile is encrypted and standard input is a
-  /// terminal, where it is asked for at a hidden prompt. A read from standard
+  /// terminal. It is asked for at a hidden prompt when standard input is a
+  /// terminal and the keyfile is encrypted with no route named, or
+  /// `--pass-phrase-file -` names it, for any keyfile. A read from standard
   /// input that is not a terminal blocks the program, as
   /// [AtActivateCommand.inRun] says; a prompt at a terminal does not. An
   /// encrypted keyfile with no route and no terminal reads nothing, and its
@@ -105,10 +110,10 @@ final class AtActivateCommand {
   /// before it subscribes: that reads the pass phrase once for the run, by the
   /// route the command line names, so once it has returned `open` and
   /// `grantsHeld()` read nothing more; a read that failed is not remembered.
-  /// An interrupt during the read ends the process: as it does any program
-  /// with no handler when standard input is not a terminal, and by
-  /// at_activate's prompt handler, which restores the terminal and exits 130,
-  /// when it is.
+  /// An interrupt during the read ends the process: by at_activate's prompt
+  /// handler, which restores the terminal and exits 130, while a hidden prompt
+  /// is showing, and otherwise, in any other blocking read, as it does any
+  /// program with no handler.
   ///
   /// [run]'s results and exceptions are reported as [AtActivateCommand.new]'s
   /// are. The [AtActivateCommand.run] of a command made this way throws
