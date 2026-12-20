@@ -465,7 +465,6 @@ Future<int> wrappedMain(List<String> arguments,
     return 1;
   } finally {
     commandEnded = true;
-    restoreEchoOfPendingPrompts(commandArgResults);
     for (final client in opened) {
       await _stopCommandClient(client, name);
     }

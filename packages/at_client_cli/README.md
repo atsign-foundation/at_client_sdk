@@ -367,14 +367,15 @@ Primary keys and keys that record their grants answer with no connection;
 otherwise one connection to the atServer is made, found through the
 program's atDirectory when its `AtActivateConnections` gave one, else the one
 the command line names, and closed. It is one attempt:
-`--max-connect-attempts` does not apply to it. Each call reads afresh, and a
-command may drop the future it returns; a dropped ask's connection is not cut
-short when the run ends, so a program that returns from `main` without
-calling `exit` stays alive until the ask finishes or times out. A dropped ask
-still reads the pass phrase, so at a terminal it can prompt for it, unless the
-command read it first, as the snippet above does. When the run ends while that
-prompt is still waiting, at_activate turns the terminal's echo back on and
-leaves the prompt waiting.
+`--max-connect-attempts` does not apply to it. Each call reads afresh. A
+command awaits the future it returns, or first awaits
+`AuthCliArgs.passPhraseIn(run.args)` as the snippet above does: the call reads
+the pass phrase, unless the command read it already, so at a terminal it can
+show a hidden prompt, and a run that ends while that prompt is waiting leaves
+it waiting with the terminal not echoing. A failure of a future the command
+did not await is not reported and does not change the exit code, and its
+connection is not cut short when the run ends, so a program that returns from
+`main` without calling `exit` stays alive until the ask finishes or times out.
 
 at_activate reads no pass phrase before the command is called. Reading the
 keyfile's pass phrase from standard input, when that is not a terminal,

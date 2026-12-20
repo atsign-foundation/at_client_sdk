@@ -63,15 +63,15 @@ final class AtActivateRun {
   /// one attempt to connect: `--max-connect-attempts` does not apply to it.
   /// Each call reads afresh and nothing is kept.
   ///
-  /// A command may drop the future: a failure it then has is not reported,
-  /// and does not change the exit code. The connection of a dropped ask is not
-  /// cut short when the run ends, so a program that returns from `main`
-  /// without calling `exit` stays alive until the ask finishes or times out.
-  /// A dropped ask still reads the pass phrase, so at a terminal it can
-  /// prompt for it, unless the command read it first: a command that does not
-  /// want that calls `await AuthCliArgs.passPhraseIn(run.args)` first. When
-  /// the run ends while the prompt is still waiting, at_activate turns the
-  /// terminal's echo back on and leaves the prompt waiting.
+  /// A command awaits the future, or first awaits
+  /// `AuthCliArgs.passPhraseIn(run.args)`: the call reads the pass phrase,
+  /// unless the command read it already, so at a terminal it can show a
+  /// hidden prompt, and a run that ends while that prompt is waiting leaves
+  /// it waiting with the terminal not echoing. A failure of a future the
+  /// command did not await is not reported and does not change the exit
+  /// code, and its connection is not cut short when the run ends, so a
+  /// program that returns from `main` without calling `exit` stays alive
+  /// until the ask finishes or times out.
   ///
   /// Keys it cannot use throw [AtKeysUnusableException] and its subtypes,
   /// which at_activate reports as it does for its own commands when the

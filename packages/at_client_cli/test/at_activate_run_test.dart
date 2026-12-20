@@ -451,28 +451,6 @@ void main() {
       expect(stdin.reads, 2, reason: 'the later ask read again');
     });
 
-    /// Catalogue: features/at_client_cli/at_activate_run.feature
-    test('a command that drops its ask at a terminal leaves echo on when the '
-        'run ends', () async {
-      final keys = await keyfile(passPhrase: 'a pass phrase');
-      final stdin = FakeStdin(hasTerminal: true, input: 'a pass phrase\n');
-      final command =
-          AtActivateCommand.inRun('conveyor', usage: 'Asks.', run: (r) async {
-        unawaited(r.grantsHeld());
-        return 0;
-      });
-
-      final run_ =
-          await run(commandArgs(keys), commands: [command], stdin: stdin);
-
-      expect(run_.code, 0, reason: run_.err.text);
-      expect(stdin.events, ['echo=false', 'echo=true'],
-          reason: 'the prompt is waiting for a line and the run has ended, '
-              'so echo is turned back on');
-      expect(stdin.echoMode, isTrue);
-      await pumpEventQueue();
-    });
-
     test('a prompt a command awaits keeps echo off until its line is read',
         () async {
       final keys = await keyfile(passPhrase: 'a pass phrase');
