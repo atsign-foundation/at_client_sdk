@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:at_client_cli/at_client_cli.dart';
@@ -13,6 +14,24 @@ import 'keyfile_helpers.dart';
 import 'lifecycle_rig.dart';
 
 class _FakeVerbBuilder extends Fake implements VerbBuilder {}
+
+/// A standard input whose first line cannot be decoded.
+class _UndecodableFirstLine extends FakeStdin {
+  _UndecodableFirstLine({required super.input});
+
+  bool _thrown = false;
+
+  @override
+  String? readLineSync(
+      {Encoding encoding = systemEncoding, bool retainNewlines = false}) {
+    if (!_thrown) {
+      _thrown = true;
+      throw const FormatException('Invalid UTF-8 byte');
+    }
+    return super
+        .readLineSync(encoding: encoding, retainNewlines: retainNewlines);
+  }
+}
 
 /// What a run of at_activate did: its exit code and what it printed.
 typedef _Run = ({int code, String out, String err});
@@ -62,10 +81,10 @@ void main() {
       ];
 
   Future<_Run> run(List<String> args, _Server server,
-      {String input = ''}) async {
+      {String input = '', Stdin? stdin}) async {
     final out = CapturedOutput();
     final err = CapturedOutput();
-    final standardInput = FakeStdin(input: input);
+    final standardInput = stdin ?? FakeStdin(input: input);
     final code = await IOOverrides.runZoned(
         () => wrappedMain(args,
             program: 'at_activate',
@@ -117,6 +136,18 @@ void main() {
     expect(server.sent.where((c) => c.startsWith('enroll:')), isEmpty);
     expect(run_.out, contains('Version: '),
         reason: 'the control: the next line ran');
+  });
+
+  test('a line that is not UTF-8 text is reported and the next line runs',
+      () async {
+    final run_ = await run(
+        commandArgs('interactive', await keyfile()), _server(),
+        stdin: _UndecodableFirstLine(input: 'version\nexit\n'));
+
+    expect(run_.err, contains('That line is not UTF-8 text.'));
+    expect(run_.out, contains('Version: '),
+        reason: 'the control: the next line ran');
+    expect(run_.code, 0, reason: run_.err);
   });
 
   group(

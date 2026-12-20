@@ -23,6 +23,11 @@ Feature: an at_activate interactive session survives a failed command
     When the user types list --bogus
     Then the mistake is reported as an argument error, nothing is sent, and the next line runs
 
+  Scenario: a line that is not UTF-8 text is reported and the next line runs
+    Given an at_activate interactive session
+    When a line arrives that cannot be decoded as UTF-8
+    Then it is said not to be UTF-8 text and the next line runs
+
   Scenario Outline: an input mistake is a usage error, in a session and as a one-shot command
     Given at_activate <line> is run as a one-shot command, or typed in an interactive session
     When it reads its arguments

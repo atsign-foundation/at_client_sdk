@@ -1424,7 +1424,13 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
   bool failed = false;
   while (true) {
     stderr.write(r'$ ');
-    final String? line = stdin.readLineSync()?.trim();
+    final String? line;
+    try {
+      line = stdin.readLineSync()?.trim();
+    } on FormatException {
+      stderr.writeln('That line is not UTF-8 text.');
+      continue;
+    }
     if (line == null || line == 'exit' || line == 'quit') {
       return failed;
     }
