@@ -6,13 +6,14 @@ void main() {
     final tempDir =
         Directory.systemTemp.createTempSync('at_activate_functional_test');
     final testKeysPath = '${tempDir.path}/test_keys.atKeys';
-    final programDir =
-        Directory.systemTemp.createTempSync('at_activate_program_');
-    final program = '${programDir.path}/at_activate.dill';
+    late Directory programDir;
+    late String program;
     final dart = Platform.resolvedExecutable;
     const backupPrompt = 'IMPORTANT - READ CAREFULLY';
 
     setUpAll(() async {
+      programDir = Directory.systemTemp.createTempSync('at_activate_program_');
+      program = '${programDir.path}/at_activate.dill';
       final compiled = await Process.run(
           dart, ['compile', 'kernel', 'bin/at_activate.dart', '-o', program]);
       if (compiled.exitCode != 0) {
@@ -37,7 +38,7 @@ void main() {
           'bash',
           [
             '-c',
-            'timeout 20s env -u AT_REGISTRAR_API_KEY $dart $program onboard --atsign @8incanteater --keys $testKeysPath --cramkey dummy-key $flags --root-server 127.0.0.1:${await refusedPort()} --max-retries 1'
+            'timeout 20s env -u AT_REGISTRAR_API_KEY \'$dart\' \'$program\' onboard --atsign @8incanteater --keys $testKeysPath --cramkey dummy-key $flags --root-server 127.0.0.1:${await refusedPort()} --max-retries 1'
           ],
           workingDirectory: Directory.current.path,
         );
@@ -50,7 +51,7 @@ void main() {
           'bash',
           [
             '-c',
-            'echo "$answer" | timeout 20s env -u AT_REGISTRAR_API_KEY $dart $program onboard --atsign @8incanteater --keys $testKeysPath $flags --registrarUrl 127.0.0.1:${await refusedPort()}'
+            'echo "$answer" | timeout 20s env -u AT_REGISTRAR_API_KEY \'$dart\' \'$program\' onboard --atsign @8incanteater --keys $testKeysPath $flags --root-server 127.0.0.1:${await refusedPort()} --registrarUrl 127.0.0.1:${await refusedPort()}'
           ],
           workingDirectory: Directory.current.path,
         );
@@ -77,7 +78,7 @@ void main() {
         'bash',
         [
           '-c',
-          'echo "N" | env AT_REGISTRAR_API_KEY=app-key-3f9c71 $dart $program onboard --atsign @8incanteater --keys $testKeysPath --root-server 127.0.0.1:${await refusedPort()}'
+          'echo "N" | env AT_REGISTRAR_API_KEY=app-key-3f9c71 \'$dart\' \'$program\' onboard --atsign @8incanteater --keys $testKeysPath --root-server 127.0.0.1:${await refusedPort()} --registrarUrl 127.0.0.1:${await refusedPort()}'
         ],
         workingDirectory: Directory.current.path,
       );
@@ -120,5 +121,5 @@ void main() {
         tempDir.deleteSync(recursive: true);
       }
     });
-  }, timeout: Timeout(Duration(minutes: 3)));
+  });
 }

@@ -697,7 +697,7 @@ void main() {
           [
             '-c',
             'timeout 20s env AT_REGISTRAR_API_KEY=app-key-3f9c71 '
-                '$dart $program onboard --atsign ${at}8incanteater '
+                "'$dart' '$program' onboard --atsign ${at}8incanteater "
                 '--keys ${dir.path}/test_keys.atKeys '
                 '--root-server 127.0.0.1:${atDirectory.port} '
                 '--registrarUrl 127.0.0.1:${await refusedPort()} < /dev/null'
@@ -712,7 +712,7 @@ void main() {
         expect(result.stdout, contains('Give -y to skip this question.'));
         expect(result.exitCode, 1, reason: '${result.stdout}${result.stderr}');
       }, timeout: const Timeout(Duration(seconds: 40)));
-    }, timeout: const Timeout(Duration(minutes: 3)));
+    });
   });
 
   test('an invalid atSign at a hidden prompt leaves the terminal echoing',
