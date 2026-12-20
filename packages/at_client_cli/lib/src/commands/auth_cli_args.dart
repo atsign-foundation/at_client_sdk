@@ -959,7 +959,7 @@ class ProgramDefaults {
 /// The duration `--expiry` names in [results], or null when it is not
 /// given, or given empty and [emptyIsUnset].
 ///
-/// Throws [ArgumentError] naming a value that is not a duration, an empty
+/// Throws [UsageMistake] naming a value that is not a duration, an empty
 /// one included unless [emptyIsUnset], or that is not a whole number of
 /// milliseconds, at least 1ms. Zero is read only when [zeroIsNever], for a
 /// command where it means no expiry. No upper limit is applied here; an

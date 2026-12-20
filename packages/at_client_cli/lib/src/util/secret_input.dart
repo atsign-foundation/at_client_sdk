@@ -99,7 +99,7 @@ final Expando<Map<String, Future<String?>>> _read = Expando('secrets read');
 /// waits for that read. A read that fails is not remembered, so a later call
 /// reads again.
 ///
-/// Throws [ArgumentError] when it was given two ways, when standard input is
+/// Throws [UsageMistake] when it was given two ways, when standard input is
 /// named for two secrets, when the file cannot be read or holds nothing, and
 /// when it is needed but was given no way with no terminal to ask at.
 Future<String?> readSecret(ArgResults args, SecretOption secret,
@@ -150,7 +150,7 @@ bool standardInputIsTerminal() {
   }
 }
 
-/// Throws [ArgumentError] when [args] name standard input for a secret,
+/// Throws [UsageMistake] when [args] name standard input for a secret,
 /// which the command [reads] from itself, as in `interactive reads its
 /// commands`.
 void refuseStandardInputSecret(ArgResults args, {required String reads}) {

@@ -1488,8 +1488,10 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
         continue;
       }
 
-      _requireMandatoryOptions(commandParser, commandArgResults,
-          sessionOwned: args.sharedArgsParser);
+      if (!_refusedInSession.contains(cliCommand)) {
+        _requireMandatoryOptions(commandParser, commandArgResults,
+            sessionOwned: args.sharedArgsParser);
+      }
       refuseStandardInputSecret(commandArgResults,
           reads: 'interactive reads its commands');
       switch (cliCommand) {
@@ -1554,6 +1556,15 @@ Future<bool> interactive(ArgResults argResults, AtClient atClient,
     }
   }
 }
+
+const _refusedInSession = {
+  AuthCliCommand.onboard,
+  AuthCliCommand.interactive,
+  AuthCliCommand.status,
+  AuthCliCommand.enroll,
+  AuthCliCommand.cancel,
+  AuthCliCommand.decrypt,
+};
 
 /// Throws [UsageMistake] naming the first mandatory option of [parser] that
 /// [results] lacks, in the words reading it would give.

@@ -23,6 +23,16 @@ Feature: an at_activate interactive session survives a failed command
     When the user types list --bogus
     Then the mistake is reported as an argument error, nothing is sent, and the next line runs
 
+  Scenario Outline: a command a session does not run is said not to be usable there
+    Given an at_activate interactive session
+    When the user types <command> with none of its options
+    Then it is told the command may not be used in an interactive session
+
+    Examples:
+      | command |
+      | enroll  |
+      | decrypt |
+
   Scenario: a line that is not UTF-8 text is reported and the next line runs
     Given an at_activate interactive session
     When a line arrives that cannot be decoded as UTF-8
@@ -57,6 +67,7 @@ Feature: an at_activate interactive session survives a failed command
       | failure                                                               |
       | an Error thrown while the line's request is made                      |
       | an ArgumentError thrown while the line's request is made              |
+      | a RangeError thrown while the line's request is made                  |
       | a FormatException thrown by the command, not by the parse of the line |
 
   Scenario Outline: a session that ends normally exits 1 if any request failed, and 0 otherwise

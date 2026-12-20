@@ -138,6 +138,20 @@ void main() {
         reason: 'the control: the next line ran');
   });
 
+  for (final command in ['enroll', 'decrypt']) {
+    test('$command typed in a session is said not to be usable there',
+        () async {
+      final run_ = await session(_server(), '$command\n');
+
+      expect(
+          run_.err,
+          contains('The "$command" command may not be used in interactive '
+              'session'));
+      expect(run_.err, isNot(contains('is mandatory')));
+      expect(run_.code, 0);
+    });
+  }
+
   test('a line that is not UTF-8 text is reported and the next line runs',
       () async {
     final run_ = await run(
