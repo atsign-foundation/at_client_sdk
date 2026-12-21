@@ -1,3 +1,10 @@
+## 4.7.1
+
+- fix: a client whose signing-root publish gets no reply keeps the key pair,
+  and uses it from its next start once the root record lists it as active.
+- fix: the root signing key is used only while the record can be read and
+  lists it as active.
+
 ## 4.7.0
 
 - feat: `Atsign.grantsHeldBy` reads the grants a keyfile's credential holds
