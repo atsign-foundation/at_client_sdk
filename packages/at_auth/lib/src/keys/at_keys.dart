@@ -1,3 +1,4 @@
+import 'package:at_auth/src/auth/apkam_signer.dart';
 import 'package:at_auth/src/keys/serialization/assurance.dart';
 import 'package:at_auth/src/keys/serialization/atkey_material.dart';
 import 'package:at_auth/src/keys/serialization/base64_field.dart';
@@ -263,6 +264,45 @@ class AtKeys {
     required String publicKey,
     required String privateKey,
   }) {
+    _fileAuthenticationPair(
+        enrollmentId: enrollmentId,
+        algorithm: algorithm,
+        publicKey: AtBytes.fromString(publicKey),
+        privateKey: AtBytes.fromString(privateKey));
+  }
+
+  /// SPIKE. Files an APKAM key whose private half is held in hardware as
+  /// [enrollmentId]'s authentication material, and returns its keyId.
+  ///
+  /// The private entry carries [HardwareApkamKey.reference] in place of key
+  /// bytes and names the custody in its `operations`, so a reader learns
+  /// where the key is from the record (K1) and an older build round-trips it.
+  ///
+  /// Filed as [status]: a rotation files `pending` before the atServer is
+  /// asked to install the key, so a crash between the two leaves the
+  /// reference on disk rather than a key the atServer expects and nobody
+  /// can find.
+  String fileHardwareApkamMaterial({
+    required String enrollmentId,
+    required HardwareApkamKey key,
+    CryptographicMaterialStatus status = CryptographicMaterialStatus.active,
+  }) =>
+      _fileAuthenticationPair(
+          enrollmentId: enrollmentId,
+          algorithm: CryptographicMaterialAlgorithm.of(key.algorithm.name),
+          publicKey: AtBytes(key.publicKeyBytes),
+          privateKey: AtBytes(key.reference),
+          privateOperations: ['$apkamCustodyOperationPrefix${key.custody}'],
+          status: status);
+
+  String _fileAuthenticationPair({
+    required String enrollmentId,
+    required CryptographicMaterialAlgorithm algorithm,
+    required AtBytes publicKey,
+    required AtBytes privateKey,
+    List<String> privateOperations = const [],
+    CryptographicMaterialStatus status = CryptographicMaterialStatus.active,
+  }) {
     final now = DateTime.now().toUtc();
     final generation = nextAuthenticationGeneration(enrollmentId, algorithm);
     final keyId = '${keyIdPrefix('auth', algorithm)}$generation';
@@ -271,15 +311,79 @@ class AtKeys {
         enrollmentId: enrollmentId,
         role: CryptographicMaterialRole.privateAuthentication,
         algorithm: algorithm,
-        bytes: AtBytes.fromString(privateKey),
-        createdAt: now));
+        bytes: privateKey,
+        operations: privateOperations,
+        createdAt: now,
+        status: status));
     addKey(CryptographicMaterial(
         keyId: keyId,
         enrollmentId: enrollmentId,
         role: CryptographicMaterialRole.publicAuthentication,
         algorithm: algorithm,
-        bytes: AtBytes.fromString(publicKey),
-        createdAt: now));
+        bytes: publicKey,
+        createdAt: now,
+        status: status));
+    return keyId;
+  }
+
+  /// SPIKE. The keyId of [enrollmentId]'s active authentication material, or
+  /// null when it holds none in typed form.
+  String? activeAuthenticationKeyId(String enrollmentId) =>
+      _activeAuthenticationMaterial(enrollmentId)?.keyId;
+
+  /// SPIKE. Makes the pending authentication key [keyId] the one
+  /// [enrollmentId] authenticates with, retiring the active one it replaces.
+  void activateAuthenticationKey(String enrollmentId, String keyId) {
+    final byType = _enrollments[enrollmentId]?.materialsByKeyId[keyId];
+    if (byType == null ||
+        byType.values
+            .any((m) => m.status != CryptographicMaterialStatus.pending)) {
+      throw ArgumentError.value(keyId, 'keyId',
+          'AtKeys holds no pending authentication key of this id');
+    }
+    final replaced = activeAuthenticationKeyId(enrollmentId);
+    if (replaced != null) retireKey(enrollmentId, replaced);
+    byType
+        .updateAll((_, m) => m.withStatus(CryptographicMaterialStatus.active));
+  }
+
+  /// SPIKE. [enrollmentId]'s authentication key when its private half is held
+  /// in hardware, or null when it is held in this keyfile or not at all.
+  ///
+  /// Throws [AtKeyNotFoundException] when the record cannot be used: an
+  /// algorithm this build does not hold in hardware, or no public half.
+  HardwareApkamKey? hardwareAuthenticationKeyFor(String? enrollmentId) {
+    if (enrollmentId == null) return null;
+    final private = _activeAuthenticationMaterial(enrollmentId);
+    final custody = private == null ? null : _custodyOf(private);
+    if (private == null || custody == null) return null;
+    final algorithm = SigningAlgoType.values
+        .where((a) => a.name == private.algorithm)
+        .firstOrNull;
+    final public = getKey(enrollmentId, private.keyId,
+        CryptographicMaterialRole.publicAuthentication);
+    if (algorithm == null ||
+        public == null ||
+        public.status != CryptographicMaterialStatus.active ||
+        public.algorithm != private.algorithm) {
+      throw AtKeyNotFoundException(
+          'AtKeys holds no usable hardware authentication key for enrollment '
+          '$enrollmentId');
+    }
+    return HardwareApkamKey(
+        custody: custody,
+        algorithm: algorithm,
+        publicKeyBytes: public.bytes.bytes,
+        reference: private.bytes.bytes);
+  }
+
+  static String? _custodyOf(CryptographicMaterial material) {
+    for (final operation in material.operations) {
+      if (operation.startsWith(apkamCustodyOperationPrefix)) {
+        return operation.substring(apkamCustodyOperationPrefix.length);
+      }
+    }
+    return null;
   }
 
   /// The generation number [fileApkamMaterial] will use next for
@@ -636,8 +740,7 @@ class AtKeys {
             material.status != CryptographicMaterialStatus.pending)
         .toList();
     for (final material in pending) {
-      final activated =
-          material.withStatus(CryptographicMaterialStatus.active);
+      final activated = material.withStatus(CryptographicMaterialStatus.active);
       assurance.refuseSecondLiveEnrollment(
           existing: others, candidate: activated);
       assurance.validateAddKey(existing: others, candidate: activated);
@@ -1127,6 +1230,7 @@ class AtKeys {
   @Deprecated('a flat field of the legacy keyfile document: write it with '
       'fileLegacyMaterial and read it through storedEnrollmentId')
   String? enrollmentId;
+
   /// A legacy keyfile's entries outside the flat key schema: the atSign under
   /// `atsign` or `name`, and the self-encryption key stored under the atSign
   /// itself. The typed document has no equivalent, so a read and write cycle
@@ -1378,6 +1482,13 @@ class AtKeys {
   /// cannot verify anything it signs.
   ({SigningAlgoType algorithm, String publicKey, String privateKey})?
       authenticationKeyPairFor(String? enrollmentId) {
+    // SPIKE: a key held in hardware has no private half to hand back. Null
+    // rather than the reference, so nothing signs with a reference as though
+    // it were a key; [hardwareAuthenticationKeyFor] answers for it.
+    if (enrollmentId != null) {
+      final held = _activeAuthenticationMaterial(enrollmentId);
+      if (held != null && _custodyOf(held) != null) return null;
+    }
     final algorithm = authenticationAlgorithmFor(enrollmentId);
     if (algorithm != null) {
       // Both halves come from ONE keyId, and from the SAME material the
@@ -1482,7 +1593,6 @@ class AtKeys {
     if (key == null) return null;
     return AESKey(key.toString());
   }
-
 }
 
 // metadata holds JSON-derived values, so nested maps/lists compare by

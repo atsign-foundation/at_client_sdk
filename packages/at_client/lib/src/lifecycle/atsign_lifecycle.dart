@@ -631,9 +631,12 @@ extension AtsignLifecycle on Atsign {
     try {
       // NOTE: the keypair the authenticator signs with, resolved as it
       // resolves it, so keys it cannot sign with are refused here.
-      final keyPair =
-          stored.authenticationKeyPairFor(stored.enrollmentToAuthenticateAs());
-      if (keyPair == null) {
+      final authenticatesAs = stored.enrollmentToAuthenticateAs();
+      final keyPair = stored.authenticationKeyPairFor(authenticatesAs);
+      // SPIKE: a key held in hardware has no keypair to read, and is signed
+      // for by the key store the keys source carries.
+      if (keyPair == null &&
+          stored.hardwareAuthenticationKeyFor(authenticatesAs) == null) {
         throw AtKeyNotFoundException('AtKeys holds no authentication keypair '
             'for the enrollment it authenticates as, so there is nothing to '
             'sign with');

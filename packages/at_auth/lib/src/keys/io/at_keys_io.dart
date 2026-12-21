@@ -1,3 +1,4 @@
+import 'package:at_auth/src/auth/apkam_signer.dart';
 import 'dart:async';
 
 import 'package:at_auth/src/keys/serialization/assurance.dart';
@@ -20,6 +21,15 @@ sealed class AtKeysIo {
   /// It never throws, since a caller names the source while reporting another
   /// failure, and names no key material.
   String describeSource(String atsign) => '';
+
+  /// SPIKE. The key store that holds the private half of APKAM keys this
+  /// source files as held in hardware, or null when it has none: such a key
+  /// then cannot be signed with.
+  ///
+  /// Here rather than a parameter of its own so that every place that
+  /// already receives the keys source can sign, which is a shortcut for the
+  /// spike and one of the things a decision has to settle.
+  ApkamHardware? get apkamHardware => null;
 }
 
 /// An interface that defines methods for AtKeys that can be written.
