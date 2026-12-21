@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:at_auth/src/auth/apkam_signer.dart';
 import 'package:at_auth/src/auth/client_config.dart';
 import 'package:at_auth/src/exception/at_auth_exceptions.dart';
 import 'package:at_auth/src/keys/at_keys.dart';
@@ -62,7 +63,8 @@ AtAuthenticator authenticatorFor(
       _logger.finer('no keyfile for $atSign - authenticating with CRAM');
       return _cram(executor, atSign, cramSecret, config);
     }
-    return _pkam(executor, atSign, keys, enrollmentId, config);
+    return _pkam(executor, atSign, keys, enrollmentId, config,
+        hardware: io.apkamHardware);
   };
 }
 
@@ -122,8 +124,7 @@ UnAuthenticatedException _failedOn(String failure, String reply) {
   final message = '$failure $reply';
   final answer = reply.trim();
   return answer.startsWith('error:')
-      ? AtAuthErrorReplyException(message,
-          errorCode: errorResponseCode(answer))
+      ? AtAuthErrorReplyException(message, errorCode: errorResponseCode(answer))
       : UnAuthenticatedException(message);
 }
 
@@ -135,8 +136,36 @@ Future<bool> _pkam(
   String atSign,
   AtKeys keys,
   String? enrollmentId,
-  Map<String, dynamic> clientConfig,
-) async {
+  Map<String, dynamic> clientConfig, {
+  ApkamHardware? hardware,
+}) async {
+  // SPIKE: a key held in hardware signs through the key store that holds it.
+  final hardwareKey = keys.hardwareAuthenticationKeyFor(enrollmentId);
+  if (hardwareKey != null) {
+    if (hardware == null || hardware.custody != hardwareKey.custody) {
+      throw AtKeyNotFoundException('The authentication key for '
+          '${enrollmentId ?? "the primary enrollment"} is held in '
+          '"${hardwareKey.custody}", and this client was given '
+          '${hardware == null ? "no key store" : 'a "${hardware.custody}" key store'} '
+          'to sign with');
+    }
+    final signer = await hardware.signerFor(hardwareKey);
+    final challenge = await _pkamChallenge(executor, atSign, clientConfig);
+    if (challenge == null) return false;
+    final pkamResponse = await executor.sendSync((PkamVerbBuilder()
+          ..signingAlgo = signer.algorithm.name
+          ..hashingAlgo = HashingAlgoType.sha256.name
+          ..enrollmentlId = enrollmentId
+          ..signature =
+              await signer.sign(Uint8List.fromList(utf8.encode(challenge))))
+        .buildCommand());
+    if (pkamResponse == 'data:success') {
+      _logger.info('pkam auth success for $atSign (${hardwareKey.custody})');
+      return true;
+    }
+    throw _failedOn('Failed connecting to $atSign.', pkamResponse);
+  }
+
   // NOTE: typed material this build cannot sign with is refused, never
   // signed for from the flat fields.
   final keyPair = keys.authenticationKeyPairFor(enrollmentId);

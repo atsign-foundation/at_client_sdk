@@ -1,3 +1,4 @@
+import 'package:at_auth/src/auth/apkam_signer.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -24,11 +25,16 @@ final _random = Random.secure();
 class FileAtKeysIo extends WrittenAtKeysIo {
   String Function(String)? filePath;
   String? passPhrase;
+  final ApkamHardware? _apkamHardware;
+
+  @override
+  ApkamHardware? get apkamHardware => _apkamHardware;
 
   /// Keys kept in the keyfile [filePath] names for each atSign, by default
   /// the one under the home directory; where there is no home directory,
   /// every read and write of the default throws [AtException] saying so.
-  FileAtKeysIo({this.filePath, this.passPhrase}) {
+  FileAtKeysIo({this.filePath, this.passPhrase, ApkamHardware? apkamHardware})
+      : _apkamHardware = apkamHardware {
     filePath ??=
         (atsign) => defaultAtKeysFilePathUnder(getHomeDirectory(), atsign);
   }

@@ -28,6 +28,10 @@ export 'src/commands/at_activate.dart' hide runHostCommand;
 export 'src/commands/at_activate_connections.dart';
 export 'src/commands/auth_cli.dart' show awaitStartupTail, createAtClient;
 export 'src/commands/auth_cli_args.dart' hide ProgramDefaults, expiryIn;
+// SPIKE: what a program needs to name to use a hardware key store.
+export 'package:at_auth/at_auth.dart'
+    show ApkamHardware, ApkamSigner, HardwareApkamKey;
+export 'src/hardware/tpm2_apkam_hardware.dart';
 export 'src/keys/cli_keys.dart';
 export 'src/register/at_register.dart';
 export 'src/register/register.dart' hide onboardRegistered;
