@@ -140,10 +140,8 @@ class EnvelopeEnrollmentConveyance implements EnrollmentConveyance {
     late final envelopeNamespace =
         _conveyanceNamespaceFor(enrollment, ownGrants);
 
-    final rootPrivate =
-        (await PqSigningRoot(_atClient, keysIo: _atClient.atKeysIo)
-                .signingKey(atSign))
-            ?.private;
+    final root = PqSigningRoot(_atClient, keysIo: _atClient.atKeysIo);
+    final rootPrivate = (await root.signingKey(atSign))?.private;
 
     // NOTE: the signing root's private half goes only to a fully privileged
     // enrollment, and under a per-enrollment name so shareAllSecretsWith never
@@ -159,6 +157,11 @@ class EnvelopeEnrollmentConveyance implements EnrollmentConveyance {
               value: base64Encode(private),
             ),
             inReplyTo: EnvelopeAddressing.unsolicited);
+      } else if (await root.privateHalf(atSign) != null) {
+        _logger.warning('Did not convey the signing root private to enrollment '
+            '${enrollment.enrollmentId}: the record could not be read, or '
+            'lists no active root this client holds. It asks for it at its '
+            'next start');
       }
     }
 

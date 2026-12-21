@@ -567,13 +567,8 @@ class PqSigningChain {
         : await PqSigningRoot(_atClient, keysIo: keysIo ?? _atClient.atKeysIo)
             .signingKey(_atSign);
     if (root != null) {
-      final kid = root.kid;
-      if (kid == null) {
-        _logger.warning('This client holds the signing root private but no '
-            'public half beside it, so it cannot name the root key a root link '
-            'is signed with, and signs none');
-      } else if (await isFullyPrivileged!()) {
-        return LinkVoucher.root(private: root.private, kid: kid);
+      if (await isFullyPrivileged!()) {
+        return LinkVoucher.root(private: root.private, kid: root.kid);
       } else {
         _logger.warning('This enrollment holds the signing root private but is '
             'not fully privileged, so it signs no root link with it');

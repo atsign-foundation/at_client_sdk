@@ -3,6 +3,8 @@ import 'dart:convert' show base64Encode, jsonDecode, jsonEncode;
 
 import 'package:at_auth/at_auth.dart'
     show
+        ApskSigningKey,
+        apskAdvertisement,
         AtKeys,
         AtKeysIo,
         GeneratedAtKeysIo,
@@ -30,6 +32,7 @@ import 'package:at_commons/at_commons.dart'
         AtException,
         AtKey,
         AtKeyNotFoundException,
+        AtValue,
         Atsign,
         StoppedException;
 import 'package:at_commons/atsign.dart' show AtsignString;
@@ -154,6 +157,32 @@ void main() {
             deleteRequestOptions: any(named: 'deleteRequestOptions')))
         .thenAnswer((_) async => true);
   });
+
+  /// Answers every write [remote] is sent, and serves the root record the
+  /// last root write put there, as the atServer does.
+  void servesRootRecord(MockRemoteSecondary remote) {
+    String? rootRecord;
+    when(() => remote.executeVerb(any())).thenAnswer((inv) async {
+      final builder = inv.positionalArguments[0];
+      if (builder is UpdateVerbBuilder &&
+          builder.atKey.key == PqSigningRoot.recordName) {
+        rootRecord = builder.value as String?;
+      }
+      return 'data:1';
+    });
+    when(() => client.get(
+        any(
+            that: predicate(
+                (k) => '$k'.startsWith('public:${PqSigningRoot.recordName}'))),
+        getRequestOptions:
+            any(named: 'getRequestOptions'))).thenAnswer((inv) async {
+      final value = rootRecord;
+      if (value == null) {
+        throw AtKeyNotFoundException('${inv.positionalArguments[0]}');
+      }
+      return AtValue()..value = value;
+    });
+  }
 
   PqClientBootstrap build({
     EnrollmentPrivilegeResolver? privilege,
@@ -552,7 +581,7 @@ void main() {
       final lookUp = MockAtLookUp();
       when(() => client.getRemoteSecondary()).thenReturn(remote);
       when(() => remote.atLookUp).thenReturn(lookUp);
-      when(() => remote.executeVerb(any())).thenAnswer((_) async => 'data:1');
+      servesRootRecord(remote);
       when(() => client.getPreferences())
           .thenReturn(AtClientPreference()..namespace = 'wavi');
 
@@ -588,6 +617,96 @@ void main() {
               'answer — so the root the start mints is primed as it is minted');
     });
 
+    /// Catalogue: features/at_client/signing_root_late_write.feature
+    test(
+        'A start that cannot set aside a root private the record does not '
+        'list offers no root private', () async {
+      const atSign = '@bootstrap🛠';
+      final logs = RecordedLogs();
+      final previousHandler = AtSignLogger.defaultLoggingHandler;
+      final previousLevel = AtSignLogger.root_level;
+      AtSignLogger.defaultLoggingHandler = logs;
+      AtSignLogger.root_level = 'info';
+      addTearDown(() {
+        AtSignLogger.defaultLoggingHandler = previousHandler;
+        AtSignLogger.root_level = previousLevel;
+      });
+      final prepared = InMemoryAtKeysIo();
+      await prepared.write(atSign, AtKeys());
+      final held = await MlDsa65PureDartAlgo().generateKeyPair();
+      await PqSigningRoot(client, keysIo: prepared)
+          .store(atSign, held.secretKey);
+      final generation = await nskeyGeneration();
+      await NskeyPrivateFiling(keysIo: prepared, atSign: atSign).store(
+          namespace: 'wavi',
+          nskeyKid: generation.kid,
+          seed: NskeySeed(generation.seed));
+      final keysIo = UnsavableAtKeysIo();
+      await keysIo.write(atSign, await prepared.read(atSign));
+
+      final listed = await MlDsa65PureDartAlgo().generateKeyPair();
+      when(() => client.get(
+              any(
+                  that: predicate((k) =>
+                      '$k'.startsWith('public:${PqSigningRoot.recordName}'))),
+              getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((_) async => AtValue()
+            ..value = jsonEncode(apskAdvertisement(keys: [
+              ApskSigningKey.forPublicKey(
+                  alg: PqSigningRoot.rootKeyAlgo,
+                  pub: base64Encode(listed.publicKey))
+            ])));
+      when(() => client.getPreferences())
+          .thenReturn(AtClientPreference()..namespace = 'wavi');
+
+      final bootstrap = PqClientBootstrap(
+        client,
+        keysIo: keysIo,
+        privilege: _FakePrivilege(true),
+        sweepUnanchoredEnrollments: () async => 0,
+        gates: const PqStartupGates(
+          collectConveyedKeys: false,
+          startEnvelopeListener: false,
+          mintInUseSigningKeys: false,
+          anchorOwnKeys: false,
+          refreshOwnLinks: false,
+          reconcileKeyPackage: false,
+          seedNamespaceKeys: false,
+          requestRootPrivate: false,
+          requestMissingPrivates: false,
+          sweepUnanchoredEnrollments: false,
+          reconcileEnrollmentSnapshot: false,
+          askOnReadMiss: false,
+        ),
+      );
+      await bootstrap.startup();
+
+      expect(keysIo.updates, 1,
+          reason: 'the premise: the reconcile tried once to set the private '
+              'aside, and no other step wrote to the keyfile');
+      expect(await bootstrap.root.privateHalf(atSign), isNotNull,
+          reason: 'the premise: the keyfile still holds the private as active');
+      expect(
+          bootstrap.sharing.secretStore
+              .getSecret('wavi', PqSigningRoot.secretName),
+          isNull,
+          reason: 'a start that could not set aside a root private the '
+              'record does not list offers no root private');
+      expect(
+          bootstrap.sharing.secretStore
+              .getSecret('wavi',
+                  '${NskeyPrivateFiling.secretNamePrefix}${generation.kid}')
+              ?.value,
+          base64Encode(generation.seed),
+          reason: 'the namespace keys this client holds are offered whatever '
+              'happened to the root');
+      expect(
+          logs.at('WARNING'),
+          contains(contains(
+              'so no root private is offered to other enrollments this start')),
+          reason: 'the warning says the root private is not offered');
+    });
+
     test(
         'Given a rootless atSign and the priming gate off, when a fully '
         'privileged start mints the root, then it primes nothing', () async {
@@ -597,7 +716,7 @@ void main() {
       final lookUp = MockAtLookUp();
       when(() => client.getRemoteSecondary()).thenReturn(remote);
       when(() => remote.atLookUp).thenReturn(lookUp);
-      when(() => remote.executeVerb(any())).thenAnswer((_) async => 'data:1');
+      servesRootRecord(remote);
       when(() => client.getPreferences())
           .thenReturn(AtClientPreference()..namespace = 'wavi');
 
