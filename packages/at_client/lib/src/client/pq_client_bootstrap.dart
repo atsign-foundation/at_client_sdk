@@ -587,6 +587,16 @@ class PqClientBootstrap {
     if (!_gates.hydrateHeldSecrets) return;
     final keysIo = _keysIo;
     if (keysIo == null) return;
+    // NOTE: before anything asks whether this client holds the root, whether
+    // or not it has a namespace or may mint.
+    try {
+      await root.reconcileHeldPrivate(_atSign);
+    } catch (e, st) {
+      if (_causedByStop(e)) rethrow;
+      _logger.warning('Could not reconcile the signing root private $_atSign '
+          'holds against the record: the keyfile could not be updated; the '
+          'next start retries: $e, $st');
+    }
     try {
       await seeding.hydrateStoreFromFiling(sharing);
 
@@ -597,19 +607,13 @@ class PqClientBootstrap {
       if (askIn == null || askIn.isEmpty) return;
       if (await root.privateHalf(_atSign) == null) return;
 
-      // NOTE: a private corresponding to nothing published blocks its own
-      // repair — it satisfies the pull's "already holding it" guard, so this
-      // enrollment never asks — which is why it is reconciled before being
-      // offered.
-      if (await root.reconcileHeldPrivate(_atSign)) return;
-
       if (!await _privilege.isFullyPrivileged()) return;
       await root.hydrateStore(sharing, askIn);
     } catch (e, st) {
       if (_causedByStop(e)) rethrow;
-      _logger.warning('Could not prime what $_atSign holds for answering '
-          'other enrollments; their pulls go unanswered until the next '
-          'start retries: $e, $st');
+      _logger.warning('Could not prime the key material $_atSign holds for '
+          'answering other enrollments; their pulls go unanswered until the '
+          'next start retries: $e, $st');
     }
   }
 

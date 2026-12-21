@@ -228,7 +228,13 @@ class PqSigningRoot {
   ///
   /// Returns the public half, or null when this client did not mint: it is not
   /// fully privileged, its key source cannot file a private, a root is already
-  /// published, or another client of this atSign holds the mint lock.
+  /// published, another client of this atSign holds the mint lock, or the
+  /// publish failed or got no reply.
+  ///
+  /// The pair is kept for a later start to publish, unless the read-back after
+  /// a failed publish finds another root: it is then set aside as dead, and a
+  /// start files it again once the record lists it as active.
+  ///
   /// Without a key source that can file the private, neither is the published
   /// root read nor the mint lock taken.
   Future<Uint8List?> mintIfAbsent({required bool isFullyPrivileged}) async {
@@ -276,9 +282,12 @@ class PqSigningRoot {
     return publicKey;
   }
 
-  /// Publishes a root this client filed and a stop kept from publishing, when
-  /// this enrollment is fully privileged and nothing is published; returns the
+  /// Publishes a root pair this client filed and has not published, when this
+  /// enrollment is fully privileged and nothing is published; returns the
   /// public half published, or null.
+  ///
+  /// The pair is one a stop, a refused publish, a publish with no reply or an
+  /// expired mint lock left filed.
   ///
   /// Unlike [mintIfAbsent] it mints nothing: an atSign whose activation ended
   /// before minting stays rootless until something that mints runs.
@@ -374,16 +383,19 @@ class PqSigningRoot {
   /// returns it when the record ends up advertising it — null when nothing was
   /// published.
   ///
-  /// The pair under [slot] is retired unless the record cannot be read at all,
-  /// and a spent [lease] stops the write before it is attempted.
+  /// The pair under [slot] is retired only when a failed write leaves the
+  /// record advertising another root. A spent [lease] stops the write before
+  /// it is attempted and keeps the pair.
   Future<Uint8List?> _publish(String atSign, String slot, Uint8List publicKey,
       ServerMutexLease lease) async {
     if (lease.isSpent) {
-      await _retireSlot(atSign, slot);
-      _logger.warning('Abandoned the signing root mint for $atSign: the mint '
-          'lock expired while this client was minting, so its root is '
-          'deliberately not published and the private is retired — another '
-          'enrollment may already hold the lock and be publishing its own');
+      // NOTE: no write was sent, so the next start settles the pair against
+      // the record.
+      _logger.warning('Did not publish a signing root for $atSign: the mint '
+          'lock expired while this client was minting, and another enrollment '
+          'may now hold it and be publishing its own. The pair is kept: a '
+          'later start publishes it, or retires it if the record lists another '
+          'root');
       return null;
     }
     try {
@@ -407,10 +419,9 @@ class PqSigningRoot {
         published = await publishedPublicKeys(atClient, atSign);
       } catch (e2) {
         if (e2 is StoppedException) rethrow;
-        _logger.severe('Could not publish the signing root for $atSign and '
-            'cannot read the record to find out whether the write landed, so '
-            'the minted pair is KEPT: retiring it would brick the atSign if '
-            'the write did land. A later start reconciles it against the '
+        _logger.severe('Could not publish the signing root for $atSign, and '
+            'cannot read the record to learn whether the write landed. The '
+            'minted pair is kept; a later start settles it against the '
             'record. ($e / $e2)');
         return null;
       }
@@ -422,23 +433,28 @@ class PqSigningRoot {
         return publicKey;
       }
 
-      // NOTE: the losing pair is retired at once, not kept for a later start
-      // to republish: while it stays active it satisfies
-      // [requestPrivateIfAbsent]'s cheapest guard.
+      // NOTE: a write that got no reply may still land after this read.
+      if (published.isEmpty) {
+        _logger.warning('Did not publish a signing root for $atSign: the write '
+            'failed or got no reply, and no root is published, so the minted '
+            'pair is kept, and a later start publishes it, or uses it once the '
+            'record lists it. $e');
+        return null;
+      }
+
+      // NOTE: while active, the pair satisfies [requestPrivateIfAbsent]'s
+      // cheapest guard.
       try {
         await _retireSlot(atSign, slot);
       } catch (e2) {
-        _logger.severe('Lost the signing root for $atSign and could not retire '
-            'the losing pair; until a later start retires it, this enrollment '
-            'wrongly reads as holding the root: $e2');
+        _logger.severe('The record advertises a root this client did not mint '
+            'for $atSign, and the minted pair could not be set aside; until a '
+            'later start sets it aside, this enrollment wrongly reads as '
+            'holding the root: $e2');
       }
-      _logger.warning(published.isEmpty
-          ? 'Did not publish a signing root for $atSign: the write failed and '
-              'no root is published, so the minted pair is retired and this '
-              'enrollment pulls the root from whoever mints it. $e'
-          : 'Did not publish a signing root for $atSign: the record advertises '
-              'a root this client did not mint, despite this mint holding the '
-              'lock. $e');
+      _logger.warning('Did not publish a signing root for $atSign: the record '
+          'advertises a root this client did not mint, despite this mint '
+          'holding the lock. $e');
       return null;
     }
 
@@ -456,7 +472,15 @@ class PqSigningRoot {
   Future<int> pushToFullyPrivileged(String atSign) async {
     try {
       final private = (await signingKey(atSign))?.private;
-      if (private == null) return 0;
+      if (private == null) {
+        if (await privateHalf(atSign) != null) {
+          _logger.warning('Did not push the signing root private for $atSign '
+              'to any other enrollment: the record could not be read, or lists '
+              'no active root this client holds. They ask for it at their next '
+              'start');
+        }
+        return 0;
+      }
       final putIn = atClient.getPreferences()?.namespace;
       if (putIn == null || putIn.isEmpty) {
         _logger.warning('Published the signing root for $atSign and pushed its '
@@ -649,10 +673,17 @@ class PqSigningRoot {
         _activePrivates(keys).any((m) => _sameBytes(m.bytes.bytes, private));
   }
 
-  /// The root private this client holds and would sign with — the one key the
-  /// record says may sign, never merely the first filed — or null if it holds
-  /// none. Answers from the keyfile alone when it holds one, so asking whether
-  /// this client holds the root costs no round trip.
+  /// The root private this client holds as active, or null if it holds none;
+  /// of several, the one corresponding to the record's active entry.
+  ///
+  /// With several held, the first filed is returned when the record cannot be
+  /// read or advertises no root this build can verify, and null when it lists
+  /// none of them as active.
+  ///
+  /// Answers from the keyfile alone when it holds one, so asking whether this
+  /// client holds the root costs no round trip, and it can be non-null while
+  /// [signingKey], which asks the record whether that private may sign, is
+  /// null.
   Future<Uint8List?> privateHalf(String atSign) async {
     final AtKeys? keys = await _readKeys(atSign);
     if (keys == null) return null;
@@ -661,40 +692,59 @@ class PqSigningRoot {
   }
 
   /// The root private this client signs with, together with the `kid` naming
-  /// which advertised key it is — null when this client holds none, and when
-  /// the record publishes no root: a link signed with an unpublished root
-  /// verifies against nothing.
+  /// which advertised key it is — null when this client holds none, when the
+  /// record lists no active root whose public half is that private's, and
+  /// when the record cannot be read: a link signed with a root the record does
+  /// not advertise verifies against nothing.
   ///
   /// The `kid` is the public half's filed beside the private, else that of
-  /// the advertised root the private corresponds to; it is null only when
-  /// neither can be found.
-  Future<({Uint8List private, String? kid})?> signingKey(String atSign) async {
+  /// the active root the private corresponds to.
+  Future<({Uint8List private, String kid})?> signingKey(String atSign) async {
     final AtKeys? keys = await _readKeys(atSign);
     if (keys == null) return null;
-    final material = await _signingPrivate(atSign, keys);
-    if (material == null) return null;
-    var roots = const <ApskSigningKey>[];
+    final held = _activePrivates(keys).toList();
+    if (held.isEmpty) return null;
+    final List<ApskSigningKey> roots;
     try {
       roots = await publishedRoots(atClient, atSign);
-      if (roots.isEmpty) {
-        _logger.info('$atSign holds a signing root private the record does '
-            'not publish yet, so nothing is signed with it until it is');
-        return null;
-      }
     } catch (e) {
       if (e is StoppedException) rethrow;
       _logger.warning('Could not read whether the signing root $atSign holds '
-          'is published, so it signs as though it is: $e');
+          'is published, so nothing is signed with it until the record can be '
+          'read: $e');
+      return null;
     }
-    final private = Uint8List.fromList(material.bytes.bytes);
-    final public = keys.getAtSignKey(
-        material.keyId, CryptographicMaterialRole.publicVerification);
-    return (
-      private: private,
-      kid: public != null
-          ? publicKeyKid(Uint8List.fromList(public.bytes.bytes))
-          : (await _correspondingRoot(private, roots))?.kid,
-    );
+    for (final material in held) {
+      final private = Uint8List.fromList(material.bytes.bytes);
+      final filedPublic = keys.getAtSignKey(
+          material.keyId, CryptographicMaterialRole.publicVerification);
+      final public = filedPublic == null
+          ? null
+          : Uint8List.fromList(filedPublic.bytes.bytes);
+      final listed =
+          await _activeEntryFor(private, public: public, roots: roots);
+      if (listed != null) {
+        return (
+          private: private,
+          kid: public != null ? publicKeyKid(public) : listed.kid,
+        );
+      }
+    }
+    _logger.info('$atSign holds no signing root private the record lists as '
+        'active, so nothing is signed with the root until the record lists one '
+        'it holds');
+    return null;
+  }
+
+  /// The entry in [roots] listed as active whose public half is [public] when
+  /// one is filed, else whose private half is [private]; null when none is.
+  static Future<ApskSigningKey?> _activeEntryFor(Uint8List private,
+      {required Uint8List? public, required List<ApskSigningKey> roots}) async {
+    final active = roots.where((r) => r.offeredForNewOperations);
+    if (public == null) return _correspondingRoot(private, active);
+    return active
+        .where((r) => _sameBytes(base64Decode(r.pub), public))
+        .firstOrNull;
   }
 
   /// Files a root private that arrived over the substrate, if it corresponds to
@@ -757,11 +807,8 @@ class PqSigningRoot {
       return false;
     }
 
-    // NOTE: a private matching only a retired entry is not filed AT ALL — not
-    // beside an active one, and not into an empty keyfile either. `store` has
-    // no record to judge against and defaults a lone private to active, and the
-    // single-private short circuit in [_signingPrivate] would then sign with a
-    // key the record calls retired.
+    // NOTE: a private matching only a retired entry is filed nowhere, even in
+    // an empty keyfile: `store` would file it active, so the pull never asks.
     if (!matched.offeredForNewOperations) {
       _logger.info('Not filing a signing root private conveyed to $atSign: the '
           'record advertises it as "${matched.status}", so it can sign '
@@ -838,15 +885,21 @@ class PqSigningRoot {
   }
 
   /// Retires **every** held root private that corresponds to no root the
-  /// record advertises, and returns whether anything was retired.
+  /// record advertises, then files again as active a dead or retired one the
+  /// record lists as active, and returns whether either changed the keyfile.
   ///
-  /// Silent when the atSign publishes no root or the record cannot be read: a
+  /// A held private is filed again only when the record lists its root as
+  /// active and no active private already corresponds to that root; one the
+  /// record lists as retired, or does not list, stays as it is.
+  ///
+  /// Reads the record only when the keyfile holds a root private, and changes
+  /// nothing when the atSign publishes no root or the record cannot be read: a
   /// private held before its record is published is the ordinary
   /// crash-recovery state, and an unreadable record is no evidence at all.
   Future<bool> reconcileHeldPrivate(String atSign) async {
     final AtKeys? keys = await _readKeys(atSign);
     if (keys == null) return false;
-    if (_activePrivates(keys).isEmpty) return false;
+    if (!keys.atSignKeys.any(_isRootPrivate)) return false;
 
     final List<ApskSigningKey> roots;
     try {
@@ -858,7 +911,52 @@ class PqSigningRoot {
       return false;
     }
     if (roots.isEmpty) return false;
-    return await _retireUnadvertised(atSign, keys, roots);
+    final retired = await _retireUnadvertised(atSign, keys, roots);
+    final adopted = await _adoptAdvertised(atSign, roots);
+    return retired || adopted;
+  }
+
+  /// Files again, as active and in a new slot, a dead or retired root private
+  /// whose root [roots] lists as active, when no active private already
+  /// corresponds to one; returns whether it filed one.
+  Future<bool> _adoptAdvertised(
+      String atSign, List<ApskSigningKey> roots) async {
+    final active = roots.where((r) => r.offeredForNewOperations).toList();
+    if (active.isEmpty) return false;
+    final keys = await _readKeys(atSign);
+    if (keys == null) return false;
+    final setAside = keys.atSignKeys
+        .where((m) =>
+            _isRootPrivate(m) &&
+            (m.status == CryptographicMaterialStatus.dead ||
+                m.status == CryptographicMaterialStatus.retired))
+        .toList();
+    if (setAside.isEmpty) return false;
+    for (final held in _activePrivates(keys)) {
+      if (await _correspondingRoot(
+              Uint8List.fromList(held.bytes.bytes), active) !=
+          null) {
+        return false;
+      }
+    }
+    for (final material in setAside) {
+      final private = Uint8List.fromList(material.bytes.bytes);
+      final matched = await _correspondingRoot(private, active);
+      if (matched == null) continue;
+      final stored = await _store(atSign, private,
+          public: base64Decode(matched.pub),
+          heldCorrespondence: await _correspondenceByKeyId(atSign, roots),
+          throwIfUnsaved: false);
+      if (stored) {
+        _logger.warning('Filed again, as active, the signing root private '
+            'held in ${material.keyId} as "${material.status.value}" for '
+            '$atSign, because the record lists its root as active; the '
+            'atSign\'s other fully privileged enrollments get it when they '
+            'next start');
+      }
+      return stored;
+    }
+    return false;
   }
 
   /// Retires every active root private in [keys] corresponding to no entry in
@@ -970,8 +1068,12 @@ class PqSigningRoot {
   /// number.
   static bool _isRootSlot(String id) => AtKeys.isRoleKeyId(id, keyIdRole);
 
+  static bool _isRootPrivate(CryptographicMaterial material) =>
+      material.role == CryptographicMaterialRole.privateSigning &&
+      _isRootSlot(material.keyId);
+
   /// Every active root private this keyfile holds, in filed order; callers that
-  /// need *the* one to sign with go through [_signingPrivate].
+  /// need *the* one to sign with go through [signingKey].
   ///
   /// Must stay local and synchronous: [store] asks this inside the keyfile
   /// update's callback, where no round trip is possible.
@@ -981,8 +1083,10 @@ class PqSigningRoot {
           m.status == CryptographicMaterialStatus.active &&
           _isRootSlot(m.keyId));
 
-  /// The one active root private the record says may sign — the active private
-  /// corresponding to an **active** advertised entry.
+  /// The active root private this client counts as held, for possession and
+  /// for priming other enrollments' pulls: the one active private
+  /// corresponding to an **active** advertised entry. [signingKey] decides
+  /// what signs.
   ///
   /// The record is consulted only when the keyfile holds more than one, and an
   /// unreadable record leaves the first filed as the answer.
@@ -997,14 +1101,14 @@ class PqSigningRoot {
     } catch (e) {
       if (e is StoppedException) rethrow;
       _logger.warning('$atSign holds ${held.length} active signing root '
-          'privates and the record cannot be read to say which one signs, so '
-          'the first filed is used: $e');
+          'privates and the record cannot be read to say which corresponds to '
+          'its active root, so the first filed counts as held: $e');
       return held.first;
     }
     if (advertised.isEmpty) {
       _logger.warning('$atSign holds ${held.length} active signing root '
           'privates and the record advertises no root this build can verify; '
-          'the first filed is used');
+          'the first filed counts as held');
       return held.first;
     }
     final active = advertised.where((e) => e.offeredForNewOperations).toList();
@@ -1018,8 +1122,8 @@ class PqSigningRoot {
       }
     }
     _logger.warning('None of the ${held.length} active signing root privates '
-        '$atSign holds corresponds to an active entry on the record; this '
-        'client signs nothing with the root until one does');
+        '$atSign holds corresponds to an active entry on the record, so none '
+        'counts as held and none is offered to other enrollments');
     return null;
   }
 
@@ -1092,9 +1196,9 @@ class PqSigningRoot {
     }
   }
 
-  /// Marks every material under [slot] dead and flushes. Dead rather than
-  /// retired: these bytes never protected anything, and must never be
-  /// mistaken for a key that did.
+  /// Marks every material under [slot] dead and flushes. The bytes stay, so
+  /// [reconcileHeldPrivate] can file them again if the record comes to list
+  /// their root as active.
   Future<void> _retireSlot(String atSign, String slot) async {
     final io = keysIo;
     if (io is! WrittenAtKeysIo) return;

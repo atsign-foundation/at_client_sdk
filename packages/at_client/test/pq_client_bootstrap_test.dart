@@ -30,6 +30,7 @@ import 'package:at_commons/at_commons.dart'
         AtException,
         AtKey,
         AtKeyNotFoundException,
+        AtValue,
         Atsign,
         StoppedException;
 import 'package:at_commons/atsign.dart' show AtsignString;
@@ -154,6 +155,32 @@ void main() {
             deleteRequestOptions: any(named: 'deleteRequestOptions')))
         .thenAnswer((_) async => true);
   });
+
+  /// Answers every write [remote] is sent, and serves the root record the
+  /// last root write put there, as the atServer does.
+  void servesRootRecord(MockRemoteSecondary remote) {
+    String? rootRecord;
+    when(() => remote.executeVerb(any())).thenAnswer((inv) async {
+      final builder = inv.positionalArguments[0];
+      if (builder is UpdateVerbBuilder &&
+          builder.atKey.key == PqSigningRoot.recordName) {
+        rootRecord = builder.value as String?;
+      }
+      return 'data:1';
+    });
+    when(() => client.get(
+        any(
+            that: predicate(
+                (k) => '$k'.startsWith('public:${PqSigningRoot.recordName}'))),
+        getRequestOptions:
+            any(named: 'getRequestOptions'))).thenAnswer((inv) async {
+      final value = rootRecord;
+      if (value == null) {
+        throw AtKeyNotFoundException('${inv.positionalArguments[0]}');
+      }
+      return AtValue()..value = value;
+    });
+  }
 
   PqClientBootstrap build({
     EnrollmentPrivilegeResolver? privilege,
@@ -552,7 +579,7 @@ void main() {
       final lookUp = MockAtLookUp();
       when(() => client.getRemoteSecondary()).thenReturn(remote);
       when(() => remote.atLookUp).thenReturn(lookUp);
-      when(() => remote.executeVerb(any())).thenAnswer((_) async => 'data:1');
+      servesRootRecord(remote);
       when(() => client.getPreferences())
           .thenReturn(AtClientPreference()..namespace = 'wavi');
 
@@ -597,7 +624,7 @@ void main() {
       final lookUp = MockAtLookUp();
       when(() => client.getRemoteSecondary()).thenReturn(remote);
       when(() => remote.atLookUp).thenReturn(lookUp);
-      when(() => remote.executeVerb(any())).thenAnswer((_) async => 'data:1');
+      servesRootRecord(remote);
       when(() => client.getPreferences())
           .thenReturn(AtClientPreference()..namespace = 'wavi');
 

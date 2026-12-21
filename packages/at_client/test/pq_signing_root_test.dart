@@ -7,6 +7,7 @@ import 'package:at_auth/at_auth.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show pqSigningRootMintLockRecordName;
+import 'package:at_client/src/crypto/nskey/mint_lock.dart' show MintLock;
 import 'package:at_client/at_client_mixins.dart' show AtClientSecretSharing;
 import 'package:at_client/src/secret_sharing/envelope_addressing.dart'
     show EnvelopeAddressing;
@@ -147,6 +148,14 @@ void main() {
     await io.write(atSign, AtKeys());
     return io;
   }
+
+  /// Every root private [io] holds, as `slot=status`, in filed order.
+  Future<List<String>> rootPrivateStates(AtKeysIo io) async => [
+        for (final m in (await io.read(atSign)).atSignKeys)
+          if (m.role == CryptographicMaterialRole.privateSigning &&
+              AtKeys.isRoleKeyId(m.keyId, PqSigningRoot.keyIdRole))
+            '${m.keyId}=${m.status.value}'
+      ];
 
   group('a root a stop kept from being published', () {
     Future<InMemoryAtKeysIo> interruptedMint() async {
@@ -671,34 +680,79 @@ void main() {
               'retiring a private whose record landed cannot be undone');
     });
 
-    test('a write that failed with nothing published retires the pair',
-        () async {
-      // NOTE: keeping the pair here for a later start to republish would
-      // strand it. Nothing on a start path mints, so a kept pair is permanent,
-      // it blocks the pull that is the one heal that does run every start, and
-      // root links signed with it are never rewritten.
+    test('a write that failed with nothing published keeps the pair', () async {
       final c = client(publishFails: true);
       final io = await keysIo();
       final root = PqSigningRoot(c.client, keysIo: io);
 
       expect(await root.mintIfAbsent(isFullyPrivileged: true), isNull,
           reason: 'nothing was published, so nothing is claimed');
-      expect(await root.privateHalf(atSign), isNull,
-          reason: 'the pair is retired, so this enrollment stops reading as a '
-              'holder of the root');
-      final materials = (await io.read(atSign)).keys;
-      expect(materials, isNotEmpty,
-          reason: 'key material is never removed, only retired — the bytes '
-              'stay in the file, marked dead');
-      expect(materials.map((m) => m.status).toSet(),
-          {CryptographicMaterialStatus.dead});
+      expect(await root.privateHalf(atSign), isNotNull,
+          reason: 'the write may still land, so the pair is kept for a later '
+              'start to publish again, or to adopt once the record '
+              'advertises it');
+      expect((await io.read(atSign)).keys.map((m) => m.status).toSet(),
+          {CryptographicMaterialStatus.active});
+      expect(await root.signingKey(atSign), isNull,
+          reason: 'and nothing is signed with it while the record advertises '
+              'no root');
+    });
+  });
 
-      final asked = await root.requestPrivateIfAbsent(
-        isFullyPrivileged: () async => true,
-        sharing: _RecordingSharing(),
-        namespace: 'buzz',
-      );
-      expect(asked, greaterThan(0));
+  group('a mint whose lock expired before its publish', () {
+    Future<InMemoryAtKeysIo> spentMint() async {
+      final io = await keysIo();
+      final c = client();
+      expect(
+          await PqSigningRoot(c.client,
+                  keysIo: io, mintLock: _SpentLock(c.client))
+              .mintIfAbsent(isFullyPrivileged: true),
+          isNull,
+          reason: 'the premise: the lease ran out before the publish');
+      expect(c.published, isEmpty,
+          reason: 'the premise: no write is sent on a spent lease');
+      return io;
+    }
+
+    test('keeps the pair', () async {
+      final io = await spentMint();
+
+      expect(await rootPrivateStates(io), ['$rootSlot1=active'],
+          reason: 'no write was sent, so the next start settles the pair '
+              'against the record');
+    });
+
+    test('is published by the next start when the record lists no root',
+        () async {
+      final io = await spentMint();
+      final filedPublic = (await io.read(atSign))
+          .getAtSignKey(
+              rootSlot1, CryptographicMaterialRole.publicVerification)!
+          .bytes
+          .bytes;
+      final c = client();
+
+      expect(
+          await PqSigningRoot(c.client, keysIo: io)
+              .resumeUnpublished(isFullyPrivileged: () async => true),
+          filedPublic,
+          reason: 'the kept pair is published, not a fresh one');
+      expect(c.published, hasLength(1));
+    });
+
+    test('is retired by the next start when the record lists another root',
+        () async {
+      final io = await spentMint();
+      final other = await MlDsa65PureDartAlgo().generateKeyPair();
+      final root = PqSigningRoot(client(publishedRoot: other.publicKey).client,
+          keysIo: io);
+
+      expect(await root.reconcileHeldPrivate(atSign), isTrue);
+
+      expect(await rootPrivateStates(io), ['$rootSlot1=dead'],
+          reason: 'another root won, so the kept pair stops reading as the '
+              'root this enrollment holds');
+      expect(await root.privateHalf(atSign), isNull);
     });
   });
 
@@ -969,10 +1023,12 @@ void main() {
       final io = await keysIo();
       final root = PqSigningRoot(c.client, keysIo: io);
       expect(await root.store(atSign, predecessor.secretKey), isTrue);
+      final before = await rootPrivateStates(io);
 
       final retired = await root.reconcileHeldPrivate(atSign);
 
-      expect(retired, isFalse,
+      expect(retired, isFalse);
+      expect(await rootPrivateStates(io), before,
           reason: 'the predecessor is advertised — retired, but advertised. '
               'Retiring it locally as if it corresponded to nothing published '
               'is the heal for a poisoned keyfile, and this keyfile is not '
@@ -1142,9 +1198,38 @@ void main() {
 
       expect(await PqSigningRoot(c.client, keysIo: io).privateHalf(atSign),
           second.secretKey,
-          reason: 'the private that may sign is the one the record calls '
+          reason: 'the private counted as held is the one the record calls '
               'active; filed order is not evidence of anything');
     });
+
+    for (final (label, firstFiled) in [
+      ('the unlisted one filed first', 'first'),
+      ('the listed one filed first', 'second'),
+    ]) {
+      test('signingKey returns the one the record lists as active, $label',
+          () async {
+        // `first` is the record's retired entry, `second` its active one.
+        final c = client(publishedRoots: [
+          (key: second.publicKey, status: KeyEntryStatus.active),
+          (key: first.publicKey, status: KeyEntryStatus.retired),
+        ]);
+        final io = await keysHolding(
+            firstFiled == 'first' ? [first, second] : [second, first]);
+
+        final signing =
+            await PqSigningRoot(c.client, keysIo: io).signingKey(atSign);
+
+        expect(signing, isNotNull,
+            reason: 'one of the two held privates is the active root, so a '
+                'signer that gave up after the first it looked at would sign '
+                'no root link in the order where that one is not it');
+        expect(signing!.private, second.secretKey,
+            reason: 'the record lists `second` as active and `first` as '
+                'retired; filed order is not evidence of anything');
+        expect(signing.kid, publicKeyKid(second.publicKey),
+            reason: 'the kid names the listed key a verifier looks up');
+      });
+    }
 
     test('a single held private is answered without reading the record',
         () async {
@@ -1168,12 +1253,13 @@ void main() {
 
       expect(await PqSigningRoot(c.client, keysIo: io).privateHalf(atSign),
           first.secretKey,
-          reason: 'an unreadable record is no evidence. A client that stopped '
-              'anchoring and started broadcasting for a key it already held '
-              'every time the atServer hiccupped is the worse failure');
+          reason: 'an unreadable record is no evidence. A client that asked '
+              'other enrollments for a key it already held every time the '
+              'atServer hiccupped is the worse failure');
     });
 
-    test('none corresponding to an active entry signs nothing', () async {
+    test('none counts as held when none corresponds to an active entry',
+        () async {
       final c = client(publishedRoots: [
         (key: first.publicKey, status: KeyEntryStatus.retired),
         (key: second.publicKey, status: KeyEntryStatus.retired),
@@ -1183,8 +1269,8 @@ void main() {
       expect(
           await PqSigningRoot(c.client, keysIo: io).privateHalf(atSign), isNull,
           reason: 'both are advertised, so neither is poison — but a retired '
-              'key signs nothing, and answering with one would publish an '
-              'anchor every verifier rejects');
+              'key is not the root the record offers, and counting one as held '
+              'would stop this client asking a holder for the active root');
     });
 
     test('every unadvertised private is retired, not just the first', () async {
@@ -1203,6 +1289,39 @@ void main() {
           m.status == CryptographicMaterialStatus.active);
       expect(actives, isEmpty,
           reason: 'both correspond to nothing advertised, so both go');
+    });
+  });
+
+  group('a root private held while no active root is listed', () {
+    Iterable<String> unsent() => logs
+        .at('WARNING')
+        .where((m) => m.startsWith('Did not push the signing root private'));
+
+    test('is reported as not pushed, and only by a client holding one',
+        () async {
+      final pair = await MlDsa65PureDartAlgo().generateKeyPair();
+      final holding = PqSigningRoot(client(rootUnreadable: true).client,
+          keysIo: await keysIo());
+      expect(await holding.store(atSign, pair.secretKey), isTrue);
+      logs.records.clear();
+
+      expect(await holding.pushToFullyPrivileged(atSign), 0);
+
+      expect(unsent(), hasLength(1),
+          reason: 'the private is held but the record cannot be read, so '
+              'signingKey gives nothing and nobody is sent it');
+      expect(unsent().single, contains('at their next start'),
+          reason: 'the line says what the other enrollments do about it');
+
+      logs.records.clear();
+      final holdingNone = PqSigningRoot(client(rootUnreadable: true).client,
+          keysIo: await keysIo());
+
+      expect(await holdingNone.pushToFullyPrivileged(atSign), 0);
+
+      expect(unsent(), isEmpty,
+          reason: 'the control: a client holding no root private has sent '
+              'nothing it held, so it stays quiet');
     });
   });
 
@@ -1240,8 +1359,10 @@ void main() {
       final io = await keysIo();
       final root = PqSigningRoot(c.client, keysIo: io);
       await root.store(atSign, minted.secretKey);
+      final before = await rootPrivateStates(io);
 
       expect(await root.reconcileHeldPrivate(atSign), isFalse);
+      expect(await rootPrivateStates(io), before);
       expect(await root.privateHalf(atSign), minted.secretKey,
           reason: 'the ordinary case is a holder holding the right key, and '
               'retiring it would destroy the atSign\'s only copy');
@@ -1259,8 +1380,10 @@ void main() {
       final io = await keysIo();
       final root = PqSigningRoot(c.client, keysIo: io);
       expect(await root.store(atSign, predecessor.secretKey), isTrue);
+      final before = await rootPrivateStates(io);
 
       expect(await root.reconcileHeldPrivate(atSign), isFalse);
+      expect(await rootPrivateStates(io), before);
       expect(await root.privateHalf(atSign), predecessor.secretKey,
           reason: 'retirement withdraws the future and keeps the past, so the '
               'record still vouches for this key and it is not a leftover');
@@ -1295,8 +1418,10 @@ void main() {
       final io = await keysIo();
       final root = PqSigningRoot(c.client, keysIo: io);
       await root.store(atSign, held.secretKey);
+      final before = await rootPrivateStates(io);
 
       expect(await root.reconcileHeldPrivate(atSign), isFalse);
+      expect(await rootPrivateStates(io), before);
       expect(await root.privateHalf(atSign), isNotNull,
           reason: 'a private filed before its record is published is the '
               'ordinary crash-recovery state — the mint files durably first '
@@ -1309,11 +1434,39 @@ void main() {
       final io = await keysIo();
       final root = PqSigningRoot(c.client, keysIo: io);
       await root.store(atSign, held.secretKey);
+      final before = await rootPrivateStates(io);
 
       expect(await root.reconcileHeldPrivate(atSign), isFalse);
+      expect(await rootPrivateStates(io), before);
       expect(await root.privateHalf(atSign), isNotNull,
           reason: 'an unreadable record is no evidence at all, and retiring '
               'the atSign\'s root private cannot be undone');
+    });
+
+    test('a dead private the record lists as active is filed again, once',
+        () async {
+      final minted = await MlDsa65PureDartAlgo().generateKeyPair();
+      final other = await MlDsa65PureDartAlgo().generateKeyPair();
+      final io = await keysIo();
+      await PqSigningRoot(client(publishedRoot: other.publicKey).client,
+              keysIo: io)
+          .store(atSign, minted.secretKey);
+      expect(
+          await PqSigningRoot(client(publishedRoot: other.publicKey).client,
+                  keysIo: io)
+              .reconcileHeldPrivate(atSign),
+          isTrue,
+          reason: 'the premise: the record lists another root, so the pair '
+              'is retired');
+      final root = PqSigningRoot(client(publishedRoot: minted.publicKey).client,
+          keysIo: io);
+
+      expect(await root.reconcileHeldPrivate(atSign), isTrue,
+          reason: 'the record now lists its root as active');
+      expect(await root.privateHalf(atSign), minted.secretKey);
+      expect(await root.reconcileHeldPrivate(atSign), isFalse,
+          reason: 'an active private already corresponds to the root, so a '
+              'later call changes nothing');
     });
   });
 
@@ -1759,6 +1912,17 @@ class _RecordingSharing extends Fake implements PairwiseSecretSharing {
     requests.add((namespace: namespace, names: names));
     return 2;
   }
+}
+
+/// A mint lock that grants a lease already spent.
+class _SpentLock extends MintLock {
+  _SpentLock(super.atClient) : super(releasesOnReturn: false);
+
+  @override
+  Future<T?> withLock<T>(
+          AtKey lockKey, Future<T> Function(ServerMutexLease lease) mint) =>
+      mint(ServerMutexLease.timed(
+          lockKey, DateTime.now(), Stopwatch(), Duration.zero));
 }
 
 /// A key source that generates keys rather than persisting them.
