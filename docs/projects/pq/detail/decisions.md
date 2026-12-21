@@ -3990,7 +3990,9 @@ broadcast on bytes their own check then rejects.
 
 `reconcileHeldPrivate` now runs on the ordinary start path, before hydration.
 A mint happens once per keyfile; a start happens every time, which is where a
-heal belongs.
+heal belongs. A start whose reconcile cannot update the keyfile offers no root
+private until its next start, since the one it would offer may be the private
+it could not set aside, and still primes the namespace keys it holds.
 
 ### 45.6e The keyfile, not the enrollment record, decides what a holder primes
 

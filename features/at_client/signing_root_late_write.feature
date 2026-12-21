@@ -91,7 +91,7 @@ Feature: Signing root: a publish with no reply never loses the root
 
   Scenario: A start that cannot set aside a root private the record does not list offers no root private
     Given a fully privileged client holds an active root private whose public half the record does not advertise
-    And its keyfile cannot be updated
+    And an update of its keyfile fails
     When the client starts
     Then it offers the atSign's other enrollments no root private that start
     And it still offers them the namespace keys it holds
