@@ -1468,6 +1468,32 @@ void main() {
           reason: 'an active private already corresponds to the root, so a '
               'later call changes nothing');
     });
+
+    test(
+        'a set-aside private is matched by the public half filed beside it, '
+        'as the signing key is', () async {
+      final private = await MlDsa65PureDartAlgo().generateKeyPair();
+      final listed = await MlDsa65PureDartAlgo().generateKeyPair();
+      final other = await MlDsa65PureDartAlgo().generateKeyPair();
+      final io = await keysIo();
+      await PqSigningRoot(client(publishedRoot: other.publicKey).client,
+              keysIo: io)
+          .store(atSign, private.secretKey, public: listed.publicKey);
+      expect(
+          await PqSigningRoot(client(publishedRoot: other.publicKey).client,
+                  keysIo: io)
+              .reconcileHeldPrivate(atSign),
+          isTrue,
+          reason: 'the premise: the record lists another root, so the pair '
+              'is set aside');
+      final root = PqSigningRoot(client(publishedRoot: listed.publicKey).client,
+          keysIo: io);
+
+      expect(await root.reconcileHeldPrivate(atSign), isTrue,
+          reason: 'a set-aside private is matched by the public half filed '
+              'beside it, as the signing key is matched');
+      expect(await root.privateHalf(atSign), private.secretKey);
+    });
   });
 
   group('filing an arriving private', () {

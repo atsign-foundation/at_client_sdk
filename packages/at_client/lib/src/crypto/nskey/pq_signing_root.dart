@@ -716,11 +716,7 @@ class PqSigningRoot {
     }
     for (final material in held) {
       final private = Uint8List.fromList(material.bytes.bytes);
-      final filedPublic = keys.getAtSignKey(
-          material.keyId, CryptographicMaterialRole.publicVerification);
-      final public = filedPublic == null
-          ? null
-          : Uint8List.fromList(filedPublic.bytes.bytes);
+      final public = _filedPublicOf(keys, material);
       final listed =
           await _activeEntryFor(private, public: public, roots: roots);
       if (listed != null) {
@@ -745,6 +741,15 @@ class PqSigningRoot {
     return active
         .where((r) => _sameBytes(base64Decode(r.pub), public))
         .firstOrNull;
+  }
+
+  /// The public half filed beside [material] in [keys], whatever its status,
+  /// or null when none is.
+  static Uint8List? _filedPublicOf(
+      AtKeys keys, CryptographicMaterial material) {
+    final filed = keys.getAtSignKey(
+        material.keyId, CryptographicMaterialRole.publicVerification);
+    return filed == null ? null : Uint8List.fromList(filed.bytes.bytes);
   }
 
   /// Files a root private that arrived over the substrate, if it corresponds to
@@ -919,6 +924,9 @@ class PqSigningRoot {
   /// Files again, as active and in a new slot, a dead or retired root private
   /// whose root [roots] lists as active, when no active private already
   /// corresponds to one; returns whether it filed one.
+  ///
+  /// A private is matched by the public half filed beside it, as [signingKey]
+  /// matches one, and only one with none filed is matched by signing.
   Future<bool> _adoptAdvertised(
       String atSign, List<ApskSigningKey> roots) async {
     final active = roots.where((r) => r.offeredForNewOperations).toList();
@@ -933,15 +941,16 @@ class PqSigningRoot {
         .toList();
     if (setAside.isEmpty) return false;
     for (final held in _activePrivates(keys)) {
-      if (await _correspondingRoot(
-              Uint8List.fromList(held.bytes.bytes), active) !=
+      if (await _activeEntryFor(Uint8List.fromList(held.bytes.bytes),
+              public: _filedPublicOf(keys, held), roots: active) !=
           null) {
         return false;
       }
     }
     for (final material in setAside) {
       final private = Uint8List.fromList(material.bytes.bytes);
-      final matched = await _correspondingRoot(private, active);
+      final matched = await _activeEntryFor(private,
+          public: _filedPublicOf(keys, material), roots: active);
       if (matched == null) continue;
       final stored = await _store(atSign, private,
           public: base64Decode(matched.pub),
@@ -1084,12 +1093,13 @@ class PqSigningRoot {
           _isRootSlot(m.keyId));
 
   /// The active root private this client counts as held, for possession and
-  /// for priming other enrollments' pulls: the one active private
-  /// corresponding to an **active** advertised entry. [signingKey] decides
-  /// what signs.
+  /// for priming other enrollments' pulls; [signingKey] decides what signs.
   ///
-  /// The record is consulted only when the keyfile holds more than one, and an
-  /// unreadable record leaves the first filed as the answer.
+  /// A lone active private is the answer without asking the record. With
+  /// several, it is the one corresponding to an **active** advertised entry:
+  /// the first filed when the record cannot be read or advertises no root
+  /// this build can verify, and none when the record lists none of them as
+  /// active.
   Future<CryptographicMaterial?> _signingPrivate(
       String atSign, AtKeys keys) async {
     final held = _activePrivates(keys).toList();
