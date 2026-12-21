@@ -2,8 +2,9 @@
 
 - fix: code outside a test directory that passes the test-only
   `pqStartupGates` to `AtClientPreference` gets an analyzer warning.
-- fix: a client at `PqPosture.legacy` runs no post-quantum start-up step even
-  when a test names `pqStartupGates`.
+- fix: a client whose posture configures no post-quantum providers, as
+  `PqPosture.legacy` does, runs no post-quantum start-up step even when a test
+  names `pqStartupGates`.
 
 ## 4.7.1
 

@@ -58,10 +58,9 @@ class AtClientPreference {
   /// The one home for that rule — a client reads this rather than deriving it,
   /// and it resolves [pqStartupGates] here because only this library may.
   @internal
-  PqStartupGates get resolvedPqStartupGates =>
-      posture.configuresPqProviders
-          ? (pqStartupGates ?? const PqStartupGates())
-          : const PqStartupGates.inert();
+  PqStartupGates get resolvedPqStartupGates => posture.configuresPqProviders
+      ? (pqStartupGates ?? const PqStartupGates())
+      : const PqStartupGates.inert();
 
   /// Which algorithms this client keeps an **active signing key** for — the
   /// keys that sign what its enrollment attests to, which is a different job
@@ -190,6 +189,8 @@ class AtClientPreference {
   ///
   /// Compared by value rather than identity, and only over the axes fixed at
   /// construction: the mutable [seedNamespaceKeys] and [crypto] are excluded.
+  /// [pqStartupGates] is compared as named, whatever the posture, since a
+  /// keyfile can raise a client to a posture at which the named set applies.
   List<String> rolloutDifferencesFrom(AtClientPreference other) {
     final differences = <String>[];
 
