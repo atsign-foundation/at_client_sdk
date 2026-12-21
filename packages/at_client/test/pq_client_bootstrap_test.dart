@@ -617,11 +617,20 @@ void main() {
               'answer — so the root the start mints is primed as it is minted');
     });
 
+    /// Catalogue: features/at_client/signing_root_late_write.feature
     test(
-        'Given a held root private the record does not list, when the keyfile '
-        'cannot be updated to set it aside, then the start offers no root '
-        'private and still offers the namespace keys it holds', () async {
+        'A start that cannot set aside a root private the record does not '
+        'list offers no root private', () async {
       const atSign = '@bootstrap🛠';
+      final logs = RecordedLogs();
+      final previousHandler = AtSignLogger.defaultLoggingHandler;
+      final previousLevel = AtSignLogger.root_level;
+      AtSignLogger.defaultLoggingHandler = logs;
+      AtSignLogger.root_level = 'info';
+      addTearDown(() {
+        AtSignLogger.defaultLoggingHandler = previousHandler;
+        AtSignLogger.root_level = previousLevel;
+      });
       final prepared = InMemoryAtKeysIo();
       await prepared.write(atSign, AtKeys());
       final held = await MlDsa65PureDartAlgo().generateKeyPair();
@@ -659,6 +668,7 @@ void main() {
           collectConveyedKeys: false,
           startEnvelopeListener: false,
           mintInUseSigningKeys: false,
+          anchorOwnKeys: false,
           refreshOwnLinks: false,
           reconcileKeyPackage: false,
           seedNamespaceKeys: false,
@@ -671,17 +681,17 @@ void main() {
       );
       await bootstrap.startup();
 
-      expect(keysIo.updates, greaterThan(0),
-          reason: 'the premise: the start tried to set the private aside');
+      expect(keysIo.updates, 1,
+          reason: 'the premise: the reconcile tried once to set the private '
+              'aside, and no other step wrote to the keyfile');
       expect(await bootstrap.root.privateHalf(atSign), isNotNull,
           reason: 'the premise: the keyfile still holds the private as active');
       expect(
           bootstrap.sharing.secretStore
               .getSecret('wavi', PqSigningRoot.secretName),
           isNull,
-          reason: 'a root private the record does not list is refused by every '
-              'receiver, and answering their request with it spends that '
-              'request until their next start');
+          reason: 'a start that could not set aside a root private the '
+              'record does not list offers no root private');
       expect(
           bootstrap.sharing.secretStore
               .getSecret('wavi',
@@ -690,6 +700,11 @@ void main() {
           base64Encode(generation.seed),
           reason: 'the namespace keys this client holds are offered whatever '
               'happened to the root');
+      expect(
+          logs.at('WARNING'),
+          contains(contains(
+              'so no root private is offered to other enrollments this start')),
+          reason: 'the warning says the root private is not offered');
     });
 
     test(
