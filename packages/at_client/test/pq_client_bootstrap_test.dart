@@ -3,6 +3,8 @@ import 'dart:convert' show base64Encode, jsonDecode, jsonEncode;
 
 import 'package:at_auth/at_auth.dart'
     show
+        ApskSigningKey,
+        apskAdvertisement,
         AtKeys,
         AtKeysIo,
         GeneratedAtKeysIo,
@@ -613,6 +615,81 @@ void main() {
           reason: 'the hydrate step ran before there was a root to prime, and '
               'the listener sweeping since consumes every request it cannot '
               'answer — so the root the start mints is primed as it is minted');
+    });
+
+    test(
+        'Given a held root private the record does not list, when the keyfile '
+        'cannot be updated to set it aside, then the start offers no root '
+        'private and still offers the namespace keys it holds', () async {
+      const atSign = '@bootstrap🛠';
+      final prepared = InMemoryAtKeysIo();
+      await prepared.write(atSign, AtKeys());
+      final held = await MlDsa65PureDartAlgo().generateKeyPair();
+      await PqSigningRoot(client, keysIo: prepared)
+          .store(atSign, held.secretKey);
+      final generation = await nskeyGeneration();
+      await NskeyPrivateFiling(keysIo: prepared, atSign: atSign).store(
+          namespace: 'wavi',
+          nskeyKid: generation.kid,
+          seed: NskeySeed(generation.seed));
+      final keysIo = UnsavableAtKeysIo();
+      await keysIo.write(atSign, await prepared.read(atSign));
+
+      final listed = await MlDsa65PureDartAlgo().generateKeyPair();
+      when(() => client.get(
+              any(
+                  that: predicate((k) =>
+                      '$k'.startsWith('public:${PqSigningRoot.recordName}'))),
+              getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((_) async => AtValue()
+            ..value = jsonEncode(apskAdvertisement(keys: [
+              ApskSigningKey.forPublicKey(
+                  alg: PqSigningRoot.rootKeyAlgo,
+                  pub: base64Encode(listed.publicKey))
+            ])));
+      when(() => client.getPreferences())
+          .thenReturn(AtClientPreference()..namespace = 'wavi');
+
+      final bootstrap = PqClientBootstrap(
+        client,
+        keysIo: keysIo,
+        privilege: _FakePrivilege(true),
+        sweepUnanchoredEnrollments: () async => 0,
+        gates: const PqStartupGates(
+          collectConveyedKeys: false,
+          startEnvelopeListener: false,
+          mintInUseSigningKeys: false,
+          refreshOwnLinks: false,
+          reconcileKeyPackage: false,
+          seedNamespaceKeys: false,
+          requestRootPrivate: false,
+          requestMissingPrivates: false,
+          sweepUnanchoredEnrollments: false,
+          reconcileEnrollmentSnapshot: false,
+          askOnReadMiss: false,
+        ),
+      );
+      await bootstrap.startup();
+
+      expect(keysIo.updates, greaterThan(0),
+          reason: 'the premise: the start tried to set the private aside');
+      expect(await bootstrap.root.privateHalf(atSign), isNotNull,
+          reason: 'the premise: the keyfile still holds the private as active');
+      expect(
+          bootstrap.sharing.secretStore
+              .getSecret('wavi', PqSigningRoot.secretName),
+          isNull,
+          reason: 'a root private the record does not list is refused by every '
+              'receiver, and answering their request with it spends that '
+              'request until their next start');
+      expect(
+          bootstrap.sharing.secretStore
+              .getSecret('wavi',
+                  '${NskeyPrivateFiling.secretNamePrefix}${generation.kid}')
+              ?.value,
+          base64Encode(generation.seed),
+          reason: 'the namespace keys this client holds are offered whatever '
+              'happened to the root');
     });
 
     test(

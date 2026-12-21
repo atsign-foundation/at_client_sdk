@@ -589,13 +589,16 @@ class PqClientBootstrap {
     if (keysIo == null) return;
     // NOTE: before anything asks whether this client holds the root, whether
     // or not it has a namespace or may mint.
+    var reconciled = true;
     try {
       await root.reconcileHeldPrivate(_atSign);
     } catch (e, st) {
       if (_causedByStop(e)) rethrow;
+      reconciled = false;
       _logger.warning('Could not reconcile the signing root private $_atSign '
-          'holds against the record: the keyfile could not be updated; the '
-          'next start retries: $e, $st');
+          'holds against the record: the keyfile could not be updated, so no '
+          'root private is offered to other enrollments this start; the next '
+          'start retries: $e, $st');
     }
     try {
       await seeding.hydrateStoreFromFiling(sharing);
@@ -605,6 +608,7 @@ class PqClientBootstrap {
       // requesters ask.
       final askIn = _atClient.getPreferences()?.namespace;
       if (askIn == null || askIn.isEmpty) return;
+      if (!reconciled) return;
       if (await root.privateHalf(_atSign) == null) return;
 
       if (!await _privilege.isFullyPrivileged()) return;
