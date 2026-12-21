@@ -169,7 +169,9 @@ class TestPreferences {
     // `posture` is final on AtClientPreference, so it is a constructor
     // argument rather than one of the assignments below.
     var atClientPreference = AtClientPreference(
-        posture: posture, pqStartupGates: _gatesFor(posture));
+        posture: posture,
+        // ignore: invalid_use_of_visible_for_testing_member
+        pqStartupGates: _gatesFor(posture));
     atClientPreference.rootDomain = _rootDomain;
     atClientPreference.rootPort = _rootPort;
     atClientPreference.syncRegex = TestConstants.namespace;
@@ -195,6 +197,7 @@ class TestPreferences {
     final shared = getPreference(atSign, posture: posture);
     final preference = AtClientPreference(
         posture: posture,
+        // ignore: invalid_use_of_visible_for_testing_member
         pqStartupGates: _gatesFor(posture),
         dataSigningKeyAlgorithms: dataSigningKeyAlgorithms)
       ..rootDomain = shared.rootDomain

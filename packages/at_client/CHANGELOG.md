@@ -1,3 +1,10 @@
+## 4.7.2
+
+- fix: code outside a test directory that passes the test-only
+  `pqStartupGates` to `AtClientPreference` gets an analyzer warning.
+- fix: a client at `PqPosture.legacy` runs no post-quantum start-up step even
+  when a test names `pqStartupGates`.
+
 ## 4.7.1
 
 - fix: a client whose signing-root publish gets no reply keeps the key pair,

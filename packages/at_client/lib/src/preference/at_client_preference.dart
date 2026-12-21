@@ -39,6 +39,11 @@ class AtClientPreference {
   /// let [posture] decide — every step when it configures post-quantum
   /// providers, none when it does not.
   ///
+  /// A named set only turns steps off. A client whose posture configures no
+  /// post-quantum providers, as the default [PqPosture.legacy] does, runs no
+  /// step whatever set is named. When its keyfile raises its posture at
+  /// start, the named set applies.
+  ///
   /// ⚠️ Read once, by a startup the client's constructor fires unawaited, so
   /// naming a set here is the only way to change it: a set handed to a client
   /// that is already running cannot be applied, which is why
@@ -46,18 +51,17 @@ class AtClientPreference {
   @visibleForTesting
   final PqStartupGates? pqStartupGates;
 
-  /// Which post-quantum startup steps this client's bootstrap runs: the set
-  /// [pqStartupGates] names, else every step when [posture] configures the
-  /// post-quantum providers and none when it does not.
+  /// Which post-quantum startup steps this client's bootstrap runs: none
+  /// when [posture] does not configure the post-quantum providers, else the
+  /// set [pqStartupGates] names, else every step.
   ///
   /// The one home for that rule — a client reads this rather than deriving it,
   /// and it resolves [pqStartupGates] here because only this library may.
   @internal
   PqStartupGates get resolvedPqStartupGates =>
-      pqStartupGates ??
-      (posture.configuresPqProviders
-          ? const PqStartupGates()
-          : const PqStartupGates.inert());
+      posture.configuresPqProviders
+          ? (pqStartupGates ?? const PqStartupGates())
+          : const PqStartupGates.inert();
 
   /// Which algorithms this client keeps an **active signing key** for — the
   /// keys that sign what its enrollment attests to, which is a different job
@@ -85,7 +89,7 @@ class AtClientPreference {
 
   AtClientPreference(
       {this.posture = PqPosture.legacy,
-      this.pqStartupGates,
+      @visibleForTesting this.pqStartupGates,
       SigningAlgoType? authenticationKeyAlgorithm,
       Set<SigningAlgoType>? dataSigningKeyAlgorithms,
       List<String>? sealsToKeyAlgorithms,
