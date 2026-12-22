@@ -1,3 +1,46 @@
+## 4.7.2
+
+- fix: code outside a test directory that passes the test-only
+  `pqStartupGates` to `AtClientPreference` gets an analyzer warning.
+- fix: a client whose posture configures no post-quantum providers, as
+  `PqPosture.legacy` does, runs no post-quantum start-up step even when a test
+  names `pqStartupGates`.
+
+## 4.7.1
+
+- fix: a client whose signing-root publish gets no reply keeps the key pair,
+  and uses it from its next start once the root record lists it as active.
+- fix: the root signing key is used only while the record can be read and
+  lists it as active.
+
+## 4.7.0
+
+- feat: `Atsign.grantsHeldBy` reads the grants a keyfile's credential holds
+  without building a client; it writes nothing.
+
+## 4.6.1
+
+- fix: closing an in-memory store, or stopping a client that closes one, no
+  longer waits for listeners on the keystore's changes, so a paused one
+  cannot hold it.
+
+## 4.6.0
+
+- feat: a program can retire its enrollment's KEM key of one algorithm with
+  `AtClientSecretSharing.retireKeyEstablishmentAlgorithm`. The key stays
+  listed as retired, so nothing new is sealed to it, and what was sealed to
+  it still opens.
+- fix: a client's start-up no longer retires a KEM key its
+  `keyEstablishmentAlgorithms` omits; it only adds keys. The key stays in
+  the enrollment's key package, and peers can go on sealing to it.
+- fix: a running client picks up a KEM key that another program on the same
+  file or keychain keyfile adds or retires, so it opens envelopes sealed to a
+  new key without a restart, within a minute, at its periodic sweep. An
+  app's own `loadApkamKeys` is now called before each periodic sweep.
+- fix: a client whose enrollment may only read a namespace no longer tries
+  to delete the envelopes it receives there, nor warns at every start that it
+  could not; they stay until they expire.
+
 ## 4.5.1
 
 - fix: requires `at_chops` 3.10.0 or later.

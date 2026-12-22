@@ -6,10 +6,16 @@ Feature: at_activate enroll on a keyfile whose enrollment has already completed
   one PKAM instead of refusing the keyfile. When the atServer accepts it,
   enroll sends no request, opens the client and gives its start-up the 30
   seconds a first run gives it, says the Atsign is already enrolled, and exits
-  0. App and device names compare exactly; namespaces compare as a set, their
-  names lowercased and their access exact. Live keys recorded under other
-  names, or under none, are refused as before, and a refusal leaves the
-  keyfile as it was.
+  0. An --expiry or --key-exchange typed with it, by either name, is said to
+  be ignored, since the enrollment already exists, and a new enrollment needs
+  a new keyfile and another device name, since the atServer refuses a new
+  request for an app and device already enrolled. App and device names
+  compare exactly; namespaces compare as a set, their names lowercased and
+  their access exact. Live keys recorded under other names are refused, saying
+  the names they record and the two ways on; live keys recorded under none, or
+  under only some, are refused as before, and a keyfile holding no
+  authentication key is handled as before. A refusal leaves
+  the keyfile as it was.
 
   Races: a run that finds the request pending while another process on this
   device files its approval ends as it does today, saying the enrollment
@@ -32,6 +38,19 @@ Feature: at_activate enroll on a keyfile whose enrollment has already completed
     Given a keyfile holding @alice's live keys for enrollment <id>, recorded as app "buzz" on device "phone" with namespaces "buzz:rw", and no pending request
     When at_activate enroll runs for @alice with app "buzz" on device "phone" and namespaces "buzz:rw" on that keyfile, and the atServer accepts enrollment <id>
     Then it sends no enrollment request, prints "Enrollment ID: <id>" and says @alice is already enrolled as <id>, opens the client and awaits its start-up, and exits 0
+
+  Scenario Outline: enroll on live keys that also passes --expiry or --key-exchange says they change nothing and exits 0
+    # packages/at_client_cli/test/enroll_already_enrolled_test.dart
+    #   test 'enroll on live keys that also passes --expiry or --key-exchange says they change nothing and exits 0'
+    Given a keyfile holding @alice's live keys for enrollment <id>, recorded as app "buzz" on device "phone" with namespaces "buzz:rw", and no pending request
+    When at_activate enroll runs for @alice with app "buzz" on device "phone" and namespaces "buzz:rw" and <options> on that keyfile, and the atServer accepts enrollment <id>
+    Then it sends no enrollment request, says on stderr "[Information] Already enrolled as <id>, so <named options> <was or were> ignored. To use <it or them>, enroll with a new keyfile (-k) and device name (-d).", and exits 0
+
+    Examples:
+      | options                        |
+      | --expiry 30d                   |
+      | --key-exchange pq              |
+      | --expiry 30d --key-exchange pq |
 
   Scenario: enroll compares namespace names lowercased
     # packages/at_client_cli/test/enroll_already_enrolled_test.dart
@@ -88,19 +107,19 @@ Feature: at_activate enroll on a keyfile whose enrollment has already completed
     When at_activate enroll confirms them
     Then it exits 0, and the keyfile is readable and writable by its owner alone
 
-  Scenario Outline: enroll on live keys recorded under other names refuses the keyfile as before
+  Scenario Outline: enroll on live keys recorded under other names refuses the keyfile, naming how to go on with either
     # packages/at_client_cli/test/enroll_already_enrolled_test.dart
-    #   test 'enroll on live keys recorded under other names refuses the keyfile as before'
+    #   test 'enroll on live keys recorded under other names refuses the keyfile, naming how to go on with either'
     Given a keyfile holding @alice's live keys for enrollment <id>, recorded as app "buzz" on device "phone" with namespaces "buzz:rw", and no pending request
     When at_activate enroll runs for @alice with app "<app>" on device "<device>" and namespaces "<namespaces>" on that keyfile
-    Then it makes no PKAM, sends no enrollment request, names the app, device and namespaces the keyfile records for <id>, says to give a new enrollment an AtKeys store of its own, and exits 1
+    Then it makes no PKAM, sends no enrollment request, says '<path> holds @alice's keys for app "buzz", device "phone", namespaces "buzz:rw". To use them, run again with those values. To enroll as asked, use a new keyfile <ending>', and exits 1
 
     Examples:
-      | app  | device | namespaces       |
-      | wavi | phone  | buzz:rw          |
-      | buzz | tablet | buzz:rw          |
-      | buzz | phone  | buzz:r           |
-      | buzz | phone  | buzz:rw,wavi:rw  |
+      | app  | device | namespaces      | ending                     |
+      | wavi | phone  | buzz:rw         | (-k).                      |
+      | buzz | tablet | buzz:rw         | (-k).                      |
+      | buzz | phone  | buzz:r          | (-k) and device name (-d). |
+      | buzz | phone  | buzz:rw,wavi:rw | (-k) and device name (-d). |
 
   Scenario: enroll on live keys with no recorded names refuses the keyfile as before
     # packages/at_client_cli/test/enroll_already_enrolled_test.dart

@@ -225,14 +225,16 @@ void main() {
 
     Future<AtClient> enrol(
             AtClientPreference pref, String keysPath, MockAtLookupImpl lookUp,
-            {String app = 'wavi', String device = 'phone'}) =>
+            {String app = 'wavi',
+            String device = 'phone',
+            Map<String, String> namespaces = const {'wavi': 'rw'}}) =>
         enrolDevice(
             atSign: atSign,
             settings: settingsFor(pref, keysPath),
             app: app,
             device: device,
-            otp: 'ABC123',
-            namespaces: {'wavi': 'rw'},
+            otp: () async => 'ABC123',
+            namespaces: namespaces,
             signingAlgo: SigningAlgoType.rsa2048,
             retryInterval: const Duration(milliseconds: 10),
             atLookUp: lookUp);
@@ -348,6 +350,47 @@ void main() {
       });
     }
 
+    test(
+        'enroll that resumes a request filed with other namespaces names '
+        'them', () async {
+      final wrapped = <String>[];
+      final keysPath = '${dir.path}/${atSign}_buzz_key.atKeys';
+      final pref = await preference();
+      final filing = atServer(
+          decide: (_) async => throw AtAuthErrorReplyException(
+              'Failed connecting to $atSign. error:AT0026:Apkam Auth Failed',
+              errorCode: 'AT0026'),
+          wrapped: wrapped);
+      await Atsign(atSign).enroll(
+          otp: 'ABC123',
+          app: 'buzz',
+          device: 'phone',
+          namespaces: {'buzz': 'rw'},
+          keys: FileAtKeysIo(filePath: (_) => keysPath),
+          preference: pref,
+          atLookUp: filing.lookUp,
+          lookUps: settingsFor(pref, keysPath).lookUps,
+          secondaryAddressFinder:
+              settingsFor(pref, keysPath).secondaryAddressFinder);
+      final second = atServer(decide: (_) async => true, wrapped: wrapped);
+      final err = _Captured();
+
+      final client = await IOOverrides.runZoned(
+          () => enrol(pref, keysPath, second.lookUp,
+              app: 'buzz', device: 'phone', namespaces: const {'sshnp': 'rw'}),
+          stderr: () => err);
+
+      expect(second.sent.where((c) => c.startsWith('enroll:')), isEmpty,
+          reason: 'the wait resumed from the keyfile; no second request');
+      expect(
+          err.text,
+          contains('Resuming enrollment $enrollmentId, filed as buzz on '
+              'phone. Its namespaces are buzz:rw, not sshnp:rw.\n'));
+      expect(client.enrollmentId, enrollmentId,
+          reason: 'the approval of the request it waited on opens the client');
+      await client.stop();
+    });
+
     group(
         'Given a keyfile whose pending enrollment records no app and no '
         'device', () {
@@ -389,7 +432,8 @@ void main() {
         final err = _Captured();
 
         final client = await IOOverrides.runZoned(
-            () => enrol(pref, keysPath, second.lookUp),
+            () => enrol(pref, keysPath, second.lookUp,
+                namespaces: const {'buzz': 'rw'}),
             stderr: () => err);
 
         expect(second.sent.where((c) => c.startsWith('enroll:')), isEmpty,
@@ -401,6 +445,105 @@ void main() {
         expect(client.enrollmentId, enrollmentId);
         await client.stop();
       });
+    });
+
+    /// A keyfile holding an undecided request filed as app "buzz" on device
+    /// "phone" with namespaces "buzz:rw", whose one enrollment entry [change]
+    /// then rewrites; the run's lookup is returned beside the keyfile path.
+    Future<(String, AtClientPreference, MockAtLookupImpl)> pendingWith(
+        void Function(Map entry) change) async {
+      final wrapped = <String>[];
+      final keysPath = '${dir.path}/${atSign}_buzz_key.atKeys';
+      final keyfile = FileAtKeysIo(filePath: (_) => keysPath);
+      final pref = await preference();
+      final filing = atServer(
+          decide: (_) async => throw AtAuthErrorReplyException(
+              'Failed connecting to $atSign. error:AT0026:Apkam Auth Failed',
+              errorCode: 'AT0026'),
+          wrapped: wrapped);
+      await Atsign(atSign).enroll(
+          otp: 'ABC123',
+          app: 'buzz',
+          device: 'phone',
+          namespaces: {'buzz': 'rw'},
+          keys: keyfile,
+          preference: pref,
+          atLookUp: filing.lookUp,
+          lookUps: settingsFor(pref, keysPath).lookUps,
+          secondaryAddressFinder:
+              settingsFor(pref, keysPath).secondaryAddressFinder);
+      final json = (await keyfile.read(atSign)).toJson();
+      change((json['enrollments'] as List).single as Map);
+      File(keysPath).deleteSync();
+      await keyfile.write(atSign, AtKeys.fromJson(json));
+      return (
+        keysPath,
+        pref,
+        atServer(decide: (_) async => true, wrapped: wrapped).lookUp
+      );
+    }
+
+    /// What `enrol` prints to stderr when run as [app] on [device] with
+    /// [namespaces] on [keysPath], and the client it opens, stopped.
+    Future<String> resumeSays(
+        (String, AtClientPreference, MockAtLookupImpl) pending,
+        {String app = 'buzz',
+        String device = 'phone',
+        Map<String, String> namespaces = const {'sshnp': 'rw'}}) async {
+      final err = _Captured();
+      final client = await IOOverrides.runZoned(
+          () => enrol(pending.$2, pending.$1, pending.$3,
+              app: app, device: device, namespaces: namespaces),
+          stderr: () => err);
+      await client.stop();
+      return err.text;
+    }
+
+    test(
+        'enroll shows the namespaces a request was filed with escaped, and '
+        'the ones asked for', () async {
+      final pending = await pendingWith(
+          (entry) => entry['namespaces'] = {'bu\rzz': 'rw'});
+
+      final says = await resumeSays(pending,
+          namespaces: const {'ss\u001bh': 'rw'});
+
+      expect(
+          says,
+          contains('Resuming enrollment $enrollmentId, filed as buzz on '
+              'phone. Its namespaces are bu\\u000dzz:rw, not '
+              'ss\\u001bh:rw.\n'));
+    });
+
+    test(
+        'enroll that resumes a request recording no app and no device, filed '
+        'with other namespaces, names only the namespaces', () async {
+      final pending = await pendingWith((entry) => entry
+        ..remove('appName')
+        ..remove('deviceName'));
+
+      final says = await resumeSays(pending, namespaces: const {'wavi': 'rw'});
+
+      expect(
+          says,
+          contains('Resuming enrollment $enrollmentId. Its namespaces are '
+              'buzz:rw, not wavi:rw.\n'));
+    });
+
+    test(
+        'enroll that resumes a request recording no namespaces says nothing '
+        'of namespaces', () async {
+      final pending =
+          await pendingWith((entry) => entry.remove('namespaces'));
+
+      final says = await resumeSays(pending);
+
+      expect(
+          says,
+          allOf(
+              contains('Resuming enrollment $enrollmentId, submitted earlier '
+                  'from this keyfile\n'),
+              isNot(contains('Its namespaces'))));
     });
 
     test(

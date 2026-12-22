@@ -316,14 +316,15 @@ void postureArgumentTests() {
               'Anything else is a default in disguise:\n${args.join('\n')}');
     });
 
-    /// The auth_cli.dart lines whose `await _commandClient(` call passes no
+    /// The auth_cli.dart lines whose `_commandClient(` call passes no
     /// [argument].
     List<int> commandClientCallsWithout(String argument) {
       // NOTE: read from source because driving each command needs an atServer
       // per row.
       final source = File('lib/src/commands/auth_cli.dart').readAsStringSync();
-      final calls =
-          RegExp(r'await _commandClient\(').allMatches(source).toList();
+      final calls = RegExp(r'(?:await|=>)\s+_commandClient\(')
+          .allMatches(source)
+          .toList();
       expect(calls, isNotEmpty,
           reason: 'if this finds nothing the rest of the row proves nothing');
 
@@ -445,7 +446,7 @@ void postureArgumentTests() {
 
     test('an approver with no --posture runs at at_client\'s default', () {
       final parsed = args.createStatusCommandParser().parse([]);
-      expect(AuthCliArgs.postureForApprover(parsed),
+      expect(ProgramDefaults.none.postureFor(parsed).posture,
           same(AtClientPreference().posture),
           reason: 'the same default as an enroller: at_client decides, and a '
               'post-quantum approval under a posture with no post-quantum '
@@ -471,9 +472,26 @@ void postureArgumentTests() {
     test('an approver may name legacy', () {
       final parsed =
           args.createStatusCommandParser().parse(['--posture', 'legacy']);
-      expect(AuthCliArgs.postureForApprover(parsed), same(PqPosture.legacy),
+      expect(ProgramDefaults.none.postureFor(parsed).posture,
+          same(PqPosture.legacy),
           reason: 'listing, passcodes and a legacy approval all run there; '
               'only a post-quantum approval is refused, by at_client');
+    });
+
+    test('the deprecated postureForApprover gives --posture, else at_client\'s '
+        'default', () {
+      final parser = args.createStatusCommandParser();
+      expect(
+          // ignore: deprecated_member_use_from_same_package
+          AuthCliArgs.postureForApprover(
+              parser.parse(['--posture', 'pqActive'])),
+          same(PqPosture.pqActive));
+      expect(
+          // ignore: deprecated_member_use_from_same_package
+          AuthCliArgs.postureForApprover(parser.parse([])),
+          same(AtClientPreference().posture),
+          reason: 'what 1.2.1 returned, kept for a caller of the published '
+              'API');
     });
 
     test('a bare invocation runs onboard, with a warning that hides secrets',
@@ -521,7 +539,8 @@ void postureArgumentTests() {
     test('an approver may still name pqActive', () {
       final parsed =
           args.createStatusCommandParser().parse(['--posture', 'pqActive']);
-      expect(AuthCliArgs.postureForApprover(parsed), same(PqPosture.pqActive),
+      expect(ProgramDefaults.none.postureFor(parsed).posture,
+          same(PqPosture.pqActive),
           reason: 'a named posture wins over the inherited default');
     });
 

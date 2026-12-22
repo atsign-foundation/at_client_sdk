@@ -105,12 +105,13 @@ class PqStartupGates {
   /// holds.
   final bool refreshOwnLinks;
 
-  /// Active: brings this enrollment's advertised key package into line with
-  /// `AtClientPreference.keyEstablishmentAlgorithms` — filing and advertising
-  /// an encapsulation keypair for every algorithm the list names and the
-  /// keyfile does not hold, the client's own where it holds one, and retiring
-  /// every one it holds that the list no longer names. Inert once the keyfile
-  /// holds what the list names.
+  /// Active: adds to this enrollment's advertised key package what
+  /// `AtClientPreference.keyEstablishmentAlgorithms` names — filing and
+  /// advertising an encapsulation keypair for every algorithm the list names
+  /// and the keyfile holds no active key for, the client's own where it holds
+  /// one. It retires nothing, so a key whose algorithm the list omits stays
+  /// active and advertised. Inert once the keyfile holds what the list names
+  /// and the published package matches it.
   final bool reconcileKeyPackage;
 
   /// Active: mints and publishes this atSign's namespace keys. ANDed with
@@ -221,7 +222,8 @@ class PqClientBootstrap {
         ? null
         : NskeyPrivateFiling.checkedAgainst(() => ring,
             keysIo: keysIo, atSign: _atSign);
-    sharing = AtClientSecretSharing.forClient(_atClient);
+    sharing = AtClientSecretSharing.forClient(_atClient)
+      ..clientStartupComplete = startupComplete;
     // NOTE: wired in the constructor rather than in a startup step, because a
     // request can arrive as soon as the client listens. Left null, the gate
     // fails closed.
@@ -585,6 +587,19 @@ class PqClientBootstrap {
     if (!_gates.hydrateHeldSecrets) return;
     final keysIo = _keysIo;
     if (keysIo == null) return;
+    // NOTE: before anything asks whether this client holds the root, whether
+    // or not it has a namespace or may mint.
+    var reconciled = true;
+    try {
+      await root.reconcileHeldPrivate(_atSign);
+    } catch (e, st) {
+      if (_causedByStop(e)) rethrow;
+      reconciled = false;
+      _logger.warning('Could not reconcile the signing root private $_atSign '
+          'holds against the record: the keyfile could not be updated, so no '
+          'root private is offered to other enrollments this start; the next '
+          'start retries: $e, $st');
+    }
     try {
       await seeding.hydrateStoreFromFiling(sharing);
 
@@ -593,21 +608,16 @@ class PqClientBootstrap {
       // requesters ask.
       final askIn = _atClient.getPreferences()?.namespace;
       if (askIn == null || askIn.isEmpty) return;
+      if (!reconciled) return;
       if (await root.privateHalf(_atSign) == null) return;
-
-      // NOTE: a private corresponding to nothing published blocks its own
-      // repair — it satisfies the pull's "already holding it" guard, so this
-      // enrollment never asks — which is why it is reconciled before being
-      // offered.
-      if (await root.reconcileHeldPrivate(_atSign)) return;
 
       if (!await _privilege.isFullyPrivileged()) return;
       await root.hydrateStore(sharing, askIn);
     } catch (e, st) {
       if (_causedByStop(e)) rethrow;
-      _logger.warning('Could not prime what $_atSign holds for answering '
-          'other enrollments; their pulls go unanswered until the next '
-          'start retries: $e, $st');
+      _logger.warning('Could not prime the key material $_atSign holds for '
+          'answering other enrollments; their pulls go unanswered until the '
+          'next start retries: $e, $st');
     }
   }
 
@@ -690,8 +700,8 @@ class PqClientBootstrap {
     }
   }
 
-  /// Brings this enrollment's advertised key package into line with
-  /// `AtClientPreference.keyEstablishmentAlgorithms`.
+  /// Adds to this enrollment's advertised key package what
+  /// `AtClientPreference.keyEstablishmentAlgorithms` names and it lacks.
   ///
   /// Runs **after** the signing keys and before anything that publishes,
   /// because the key package is signed by whatever key `_apsk` advertises:

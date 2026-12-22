@@ -3,11 +3,15 @@ import 'dart:convert' show base64Encode, jsonDecode, jsonEncode;
 
 import 'package:at_auth/at_auth.dart'
     show
+        ApskSigningKey,
+        apskAdvertisement,
         AtKeys,
         AtKeysIo,
         GeneratedAtKeysIo,
         InMemoryAtKeysIo,
+        CryptographicMaterial,
         CryptographicMaterialAlgorithm,
+        CryptographicMaterialRole,
         WrittenAtKeysIo;
 import 'package:at_chops/at_chops.dart' show MlDsa65PureDartAlgo, RsaKeyPair;
 import 'package:at_client/src/client/pq_client_bootstrap.dart';
@@ -23,10 +27,12 @@ import 'package:at_client/src/service/notification_service.dart'
     show NotificationParams, NotificationResult;
 import 'package:at_commons/at_commons.dart'
     show
+        AtBytes,
         AtClientException,
         AtException,
         AtKey,
         AtKeyNotFoundException,
+        AtValue,
         Atsign,
         StoppedException;
 import 'package:at_commons/atsign.dart' show AtsignString;
@@ -37,6 +43,7 @@ import 'package:at_client/src/enroll/privilege_resolver.dart';
 import 'package:at_client/src/secret_sharing/algo_ids.dart'
     show SecretSharingAlgos;
 import 'package:at_client/src/secret_sharing/at_client_secret_sharing.dart';
+import 'package:at_client/src/secret_sharing/key_package.dart' show PackageKey;
 import 'package:at_client/src/secret_sharing/secret_store.dart' show Secret;
 import 'package:at_client/src/service/enrollment_privilege_resolver.dart';
 import 'package:mocktail/mocktail.dart';
@@ -103,6 +110,7 @@ void main() {
     client = MockAtClient();
     when(() => client.getCurrentAtSign()).thenReturn('@bootstrap🛠');
     when(() => client.enrollmentId).thenReturn(null);
+    when(() => client.isStopped).thenReturn(false);
     when(() => client.getPreferences()).thenReturn(null);
     final syncService = MockSyncService();
     when(() => client.syncService).thenReturn(syncService);
@@ -149,6 +157,32 @@ void main() {
             deleteRequestOptions: any(named: 'deleteRequestOptions')))
         .thenAnswer((_) async => true);
   });
+
+  /// Answers every write [remote] is sent, and serves the root record the
+  /// last root write put there, as the atServer does.
+  void servesRootRecord(MockRemoteSecondary remote) {
+    String? rootRecord;
+    when(() => remote.executeVerb(any())).thenAnswer((inv) async {
+      final builder = inv.positionalArguments[0];
+      if (builder is UpdateVerbBuilder &&
+          builder.atKey.key == PqSigningRoot.recordName) {
+        rootRecord = builder.value as String?;
+      }
+      return 'data:1';
+    });
+    when(() => client.get(
+        any(
+            that: predicate(
+                (k) => '$k'.startsWith('public:${PqSigningRoot.recordName}'))),
+        getRequestOptions:
+            any(named: 'getRequestOptions'))).thenAnswer((inv) async {
+      final value = rootRecord;
+      if (value == null) {
+        throw AtKeyNotFoundException('${inv.positionalArguments[0]}');
+      }
+      return AtValue()..value = value;
+    });
+  }
 
   PqClientBootstrap build({
     EnrollmentPrivilegeResolver? privilege,
@@ -199,6 +233,20 @@ void main() {
       expect(privilege.calls, 0,
           reason: 'the requester\'s privilege is the question, not this '
               'client\'s own');
+    });
+
+    test(
+        'construction hands the shared secret sharing this start-up\'s '
+        'completion, which the retire call waits on', () {
+      final bootstrap = build();
+      expect(
+          identical(
+              AtClientSecretSharing.forClient(client).clientStartupComplete,
+              bootstrap.startupComplete),
+          isTrue,
+          reason: 'a retire that ran during start-up would race the '
+              'start-up\'s own reconcile, which publishes the keys it read '
+              'before the retire filed its change');
     });
 
     test('seeding, sharing and ring are single shared instances', () {
@@ -533,7 +581,7 @@ void main() {
       final lookUp = MockAtLookUp();
       when(() => client.getRemoteSecondary()).thenReturn(remote);
       when(() => remote.atLookUp).thenReturn(lookUp);
-      when(() => remote.executeVerb(any())).thenAnswer((_) async => 'data:1');
+      servesRootRecord(remote);
       when(() => client.getPreferences())
           .thenReturn(AtClientPreference()..namespace = 'wavi');
 
@@ -569,6 +617,96 @@ void main() {
               'answer — so the root the start mints is primed as it is minted');
     });
 
+    /// Catalogue: features/at_client/signing_root_late_write.feature
+    test(
+        'A start that cannot set aside a root private the record does not '
+        'list offers no root private', () async {
+      const atSign = '@bootstrap🛠';
+      final logs = RecordedLogs();
+      final previousHandler = AtSignLogger.defaultLoggingHandler;
+      final previousLevel = AtSignLogger.root_level;
+      AtSignLogger.defaultLoggingHandler = logs;
+      AtSignLogger.root_level = 'info';
+      addTearDown(() {
+        AtSignLogger.defaultLoggingHandler = previousHandler;
+        AtSignLogger.root_level = previousLevel;
+      });
+      final prepared = InMemoryAtKeysIo();
+      await prepared.write(atSign, AtKeys());
+      final held = await MlDsa65PureDartAlgo().generateKeyPair();
+      await PqSigningRoot(client, keysIo: prepared)
+          .store(atSign, held.secretKey);
+      final generation = await nskeyGeneration();
+      await NskeyPrivateFiling(keysIo: prepared, atSign: atSign).store(
+          namespace: 'wavi',
+          nskeyKid: generation.kid,
+          seed: NskeySeed(generation.seed));
+      final keysIo = UnsavableAtKeysIo();
+      await keysIo.write(atSign, await prepared.read(atSign));
+
+      final listed = await MlDsa65PureDartAlgo().generateKeyPair();
+      when(() => client.get(
+              any(
+                  that: predicate((k) =>
+                      '$k'.startsWith('public:${PqSigningRoot.recordName}'))),
+              getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((_) async => AtValue()
+            ..value = jsonEncode(apskAdvertisement(keys: [
+              ApskSigningKey.forPublicKey(
+                  alg: PqSigningRoot.rootKeyAlgo,
+                  pub: base64Encode(listed.publicKey))
+            ])));
+      when(() => client.getPreferences())
+          .thenReturn(AtClientPreference()..namespace = 'wavi');
+
+      final bootstrap = PqClientBootstrap(
+        client,
+        keysIo: keysIo,
+        privilege: _FakePrivilege(true),
+        sweepUnanchoredEnrollments: () async => 0,
+        gates: const PqStartupGates(
+          collectConveyedKeys: false,
+          startEnvelopeListener: false,
+          mintInUseSigningKeys: false,
+          anchorOwnKeys: false,
+          refreshOwnLinks: false,
+          reconcileKeyPackage: false,
+          seedNamespaceKeys: false,
+          requestRootPrivate: false,
+          requestMissingPrivates: false,
+          sweepUnanchoredEnrollments: false,
+          reconcileEnrollmentSnapshot: false,
+          askOnReadMiss: false,
+        ),
+      );
+      await bootstrap.startup();
+
+      expect(keysIo.updates, 1,
+          reason: 'the premise: the reconcile tried once to set the private '
+              'aside, and no other step wrote to the keyfile');
+      expect(await bootstrap.root.privateHalf(atSign), isNotNull,
+          reason: 'the premise: the keyfile still holds the private as active');
+      expect(
+          bootstrap.sharing.secretStore
+              .getSecret('wavi', PqSigningRoot.secretName),
+          isNull,
+          reason: 'a start that could not set aside a root private the '
+              'record does not list offers no root private');
+      expect(
+          bootstrap.sharing.secretStore
+              .getSecret('wavi',
+                  '${NskeyPrivateFiling.secretNamePrefix}${generation.kid}')
+              ?.value,
+          base64Encode(generation.seed),
+          reason: 'the namespace keys this client holds are offered whatever '
+              'happened to the root');
+      expect(
+          logs.at('WARNING'),
+          contains(contains(
+              'so no root private is offered to other enrollments this start')),
+          reason: 'the warning says the root private is not offered');
+    });
+
     test(
         'Given a rootless atSign and the priming gate off, when a fully '
         'privileged start mints the root, then it primes nothing', () async {
@@ -578,7 +716,7 @@ void main() {
       final lookUp = MockAtLookUp();
       when(() => client.getRemoteSecondary()).thenReturn(remote);
       when(() => remote.atLookUp).thenReturn(lookUp);
-      when(() => remote.executeVerb(any())).thenAnswer((_) async => 'data:1');
+      servesRootRecord(remote);
       when(() => client.getPreferences())
           .thenReturn(AtClientPreference()..namespace = 'wavi');
 
@@ -1510,6 +1648,135 @@ void main() {
 
       expect(wire.puts.where((key) => key.contains('_apsk')), isNotEmpty);
       expect(wire.scans, isNotEmpty);
+    });
+  });
+
+  // NOTE: only the reconcile runs, so start-up ends once it has.
+  const reconcileOnly = PqStartupGates(
+    hydrateHeldSecrets: false,
+    collectConveyedKeys: false,
+    startEnvelopeListener: false,
+    mintInUseSigningKeys: false,
+    refreshOwnLinks: false,
+    seedNamespaceKeys: false,
+    requestRootPrivate: false,
+    requestMissingPrivates: false,
+    anchorOwnKeys: false,
+    sweepUnanchoredEnrollments: false,
+    reconcileEnrollmentSnapshot: false,
+    askOnReadMiss: false,
+  );
+
+  /// Files an [algorithm] encapsulation keypair for [enrollmentId] in [io].
+  Future<void> fileKey(WrittenAtKeysIo io, String owner, String enrollmentId,
+      String algorithm) async {
+    final kem = SecretSharingAlgos.kemFor(algorithm)!;
+    final seed = kem.newSeed();
+    final publicKey = (await kem.keyPairFromSeed(seed)).publicKey;
+    final kid = PackageKey.computeKid(base64Encode(publicKey));
+    await io.update(owner.toAtsign(), (keys) {
+      for (final (role, bytes) in [
+        (CryptographicMaterialRole.publicEncapsulation, publicKey),
+        (CryptographicMaterialRole.privateDecapsulation, seed),
+      ]) {
+        keys.addKey(CryptographicMaterial(
+            enrollmentId: enrollmentId,
+            keyId: kid,
+            role: role,
+            algorithm: SecretSharingAlgos.materialAlgoFor(algorithm)!,
+            bytes: AtBytes(bytes),
+            createdAt: DateTime.now().toUtc()));
+      }
+      return true;
+    });
+  }
+
+  /// Answers every command the client sends as an approved `enroll:update`,
+  /// and returns the commands, in order.
+  List<String> recordPublishes(String enrollmentId) {
+    final remote = MockRemoteSecondary();
+    final atLookUp = MockAtLookUp();
+    when(() => client.getRemoteSecondary()).thenReturn(remote);
+    when(() => remote.atLookUp).thenReturn(atLookUp);
+    final sent = <String>[];
+    when(() => atLookUp.executeCommand(any(), auth: true))
+        .thenAnswer((i) async {
+      sent.add(i.positionalArguments[0] as String);
+      return 'data:{"enrollmentId":"$enrollmentId","status":"approved"}';
+    });
+    return sent;
+  }
+
+  group(
+      'Given an enrollment holding only an X-Wing key, and a client whose '
+      'KEM list is [ml-kem-1024]', () {
+    test(
+        'when the program asks to retire X-Wing as the client starts, then '
+        'the call waits for start-up to add an ML-KEM-1024 key, and retires '
+        'X-Wing', () async {
+      const owner = '@bootstrap🛠';
+      const enrollmentId = 'b-1';
+      when(() => client.enrollmentId).thenReturn(enrollmentId);
+      when(() => client.getPreferences()).thenReturn(AtClientPreference(
+          keyEstablishmentAlgorithms: const [SecretSharingAlgos.mlKem1024]));
+      final io = keysHoldingApkam(
+          owner, enrollmentId, pkamKeyPairFor(owner, enrollmentId));
+      when(() => client.atKeysIo).thenReturn(io);
+      await fileKey(io, owner, enrollmentId, SecretSharingAlgos.xWing);
+      final sent = recordPublishes(enrollmentId);
+      final bootstrap = build(gates: reconcileOnly, keysIo: io)
+        ..keyfileReadBoundForReport = const Duration(milliseconds: 50);
+
+      final retiring = bootstrap.sharing
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+      await bootstrap.startup();
+      await retiring;
+
+      final statuses = {
+        for (final material in (await io.read(owner)).keys)
+          if (material.role == CryptographicMaterialRole.publicEncapsulation)
+            '${SecretSharingAlgos.keyAlgoForMaterial(material.algorithm)} '
+                '${material.status}'
+      };
+      expect(statuses, {'x-wing retired', 'ml-kem-1024 active'},
+          reason: 'start-up added the ML-KEM-1024 key first, so X-Wing was '
+              'no longer the last active key when the retire acted');
+      expect(sent.where((c) => c.startsWith('enroll:update:')), hasLength(2),
+          reason: 'start-up published its addition, then the retire '
+              'published the retirement');
+    });
+  });
+
+  group(
+      'Given an enrollment holding X-Wing and ML-KEM-1024 keys, and a retire '
+      'call that waits for start-up', () {
+    test('The retire call refuses once its client has stopped', () async {
+      const owner = '@bootstrap🛠';
+      const enrollmentId = 'b-1';
+      when(() => client.enrollmentId).thenReturn(enrollmentId);
+      when(() => client.getPreferences()).thenReturn(AtClientPreference(
+          keyEstablishmentAlgorithms: const [SecretSharingAlgos.mlKem1024]));
+      final io = keysHoldingApkam(
+          owner, enrollmentId, pkamKeyPairFor(owner, enrollmentId));
+      when(() => client.atKeysIo).thenReturn(io);
+      await fileKey(io, owner, enrollmentId, SecretSharingAlgos.xWing);
+      await fileKey(io, owner, enrollmentId, SecretSharingAlgos.mlKem1024);
+      final filed = jsonEncode((await io.read(owner)).toJson());
+      final sent = recordPublishes(enrollmentId);
+      final bootstrap = build(gates: reconcileOnly, keysIo: io);
+
+      final retiring = bootstrap.sharing
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+      final outcome = retiring.then<Object?>((_) => null, onError: (e) => e);
+      bootstrap.stop();
+      await bootstrap.startup();
+
+      expect(await outcome, isA<StoppedException>(),
+          reason: 'the call ends once start-up has, and refuses: the client '
+              'has stopped');
+      expect(jsonEncode((await io.read(owner)).toJson()), filed,
+          reason: 'the keyfile is as it was');
+      expect(sent, isEmpty, reason: 'and nothing is published');
     });
   });
 }

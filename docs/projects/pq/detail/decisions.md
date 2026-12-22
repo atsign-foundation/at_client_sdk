@@ -3894,14 +3894,19 @@ loser-retirement of 45.6 hung off the publish call's exception — but a throw
 there says the *call* failed, not what the atServer did. The refusal of a second
 create and a dropped connection on a write that **landed** throw identically,
 and they need opposite handling. Retiring the pair in the second case leaves the
-atSign with an immutable, non-rotating record whose private nobody holds:
-unrecoverable, and caused by the recovery code.
+atSign advertising a root that no client holds as active.
 
 The catch now asks the record instead of guessing. Published key equals this
-client's → the write landed, keep the pair and anchor. Somebody else's, or none
-→ genuinely lost, retire. **Cannot read it → keep the pair and say so at
-`severe`**, because a later start can reconcile a held pair against the record
-while a retired private cannot be un-retired.
+client's → the write landed, keep the pair and anchor. Somebody else's →
+lost, retire. **None → keep the pair**, because a write that got no reply can
+still land after the read; a later start publishes the pair again, or uses it
+once the record lists it as active. **Cannot read it → keep the pair and say
+so at `severe`**, because a later start can reconcile a held pair against the
+record. A mint whose lock expired before the write keeps its pair too: no
+write was sent, so a later start publishes it, or retires it if the record
+lists another root. A kept pair signs nothing until the record lists it as
+active. Every start files again, in a new slot, a dead or retired root
+private the record lists as active.
 
 This is the "never widen a `try` across an operation boundary" rule in its
 sharpest form: the failure of the *report* was being read as the failure of the
@@ -3985,7 +3990,9 @@ broadcast on bytes their own check then rejects.
 
 `reconcileHeldPrivate` now runs on the ordinary start path, before hydration.
 A mint happens once per keyfile; a start happens every time, which is where a
-heal belongs.
+heal belongs. A start whose reconcile cannot update the keyfile offers no root
+private until its next start, since the one it would offer may be the private
+it could not set aside, and still primes the namespace keys it holds.
 
 ### 45.6e The keyfile, not the enrollment record, decides what a holder primes
 
@@ -10098,9 +10105,9 @@ that made it tolerable was about the root and the nskey path was untested.
 
 | | signing root | nskey |
 |---|---|---|
-| start-time step | `reconcileHeldPrivate` → `_retireUnadvertised` | `NskeySeeding.requestMissingPrivates` |
-| what it does | **retires** an active private the record does not advertise | **requests** the private for the kid the record *does* advertise |
-| why that shape | an active-but-unadvertised root private is *actively wrong* — `_activePrivates(keys).firstOrNull` selects it and signs with it | an nskey private is only ever selected by the kid in the envelope being opened, so a losing generation is **inert** |
+| start-time step | `reconcileHeldPrivate` → `_retireUnadvertised`, then `_adoptAdvertised` | `NskeySeeding.requestMissingPrivates` |
+| what it does | **retires** an active private the record does not advertise, then files again a dead or retired private the record lists as active | **requests** the private for the kid the record *does* advertise |
+| why that shape | an active-but-unadvertised root private is *actively wrong* — it satisfies the pull's "already holding it" guard, so this enrollment never asks for the real one. `signingKey` gives nothing for a private the record does not list as active, or while the record cannot be read | an nskey private is only ever selected by the kid in the envelope being opened, so a losing generation is **inert** |
 
 So the answer is *yes, and not by the same move*. The nskey path needs no
 retire and should not have one: retention is the design

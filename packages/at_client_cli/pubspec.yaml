@@ -1,6 +1,6 @@
 name: at_client_cli
 description: The Atsign Protocol for Dart command-line programs, daemons and servers - CLIBase, and the at_activate and at_register tools.
-version: 1.2.0
+version: 1.4.0
 repository: https://github.com/atsign-foundation/at_client_sdk/tree/trunk/packages/at_client_cli
 homepage: https://atsign.com
 documentation: https://docs.atsign.com/
@@ -16,8 +16,8 @@ executables:
 dependencies:
   args: ^2.6.0
   at_auth: ^4.2.0
-  at_chops: ^3.0.0
-  at_client: ^4.5.0
+  at_chops: ^3.10.0
+  at_client: ^4.7.0
   at_commons: ^5.26.0
   at_lookup: ^4.1.0
   at_utils: ^4.0.0

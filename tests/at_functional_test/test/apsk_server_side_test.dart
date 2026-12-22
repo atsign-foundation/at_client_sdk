@@ -87,7 +87,7 @@ void main() {
 
     final reconciled =
         await KeyPackageMinting(enrolled.client).reconcileKeyPackage();
-    expect(reconciled.minted, isEmpty,
+    expect(reconciled, isEmpty,
         reason: 'no key changes; only the signature does');
 
     expect(await packageAsPeersSeeIt(enrolled), KeyPackageStatus.present,
