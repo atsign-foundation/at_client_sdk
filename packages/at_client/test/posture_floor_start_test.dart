@@ -329,6 +329,42 @@ void main() {
     expect(floorWarnings(), isEmpty);
   });
 
+  /// Every startup step off but the read path's ask, which no start runs.
+  const readAskOnly = PqStartupGates(
+    hydrateHeldSecrets: false,
+    collectConveyedKeys: false,
+    startEnvelopeListener: false,
+    mintInUseSigningKeys: false,
+    refreshOwnLinks: false,
+    reconcileKeyPackage: false,
+    seedNamespaceKeys: false,
+    requestRootPrivate: false,
+    requestMissingPrivates: false,
+    anchorOwnKeys: false,
+    sweepUnanchoredEnrollments: false,
+    reconcileEnrollmentSnapshot: false,
+  );
+
+  test('a legacy client with no floor runs no step whatever gates it names',
+      () async {
+    final client = await start(AtClientPreference(pqStartupGates: readAskOnly),
+        await keyfile(), atServer().remote);
+
+    expect(floorWarnings(), isEmpty);
+    expect('${client.pqBootstrap!.gates}', '${const PqStartupGates.inert()}');
+  });
+
+  test('a legacy client raised to its floor runs the gates it names', () async {
+    final io = await keyfile();
+    await holdNamespaceKey(io, 'k1.sensor');
+
+    final client = await start(
+        AtClientPreference(pqStartupGates: readAskOnly), io, atServer().remote);
+
+    expect(floorWarnings(), [contains('is raised to its pqReady floor')]);
+    expect(client.pqBootstrap!.gates, same(readAskOnly));
+  });
+
   test(
       'A posture no named stage defines is raised only where it is below the '
       'floor', () async {
