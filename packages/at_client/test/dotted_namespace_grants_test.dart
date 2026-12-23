@@ -23,8 +23,6 @@ import 'test_utils/recorded_logs.dart';
 
 class _MockAtClient extends Mock implements AtClient {}
 
-class _MockSyncService extends Mock implements SyncService {}
-
 class _MockRemoteSecondary extends Mock implements RemoteSecondary {}
 
 class _MockNotificationService extends Mock implements NotificationService {}
@@ -93,9 +91,14 @@ void main() {
     when(() => client.getCurrentAtSign()).thenReturn(atSign);
     when(() => client.atSign).thenReturn(atSign.toAtsign());
     when(() => client.enrollmentId).thenReturn(enrollmentId);
-    when(() => client.syncService).thenReturn(_MockSyncService());
     final store = MemoryAtKeyValueStore(atSign);
-    final local = LocalSecondary(client,
+    final local = LocalSecondary(
+        atSign: atSign,
+        atKeysIo: null,
+        enrollmentId: () => enrollmentId,
+        remoteSecondary: () => null,
+        requestSync: () {},
+        isStopped: () => false,
         syncQueue: syncQueue ?? memorySyncQueue(),
         keyStore: store,
         onEvent: (_) {});

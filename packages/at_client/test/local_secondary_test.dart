@@ -19,6 +19,7 @@ import 'package:at_lookup/at_lookup.dart' show AtLookUpException;
 import 'test_utils/mocks.dart';
 import 'test_utils/test_utils.dart';
 import 'test_utils/hive_store.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 import 'test_utils/no_keys.dart';
 import 'test_utils/transport.dart';
@@ -145,7 +146,7 @@ void main() {
           atKeysIo: noKeysFor(atSign),
           storage: hiveStoreFor(atSign, preference));
       atClient.syncService = MockSyncService();
-      final localSecondary = LocalSecondary(atClient,
+      final localSecondary = localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
       final pkamPrivateKey = RsaKeyPair.generate().atPrivateKey.privateKey;
@@ -165,7 +166,7 @@ void main() {
           atKeysIo: noKeysFor(atSign),
           storage: hiveStoreFor(atSign, preference));
       atClient.syncService = MockSyncService();
-      final localSecondary = LocalSecondary(atClient,
+      final localSecondary = localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
       final pkamPublicKey = RsaKeyPair.generate().atPublicKey.publicKey;
@@ -185,7 +186,7 @@ void main() {
           atKeysIo: noKeysFor(atSign),
           storage: hiveStoreFor(atSign, preference));
       atClient.syncService = MockSyncService();
-      final localSecondary = LocalSecondary(atClient,
+      final localSecondary = localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
       final encryptionPrivateKey =
@@ -207,7 +208,7 @@ void main() {
           atKeysIo: noKeysFor(atSign),
           storage: hiveStoreFor(atSign, preference));
       atClient.syncService = MockSyncService();
-      final localSecondary = LocalSecondary(atClient,
+      final localSecondary = localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
       final encryptionPublicKey = RsaKeyPair.generate().atPublicKey.publicKey;
@@ -228,7 +229,7 @@ void main() {
           atKeysIo: noKeysFor(atSign),
           storage: hiveStoreFor(atSign, preference));
       atClient.syncService = MockSyncService();
-      final localSecondary = LocalSecondary(atClient,
+      final localSecondary = localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
       final selfEncryptionKey = EncryptionUtil.generateAESKey();
@@ -262,7 +263,7 @@ void main() {
           atKeysIo: noKeysFor(atSign),
           storage: hiveStoreFor(atSign, preference));
       atClient.syncService = MockSyncService();
-      final localSecondary = LocalSecondary(atClient,
+      final localSecondary = localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
       final verbBuilder = UpdateVerbBuilder()
@@ -286,7 +287,7 @@ void main() {
           atKeysIo: noKeysFor(atSign),
           storage: hiveStoreFor(atSign, preference));
       atClient.syncService = MockSyncService();
-      final localSecondary = LocalSecondary(atClient,
+      final localSecondary = localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
       var key = TestUtils.createRandomString(250);
@@ -315,7 +316,7 @@ void main() {
           atKeysIo: noKeysFor(atSign),
           storage: hiveStoreFor(atSign, preference));
       atClient.syncService = MockSyncService();
-      final localSecondary = LocalSecondary(atClient,
+      final localSecondary = localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
       var key = TestUtils.createRandomString(250);
@@ -345,7 +346,7 @@ void main() {
           atKeysIo: noKeysFor(atSign),
           storage: hiveStoreFor(atSign, preference));
       atClient.syncService = MockSyncService();
-      final localSecondary = LocalSecondary(atClient,
+      final localSecondary = localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
       final verbBuilder = UpdateVerbBuilder()
@@ -375,7 +376,7 @@ void main() {
           atKeysIo: noKeysFor(atSign),
           storage: hiveStoreFor(atSign, preference));
       atClient.syncService = MockSyncService();
-      final localSecondary = LocalSecondary(atClient,
+      final localSecondary = localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
       final verbBuilder = UpdateVerbBuilder()
@@ -410,7 +411,7 @@ void main() {
           atKeysIo: noKeysFor(atSign),
           storage: hiveStoreFor(atSign, preference));
       atClient.syncService = MockSyncService();
-      final localSecondary = LocalSecondary(atClient,
+      final localSecondary = localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
       final verbBuilder_1 = UpdateVerbBuilder()
@@ -462,7 +463,7 @@ void main() {
           atKeysIo: noKeysFor(atSign),
           storage: hiveStoreFor(atSign, preference));
       atClient.syncService = MockSyncService();
-      return LocalSecondary(atClient,
+      return localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(),
           keyStore: atClient.getLocalSecondary()!.keyStore);
     }
@@ -538,7 +539,7 @@ void main() {
           secondaryAddressFinder: defaultAtDirectory,
           atKeysIo: noKeysFor(atSign),
           storage: _MockKeyStoreStorage(mockSecondaryKeyStore, atSign: atSign));
-      localSecondary = LocalSecondary(atClient,
+      localSecondary = localSecondaryOver(atClient,
           syncQueue: memorySyncQueue(), keyStore: mockSecondaryKeyStore);
     });
 

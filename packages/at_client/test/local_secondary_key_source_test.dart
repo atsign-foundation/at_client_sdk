@@ -75,11 +75,17 @@ void main() {
     when(() => atClient.enrollmentId).thenReturn(enrollmentId);
     final refusing = await typedKeyfile(atSign,
         algorithm: CryptographicMaterialAlgorithm.of('sphincs-plus-256s'));
-    when(() => atClient.atKeysIo).thenReturn(refusing);
     final storage = InMemoryAtClientStorage(atSign: atSign);
     await storage.attach(atClient);
-    final local = LocalSecondary(atClient,
-        syncQueue: memorySyncQueue(), keyStore: storage.keyStore);
+    final local = LocalSecondary(
+        atSign: atSign,
+        atKeysIo: refusing,
+        enrollmentId: () => enrollmentId,
+        remoteSecondary: () => null,
+        requestSync: () {},
+        isStopped: () => false,
+        syncQueue: memorySyncQueue(),
+        keyStore: storage.keyStore);
     // The control: the keystore holds a keypair, so a getter that fell
     // through the refusal would answer this rather than throw.
     await local.putValue(AtConstants.atPkamPrivateKey, 'keystore-private');
@@ -99,12 +105,18 @@ void main() {
       final atClient = MockAtClientImpl();
       when(() => atClient.getCurrentAtSign()).thenReturn(atSign);
       when(() => atClient.enrollmentId).thenReturn(enrollmentId);
-      when(() => atClient.atKeysIo).thenReturn(source);
       final storage = InMemoryAtClientStorage(atSign: atSign);
       await storage.attach(atClient);
       return (
-        LocalSecondary(atClient,
-            syncQueue: memorySyncQueue(), keyStore: storage.keyStore),
+        LocalSecondary(
+            atSign: atSign,
+            atKeysIo: source,
+            enrollmentId: () => enrollmentId,
+            remoteSecondary: () => null,
+            requestSync: () {},
+            isStopped: () => false,
+            syncQueue: memorySyncQueue(),
+            keyStore: storage.keyStore),
         storage
       );
     }

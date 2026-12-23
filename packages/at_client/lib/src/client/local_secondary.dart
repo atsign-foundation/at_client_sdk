@@ -3,13 +3,13 @@ import 'package:at_chops/at_chops.dart' show SigningAlgoType;
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:at_auth/at_auth.dart' show AtKeys;
+import 'package:at_auth/at_auth.dart' show AtKeys, AtKeysIo;
 import 'package:at_client/src/enroll/at_sign_credential.dart';
 import 'package:at_client/src/enroll/own_grants_record.dart';
 import 'package:at_client/src/enroll/authorised_namespaces.dart'
     show grantCovering;
-import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/data_event.dart';
+import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/lifecycle/at_connection.dart';
 import 'package:at_client/src/response/enrollment.dart';
 import 'package:at_commons/at_commons.dart';
@@ -26,7 +26,12 @@ import 'package:at_client/src/util/swallowed_error.dart';
 /// Contains methods to execute verb on local secondary storage using [executeVerb]
 /// Delete and Update commands will be synced to the server
 class LocalSecondary implements Secondary {
-  final AtClient _atClient;
+  final String _atSign;
+  final AtKeysIo? _atKeysIo;
+  final String? Function() _enrollmentId;
+  final RemoteSecondary? Function() _remoteSecondary;
+  final void Function() _requestSync;
+  final bool Function() _isStopped;
 
   late final AtSignLogger _logger;
 
@@ -106,14 +111,36 @@ class LocalSecondary implements Secondary {
   Set<String> get writesInProgressForTest =>
       Set<String>.unmodifiable(_writesInProgress);
 
-  LocalSecondary(
-    this._atClient, {
+  /// Local storage for [atSign] over [keyStore] and [syncQueue].
+  ///
+  /// [atKeysIo] is the client's key source, or null when it has none.
+  /// [enrollmentId] answers the client's enrollment id, and is read each time
+  /// it is used.
+  /// [remoteSecondary] answers the client's connection to its atServer, and is
+  /// read each time it is used.
+  /// [requestSync] asks the client's sync service to sync, and is called each
+  /// time a sync is wanted.
+  /// [isStopped] says whether the client has stopped, and is read each time it
+  /// is used.
+  LocalSecondary({
+    required String atSign,
+    required AtKeysIo? atKeysIo,
+    required String? Function() enrollmentId,
+    required RemoteSecondary? Function() remoteSecondary,
+    required void Function() requestSync,
+    required bool Function() isStopped,
     this.keyStore,
     required AtSyncQueue syncQueue,
     void Function(DataEvent)? onEvent,
-  })  : _syncQueue = syncQueue,
+  })  : _atSign = atSign,
+        _atKeysIo = atKeysIo,
+        _enrollmentId = enrollmentId,
+        _remoteSecondary = remoteSecondary,
+        _requestSync = requestSync,
+        _isStopped = isStopped,
+        _syncQueue = syncQueue,
         _onEvent = onEvent {
-    _logger = AtSignLogger('LocalSecondary (${_atClient.getCurrentAtSign()})');
+    _logger = AtSignLogger('LocalSecondary ($_atSign)');
   }
 
   /// The sync queue, or a [StoppedException] once [release] has run.
@@ -123,7 +150,7 @@ class LocalSecondary implements Secondary {
   bool _released = false;
 
   StoppedException _stopped() => StoppedException('the client for '
-      '${_atClient.getCurrentAtSign()} has stopped and released its storage');
+      '$_atSign has stopped and released its storage');
 
   /// Ends this local secondary's use of its storage, when its client stops:
   /// from here every keystore and sync-queue operation throws
@@ -284,9 +311,9 @@ class LocalSecondary implements Secondary {
       // sync request via the existing request-coalescing layer
       // (`_addSyncRequestToQueue` → microtask → `processSyncRequests`).
       // The sync service then peeks our queue and pushes batches.
-      _atClient.syncService.sync();
+      _requestSync();
     } catch (e, st) {
-      if (_atClient.isStopped) return;
+      if (_isStopped()) return;
       logSwallowed(
           _logger,
           e,
@@ -302,9 +329,8 @@ class LocalSecondary implements Secondary {
   Enrollment? get enrollment => _kept?.record;
 
   @visibleForTesting
-  set enrollment(Enrollment? value) => _kept = value == null
-      ? null
-      : (enrollmentId: _atClient.enrollmentId, record: value);
+  set enrollment(Enrollment? value) => _kept =
+      value == null ? null : (enrollmentId: _enrollmentId(), record: value);
 
   /// The record [getEnrollmentDetails] keeps for the enrollment this client
   /// holds now, or null when it keeps none: only the keys store's grants, or
@@ -312,7 +338,7 @@ class LocalSecondary implements Secondary {
   @internal
   Enrollment? get keptEnrollment {
     final kept = _kept;
-    return kept != null && kept.enrollmentId == _atClient.enrollmentId
+    return kept != null && kept.enrollmentId == _enrollmentId()
         ? kept.record
         : null;
   }
@@ -457,7 +483,7 @@ class LocalSecondary implements Secondary {
         case AtConstants.updateMeta:
           var atMetadata = AtMetaData.fromCommonsMetadata(
             builder.atKey.metadata,
-            _atClient.getCurrentAtSign()!,
+            _atSign,
           );
           updateResult = await keyStore!.putMeta(updateKey, atMetadata);
           emittedMetadata = atMetadata;
@@ -468,7 +494,7 @@ class LocalSecondary implements Secondary {
           atData.data = builder.value;
           var atMetadata = AtMetaData.fromCommonsMetadata(
             builder.atKey.metadata,
-            _atClient.getCurrentAtSign()!,
+            _atSign,
           );
 
           if (_logger.isLoggable('finest')) {
@@ -644,11 +670,11 @@ class LocalSecondary implements Secondary {
 
   /// Deletes every key currently flagged expired by the underlying
   /// keystore's TTL bookkeeping. Each deletion goes through
-  /// [_delete], which fires a [DataDeleted] on [AtClient.dataEvents]
+  /// [_delete], which fires a [DataDeleted] on the client's `dataEvents`
   /// — so subscribers see expirations the same way they see any other
   /// delete. Returns the number of keys removed.
   ///
-  /// Callers arming a timer via [AtClient.dataEvents] should suppress
+  /// Callers arming a timer via the client's `dataEvents` should suppress
   /// re-arms while a sweep is in flight (the events fired during this
   /// method would otherwise cause N redundant re-arms).
   /// `AtClientImpl._onExpiryFire` does this via a `_sweepInFlight`
@@ -693,9 +719,7 @@ class LocalSecondary implements Secondary {
       // shared with current atSign
       if (builder.sharedBy != null) {
         var command = builder.buildCommand();
-        return await _atClient
-            .getRemoteSecondary()!
-            .executeCommand(command, auth: true);
+        return await _remoteSecondary()!.executeCommand(command, auth: true);
       }
       List<String?> keys =
           await (await keyStore!.getKeys(regex: builder.regex)).toList();
@@ -888,7 +912,7 @@ class LocalSecondary implements Secondary {
 
   Future<AtKeys?>? _keySourceRead;
 
-  /// The keys this client's [AtClient.atKeysIo] holds, or null when it has no
+  /// The keys this client's `atKeysIo` holds, or null when it has no
   /// key source or the source holds nothing readable for this atSign.
   ///
   /// Read once and kept: a file-backed source decrypts on every read and each
@@ -902,9 +926,9 @@ class LocalSecondary implements Secondary {
   Future<AtKeys?> _keysFromSource() => _keySourceRead ??= _readKeySource();
 
   Future<AtKeys?> _readKeySource() async {
-    final io = _atClient.atKeysIo;
-    final atSign = _atClient.getCurrentAtSign();
-    if (io == null || atSign == null) return null;
+    final io = _atKeysIo;
+    final atSign = _atSign;
+    if (io == null) return null;
     try {
       return await io.read(atSign);
     } on Exception catch (e) {
@@ -922,8 +946,8 @@ class LocalSecondary implements Secondary {
   /// credential was written there, which on a retrofitted keyfile is another
   /// enrollment's.
   Future<({SigningAlgoType algorithm, String publicKey, String privateKey})?>
-      _keySourceApkam() async => (await _keysFromSource())
-          ?.authenticationKeyPairFor(_atClient.enrollmentId);
+      _keySourceApkam() async =>
+          (await _keysFromSource())?.authenticationKeyPairFor(_enrollmentId());
 
   /// [key]'s value in the keystore; a miss is the keystore's own exception.
   Future<String?> _fromKeystore(String key) async =>
@@ -988,7 +1012,7 @@ class LocalSecondary implements Secondary {
     }
     // if there is no enrollment, return true
     final enrollment = await getEnrollmentDetails();
-    if (isAtSignCredential(_atClient.enrollmentId) ||
+    if (isAtSignCredential(_enrollmentId()) ||
         enrollment == null ||
         _shouldSkipKeyFromEnrollmentAuthorization(key)) {
       _logger.finest('Skipping enrollment authorization check for key: $key');
@@ -997,7 +1021,7 @@ class LocalSecondary implements Secondary {
     final covering =
         grantCovering(_withImplicitGrants(enrollment.namespace!), key);
     if (covering == null) {
-      _logger.finer('Enrollment ${_atClient.enrollmentId} holds no grant '
+      _logger.finer('Enrollment ${_enrollmentId()} holds no grant '
           'covering $key, so it is not authorized for the operation');
       return false;
     }
@@ -1033,7 +1057,7 @@ class LocalSecondary implements Secondary {
   /// not told so here: its local operations go on, and the refusal comes from
   /// its first operation that reaches the atServer, or from sync.
   Future<Enrollment?> getEnrollmentDetails() {
-    final enrollmentId = _atClient.enrollmentId;
+    final enrollmentId = _enrollmentId();
     final kept = keptEnrollment;
     if (kept != null) return Future.value(kept);
     final fetching = _fetching;
@@ -1110,8 +1134,7 @@ class LocalSecondary implements Secondary {
   /// an enrollment record, throws.
   @internal
   Future<Enrollment?> fetchEnrollmentFromAtServer(String enrollmentId) async {
-    final answer = await _atClient
-        .getRemoteSecondary()
+    final answer = await _remoteSecondary()
         ?.executeCommand(enrollFetchCommand(enrollmentId), auth: true);
     if (answer == null) return null;
     final record = enrollmentFromFetchAnswer(answer);
@@ -1124,11 +1147,11 @@ class LocalSecondary implements Secondary {
   /// [Enrollment], or null when it records none: a keys store written by an
   /// activation or a retrofit, or before grants were recorded at all.
   Future<Enrollment?> _enrollmentFromKeyfile(String enrollmentId) async {
-    final keysIo = _atClient.atKeysIo;
+    final keysIo = _atKeysIo;
     if (keysIo == null) return null;
     final AtKeys keys;
     try {
-      keys = await keysIo.read(_atClient.getCurrentAtSign()!);
+      keys = await keysIo.read(_atSign);
     } catch (e) {
       _logger.warning('Could not read the keys store for the grants of '
           'enrollment $enrollmentId, so the atServer is asked: $e');
@@ -1145,9 +1168,7 @@ class LocalSecondary implements Secondary {
       String enrollmentId) async {
     final String? value;
     try {
-      value = (await keyStore
-              ?.get('local:$enrollmentId${_atClient.getCurrentAtSign()}'))
-          ?.data;
+      value = (await keyStore?.get('local:$enrollmentId$_atSign'))?.data;
     } on KeyNotFoundException {
       return null;
     }
@@ -1173,8 +1194,7 @@ class LocalSecondary implements Secondary {
         ...grants,
         if (!grants.containsKey(AtConstants.atServerReservedNamespace))
           AtConstants.atServerReservedNamespace: 'r',
-        '${_atClient.enrollmentId}.${EnrollmentConstants.perEnrollmentApproved}':
-            'rw',
+        '${_enrollmentId()}.${EnrollmentConstants.perEnrollmentApproved}': 'rw',
       };
 
   bool _grantsRead(String access) => access == 'r' || access == 'rw';

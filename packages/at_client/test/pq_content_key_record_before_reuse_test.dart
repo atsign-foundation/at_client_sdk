@@ -82,8 +82,15 @@ class _AtServer {
 /// A local secondary whose next sync-queue read, once [hold] is set, waits
 /// for it after completing [reached], and whose enrollment holds [grants].
 class _HoldingLocalSecondary extends LocalSecondary {
-  _HoldingLocalSecondary(super.atClient,
-      {required super.keyStore, required super.syncQueue, this.grants});
+  _HoldingLocalSecondary(String atSign,
+      {required super.keyStore, required super.syncQueue, this.grants})
+      : super(
+            atSign: atSign,
+            atKeysIo: null,
+            enrollmentId: () => null,
+            remoteSecondary: () => null,
+            requestSync: () {},
+            isStopped: () => false);
 
   final Map<String, String>? grants;
   Completer<void>? hold;
@@ -242,15 +249,11 @@ void main() {
     when(sync.isInSync).thenAnswer((_) async => false);
     when(sync.waitUntilCaughtUp).thenAnswer((_) => Completer<void>().future);
 
-    // NOTE: the local secondary's own client holds no enrollment id, so its
-    // grant check passes every write; grants are not what is under test.
-    final owner = MockAtClient();
-    when(() => owner.getCurrentAtSign()).thenReturn(atSign);
-    when(() => owner.enrollmentId).thenReturn(null);
-    when(() => owner.syncService).thenReturn(MockSyncService());
+    // NOTE: the local secondary holds no enrollment id, so its grant check
+    // passes every write; grants are not what is under test.
     final store = restartOf?.store ?? _HoldingStore(atSign);
     final queue = restartOf?.queue ?? memorySyncQueue(atSign);
-    final local = _HoldingLocalSecondary(owner,
+    final local = _HoldingLocalSecondary(atSign,
         keyStore: store, syncQueue: queue, grants: grants);
     when(() => client.getLocalSecondary()).thenReturn(local);
 

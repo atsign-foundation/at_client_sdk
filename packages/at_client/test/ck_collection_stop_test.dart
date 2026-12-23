@@ -73,8 +73,15 @@ void main() {
       when(() => client.getCurrentAtSign()).thenReturn(alice);
       when(() => client.enrollmentId).thenReturn('enr-1');
       final store = _Store();
-      when(() => client.getLocalSecondary()).thenReturn(LocalSecondary(client,
-          syncQueue: memorySyncQueue(), keyStore: store));
+      when(() => client.getLocalSecondary()).thenReturn(LocalSecondary(
+          atSign: alice,
+          atKeysIo: null,
+          enrollmentId: () => client.enrollmentId,
+          remoteSecondary: () => null,
+          requestSync: () => client.syncService.sync(),
+          isStopped: () => false,
+          syncQueue: memorySyncQueue(),
+          keyStore: store));
       final sync = MockSyncService();
       var isStopped = false;
       when(() => client.syncService).thenAnswer((_) {

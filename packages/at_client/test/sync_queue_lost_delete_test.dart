@@ -77,10 +77,14 @@ void main() {
     when(() => atClient.enrollmentId).thenReturn(null);
     when(() => atClient.notificationService)
         .thenReturn(_MockNotificationService());
-    final syncService = MockSyncService();
-    when(() => atClient.syncService).thenReturn(syncService);
 
-    local = LocalSecondary(atClient,
+    local = LocalSecondary(
+        atSign: atSignStr,
+        atKeysIo: null,
+        enrollmentId: () => null,
+        remoteSecondary: () => null,
+        requestSync: () {},
+        isStopped: () => false,
         syncQueue: memorySyncQueue(),
         keyStore: bundle.keyValueStore,
         onEvent: (_) {});
