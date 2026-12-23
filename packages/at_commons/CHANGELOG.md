@@ -9,6 +9,14 @@
   failed.
 - feat: `InfoFeature.batchAbortOnFailure` (`batch.abortOnFailure`), which an
   atServer that honours the flag lists in its `info` features.
+- feat: `VerbUtil.parseUpdateExpect` reads an `update` command's `expect`
+  token, `none` or a version. `VerbSyntax.update` does not match a command
+  that carries it.
+- feat: `UpdateVerbBuilder.expect` sends the token. The JSON form and
+  `update:meta` do not take it.
+- feat: `UpdateExpectationNotMetException`, error code `AT0036`.
+- feat: `InfoFeature.updateExpect` (`update.expect`), which an atServer that
+  honours `expect` lists in its `info` features.
 - fix: `BatchResponse.fromJson` reads a decoded reply entry, and throws
   `InvalidResponseException` for one that has no response and is not skipped.
 - fix: `Response.fromJson` sets `isError` when the reply has an `error_code`.
