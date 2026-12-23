@@ -79,11 +79,11 @@ void main() {
 
   /// An atServer that auto-approves the self-enrollment as [newId], shows an
   /// empty roster, answers `enroll:fetch` with [record] when given one and a
-  /// scan of what @bob shared with one key, and records every command it was
-  /// sent, each completed PKAM as
+  /// scan of what @bob shared with one key that names this [connection], and
+  /// records every command it was sent, each completed PKAM as
   /// `pkam:<the enrollment its pkam: command named>`, and each `close()`.
   ({MockAtLookupImpl lookUp, List<String> sent}) atServer(
-      {Map<String, dynamic>? record}) {
+      {Map<String, dynamic>? record, int connection = 0}) {
     final lookUp = MockAtLookupImpl();
     final sent = <String>[];
     AtAuthenticator? installed;
@@ -96,7 +96,9 @@ void main() {
       final command = invocation.positionalArguments.first as String;
       sent.add(command);
       if (command.startsWith('enroll:list')) return 'data:[]';
-      if (command == 'scan:@bob\n') return 'data:["$atSign:phone.wavi@bob"]';
+      if (command == 'scan:@bob\n') {
+        return 'data:["$atSign:phone$connection.wavi@bob"]';
+      }
       if (record != null && command.startsWith('enroll:fetch')) {
         return 'data:${jsonEncode(record)}';
       }
@@ -357,7 +359,7 @@ void main() {
 
   test(
       'Given a client that retrofitted as it opened, when the keys another '
-      'atSign shared are listed, then the scan goes to the client\'s current '
+      'Atsign shared are listed, then the scan goes to the client\'s current '
       'connection and not the superseded one', () async {
     final servers = <({MockAtLookupImpl lookUp, List<String> sent})>[];
     final client = await Atsign(atSign).open(
@@ -374,7 +376,7 @@ void main() {
             required rootDomain,
             required authenticator,
             secondaryAddressFinder}) {
-          final server = atServer(record: {
+          final server = atServer(connection: servers.length, record: {
             'appName': 'wavi',
             'deviceName': 'laptop',
             'namespace': {'wavi': 'rw'},
@@ -387,7 +389,8 @@ void main() {
     expect(client.enrollmentId, newId,
         reason: 'the premise: the client retrofitted as it opened');
     final superseded = servers
-        .where((s) => s.sent.any((c) => c.startsWith('enroll:fetch')))
+        .where((s) => s.sent
+            .any((c) => c.startsWith('enroll:fetch') && c.contains(legacyId)))
         .single;
     final current = servers
         .where(
@@ -404,7 +407,7 @@ void main() {
     expect(superseded.sent, isNot(contains('scan:@bob\n')),
         reason: 'the superseded connection was logged in as an enrollment the '
             'client no longer runs as');
-    expect(keys, ['$atSign:phone.wavi@bob'],
+    expect(keys, ['$atSign:phone${servers.indexOf(current)}.wavi@bob'],
         reason: 'and what the current connection answered is what is listed');
 
     await client.stop();
