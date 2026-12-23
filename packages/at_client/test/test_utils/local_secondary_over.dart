@@ -25,6 +25,8 @@ LocalSecondary localSecondaryOver(
       syncQueue: syncQueue,
     );
 
+/// A [LocalSecondary] for [atSign] with no client behind it: each thing a
+/// client would supply does nothing, or holds nothing, unless it is given.
 LocalSecondary localSecondaryAlone(
   String atSign, {
   AtKeysIo? atKeysIo,
