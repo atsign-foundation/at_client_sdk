@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:at_auth/at_auth.dart';
 import 'package:at_client/at_client_io.dart';
@@ -712,14 +713,16 @@ void main() {
               'file, which the ruling forbids just as squarely');
     });
 
-    // NOTE: the initialiser branch is not decoration — a gate declared
-    // `final bool foo = false;` is one no constructor can set, so `inert()`
-    // could not turn it off.
+    // NOTE: a gate declared with an initialiser, as nullable, or beside
+    // another in one declaration is still a gate, so each of those shapes is
+    // read too.
     List<String> gateFields() =>
-        RegExp(r'^  final bool (\w+)\s*(?:=[^;]*)?;', multiLine: true)
-            .allMatches(
-                File('lib/src/client/pq_startup_gates.dart').readAsStringSync())
-            .map((m) => m.group(1)!)
+        RegExp(r'^  (?:late )?final bool\?? ([^;]+);', multiLine: true)
+            .allMatches(File.fromUri(Isolate.resolvePackageUriSync(Uri.parse(
+                    'package:at_client/src/client/pq_startup_gates.dart'))!)
+                .readAsStringSync())
+            .expand((m) => m.group(1)!.split(','))
+            .map((declared) => RegExp(r'\w+').firstMatch(declared)!.group(0)!)
             .toList();
 
     test('every gate on PqStartupGates is covered by the inert arm above', () {
@@ -733,18 +736,30 @@ void main() {
     });
 
     test(
-        'given a set with one gate off, when it is printed, then it names '
-        'that gate alone, for every gate field', () {
+        'given a set with one gate off, when it is printed, compared and '
+        'hashed, then it differs from the default by that gate alone, for '
+        'every gate field', () {
       final fields = gateFields();
       expect(fields, isNotEmpty,
           reason: 'if this finds nothing the loop below proves nothing');
+      PqStartupGates oneOff(String field) {
+        try {
+          return Function.apply(
+              PqStartupGates.new, const [], {Symbol(field): false});
+        } on NoSuchMethodError {
+          fail('no constructor parameter sets the gate $field');
+        }
+      }
+
       for (final field in fields) {
-        final gates = Function.apply(
-            PqStartupGates.new, const [], {Symbol(field): false});
-        expect('$gates', 'every step but $field',
-            reason: 'a gate missing from the list that ==, hashCode and '
-                'toString read, or listed under another gate\'s name, is '
-                'ignored by all three');
+        final gates = oneOff(field);
+        const why = 'a gate missing from the list that ==, hashCode and '
+            'toString read, or listed under another gate\'s name, is ignored '
+            'by all three';
+        expect('$gates', 'every step but $field', reason: why);
+        expect(gates, isNot(const PqStartupGates()), reason: why);
+        expect(gates, oneOff(field), reason: why);
+        expect(gates.hashCode, oneOff(field).hashCode, reason: why);
       }
     });
 
@@ -757,6 +772,10 @@ void main() {
       expect(const PqStartupGates.inert().toString(),
           'every step but ${fields.join(', ')}',
           reason: 'toString promises declaration order');
+    });
+
+    test('given every gate on, when the set is printed, then it says so', () {
+      expect(const PqStartupGates().toString(), 'every step');
     });
 
     test('a configuring posture leaves both steps on', () async {
