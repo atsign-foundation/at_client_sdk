@@ -225,6 +225,7 @@ void main() {
         '1234567890123456'
       ),
       (r'update:expect:none phone.wavi@alice 123', 'none with no colon'),
+      (r'update:expect: 3:k@alice 1', 'a space before the digits'),
       (
         'update:expect:non\u0435:phone.wavi@alice 123',
         'none with a Cyrillic letter'
