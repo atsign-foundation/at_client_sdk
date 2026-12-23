@@ -50,3 +50,24 @@ Feature: Sub-items stay while their parent item is held
     When alice deletes "t1" with cascade
     Then alice's collection emits CItemDeleted for "t1"
     And the note is deleted
+
+  Scenario: Removing a recipient keeps the owner's sub-items when the parent has not reached this device's store
+    Given alice's client reads from the atServer only
+    And alice has an item "t2" shared with bob that sync has not yet pulled to this device
+    And alice has the "notes" sub-collection of "t2" open, holding a note
+    When sync brings the delete of bob's copy of "t2" before it brings "t2"
+    Then the note is still on the atServer
+    And no delete of it is sent to the atServer
+
+  Scenario: Deleting an item still deletes the sub-items a recipient added on a client that reads from the atServer only
+    Given bob's client reads from the atServer only
+    And bob holds alice's item "t1" and has the "notes" sub-collection of "t1" open, holding a note of bob's own
+    When alice's delete of "t1" reaches bob's device
+    Then bob's note is deleted
+
+  Scenario: A parent that could not be checked keeps its sub-items
+    Given alice's client reads from the atServer only
+    And alice has the "notes" sub-collection of "t1" open, holding a note
+    And the atServer does not answer the lookup of "t1"
+    When a delete event for "t1" reaches alice's collection
+    Then no delete of the note is sent to the atServer

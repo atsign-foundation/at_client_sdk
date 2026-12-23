@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/memory.dart';
+import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_client/src/service/sync_service_impl.dart';
 import 'package:at_client/src/sync/at_sync_queue.dart';
 import 'package:at_client/src/util/encryption_util.dart';
@@ -13,6 +14,7 @@ import 'package:test/test.dart';
 import 'test_utils/fake_at_server.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
 import 'test_utils/no_op_services.dart';
+import 'test_utils/recorded_logs.dart';
 import 'test_utils/test_keypairs.dart';
 import 'test_utils/transport.dart';
 
@@ -38,6 +40,141 @@ class _Watched {
   }
 }
 
+/// An atServer that keeps what is written to it, for a client that reads from
+/// it. Sync pulls only what [syncBringsDelete] names.
+class _KeepingAtServer {
+  _KeepingAtServer(Atsign atSign)
+      : fake = FakeAtServer(atSign: '$atSign', runsClientAuthenticator: true) {
+    fake.answerVerb = _answer;
+  }
+
+  final FakeAtServer fake;
+  final values = <String, String>{};
+  final _metas = <String, Map<String, Object?>>{};
+
+  /// The keys whose lookup gets no answer: the connection drops instead.
+  final unanswered = <String>{};
+
+  var _commitId = 0;
+  var _pull = <Map<String, Object?>>[];
+
+  /// Every command the client has sent past authentication and stats, in the
+  /// order sent.
+  final commands = <String>[];
+
+  /// The commands sent that delete [key].
+  Iterable<String> deletesOf(String key) =>
+      commands.where((c) => c.startsWith('delete:') && c.endsWith(key));
+
+  void keep(String key, String value, Map<String, Object?> metadata) {
+    final now = '${DateTime.now().toUtc()}';
+    values[key] = value;
+    _metas[key] = {'createdAt': now, 'updatedAt': now, ...metadata};
+  }
+
+  void remove(String key) {
+    values.remove(key);
+    _metas.remove(key);
+  }
+
+  /// Sets off a sync round, as the atServer does, that brings the delete of
+  /// [key] and nothing else.
+  Future<void> syncBringsDelete(AtClient client, String key) async {
+    _pull = [
+      {'atKey': key, 'commitId': ++_commitId, 'operation': '-'}
+    ];
+    final own = '${client.atSign}';
+    await (client.notificationService as NotificationServiceImpl)
+        .handleNotificationReceipt('notification: ${jsonEncode({
+          'id': '-1',
+          'from': own,
+          'to': own,
+          'key': 'statsNotification.$own',
+          'value': '$_commitId',
+          'operation': 'update',
+          'epochMillis': DateTime.now().millisecondsSinceEpoch,
+          'messageType': 'MessageType.key',
+          'isEncrypted': false,
+        })}');
+  }
+
+  /// Completes once no further command arrives.
+  Future<void> quiet() async {
+    int seen;
+    do {
+      seen = commands.length;
+      await pumpEventQueue();
+    } while (commands.length > seen);
+  }
+
+  String? _answer(String raw) {
+    final command = raw.trim();
+    commands.add(command);
+    if (command.startsWith('sync:from:')) {
+      final entries = _pull;
+      _pull = [];
+      return 'data:${jsonEncode(entries)}';
+    }
+    if (command.startsWith('scan')) {
+      final space = command.indexOf(' ');
+      final regex = space < 0 ? null : RegExp(command.substring(space + 1));
+      return 'data:${jsonEncode([
+            for (final k in values.keys)
+              if (regex?.hasMatch(k) ?? true) k
+          ])}';
+    }
+    if (command.startsWith('update:')) return _update(command);
+    if (command.startsWith('delete:')) {
+      remove(command.substring('delete:'.length));
+      return 'data:${++_commitId}';
+    }
+    final lookup =
+        RegExp(r'^llookup:(?:(all|meta):)?(.*)$').firstMatch(command);
+    if (lookup != null) {
+      final key = lookup.group(2)!;
+      if (unanswered.contains(key)) {
+        unawaited(fake.drop());
+        return FakeAtServer.silence;
+      }
+      final value = values[key];
+      if (value == null) return 'error:AT0015-key not found : $key';
+      return switch (lookup.group(1)) {
+        'all' => 'data:${jsonEncode({
+                'key': key,
+                'data': value,
+                'metaData': _metas[key],
+              })}',
+        'meta' => 'data:${jsonEncode(_metas[key])}',
+        _ => 'data:$value',
+      };
+    }
+    if (command.contains('publickey@')) {
+      return 'data:${_peerKeys.atPublicKey.publicKey}';
+    }
+    return null;
+  }
+
+  String _update(String command) {
+    final params = VerbUtil.getVerbParam(VerbSyntax.update, command)!;
+    final key =
+        '${params['forAtSign'] != null ? '@${params['forAtSign']}:' : ''}'
+        '${params['atKey']}@${params['atSign']}';
+    keep(key, params['value']!, {
+      for (final MapEntry(key: name, :value) in params.entries)
+        if (value != null &&
+            !const {'forAtSign', 'atKey', 'atSign', 'value'}.contains(name))
+          name: switch (value) {
+            'true' => true,
+            'false' => false,
+            _ => const {'ttl', 'ttb', 'ttr'}.contains(name)
+                ? int.parse(value)
+                : value,
+          },
+    });
+    return 'data:${++_commitId}';
+  }
+}
+
 /// Catalogue: features/at_client/collection_sub_items_stay_while_parent_held.feature
 void main() {
   const namespace = 'todos.app';
@@ -50,13 +187,19 @@ void main() {
   late AtCollection<String> todos;
   late List<String> deletes;
   final subscriptions = <StreamSubscription<Object?>>[];
+  final logs = RecordedLogs();
+
+  setUpAll(() => logs.installOn(level: 'warning'));
 
   /// A real client, local store and collection for [atSign] on the default
   /// event source. Only the socket to the atServer is faked, and sync does
   /// nothing, so the queue keeps what would be pushed.
-  Future<void> openAs(Atsign atSign) async {
-    final server =
-        FakeAtServer(atSign: '$atSign', runsClientAuthenticator: true)
+  ///
+  /// Given [readingFrom], the client reads from that atServer only, and its
+  /// sync is real.
+  Future<void> openAs(Atsign atSign, {_KeepingAtServer? readingFrom}) async {
+    final server = readingFrom?.fake ??
+        (FakeAtServer(atSign: '$atSign', runsClientAuthenticator: true)
           ..answerVerb = (command) {
             if (command.contains('publickey@')) {
               return 'data:${_peerKeys.atPublicKey.publicKey}';
@@ -65,13 +208,16 @@ void main() {
               return 'error:AT0015-key not found : ${command.trim()}';
             }
             return null;
-          };
+          });
     storage = InMemoryAtClientStorage(atSign: '$atSign', closedByClient: true);
     client = await buildAtClient(
         atSign: '$atSign',
         namespace: 'app',
         preference: AtClientPreference()
           ..namespace = 'app'
+          ..remoteLocalPref = readingFrom == null
+              ? RemoteLocalPref.localOnly
+              : RemoteLocalPref.remoteOnly
           ..monitorAutoStart = false,
         secondaryAddressFinder: defaultAtDirectory,
         atKeysIo: await keyfileHolding('$atSign',
@@ -80,7 +226,8 @@ void main() {
             encryptionKeyPair: _ownKeys,
             selfEncryptionKey: _selfKey),
         lookUps: server.lookUps,
-        syncServiceBuilder: (_) => NoOpSyncService(),
+        syncServiceBuilder:
+            readingFrom == null ? (_) => NoOpSyncService() : null,
         storage: storage);
     todos =
         await client!.collection<String>(namespace, const Duration(days: 7));
@@ -320,5 +467,89 @@ void main() {
 
     expect(deletes, contains('$alice:t1'));
     expect(await held(note), isFalse, reason: 'the note is deleted');
+  });
+
+  Future<_KeepingAtServer> openReadingFromAtServer(Atsign atSign) async {
+    final server = _KeepingAtServer(atSign);
+    await openAs(atSign, readingFrom: server);
+    return server;
+  }
+
+  test(
+      "Removing a recipient keeps the owner's sub-items when the parent has "
+      "not reached this device's store", () async {
+    final server = await openReadingFromAtServer(alice);
+    final todo = await todos.create(obj: 'todo', id: 't2', sharedWith: {bob});
+    await notesOf(todo).create(obj: 'mine', id: 'n1');
+    final parent = 't2.$namespace$alice';
+    final note = 'n1.notes.t2.$namespace$alice';
+    await todos.updateSharedWith(todo, {});
+    expect(server.values.keys, containsAll([parent, note]));
+    expect(await held(parent), isFalse, reason: 'sync has not pulled t2');
+    final mark = server.commands.length;
+    await server.syncBringsDelete(client!, '$bob:t2.$namespace$alice');
+    await server.fake.waitUntil(
+        () =>
+            server.commands.skip(mark).contains('llookup:meta:$parent') ||
+            !server.values.containsKey(note),
+        what: 'the cascade deciding');
+    await server.quiet();
+
+    expect(deletes, contains('$alice:t2'),
+        reason: 'the sub-collection was told its parent left');
+    expect(await held(parent), isFalse, reason: 'sync has still not pulled t2');
+    expect(server.values.keys, contains(note),
+        reason: 'the note is still on the atServer');
+    expect(server.deletesOf(note), isEmpty,
+        reason: 'no delete of the note is sent');
+  });
+
+  test(
+      'Deleting an item still deletes the sub-items a recipient added on a '
+      'client that reads from the atServer only', () async {
+    final server = await openReadingFromAtServer(bob);
+    final parent = 'cached:$bob:t1.$namespace$alice';
+    server.keep(parent, jsonEncode({'type': 'n/a', 'obj': 'todo'}),
+        {'isEncrypted': false});
+    await notesOf(await todos.get('t1', alice)).create(obj: "bob's", id: 'n1');
+    final note = 'n1.notes.t1.$namespace$bob';
+    expect(server.values.keys, contains(note));
+
+    server.remove(parent);
+    await pulledDelete(parent);
+    await server.fake.waitUntil(() => !server.values.containsKey(note),
+        what: "bob's note being deleted");
+
+    expect(deletes, contains('$alice:t1'));
+  });
+
+  test('A parent that could not be checked keeps its sub-items', () async {
+    final server = await openReadingFromAtServer(alice);
+    final todo = await todos.create(obj: 'todo', id: 't1');
+    await notesOf(todo).create(obj: 'mine', id: 'n1');
+    final parent = 't1.$namespace$alice';
+    final note = 'n1.notes.t1.$namespace$alice';
+    expect(server.values.keys, containsAll([parent, note]));
+    server.unanswered.add(parent);
+    final mark = server.commands.length;
+    logs.records.clear();
+    Iterable<String> kept() => logs
+        .at('WARNING')
+        .where((m) => m.startsWith('Kept the sub-items of "t1"'));
+
+    await pulledDelete(parent);
+    await server.fake.waitUntil(
+        () => kept().isNotEmpty || !server.values.containsKey(note),
+        what: 'the cascade deciding');
+    await server.quiet();
+
+    expect(deletes, contains('$alice:t1'));
+    expect(server.deletesOf(note), isEmpty,
+        reason: 'no delete of the note is sent');
+    expect(server.values.keys, contains(note));
+    expect(server.commands.skip(mark), contains('llookup:meta:$parent'),
+        reason: 'the atServer was asked for t1');
+    expect(kept(), hasLength(1));
+    expect(kept().single, isNot(contains('\n')));
   });
 }

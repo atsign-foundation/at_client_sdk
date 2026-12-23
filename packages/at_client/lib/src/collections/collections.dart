@@ -1413,12 +1413,26 @@ interface class AtCollection<T> {
   bool _isOutboundCopy(AtKey k) =>
       k.sharedWith != null && k.sharedBy?.toAtsign() == atSign;
 
-  /// Whether this device's store holds the record of the item [name] of
-  /// [owner], available yet or not.
-  Future<bool> _heldLocally(String name, Atsign owner) async {
+  /// Whether the record of the item [name] of [owner], available yet or not,
+  /// is held where this client's `remoteLocalPref` reads from, judged from its
+  /// metadata alone. A record that could not be checked counts as held, and is
+  /// logged at warning.
+  ///
+  /// A [StoppedException] from the lookup is rethrown.
+  Future<bool> _mayBeHeld(String name, Atsign owner) async {
     final own = '$name.$namespace$owner';
     final key = owner == atSign ? own : 'cached:$atSign:$own';
-    return (await atClient.getLocalSecondary()?.keyStore?.exists(key)) ?? false;
+    try {
+      await atClient.getMeta(AtKey.fromString(key));
+      return true;
+    } on AtKeyNotFoundException {
+      return false;
+    } catch (e) {
+      if (e is StoppedException) rethrow;
+      _logger.warning('Kept the sub-items of ${_forLog(name)} in $namespace: '
+          'the parent could not be checked: $e');
+      return true;
+    }
   }
 
   /// Whether this atSign has sent [owner] a read receipt in this `__rr`
@@ -2240,7 +2254,7 @@ interface class AtCollection<T> {
       // NOTE: a delete event also reaches here for a parent that is still
       // held, such as one not yet available.
       if (await _parentCollection!
-          ._heldLocally(_parentItem!.id, _parentItem!.owner)) {
+          ._mayBeHeld(_parentItem!.id, _parentItem!.owner)) {
         return;
       }
       // Deep scan — we must pick up not just direct sub-items
