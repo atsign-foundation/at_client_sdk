@@ -25,8 +25,8 @@ import 'package:at_client/src/util/swallowed_error.dart';
 /// Contains methods to execute verb on local secondary storage using [executeVerb]
 /// Delete and Update commands will be synced to the server
 class LocalSecondary implements Secondary {
-  final String _atSign;
-  final AtKeysIo? _atKeysIo;
+  final Atsign _atSign;
+  final AtKeysIo _atKeysIo;
   final String? Function() _enrollmentId;
   final RemoteSecondary? Function() _remoteSecondary;
   final void Function() _requestSync;
@@ -112,7 +112,7 @@ class LocalSecondary implements Secondary {
 
   /// Local storage for [atSign] over [keyStore] and [syncQueue].
   ///
-  /// [atKeysIo] is the client's key source, or null when it has none.
+  /// [atKeysIo] is the client's key source.
   /// [enrollmentId] answers the client's enrollment id, and is read each time
   /// it is used.
   /// [remoteSecondary] answers the client's connection to its atServer, and is
@@ -122,8 +122,8 @@ class LocalSecondary implements Secondary {
   /// [isStopped] says whether the client has stopped, and is read each time it
   /// is used.
   LocalSecondary({
-    required String atSign,
-    required AtKeysIo? atKeysIo,
+    required Atsign atSign,
+    required AtKeysIo atKeysIo,
     required String? Function() enrollmentId,
     required RemoteSecondary? Function() remoteSecondary,
     required void Function() requestSync,
@@ -911,8 +911,8 @@ class LocalSecondary implements Secondary {
 
   Future<AtKeys?>? _keySourceRead;
 
-  /// The keys this client's `atKeysIo` holds, or null when it has no
-  /// key source or the source holds nothing readable for this atSign.
+  /// The keys this client's `atKeysIo` holds, or null when the source holds
+  /// nothing readable for this atSign.
   ///
   /// Read once and kept: a file-backed source decrypts on every read and each
   /// key getter below consults it, while the source a client was built with
@@ -926,7 +926,6 @@ class LocalSecondary implements Secondary {
 
   Future<AtKeys?> _readKeySource() async {
     final io = _atKeysIo;
-    if (io == null) return null;
     try {
       return await io.read(_atSign);
     } on Exception catch (e) {
@@ -1146,7 +1145,6 @@ class LocalSecondary implements Secondary {
   /// activation or a retrofit, or before grants were recorded at all.
   Future<Enrollment?> _enrollmentFromKeyfile(String enrollmentId) async {
     final keysIo = _atKeysIo;
-    if (keysIo == null) return null;
     final AtKeys keys;
     try {
       keys = await keysIo.read(_atSign);

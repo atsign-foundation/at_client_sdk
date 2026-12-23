@@ -4,6 +4,8 @@ import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/sync/at_sync_queue.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart';
 
+import 'no_keys.dart';
+
 /// A [LocalSecondary] wired to [client] by a copy, made by hand, of the wiring
 /// in `AtClientImpl._init`, its functions reading [client] each time they are
 /// called.
@@ -13,8 +15,8 @@ LocalSecondary localSecondaryOver(
   AtKeyValueStore<String, AtData, AtMetaData?>? keyStore,
 }) =>
     LocalSecondary(
-      atSign: client.getCurrentAtSign()!,
-      atKeysIo: client.atKeysIo,
+      atSign: client.atSign,
+      atKeysIo: client.atKeysIo!,
       enrollmentId: () => client.enrollmentId,
       remoteSecondary: () => client.getRemoteSecondary(),
       requestSync: () => client.syncService.sync(),
@@ -35,8 +37,8 @@ LocalSecondary localSecondaryAlone(
   void Function(DataEvent)? onEvent,
 }) =>
     LocalSecondary(
-      atSign: atSign,
-      atKeysIo: atKeysIo,
+      atSign: atSign.toAtsign(),
+      atKeysIo: atKeysIo ?? noKeysFor(atSign),
       enrollmentId: enrollmentId ?? () => null,
       remoteSecondary: remoteSecondary ?? () => null,
       requestSync: requestSync ?? () {},

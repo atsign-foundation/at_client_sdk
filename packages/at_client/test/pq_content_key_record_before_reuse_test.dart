@@ -85,8 +85,8 @@ class _HoldingLocalSecondary extends LocalSecondary {
   _HoldingLocalSecondary(String atSign,
       {required super.keyStore, required super.syncQueue, this.grants})
       : super(
-            atSign: atSign,
-            atKeysIo: null,
+            atSign: atSign.toAtsign(),
+            atKeysIo: noKeysFor(atSign),
             enrollmentId: () => null,
             remoteSecondary: () => null,
             requestSync: () {},
