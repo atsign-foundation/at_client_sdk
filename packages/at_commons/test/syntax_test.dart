@@ -748,6 +748,17 @@ void main() {
               e.message == 'command does not match the regex')));
     });
   });
+
+  group('Given VerbSyntax.batch', () {
+    test(
+        'when the command carries abortOnFailure, then json holds the flag and the list',
+        () {
+      var verbParams = getVerbParams(VerbSyntax.batch,
+          r'batch:abortOnFailure:[{"id":1,"command":"delete:public:a@alice"}]');
+      expect(verbParams['json'],
+          r'abortOnFailure:[{"id":1,"command":"delete:public:a@alice"}]');
+    });
+  });
 }
 
 Map getVerbParams(String regex, String command) {
