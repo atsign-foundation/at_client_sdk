@@ -475,23 +475,16 @@ void main() {
     return asked;
   }
 
-  /// The first pause [clock] holds for [sent], or null when [sent] completes
-  /// without one.
-  Future<VirtualTimer?> firstPause(
-      VirtualTimers clock, Future<NotificationResult> sent) async {
-    await Future.any([clock.next(), sent.then((_) {}, onError: (_) {})]);
-    return clock.held.firstOrNull;
-  }
-
   /// What the notify [send] makes on [clock] ends with, once its poll has
   /// paused, asked, and left nothing that could ask again.
   Future<NotificationResult> polledOnce(
       VirtualTimers clock, Future<NotificationResult> Function() send) async {
-    final sent = clock.run(send);
-    final pause = await firstPause(clock, sent);
-    expect(pause?.duration, NotificationServiceImpl.statusPause(0),
+    final sent = clock.run(send)..ignore();
+    final pause = await clock.next().timeout(const Duration(seconds: 10),
+        onTimeout: () => fail('no timer was made, so nothing was asked'));
+    expect(pause.duration, NotificationServiceImpl.statusPause(0),
         reason: 'the poll pauses before it asks');
-    pause!.fire();
+    pause.fire();
     await pumpEventQueue();
     expect(clock.held.where((timer) => timer.isActive), isEmpty,
         reason: 'nothing is left that could ask again');
@@ -503,13 +496,13 @@ void main() {
   Future<NotificationResult> neverPolled(
       Future<NotificationResult> Function() send) async {
     final clock = VirtualTimers();
-    final sent = clock.run(send);
-    await firstPause(clock, sent);
+    final result = await clock.run(send).timeout(const Duration(seconds: 10),
+        onTimeout: () => fail('notify has not returned, and has made '
+            '${clock.held.length} timers'));
     await pumpEventQueue();
     expect(clock.held, isEmpty,
         reason: 'no pause was begun, so nothing is left that could ask');
-    // NOTE: awaited last, as a poll still pausing would never complete it.
-    return sent;
+    return result;
   }
 
   group(x1, () {
