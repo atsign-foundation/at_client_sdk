@@ -9,7 +9,6 @@ import 'package:at_client/src/crypto/crypto_config.dart';
 import 'package:at_client/src/crypto/nskey/content_key.dart';
 import 'package:at_client/src/crypto/nskey/nskey_key_ring.dart';
 import 'package:at_client/src/crypto/nskey/nskey_provider.dart';
-import 'package:at_client/src/crypto/nskey/nskey_records.dart';
 import 'package:at_client/src/crypto/nskey/nskey_resolver.dart';
 import 'package:at_client/src/crypto/nskey/rotation_policy.dart';
 import 'package:at_client/src/crypto/nskey/symmetric_aes_gcm_provider.dart';
@@ -22,7 +21,8 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
         ckSiblingCopyKey,
         currentCkPointerRecordName,
         parseCkConveyanceKey,
-        ownerAddressedCkConveyanceKey;
+        ownerAddressedCkConveyanceKey,
+        nskeyCryptoProviderId;
 import 'package:at_client/src/enroll/authorised_namespaces.dart'
     show grantCovering, mayWriteIn;
 import 'package:at_client/src/secret_sharing/algo_ids.dart';
