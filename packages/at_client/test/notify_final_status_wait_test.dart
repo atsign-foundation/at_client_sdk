@@ -102,16 +102,13 @@ void main() {
   List<Duration> gaps(List<Duration> times) =>
       [for (var i = 1; i < times.length; i++) times[i] - times[i - 1]];
 
-  /// The next timer [clock] holds for the notify [sent], or null once [sent]
-  /// and its poll have ended without another.
-  Future<VirtualTimer?> nextTimer(VirtualTimers clock, Future<void> sent) {
-    Future<VirtualTimer?> ended() async {
-      await pumpEventQueue();
-      return null;
-    }
-
-    return Future.any(
-        [clock.next(), sent.then((_) => ended(), onError: (_) => ended())]);
+  /// The next timer [clock] holds for the notify [sent], whose own failure is
+  /// left for the test to meet when it awaits [sent].
+  Future<VirtualTimer> nextTimer(VirtualTimers clock, Future<void> sent) {
+    sent.ignore();
+    return clock.next().timeout(const Duration(seconds: 10),
+        onTimeout: () =>
+            fail('no timer was made with the clock at ${clock.now}'));
   }
 
   /// Fires the next timer [clock] holds for [sent], which is to last
@@ -119,11 +116,11 @@ void main() {
   Future<void> fireNext(VirtualTimers clock, Future<void> sent,
       {required Duration lasting, required Duration at}) async {
     final timer = await nextTimer(clock, sent);
-    expect(timer?.duration, lasting,
+    expect(timer.duration, lasting,
         reason: 'how long the timer made at ${clock.now} lasts');
-    expect(timer?.dueAt, at,
+    expect(timer.dueAt, at,
         reason: 'when the timer made at ${clock.now} is due');
-    timer!.fire();
+    timer.fire();
   }
 
   /// Fires the half-second pause before the first ask for [sent].
@@ -131,16 +128,6 @@ void main() {
       fireNext(clock, sent,
           lasting: const Duration(milliseconds: 500),
           at: const Duration(milliseconds: 500));
-
-  /// Fires the pause cut to what is left of [limit], for a poll that reads
-  /// its own clock.
-  Future<void> firePauseCutTo(
-      Duration limit, VirtualTimers clock, Future<void> sent) async {
-    final timer = await nextTimer(clock, sent);
-    expect(timer?.duration ?? Duration.zero, lessThanOrEqualTo(limit),
-        reason: 'the pause is cut to what is left of the limit');
-    timer?.fire();
-  }
 
   /// Checks that [sent] has returned and left nothing on [clock] that could
   /// act later.
@@ -168,7 +155,7 @@ void main() {
   Future<void> stopWhilePausing(NotificationServiceImpl service,
       VirtualTimers clock, Future<void> sent) async {
     final pause = await nextTimer(clock, sent);
-    expect(pause?.duration, const Duration(seconds: 2),
+    expect(pause.duration, const Duration(seconds: 2),
         reason: 'the control: the poll waits to ask a second time');
     await service.stop();
   }
@@ -307,10 +294,12 @@ void main() {
 
     expect(service.finalStatusWaitLimit, const Duration(minutes: 5));
     service.finalStatusWaitLimit = limit;
+    service.startClock = clock.startClock;
     final sent = clock.run(() =>
         service.notify(NotificationParams.forUpdate(phone(), value: 'v')));
     await fireFirstPause(clock, sent);
-    await firePauseCutTo(limit, clock, sent);
+    await fireNext(clock, sent,
+        lasting: const Duration(milliseconds: 500), at: limit);
     await expectEnded(clock, sent);
     final result = await sent;
 
@@ -318,6 +307,26 @@ void main() {
         result.atClientException?.message,
         'The final status of notification ${result.notificationID} was not '
         'known within 5 minutes; it may still be delivered');
+  });
+
+  test(
+      'Given the clock a poll starts when no test gives it one, when real '
+      'time passes, then it reads more than zero, and never less than it read '
+      'before', () async {
+    const realWait = Duration(milliseconds: 20);
+    final service = await serviceReplying();
+
+    final waited = service.startClock();
+    await Future.delayed(realWait);
+    final first = waited();
+    await Future.delayed(realWait);
+    final second = waited();
+
+    expect(first, greaterThan(Duration.zero),
+        reason: 'the clock moves with real time, which only a real wait '
+            'shows: the one real wait among these tests');
+    expect(second, greaterThanOrEqualTo(first),
+        reason: 'the clock never goes back');
   });
 
   test('$s3, even when a pause ends early', () async {
@@ -504,6 +513,7 @@ void main() {
         statusAnswers(clock, () async => 'data:queued');
         final service = await serviceReplying();
         service.finalStatusWaitLimit = limit;
+        service.startClock = clock.startClock;
         NotificationResult? heard;
         var successes = 0, errors = 0;
 
@@ -516,7 +526,8 @@ void main() {
                   heard ??= r;
                 }));
         await fireFirstPause(clock, sent);
-        await firePauseCutTo(limit, clock, sent);
+        await fireNext(clock, sent,
+            lasting: const Duration(milliseconds: 500), at: limit);
         await expectEnded(clock, sent);
         final result = await sent;
 
@@ -684,13 +695,17 @@ void main() {
           final asked = statusAnswers(clock, () async => 'data:$status');
           final service = await serviceReplying(notifyReply: reply);
           service.finalStatusWaitLimit = limit;
+          service.startClock = clock.startClock;
           var errors = 0;
 
           final sent = clock.run(() => service.notify(
               NotificationParams.forUpdate(phone(), value: 'v'),
               onError: (_) => errors++));
           await fireFirstPause(clock, sent);
-          if (status == 'queued') await firePauseCutTo(limit, clock, sent);
+          if (status == 'queued') {
+            await fireNext(clock, sent,
+                lasting: const Duration(milliseconds: 500), at: limit);
+          }
           await expectEnded(clock, sent);
           final result = await sent;
 
