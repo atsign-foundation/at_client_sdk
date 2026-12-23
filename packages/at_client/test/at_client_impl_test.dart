@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:at_auth/at_auth.dart';
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/memory.dart';
+import 'package:at_client/src/client/pq_startup_gates.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_client/src/response/response.dart';
@@ -711,23 +712,51 @@ void main() {
               'file, which the ruling forbids just as squarely');
     });
 
+    // NOTE: the initialiser branch is not decoration — a gate declared
+    // `final bool foo = false;` is one no constructor can set, so `inert()`
+    // could not turn it off.
+    List<String> gateFields() =>
+        RegExp(r'^  final bool (\w+)\s*(?:=[^;]*)?;', multiLine: true)
+            .allMatches(
+                File('lib/src/client/pq_startup_gates.dart').readAsStringSync())
+            .map((m) => m.group(1)!)
+            .toList();
+
     test('every gate on PqStartupGates is covered by the inert arm above', () {
-      final source =
-          File('lib/src/client/pq_startup_gates.dart').readAsStringSync();
-      // NOTE: the initialiser branch is not decoration — a gate declared
-      // `final bool foo = false;` is one no constructor can set, so `inert()`
-      // could not turn it off.
-      final fields =
-          RegExp(r'^  final bool (\w+)\s*(?:=[^;]*)?;', multiLine: true)
-              .allMatches(source)
-              .map((m) => m.group(1)!)
-              .toList();
+      final fields = gateFields();
       expect(fields, isNotEmpty,
           reason: 'if this finds nothing the count below proves nothing');
       expect(fields, hasLength(13),
           reason: 'PqStartupGates gained or lost a gate. Add it to the inert '
               'arm above and to PqStartupGates.inert(), then move this number '
               '— the gates are: ${fields.join(', ')}');
+    });
+
+    test(
+        'given a set with one gate off, when it is printed, then it names '
+        'that gate alone, for every gate field', () {
+      final fields = gateFields();
+      expect(fields, isNotEmpty,
+          reason: 'if this finds nothing the loop below proves nothing');
+      for (final field in fields) {
+        final gates = Function.apply(
+            PqStartupGates.new, const [], {Symbol(field): false});
+        expect('$gates', 'every step but $field',
+            reason: 'a gate missing from the list that ==, hashCode and '
+                'toString read, or listed under another gate\'s name, is '
+                'ignored by all three');
+      }
+    });
+
+    test(
+        'given every gate off, when the set is printed, then it names every '
+        'gate field in declaration order', () {
+      final fields = gateFields();
+      expect(fields, isNotEmpty,
+          reason: 'if this finds nothing the comparison below proves nothing');
+      expect(const PqStartupGates.inert().toString(),
+          'every step but ${fields.join(', ')}',
+          reason: 'toString promises declaration order');
     });
 
     test('a configuring posture leaves both steps on', () async {
