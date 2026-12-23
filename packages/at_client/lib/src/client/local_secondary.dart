@@ -925,9 +925,8 @@ class LocalSecondary implements Secondary {
   Future<AtKeys?> _keysFromSource() => _keySourceRead ??= _readKeySource();
 
   Future<AtKeys?> _readKeySource() async {
-    final io = _atKeysIo;
     try {
-      return await io.read(_atSign);
+      return await _atKeysIo.read(_atSign);
     } on Exception catch (e) {
       _logger.finer('the key source holds nothing readable for $_atSign: $e');
       return null;
@@ -1144,10 +1143,9 @@ class LocalSecondary implements Secondary {
   /// [Enrollment], or null when it records none: a keys store written by an
   /// activation or a retrofit, or before grants were recorded at all.
   Future<Enrollment?> _enrollmentFromKeyfile(String enrollmentId) async {
-    final keysIo = _atKeysIo;
     final AtKeys keys;
     try {
-      keys = await keysIo.read(_atSign);
+      keys = await _atKeysIo.read(_atSign);
     } catch (e) {
       _logger.warning('Could not read the keys store for the grants of '
           'enrollment $enrollmentId, so the atServer is asked: $e');
