@@ -1,9 +1,14 @@
 /// What an `update` expects of the record it writes, sent as its `expect`
-/// token.
+/// token: that there is no record, or that the record is at a version.
 ///
-/// A record is at version 0 when it is first stored and one more after each
-/// update of its value or its metadata; a record that is removed and stored
-/// again starts at 0.
+/// A record's version is the atServer's count of its writes, and the
+/// version to expect is the one the atServer returned for the record: a
+/// copy held anywhere else, a client's own store included, counts its own
+/// writes. It is 0 when the record is created, and every write of its
+/// value or its metadata adds one. A record that is deleted, or that
+/// expires, and is written again starts at 0, so an expected version holds
+/// for whichever record is under the key at that version; a record that
+/// expires, such as a lease, is taken with [UpdateExpect.none] every time.
 final class UpdateExpect {
   /// The largest version that can be expected: 15 digits.
   static const int maxVersion = 999999999999999;

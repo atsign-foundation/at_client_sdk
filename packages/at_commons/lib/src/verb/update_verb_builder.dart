@@ -59,13 +59,11 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
   /// metadata (including `:isEncrypted:false`) as before.
   bool omitMetadata = false;
 
-  /// What this update expects of the record it writes, sent as the `expect`
-  /// token. Null sends no condition, and [UpdateExpect.none] expects no
-  /// record.
+  /// What the update expects of the record it writes. Null sends no
+  /// condition, and [UpdateExpect.none] expects that there is no record.
   ///
-  /// Only an atServer checks it, so a store that cannot check it refuses the
-  /// builder. When it is set, [buildCommandForMeta], and [buildCommand] with
-  /// [isJson] true, throw [StateError].
+  /// Only an atServer checks it, and only one whose `info` features list
+  /// [InfoFeature.updateExpect]: send it to no other.
   UpdateExpect? expect;
 
   @override
@@ -117,11 +115,12 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
     return command;
   }
 
-  /// The builder for an `update` or `update:meta` [command], or null when it
-  /// matches neither [VerbSyntax.update] nor [VerbSyntax.update_meta].
+  /// The builder for an `update` or `update:meta` [command], or null when
+  /// [command] is neither.
   ///
-  /// It gives null for a command that carries `expect`; a caller reads the
-  /// token with [VerbUtil.parseUpdateExpect] first.
+  /// Gives null for a command that carries `expect`. To read one, take the
+  /// token out with [VerbUtil.parseUpdateExpect], pass the command it
+  /// returns, and set [expect] on the builder returned.
   ///
   /// Throws [IllegalArgumentException] for leading or trailing whitespace.
   static UpdateVerbBuilder? getBuilder(String command) {

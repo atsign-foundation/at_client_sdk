@@ -59,6 +59,9 @@ class VerbSyntax {
       r'(:immutable:(?<immutable>true|false))?'
       r'(:appMetadata:(?<appMetadata>[^:@\s]+))?';
 
+  /// Matches an `update` command. It does not match a command that carries
+  /// `expect`: take the token out first with `VerbUtil.parseUpdateExpect`,
+  /// and match the command it returns.
   static const update = r'^update'
       r'(:nc(?<noCommit>))?'
       r'('

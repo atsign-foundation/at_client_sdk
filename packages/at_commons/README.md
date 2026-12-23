@@ -123,8 +123,10 @@ tooling (see the test suite in [`test/`](test) for concrete usage).
 
 `UpdateVerbBuilder.expect` makes an `update` conditional:
 `UpdateExpect.none()` writes only when no record is stored under the key, and
-`UpdateExpect.version(n)` only over a record at version `n`. An atServer that
-honours it lists `update.expect` in its `info` features.
+`UpdateExpect.version(n)` only over a record the atServer has at version `n`,
+as the atServer returned it (a copy held anywhere else counts its own writes).
+Send it only to an atServer that lists `update.expect` in its `info` features.
+After `AT0036`, read the record from the atServer before sending again.
 
 ## Other types
 
