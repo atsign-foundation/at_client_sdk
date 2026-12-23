@@ -46,6 +46,8 @@ class AtExceptionUtils {
         return AtEnrollmentRevokeException(errorDescription);
       case 'AT0032':
         return IllegalStateException(errorDescription);
+      case 'AT0036':
+        return UpdateExpectationNotMetException(errorDescription);
       case 'AT0401':
         return UnAuthenticatedException(errorDescription);
       default:
