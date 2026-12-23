@@ -1943,8 +1943,11 @@ interface class AtCollection<T> {
   ///
   /// **Parent-delete behaviour.** When [parent] is deleted — locally,
   /// or via a remote-delete notification — the sub-collection
-  /// automatically deletes this atSign's own items scoped to it. See
-  /// [cleanupOrphans] for the cold-start / offline recovery equivalent.
+  /// automatically deletes this atSign's own items scoped to it, but only
+  /// when the parent's record is no longer held where the client's
+  /// `remoteLocalPref` reads from. A parent that cannot be checked counts
+  /// as held. See [cleanupOrphans] for the cold-start / offline recovery
+  /// equivalent.
   AtCollection<U> subCollection<U>({
     required CItem<T> parent,
     required String subName,
@@ -5753,7 +5756,8 @@ final class CItemDeleted extends CEvent {
   /// would only enqueue redundant client→server deletes. For
   /// user-initiated deletes (and remote-pulled deletes, where the
   /// SDK can't know whether the publisher's intent was deletion or
-  /// expiry) `wasExpired` is `false` and the cascade still fires.
+  /// expiry) `wasExpired` is `false`. A sub-collection's items are then
+  /// deleted only when the parent's record is no longer held.
   final bool wasExpired;
 
   CItemDeleted({
