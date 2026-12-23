@@ -1,5 +1,7 @@
 import 'dart:collection';
 
+import 'package:at_commons/src/exception/at_exceptions.dart';
+
 class VerbUtil {
   static const String newLineReplacePattern = '~NL~';
   static Iterable<RegExpMatch> _getMatches(RegExp regex, String command) {
@@ -30,6 +32,46 @@ class VerbUtil {
     var verbParams = _processMatches(regexMatches);
 
     return verbParams;
+  }
+
+  /// Splits a `batch` [command], `batch[:abortOnFailure]:<list>`, into whether
+  /// it carries the flag and the JSON text of its list.
+  ///
+  /// The flag is read in any letter case; `batch:` itself is not. The JSON
+  /// is not decoded:
+  /// `entriesJson` is whatever follows, so `batch:other:[]` gives `other:[]`,
+  /// which is not a list. Throws [InvalidSyntaxException] when [command] does
+  /// not start with `batch:`.
+  static ({bool abortOnFailure, String entriesJson}) parseBatch(
+      String command) {
+    const verb = 'batch:';
+    const flag = 'abortonfailure:';
+    if (!command.startsWith(verb)) {
+      throw InvalidSyntaxException('a batch command starts with batch:');
+    }
+    final abortOnFailure = _matchesAsciiFolded(command, verb.length, flag);
+    final start = abortOnFailure ? verb.length + flag.length : verb.length;
+    return (
+      abortOnFailure: abortOnFailure,
+      entriesJson: command.substring(start)
+    );
+  }
+
+  /// Folds only `A` to `Z`; [lowerCase] must hold no upper-case ASCII letter.
+  static bool _matchesAsciiFolded(String text, int start, String lowerCase) {
+    if (text.length - start < lowerCase.length) {
+      return false;
+    }
+    for (var i = 0; i < lowerCase.length; i++) {
+      var unit = text.codeUnitAt(start + i);
+      if (unit >= 0x41 && unit <= 0x5A) {
+        unit += 0x20;
+      }
+      if (unit != lowerCase.codeUnitAt(i)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   static String? formatAtSign(String? atSign) {

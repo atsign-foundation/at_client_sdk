@@ -1,3 +1,18 @@
+## 5.28.0
+
+- feat: `VerbUtil.parseBatch` reads a `batch` command: whether it carries the
+  `abortOnFailure` flag, and the text of its list. An atServer that lists
+  `batch.abortOnFailure` stops a batch sent with the flag after its first
+  command answered with an error; the commands before it stay done.
+- feat: `BatchResponse.skipped` and `BatchResponse.skipped(id)`, for a reply
+  entry `{"id":2,"skipped":true}`: a command not run because an earlier one
+  failed.
+- feat: `InfoFeature.batchAbortOnFailure` (`batch.abortOnFailure`), which an
+  atServer that honours the flag lists in its `info` features.
+- fix: `BatchResponse.fromJson` reads a decoded reply entry, and throws
+  `InvalidResponseException` for one that has no response and is not skipped.
+- fix: `Response.fromJson` sets `isError` when the reply has an `error_code`.
+
 ## 5.27.0
 
 - feat: `AtException.originalError` keeps the error an exception was rebuilt
