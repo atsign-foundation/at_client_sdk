@@ -303,5 +303,64 @@ void main() {
       expect(parsed.command, startsWith(r'update:phone.wavi@alice x'));
       expect(parsed.command, endsWith(r'xx'));
     });
+
+    for (var command in [
+      r'update:expect:3:JSON:{"key":"phone.wavi"}',
+      r'update:expect:none:Json:{"key":"phone.wavi"}'
+    ]) {
+      test(
+          'when expect is followed by json in another letter case ($command), then it throws InvalidSyntaxException',
+          () {
+        expect(() => VerbUtil.parseUpdateExpect(command),
+            throwsA(isA<InvalidSyntaxException>()));
+      });
+    }
+
+    for (var command in [
+      r'update:expect:3:meta:phone.wavi@alice:ttr:10',
+      r'update:expect:3:META:phone.wavi@alice:ttr:10'
+    ]) {
+      test(
+          'when expect is followed by meta ($command), then it throws InvalidSyntaxException',
+          () {
+        expect(() => VerbUtil.parseUpdateExpect(command),
+            throwsA(isA<InvalidSyntaxException>()));
+      });
+    }
+
+    for (var command in [
+      r'update:expect:3:nc:phone.wavi@alice 123',
+      r'update:expect:3:NC:phone.wavi@alice 123'
+    ]) {
+      test(
+          'when expect is followed by nc ($command), then it throws InvalidSyntaxException',
+          () {
+        expect(() => VerbUtil.parseUpdateExpect(command),
+            throwsA(isA<InvalidSyntaxException>()));
+      });
+    }
+
+    test(
+        'when nc is written in another letter case before expect, then it expects the version and the command keeps nc as sent',
+        () {
+      var parsed = VerbUtil.parseUpdateExpect(
+          r'update:NC:expect:3:phone.wavi@alice v');
+      expect(parsed.expect, UpdateExpect.version(3));
+      expect(parsed.command, r'update:NC:phone.wavi@alice v');
+    });
+
+    for (var (command, rest) in [
+      (r'update:expect:3:json@alice 1', r'update:json@alice 1'),
+      (r'update:expect:3:meta@alice 1', r'update:meta@alice 1'),
+      (r'update:expect:3:nc@alice 1', r'update:nc@alice 1')
+    ]) {
+      test(
+          'when the key after expect is named json, meta or nc ($command), then it expects the version and the command is as sent without the token',
+          () {
+        var parsed = VerbUtil.parseUpdateExpect(command);
+        expect(parsed.expect, UpdateExpect.version(3));
+        expect(parsed.command, rest);
+      });
+    }
   });
 }

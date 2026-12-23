@@ -63,10 +63,11 @@ class VerbUtil {
   ///
   /// `expect` is read only straight after `update:` or `update:nc:`, so one
   /// further on stays in the returned command, and `update:meta:` carries
-  /// none. `expect` and `none` are read in any letter case; `update:` and
-  /// `nc:` are not. Throws [InvalidSyntaxException] when [command] does not
-  /// start with `update:`, when the token is neither `none` nor a version
-  /// followed by `:`, or when `json:` follows it.
+  /// none. `expect`, `none` and `nc:` are read in any letter case; `update:`
+  /// is not. Throws [InvalidSyntaxException] when [command] does not start
+  /// with `update:`, when the token is neither `none` nor a version followed
+  /// by `:`, or when `json:`, `meta:` or `nc:`, in any letter case, follows
+  /// it.
   static ({UpdateExpect? expect, String command}) parseUpdateExpect(
       String command) {
     const verb = 'update:';
@@ -75,7 +76,7 @@ class VerbUtil {
     if (!command.startsWith(verb)) {
       throw InvalidSyntaxException('an update command starts with update:');
     }
-    final start = command.startsWith(noCommit, verb.length)
+    final start = _matchesAsciiFolded(command, verb.length, noCommit)
         ? verb.length + noCommit.length
         : verb.length;
     if (!_matchesAsciiFolded(command, start, token)) {
@@ -87,8 +88,10 @@ class VerbUtil {
       throw InvalidSyntaxException('expect takes a value followed by a colon');
     }
     final expect = _readExpect(command.substring(valueStart, valueEnd));
-    if (command.startsWith('json:', valueEnd + 1)) {
-      throw InvalidSyntaxException('update:json takes no expect');
+    if (const ['json:', 'meta:', noCommit]
+        .any((next) => _matchesAsciiFolded(command, valueEnd + 1, next))) {
+      throw InvalidSyntaxException(
+          'expect cannot be followed by json:, meta: or nc:');
     }
     return (
       expect: expect,
