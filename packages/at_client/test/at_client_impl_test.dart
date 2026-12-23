@@ -737,8 +737,9 @@ void main() {
 
     test(
         'given a set with one gate off, when it is printed, compared and '
-        'hashed, then it differs from the default and from every other such '
-        'set by that gate alone, for every gate field', () {
+        'hashed, then it names that gate alone, differs from the default and '
+        'from every other such set, and equals one built alike, for every '
+        'gate field', () {
       final fields = gateFields();
       expect(fields, isNotEmpty,
           reason: 'if this finds nothing the loop below proves nothing');
