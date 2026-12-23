@@ -1,3 +1,9 @@
+## 4.7.3
+
+- fix: the local store refuses an `UpdateVerbBuilder` that carries `expect`
+  with an `ArgumentError`; only an atServer checks an expectation.
+- build: requires at_commons 5.28.0.
+
 ## 4.7.2
 
 - fix: code outside a test directory that passes the test-only
