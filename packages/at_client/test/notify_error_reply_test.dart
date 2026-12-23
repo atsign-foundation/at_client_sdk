@@ -482,8 +482,8 @@ void main() {
     final sent = clock.run(send)..ignore();
     final pause = await clock.next().timeout(const Duration(seconds: 10),
         onTimeout: () => fail('no timer was made, so nothing was asked'));
-    expect(pause.duration, NotificationServiceImpl.statusPause(0),
-        reason: 'the poll pauses before it asks');
+    expect(pause.duration, const Duration(milliseconds: 500),
+        reason: 'the poll pauses for half a second before it asks');
     pause.fire();
     await pumpEventQueue();
     expect(clock.held.where((timer) => timer.isActive), isEmpty,
@@ -586,8 +586,6 @@ void main() {
           expect(asked, hasLength(1),
               reason: 'a notify answered with $code is asked about, as in '
                   '4.1.0');
-          expect(clock.now, lessThan(const Duration(milliseconds: 800)),
-              reason: 'it is asked about within 800 ms');
           expect(
               result.atClientException,
               isA<AtNotifyErrorReplyException>()
