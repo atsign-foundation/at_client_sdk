@@ -100,6 +100,11 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
     return command;
   }
 
+  /// The builder for an `update` or `update:meta` [command], or null when it
+  /// matches neither [VerbSyntax.update] nor [VerbSyntax.update_meta], as one
+  /// carrying `expect` does not.
+  ///
+  /// Throws [IllegalArgumentException] for leading or trailing whitespace.
   static UpdateVerbBuilder? getBuilder(String command) {
     if (command != command.trim()) {
       throw IllegalArgumentException(
