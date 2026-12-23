@@ -970,4 +970,95 @@ void main() {
           localCAt.microsecondsSinceEpoch);
     });
   });
+
+  group('Given an UpdateVerbBuilder with expect', () {
+    UpdateVerbBuilder phone() => UpdateVerbBuilder()
+      ..atKey.key = 'phone.wavi'
+      ..atKey.sharedBy = '@alice'
+      ..value = '123';
+
+    test(
+        'when it expects none, then the command is update:expect:none:phone.wavi@alice 123',
+        () {
+      var builder = phone()
+        ..omitMetadata = true
+        ..expect = const UpdateExpect.none();
+      expect(builder.buildCommand(),
+          r'update:expect:none:phone.wavi@alice 123' '\n');
+    });
+
+    test(
+        'when it expects version 3 with nc and a ttl, then the command is update:nc:expect:3:ttl:1000:...',
+        () {
+      var builder = phone()
+        ..noCommit = true
+        ..atKey.metadata.ttl = 1000
+        ..expect = UpdateExpect.version(3);
+      expect(
+          builder.buildCommand(),
+          r'update:nc:expect:3:ttl:1000:isEncrypted:false:phone.wavi@alice 123'
+          '\n');
+    });
+
+    test(
+        'when its command is read back with parseUpdateExpect, then the expectation is the builder\'s and the rest matches VerbSyntax.update',
+        () {
+      for (var expected in [
+        const UpdateExpect.none(),
+        UpdateExpect.version(3)
+      ]) {
+        var builder = phone()
+          ..noCommit = true
+          ..atKey.metadata.ttl = 1000
+          ..expect = expected;
+        var parsed =
+            VerbUtil.parseUpdateExpect(builder.buildCommand().trimRight());
+        expect(parsed.expect, expected);
+        expect(parsed.command,
+            r'update:nc:ttl:1000:isEncrypted:false:phone.wavi@alice 123');
+        var verbParams = getVerbParams(VerbSyntax.update, parsed.command);
+        expect(verbParams[AtConstants.atKey], 'phone.wavi');
+        expect(verbParams[AtConstants.value], '123');
+      }
+    });
+
+    test('when it has no expect, then the command is what it is today', () {
+      expect(phone().buildCommand(),
+          r'update:isEncrypted:false:phone.wavi@alice 123' '\n');
+      var builder = phone()
+        ..noCommit = true
+        ..atKey.metadata.ttl = 1000;
+      expect(builder.buildCommand(),
+          r'update:nc:ttl:1000:isEncrypted:false:phone.wavi@alice 123' '\n');
+    });
+
+    test(
+        'when it is asked for the JSON form, then buildCommand throws InvalidSyntaxException',
+        () {
+      var builder = phone()
+        ..isJson = true
+        ..expect = const UpdateExpect.none();
+      expect(() => builder.buildCommand(),
+          throwsA(isA<InvalidSyntaxException>()));
+    });
+
+    test(
+        'when it is asked for update:meta, then buildCommandForMeta throws InvalidSyntaxException',
+        () {
+      var builder = phone()..expect = const UpdateExpect.none();
+      expect(() => builder.buildCommandForMeta(),
+          throwsA(isA<InvalidSyntaxException>()));
+    });
+
+    test(
+        'when getBuilder is given a command that carries expect, then it returns null',
+        () {
+      expect(UpdateVerbBuilder.getBuilder(r'update:phone.wavi@alice 123'),
+          isNotNull);
+      expect(
+          UpdateVerbBuilder.getBuilder(
+              r'update:expect:none:phone.wavi@alice 123'),
+          isNull);
+    });
+  });
 }
