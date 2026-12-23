@@ -261,6 +261,53 @@ void main() {
     expect(await held(note), isFalse, reason: "bob's note is deleted");
   });
 
+  test(
+      'Deleting an item still deletes the sub-items a recipient added (by '
+      'notification)', () async {
+    await openAs(bob);
+    await pulledTodo();
+    final arriving = StreamController<AtNotification>.broadcast();
+    final forNotes = StreamController<AtNotification>.broadcast();
+    addTearDown(arriving.close);
+    addTearDown(forNotes.close);
+    final notified = collectionWithInjectedNotifications<String>(
+        client!, namespace, const Duration(days: 7),
+        notifications: arriving.stream);
+    final notes = subCollectionWithInjectedNotifications<String, String>(
+        notified,
+        parentItem: await notified.get('t1', alice),
+        subName: 'notes',
+        defaultExpiration: const Duration(days: 365),
+        notifications: forNotes.stream);
+    await notes.create(obj: "bob's", id: 'n1');
+    final note = 'n1.notes.t1.$namespace$bob';
+    final parent = 'cached:$bob:t1.$namespace$alice';
+    expect(await held(parent), isTrue, reason: "alice's t1 is stored");
+    expect(await held(note), isTrue, reason: "bob's note is stored");
+
+    final removed = <String>[];
+    subscriptions
+        .add(notified.deletes.listen((e) => removed.add('${e.owner}:${e.id}')));
+    final marker = notified.deletes.firstWhere((e) => e.id == 'marker');
+    void deleteArrives(String id, Atsign from) => arriving.add(AtNotification(
+        'nid',
+        '$bob:$id.$namespace$from',
+        '$from',
+        '$bob',
+        DateTime.now().millisecondsSinceEpoch,
+        'key',
+        false,
+        operation: 'delete'));
+    deleteArrives('t1', alice);
+    deleteArrives('marker', carol);
+    await marker;
+    await pumpEventQueue();
+
+    expect(removed, contains('$alice:t1'));
+    expect(await held(parent), isFalse, reason: "alice's t1 is gone");
+    expect(await held(note), isFalse, reason: "bob's note is deleted");
+  });
+
   test("Deleting an item with cascade still deletes the owner's sub-items",
       () async {
     final todo = await aliceHasAnItem();
