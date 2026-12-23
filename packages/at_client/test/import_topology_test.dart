@@ -42,8 +42,8 @@ void main() {
   });
 
   test('the enrollment service cannot reach the client impl', () {
-    final closure =
-        _importClosure('lib/src/service/enrollment_service_impl.dart');
+    final closure = _importClosure(_libGraph(),
+        p.canonicalize('lib/src/service/enrollment_service_impl.dart'));
     expect(closure,
         isNot(contains(p.canonicalize('lib/src/client/at_client_impl.dart'))),
         reason: 'the impl may depend on the service, never the reverse');
@@ -53,24 +53,36 @@ void main() {
             contains(p.canonicalize('lib/src/manager/at_client_manager.dart'))),
         reason: 'the manager constructs clients; nothing below it may '
             'import it back');
-    // A positive control: the closure walk must actually walk.
-    expect(closure, contains(p.canonicalize('lib/src/crypto/crypto.dart')));
+    expect(closure.length, greaterThan(1),
+        reason: 'the walk must leave its root; if the root file moved, name '
+            'its new path here');
   });
 
   test('the secret-sharing substrate cannot reach the enrollment service', () {
-    final closure =
-        _importClosure('lib/src/secret_sharing/at_client_secret_sharing.dart');
+    final closure = _importClosure(_libGraph(),
+        p.canonicalize('lib/src/secret_sharing/at_client_secret_sharing.dart'));
     expect(
         closure,
         isNot(contains(
             p.canonicalize('lib/src/service/enrollment_service_impl.dart'))),
         reason: 'privilege resolution reaches the substrate by injection, '
             'never by the substrate importing the service layer');
-    // A positive control: the closure walk must actually walk.
-    expect(
-        closure,
-        contains(p.canonicalize(
-            'lib/src/secret_sharing/pairwise_secret_sharing.dart')));
+    expect(closure.length, greaterThan(1),
+        reason: 'the walk must leave its root; if the root file moved, name '
+            'its new path here');
+  });
+
+  test(
+      'Given a file that imports a second, which imports a third, and a '
+      'fourth that imports the first, when the import closure of the first is '
+      'collected, then it is the first three', () {
+    final closure = _importClosure({
+      'a': {'b'},
+      'b': {'c'},
+      'c': {},
+      'd': {'a'},
+    }, 'a');
+    expect(closure, unorderedEquals({'a', 'b', 'c'}));
   });
 
   test(
@@ -139,19 +151,14 @@ String _describe(List<Set<String>> cycles) => [
             '${(cycle.map(p.relative).toList()..sort()).map((f) => '  $f').join('\n')}',
     ].join('\n');
 
-/// Canonicalized transitive at_client-internal import closure of [root].
-///
-/// Follows relative directives as well as `package:at_client/` ones — a
-/// forbidden edge spelled `import '../client/at_client_impl.dart'` is the
-/// same edge.
-Set<String> _importClosure(String root) {
+/// [root] and every file it reaches in [graph] by imports and exports.
+Set<String> _importClosure(Map<String, Set<String>> graph, String root) {
   final seen = <String>{};
-  final stack = [p.canonicalize(root)];
+  final stack = [root];
   while (stack.isNotEmpty) {
     final file = stack.removeLast();
     if (!seen.add(file)) continue;
-    if (!File(file).existsSync()) continue;
-    stack.addAll(_targets(file));
+    stack.addAll(graph[file] ?? const <String>{});
   }
   return seen;
 }
