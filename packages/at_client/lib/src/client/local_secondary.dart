@@ -13,7 +13,6 @@ import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/lifecycle/at_connection.dart';
 import 'package:at_client/src/response/enrollment.dart';
 import 'package:at_commons/at_commons.dart';
-import 'package:at_client/src/collections/collections.dart';
 import 'package:at_client/src/client/secondary.dart';
 import 'package:at_client/src/sync/at_sync_queue.dart';
 import 'package:at_commons/at_builders.dart';
@@ -871,7 +870,7 @@ class LocalSecondary implements Secondary {
   /// `--storage-dir` while cached entries from a prior publisher
   /// session are still alive) would emit a [DataUpdated] for every
   /// such entry — and AtCollection would forward those as
-  /// [CSubItemUpdated] / [CItemUpdated], so consumer listeners would
+  /// `CSubItemUpdated` / `CItemUpdated`, so consumer listeners would
   /// see what looks like a fresh stream of arrivals when nothing new
   /// has actually been written.
   ///
@@ -927,12 +926,11 @@ class LocalSecondary implements Secondary {
 
   Future<AtKeys?> _readKeySource() async {
     final io = _atKeysIo;
-    final atSign = _atSign;
     if (io == null) return null;
     try {
-      return await io.read(atSign);
+      return await io.read(_atSign);
     } on Exception catch (e) {
-      _logger.finer('the key source holds nothing readable for $atSign: $e');
+      _logger.finer('the key source holds nothing readable for $_atSign: $e');
       return null;
     }
   }
