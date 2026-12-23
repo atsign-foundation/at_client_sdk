@@ -60,8 +60,8 @@ class NotificationServiceImpl extends NotificationService {
   /// monitor resumes from. Read only to migrate it.
   static const notificationIdKey = AtConstants.statsNotificationId;
 
-  /// [lastReceivedNotificationKey] has been converted to lowercase
-  /// from at_client v3.0.59
+  /// The name of the last-received-notification record, which a monitor
+  /// resumes from.
   static const lastReceivedNotificationKey = lastReceivedNotificationKeyName;
 
   final AtClient atClient;
