@@ -1,7 +1,7 @@
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/response/json_utils.dart';
-import 'package:at_client/src/service/notification_service_impl.dart';
+import 'package:at_client/src/service/notification_key_names.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_utils/at_logger.dart';
 
@@ -59,8 +59,8 @@ class SyncUtil {
     if (key.startsWith(AtConstants.atPkamPrivateKey) ||
         key.startsWith(AtConstants.atPkamPublicKey) ||
         key.startsWith(AtConstants.atEncryptionPrivateKey) ||
-        key.startsWith(NotificationServiceImpl.notificationIdKey) ||
-        key.startsWith(NotificationServiceImpl.lastReceivedNotificationKey)) {
+        key.startsWith(notificationIdKeyName) ||
+        key.startsWith(lastReceivedNotificationKeyName)) {
       return false;
     }
     return true;
