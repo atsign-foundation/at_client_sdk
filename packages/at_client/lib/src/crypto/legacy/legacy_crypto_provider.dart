@@ -1,4 +1,4 @@
-import 'package:at_client/src/crypto/crypto_config.dart';
+import 'package:at_client/src/crypto/crypto_seam.dart';
 import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart';
 import 'package:at_client/src/crypto/legacy/legacy_decryption.dart';
 import 'package:at_client/src/crypto/legacy/legacy_encryption.dart';

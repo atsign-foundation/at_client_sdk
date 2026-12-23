@@ -1,4 +1,4 @@
-export 'package:at_client/src/crypto/crypto_config.dart';
+export 'package:at_client/src/crypto/crypto_seam.dart';
 export 'package:at_client/src/crypto/legacy_crypto_provider_id.dart';
 // NOTE: the nskey data path is public surface — these types are what
 // `CryptoConfig.nskey` requires, returns and throws, so they have to reach the

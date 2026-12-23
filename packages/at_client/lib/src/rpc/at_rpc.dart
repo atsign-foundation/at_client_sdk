@@ -4,7 +4,7 @@ import 'dart:convert';
 
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/server_mutex.dart';
-import 'package:at_client/src/crypto/crypto_config.dart' show CryptoConfig;
+import 'package:at_client/src/crypto/crypto_seam.dart' show CryptoConfig;
 import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart'
     show legacyCryptoProviderId;
 import 'package:at_client/src/crypto/crypto_runtime.dart' show CryptoRuntime;

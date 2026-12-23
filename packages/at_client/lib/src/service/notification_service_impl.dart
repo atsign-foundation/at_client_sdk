@@ -6,7 +6,7 @@ import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/at_server_features.dart'
     show notificationLifetimeFor;
 import 'package:at_client/src/client/request_options.dart';
-import 'package:at_client/src/crypto/crypto_config.dart'
+import 'package:at_client/src/crypto/crypto_seam.dart'
     show
         CryptoConfig,
         FiledNskeyPrivate,

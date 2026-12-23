@@ -6901,7 +6901,7 @@ caller-composed design working as intended. What changed:
   to end needs a live postured CRAM onboard (one-shot state), which belongs
   to R-2's acceptance work.
 - **`CryptoConfig`'s era dartdoc** (in `crypto.dart` then, in
-  `crypto_config.dart` now) no longer claims `readsNskeyWritesLegacy` is
+  `crypto_seam.dart` now) no longer claims `readsNskeyWritesLegacy` is
   "the" era default with the edit living "here and nowhere else": the
   chooser is the client's posture at the adoption site, and moving the fleet
   default is an edit to the default posture.
@@ -16353,7 +16353,7 @@ not working, and guessed why a retrofit had not happened by writing its own keyf
    held) or is not known, so a program that needs linked keys requires true. False means a held
    key has no link, whatever the reason, a refusal or nobody yet able to vouch for it.
 6. **`SealingSchemeMismatchException` is nameable from the barrel**: it moves into
-   `crypto_config.dart`, which `crypto.dart` exports, beside the other crypto exceptions, so the
+   `crypto_seam.dart`, which `crypto.dart` exports, beside the other crypto exceptions, so the
    barrel's export list does not move (this read "into `crypto.dart`" while `crypto.dart` declared
    them).
 

@@ -1947,7 +1947,7 @@ abstract class CryptoProvider {
 }
 ```
 
-These live in `lib/src/crypto/crypto_config.dart`, which
+These live in `lib/src/crypto/crypto_seam.dart`, which
 `lib/src/crypto/crypto.dart` exports.
 
 - **Providers are stateless.** `CryptoContext` carries the `atClient` and the
@@ -2115,7 +2115,7 @@ dart2wasm build reaches:
 
 Within `packages/at_client/lib/src/`:
 
-- `crypto/crypto_config.dart`: the seam (`CryptoProvider`, `CryptoConfig`,
+- `crypto/crypto_seam.dart`: the seam (`CryptoProvider`, `CryptoConfig`,
   `CryptoContext`).
 - `crypto/crypto.dart`: the export list the barrel takes, the seam's types
   among them.

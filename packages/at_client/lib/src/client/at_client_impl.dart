@@ -16,7 +16,7 @@ import 'package:at_client/src/client/durable_address_finder.dart';
 import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/client/request_options.dart';
-import 'package:at_client/src/crypto/crypto_config.dart';
+import 'package:at_client/src/crypto/crypto_seam.dart';
 import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart';
 import 'package:at_client/src/crypto/nskey/content_key_eviction.dart';
 import 'package:at_client/src/crypto/nskey/nskey_key_ring.dart';

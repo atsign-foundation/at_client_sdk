@@ -1,4 +1,4 @@
-import 'package:at_client/src/crypto/crypto_config.dart'
+import 'package:at_client/src/crypto/crypto_seam.dart'
     show LegacyEncryptionRefusedException, SealingSchemeMismatchException;
 import 'package:at_client/src/crypto/nskey/nskey_provider.dart'
     show ContentKeyFilingRefusedException, NamespaceKeyUnavailableException;
