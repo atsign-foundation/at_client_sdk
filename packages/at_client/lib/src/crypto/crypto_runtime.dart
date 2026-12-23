@@ -1,6 +1,8 @@
 import 'package:at_chops/at_chops.dart' show HashingAlgoType;
 import 'package:at_client/src/client/at_client_spec.dart';
-import 'package:at_client/src/crypto/crypto.dart';
+import 'package:at_client/src/crypto/crypto_config.dart';
+import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart';
+import 'package:at_client/src/crypto/nskey/nskey_records.dart';
 import 'package:at_client/src/crypto/legacy/legacy_crypto_provider.dart';
 import 'package:at_client/src/crypto/read_as_shared.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';

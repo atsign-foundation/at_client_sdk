@@ -11,7 +11,7 @@ import 'package:at_auth/at_auth.dart'
         CryptographicMaterialRole,
         CryptographicMaterialStatus,
         WrittenAtKeysIo;
-import 'package:at_client/src/crypto/crypto.dart' show FiledNskeyPrivate;
+import 'package:at_client/src/crypto/crypto_config.dart' show FiledNskeyPrivate;
 import 'package:at_client/src/crypto/nskey/nskey_key_ring.dart'
     show NskeyAdvertisement, NskeyDecapsulationKey, NskeyKeyRing, NskeySeed;
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'

@@ -8,7 +8,11 @@ import 'package:at_client/src/crypto/backends/crypto_backends.dart'
     show aesGcm256Decrypt, aesGcm256Encrypt;
 import 'package:at_client/src/client/request_options.dart'
     show GetRequestOptions;
-import 'package:at_client/src/crypto/crypto.dart';
+import 'package:at_client/src/crypto/crypto_config.dart';
+import 'package:at_client/src/crypto/nskey/ck_manager.dart';
+import 'package:at_client/src/crypto/nskey/content_key.dart';
+import 'package:at_client/src/crypto/nskey/nskey_records.dart';
+import 'package:at_client/src/crypto/nskey/nskey_resolver.dart';
 import 'package:at_client/src/crypto/read_as_shared.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show

@@ -7,7 +7,7 @@ import 'package:at_client/src/client/at_client_spec.dart' show AtClient;
 import 'package:at_client/src/client/at_reachability.dart'
     show PqStartupEnd, PqStartupReport, RetrofitOutcome;
 import 'package:at_client/src/client/pq_startup_gates.dart';
-import 'package:at_client/src/crypto/crypto.dart' show CryptoConfig;
+import 'package:at_client/src/crypto/crypto_config.dart' show CryptoConfig;
 import 'package:at_client/src/crypto/nskey/conveyed_key_collection.dart'
     show collectConveyedKeyMaterial;
 import 'package:at_client/src/crypto/nskey/nskey_private_filing.dart'

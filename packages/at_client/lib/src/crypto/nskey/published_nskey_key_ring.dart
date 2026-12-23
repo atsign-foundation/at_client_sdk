@@ -4,7 +4,7 @@ import 'dart:typed_data' show Uint8List;
 
 import 'package:at_auth/at_auth.dart'
     show AtKeys, AtKeysIo, AtKeysSourceAbsentException;
-import 'package:at_client/src/crypto/crypto.dart'
+import 'package:at_client/src/crypto/crypto_config.dart'
     show FiledNskeyPrivate, SignalsPrivateFiling;
 import 'package:at_client/src/enroll/at_sign_credential.dart'
     show isAtSignCredential;
