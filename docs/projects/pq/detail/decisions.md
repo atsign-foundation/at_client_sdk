@@ -6900,7 +6900,8 @@ caller-composed design working as intended. What changed:
   posture consult is pinned at the parameter level only — observing it end
   to end needs a live postured CRAM onboard (one-shot state), which belongs
   to R-2's acceptance work.
-- **crypto.dart's era dartdoc** no longer claims `readsNskeyWritesLegacy` is
+- **`CryptoConfig`'s era dartdoc** (in `crypto.dart` then, in
+  `crypto_config.dart` now) no longer claims `readsNskeyWritesLegacy` is
   "the" era default with the edit living "here and nowhere else": the
   chooser is the client's posture at the adoption site, and moving the fleet
   default is an edit to the default posture.
@@ -16352,7 +16353,9 @@ not working, and guessed why a retrofit had not happened by writing its own keyf
    held) or is not known, so a program that needs linked keys requires true. False means a held
    key has no link, whatever the reason, a refusal or nobody yet able to vouch for it.
 6. **`SealingSchemeMismatchException` is nameable from the barrel**: it moves into
-   `crypto.dart`, beside the other crypto exceptions, so the barrel's export list does not move.
+   `crypto_config.dart`, which `crypto.dart` exports, beside the other crypto exceptions, so the
+   barrel's export list does not move (this read "into `crypto.dart`" while `crypto.dart` declared
+   them).
 
 **What it leaves.** The report is a snapshot taken as start-up ends; a link made or a key
 conveyed later is not in it. A start-up that never ran on a client that never opened has no
