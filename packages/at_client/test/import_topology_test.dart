@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -18,8 +20,6 @@ void main() {
       p.canonicalize('lib/at_client.dart'),
       p.canonicalize('lib/at_client_mixins.dart'),
     };
-    final directive = RegExp(r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
-        multiLine: true);
     final violations = <String>[];
 
     final files = Directory('lib/src')
@@ -29,18 +29,8 @@ void main() {
     var checked = 0;
     for (final file in files) {
       checked++;
-      for (final m in directive.allMatches(file.readAsStringSync())) {
-        final uri = m.group(1)!;
-        String? resolved;
-        if (uri.startsWith('package:at_client/')) {
-          resolved = p.canonicalize(
-              p.join('lib', uri.substring('package:at_client/'.length)));
-        } else if (!uri.contains(':')) {
-          resolved = p.canonicalize(p.join(p.dirname(file.path), uri));
-        }
-        if (resolved != null && barrels.contains(resolved)) {
-          violations.add('${file.path} -> $uri');
-        }
+      for (final target in _targets(file.path).where(barrels.contains)) {
+        violations.add('${file.path} -> ${p.relative(target)}');
       }
     }
 
@@ -169,16 +159,20 @@ Set<String> _importClosure(String root) {
 /// The at_client files that [file] imports or exports, on either side of a
 /// conditional directive.
 Iterable<String> _targets(String file) {
-  final directive =
-      RegExp(r'''^\s*(?:import|export)\s+['"][^;]+;''', multiLine: true);
-  final uri =
-      RegExp(r'''['"](package:at_client/|(?!package:|dart:))([^'"]+)['"]''');
+  final unit = parseString(
+          content: File(file).readAsStringSync(), throwIfDiagnostics: false)
+      .unit;
   return [
-    for (final d in directive.allMatches(File(file).readAsStringSync()))
-      for (final m in uri.allMatches(d.group(0)!))
-        p.canonicalize(m.group(1) == 'package:at_client/'
-            ? p.join('lib', m.group(2)!)
-            : p.join(p.dirname(file), m.group(2)!)),
+    for (final directive in unit.directives.whereType<NamespaceDirective>())
+      for (final uri in [
+        directive.uri.stringValue,
+        for (final c in directive.configurations) c.uri.stringValue,
+      ])
+        if (uri != null && uri.startsWith('package:at_client/'))
+          p.canonicalize(
+              p.join('lib', uri.substring('package:at_client/'.length)))
+        else if (uri != null && !uri.contains(':'))
+          p.canonicalize(p.join(p.dirname(file), uri)),
   ];
 }
 
