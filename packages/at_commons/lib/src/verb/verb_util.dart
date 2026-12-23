@@ -66,8 +66,13 @@ class VerbUtil {
   /// none. `expect`, `none` and `nc:` are read in any letter case; `update:`
   /// is not. Throws [InvalidSyntaxException] when [command] does not start
   /// with `update:`, when the token is neither `none` nor a version followed
-  /// by `:`, or when `json:`, `meta:` or `nc:`, in any letter case, follows
-  /// it.
+  /// by `:`, or when `json:`, `meta:`, `nc:` or `expect:`, in any letter
+  /// case, follows it.
+  ///
+  /// It reads the token's position and no key, so a reader that does not
+  /// store a key under its own name (an atServer, for
+  /// `privatekey:at_pkam_publickey`) refuses `expect` on it where it reads
+  /// the key.
   static ({UpdateExpect? expect, String command}) parseUpdateExpect(
       String command) {
     const verb = 'update:';
@@ -88,10 +93,10 @@ class VerbUtil {
       throw InvalidSyntaxException('expect takes a value followed by a colon');
     }
     final expect = _readExpect(command.substring(valueStart, valueEnd));
-    if (const ['json:', 'meta:', noCommit]
+    if (const ['json:', 'meta:', noCommit, token]
         .any((next) => _matchesAsciiFolded(command, valueEnd + 1, next))) {
       throw InvalidSyntaxException(
-          'expect cannot be followed by json:, meta: or nc:');
+          'expect cannot be followed by json:, meta:, nc: or expect:');
     }
     return (
       expect: expect,
@@ -105,12 +110,12 @@ class VerbUtil {
       return const UpdateExpect.none();
     }
     if (value.isEmpty ||
-        value.length > 15 ||
+        value.length > '${UpdateExpect.maxVersion}'.length ||
         (value.length > 1 && value.startsWith('0')) ||
         !value.codeUnits.every((unit) => unit >= 0x30 && unit <= 0x39)) {
       throw InvalidSyntaxException(
-          'expect takes none, or a version of up to 15 digits '
-          'with no leading zero');
+          'expect takes none, or a version from 0 to '
+          '${UpdateExpect.maxVersion} with no leading zero');
     }
     return UpdateExpect.version(int.parse(value));
   }

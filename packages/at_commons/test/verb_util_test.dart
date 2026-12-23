@@ -362,5 +362,56 @@ void main() {
         expect(parsed.command, rest);
       });
     }
+
+    for (var command in [
+      r'update:expect:3:expect:none:k@alice v',
+      r'update:expect:3:EXPECT:4:k@alice v'
+    ]) {
+      test(
+          'when expect is followed by expect ($command), then it throws InvalidSyntaxException',
+          () {
+        expect(() => VerbUtil.parseUpdateExpect(command),
+            throwsA(isA<InvalidSyntaxException>()));
+      });
+    }
+
+    test(
+        'when the key after expect is named expect, then it expects the version and the command is as sent without the token',
+        () {
+      var parsed =
+          VerbUtil.parseUpdateExpect(r'update:expect:3:expect@alice 1');
+      expect(parsed.expect, UpdateExpect.version(3));
+      expect(parsed.command, r'update:expect@alice 1');
+    });
+
+    for (var command in [
+      r'update:expect:nonexyz:k@alice 1',
+      r'update:expect:none1:k@alice 1'
+    ]) {
+      test(
+          'when the token starts with none and is longer ($command), then it throws InvalidSyntaxException',
+          () {
+        expect(() => VerbUtil.parseUpdateExpect(command),
+            throwsA(isA<InvalidSyntaxException>()));
+      });
+    }
+
+    test(
+        'when nc and expect are followed by json, then it throws InvalidSyntaxException',
+        () {
+      expect(
+          () => VerbUtil.parseUpdateExpect(
+              r'update:nc:expect:3:json:{"key":"phone.wavi"}'),
+          throwsA(isA<InvalidSyntaxException>()));
+    });
+
+    test(
+        'when nothing follows the token, then it expects the version and the command is update: alone',
+        () {
+      var parsed = VerbUtil.parseUpdateExpect(r'update:expect:3:');
+      expect(parsed.expect, UpdateExpect.version(3));
+      expect(parsed.command, r'update:');
+      expect(VerbUtil.getVerbParam(VerbSyntax.update, parsed.command), isNull);
+    });
   });
 }
