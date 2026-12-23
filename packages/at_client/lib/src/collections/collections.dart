@@ -1411,6 +1411,14 @@ interface class AtCollection<T> {
   bool _isOutboundCopy(AtKey k) =>
       k.sharedWith != null && k.sharedBy?.toAtsign() == atSign;
 
+  /// Whether this device's store holds the record of the item [name] of
+  /// [owner], available yet or not.
+  Future<bool> _heldLocally(String name, Atsign owner) async {
+    final own = '$name.$namespace$owner';
+    final key = owner == atSign ? own : 'cached:$atSign:$own';
+    return (await atClient.getLocalSecondary()?.keyStore?.exists(key)) ?? false;
+  }
+
   /// Whether this atSign has sent [owner] a read receipt in this `__rr`
   /// sub-collection, judged by the key alone: the receipt is a copy shared
   /// out, which the read loop never opens.
@@ -2227,6 +2235,12 @@ interface class AtCollection<T> {
 
   Future<void> _cascadeFromParentDelete() async {
     try {
+      // NOTE: a delete event also reaches here for a parent that is still
+      // held, such as one not yet available.
+      if (await _parentCollection!
+          ._heldLocally(_parentItem!.id, _parentItem!.owner)) {
+        return;
+      }
       // Deep scan — we must pick up not just direct sub-items
       // (`<id>.<ns>@<self>`) but also nested descendants
       // (`<subId>.<subName>.<id>.<ns>@<self>`, and deeper). Using
