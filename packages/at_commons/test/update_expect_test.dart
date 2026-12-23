@@ -9,14 +9,13 @@ void main() {
       });
     }
 
-    test(
-        'when written for the wire, then none is none and a version is its digits',
+    test('when printed, then none prints none and a version prints its digits',
         () {
-      expect(const UpdateExpect.none().toWire(), r'none');
-      expect(UpdateExpect.version(0).toWire(), r'0');
-      expect(UpdateExpect.version(3).toWire(), r'3');
-      expect(
-          UpdateExpect.version(999999999999999).toWire(), r'999999999999999');
+      expect('${const UpdateExpect.none()}', r'UpdateExpect{none}');
+      expect('${UpdateExpect.version(0)}', r'UpdateExpect{0}');
+      expect('${UpdateExpect.version(3)}', r'UpdateExpect{3}');
+      expect('${UpdateExpect.version(999999999999999)}',
+          r'UpdateExpect{999999999999999}');
     });
   });
 }

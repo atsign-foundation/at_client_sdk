@@ -113,6 +113,9 @@ class IllegalStateException extends AtException {
 
 /// Exception thrown when an `update` carrying `expect` finds that the record is
 /// not as expected, so nothing is written.
+///
+/// It is thrown too when the update was stored by an earlier attempt whose
+/// reply was not read, so a caller reads the record before it sends again.
 class UpdateExpectationNotMetException extends AtException {
   /// An exception whose [message] says how the expectation was not met.
   UpdateExpectationNotMetException(String message) : super(message);

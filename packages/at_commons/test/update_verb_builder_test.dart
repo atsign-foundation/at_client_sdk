@@ -1033,21 +1033,19 @@ void main() {
     });
 
     test(
-        'when it is asked for the JSON form, then buildCommand throws InvalidSyntaxException',
+        'when it is asked for the JSON form, then buildCommand throws StateError',
         () {
       var builder = phone()
         ..isJson = true
         ..expect = const UpdateExpect.none();
-      expect(() => builder.buildCommand(),
-          throwsA(isA<InvalidSyntaxException>()));
+      expect(() => builder.buildCommand(), throwsStateError);
     });
 
     test(
-        'when it is asked for update:meta, then buildCommandForMeta throws InvalidSyntaxException',
+        'when it is asked for update:meta, then buildCommandForMeta throws StateError',
         () {
       var builder = phone()..expect = const UpdateExpect.none();
-      expect(() => builder.buildCommandForMeta(),
-          throwsA(isA<InvalidSyntaxException>()));
+      expect(() => builder.buildCommandForMeta(), throwsStateError);
     });
 
     test(
@@ -1059,6 +1057,18 @@ void main() {
           UpdateVerbBuilder.getBuilder(
               r'update:expect:none:phone.wavi@alice 123'),
           isNull);
+    });
+
+    test(
+        'when two builders differ only in expect, then they are not equal, and when they expect the same, then they are equal with the same hashCode',
+        () {
+      var builder = phone()..expect = UpdateExpect.version(3);
+      var same = phone()..expect = UpdateExpect.version(3);
+      expect(builder, isNot(phone()..expect = UpdateExpect.version(4)));
+      expect(builder, isNot(phone()..expect = const UpdateExpect.none()));
+      expect(builder, isNot(phone()));
+      expect(builder, same);
+      expect(builder.hashCode, same.hashCode);
     });
   });
 }

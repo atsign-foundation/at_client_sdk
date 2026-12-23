@@ -60,20 +60,23 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
   bool omitMetadata = false;
 
   /// What this update expects of the record it writes, sent as the `expect`
-  /// token, or null to send none.
+  /// token. Null sends no condition, and [UpdateExpect.none] expects no
+  /// record.
   ///
-  /// When it is set, [buildCommandForMeta], and [buildCommand] with [isJson]
-  /// true, throw [InvalidSyntaxException].
+  /// Only an atServer checks it, so a store that cannot check it refuses the
+  /// builder. When it is set, [buildCommandForMeta], and [buildCommand] with
+  /// [isJson] true, throw [StateError].
   UpdateExpect? expect;
 
   @override
   String buildCommand() {
     String atKeyName = buildKey();
     var noCommitFragment = noCommit ? ':nc' : '';
-    var expectFragment = expect == null ? '' : ':expect:${expect!.toWire()}';
+    var expectFragment =
+        expect == null ? '' : ':expect:${expect!.version ?? 'none'}';
     if (isJson) {
       if (expect != null) {
-        throw InvalidSyntaxException('update:json takes no expect');
+        throw StateError('update:json takes no expect');
       }
       var updateParams = UpdateParams()
         ..atKey = atKeyName
@@ -105,7 +108,7 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
 
   String buildCommandForMeta() {
     if (expect != null) {
-      throw InvalidSyntaxException('update:meta takes no expect');
+      throw StateError('update:meta takes no expect');
     }
     String atKeyName = buildKey();
     var metadataFragment = atKey.metadata.toAtProtocolFragment();
@@ -115,8 +118,10 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
   }
 
   /// The builder for an `update` or `update:meta` [command], or null when it
-  /// matches neither [VerbSyntax.update] nor [VerbSyntax.update_meta], as one
-  /// carrying `expect` does not.
+  /// matches neither [VerbSyntax.update] nor [VerbSyntax.update_meta].
+  ///
+  /// It gives null for a command that carries `expect`; a caller reads the
+  /// token with [VerbUtil.parseUpdateExpect] first.
   ///
   /// Throws [IllegalArgumentException] for leading or trailing whitespace.
   static UpdateVerbBuilder? getBuilder(String command) {

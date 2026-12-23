@@ -1,6 +1,10 @@
 /// What an `update` expects of the record it writes, sent as its `expect`
 /// token.
-class UpdateExpect {
+///
+/// A record is at version 0 when it is first stored and one more after each
+/// update of its value or its metadata; a record that is removed and stored
+/// again starts at 0.
+final class UpdateExpect {
   /// The largest version that can be expected: 15 digits.
   static const int maxVersion = 999999999999999;
 
@@ -23,19 +27,14 @@ class UpdateExpect {
     return version;
   }
 
-  /// The token's value as it is sent: `none`, or the version's digits.
-  String toWire() => version?.toString() ?? 'none';
-
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is UpdateExpect &&
-          runtimeType == other.runtimeType &&
-          version == other.version;
+      other is UpdateExpect && version == other.version;
 
   @override
   int get hashCode => version.hashCode;
 
   @override
-  String toString() => 'UpdateExpect{${toWire()}}';
+  String toString() => 'UpdateExpect{${version ?? 'none'}}';
 }
