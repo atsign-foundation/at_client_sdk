@@ -55,6 +55,9 @@ class NotificationServiceImpl extends NotificationService {
   final Map<StreamController<AtNotification>, NotificationConfig>
       _subscriptions = {};
   final emptyRegex = '';
+
+  /// The original name of the last-received-notification record, which a
+  /// monitor resumes from. Read only to migrate it.
   static const notificationIdKey = AtConstants.statsNotificationId;
 
   /// [lastReceivedNotificationKey] has been converted to lowercase
