@@ -10,10 +10,9 @@
 - feat: `InfoFeature.batchAbortOnFailure` (`batch.abortOnFailure`), which an
   atServer that honours the flag lists in its `info` features.
 - feat: `VerbUtil.parseUpdateExpect` reads an `update` command's `expect`
-  token, `none` or a version. `VerbSyntax.update` does not match a command
-  that carries it.
-- feat: `UpdateVerbBuilder.expect` sends the token. The JSON form and
-  `update:meta` do not take it.
+  token; `VerbSyntax.update` does not match a command that carries it.
+- feat: `UpdateVerbBuilder.expect` sends the token. With it set, the JSON form
+  and `update:meta` throw `StateError`.
 - feat: `UpdateExpectationNotMetException`, error code `AT0036`.
 - feat: `InfoFeature.updateExpect` (`update.expect`), which an atServer that
   honours `expect` lists in its `info` features.
