@@ -22,6 +22,14 @@ class InfoFeature {
 
   ///The `otp:delete:<otp>` and `otp:delete:spp` operations.
   static const String otpDelete = 'otp.delete';
+
+  /// `abortOnFailure` on batch: no command runs after one that fails.
+  ///
+  /// An atServer that lists it also checks every command against the verbs a
+  /// batch may carry before running any, runs them in order, and gives each
+  /// an entry in the reply. A client sends the flag only to an atServer that
+  /// lists it.
+  static const String batchAbortOnFailure = 'batch.abortOnFailure';
 }
 
 /// The statuses an atServer gives a feature in its `info` `features`, spelt
