@@ -1276,11 +1276,13 @@ interface class AtCollection<T> {
   /// updated (handles the case where the caller passed a fresh `Set`
   /// instance).
   ///
-  /// Does NOT emit a local [CItemUpdated] / [CItemDeleted] on this
-  /// collection's events — the self-item's state hasn't changed from
-  /// this atSign's perspective. New recipients see their own
-  /// [CItemUpdated] via the round-trip notification path; removed
-  /// recipients see their own [CItemDeleted] the same way.
+  /// On an event source that reads data events ([EventSource.both], the
+  /// default, or [EventSource.data]), adding a recipient can raise a local
+  /// [CItemUpdated], and removing one can raise a local [CItemDeleted]
+  /// although the item still exists: check with [getOrNull] before treating
+  /// it as deleted. New recipients see their own [CItemUpdated] via the
+  /// round-trip notification path; removed recipients see their own
+  /// [CItemDeleted] the same way.
   ///
   /// Throws [ArgumentError] if `item.owner != self`. Throws
   /// [StateError] if the item's self-key doesn't exist (use [create]
@@ -3160,7 +3162,10 @@ interface class AtCollection<T> {
       watch().where((e) => e is CItemUpdated).cast<CItemUpdated>();
 
   /// Fires when a direct item is deleted (by its owner or via
-  /// cascade-from-parent). Payload: see [CItemDeleted].
+  /// cascade-from-parent). On an event source that reads data events
+  /// ([EventSource.both], the default, or [EventSource.data]), it can also
+  /// fire for an item that is still stored, when a recipient is removed from
+  /// it or it becomes not yet available. Payload: see [CItemDeleted].
   Stream<CItemDeleted> get deletes =>
       watch().where((e) => e is CItemDeleted).cast<CItemDeleted>();
 
