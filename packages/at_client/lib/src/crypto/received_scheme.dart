@@ -1,5 +1,5 @@
 import 'package:at_client/src/client/at_client_spec.dart';
-import 'package:at_client/src/crypto/crypto.dart' show legacyCryptoProviderId;
+import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart';
 import 'package:at_client/src/crypto/nskey/symmetric_aes_gcm_provider.dart';
 import 'package:at_client/src/crypto/read_as_shared.dart';
