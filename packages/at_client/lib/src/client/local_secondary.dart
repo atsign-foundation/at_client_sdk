@@ -912,7 +912,7 @@ class LocalSecondary implements Secondary {
   Future<AtKeys?>? _keySourceRead;
 
   /// The keys this client's `atKeysIo` holds, or null when the source holds
-  /// nothing readable for this atSign.
+  /// nothing readable for this Atsign.
   ///
   /// Read once and kept: a file-backed source decrypts on every read and each
   /// key getter below consults it, while the source a client was built with

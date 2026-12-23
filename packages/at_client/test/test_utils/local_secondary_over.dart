@@ -8,7 +8,7 @@ import 'no_keys.dart';
 
 /// A [LocalSecondary] wired to [client] by a copy, made by hand, of the wiring
 /// in `AtClientImpl._init`, its functions reading [client] each time they are
-/// called.
+/// called, except that it emits no data events.
 LocalSecondary localSecondaryOver(
   AtClient client, {
   required AtSyncQueue syncQueue,
