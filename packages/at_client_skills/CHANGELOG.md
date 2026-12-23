@@ -2,6 +2,9 @@
 
 ## 1.4.0
 
+- To unshare, pass `updateSharedWith` a new set; the guide's earlier line
+  left the recipient's copy in place (`references/01-deprecation-guide.md`,
+  `references/02-atcollection-api.md`).
 - `AtEnrollmentApprovalTimeoutException` (at_client 4.5.0): a wait for an
   approval given `approvalTimeout` gave up, and can wait again
   (`references/15`).
