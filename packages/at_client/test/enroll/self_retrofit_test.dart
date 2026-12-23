@@ -78,8 +78,9 @@ void main() {
     ..enrollmentId = legacyId;
 
   /// An atServer that auto-approves the self-enrollment as [newId], shows an
-  /// empty roster, answers `enroll:fetch` with [record] when given one, and
-  /// records every command it was sent, each completed PKAM as
+  /// empty roster, answers `enroll:fetch` with [record] when given one and a
+  /// scan of what @bob shared with one key, and records every command it was
+  /// sent, each completed PKAM as
   /// `pkam:<the enrollment its pkam: command named>`, and each `close()`.
   ({MockAtLookupImpl lookUp, List<String> sent}) atServer(
       {Map<String, dynamic>? record}) {
@@ -95,6 +96,7 @@ void main() {
       final command = invocation.positionalArguments.first as String;
       sent.add(command);
       if (command.startsWith('enroll:list')) return 'data:[]';
+      if (command == 'scan:@bob\n') return 'data:["$atSign:phone.wavi@bob"]';
       if (record != null && command.startsWith('enroll:fetch')) {
         return 'data:${jsonEncode(record)}';
       }
@@ -349,6 +351,61 @@ void main() {
         reason: 'the premise: the client rederived its connection');
     verify(superseded.stop).called(1);
     verifyNever(superseded.close);
+
+    await client.stop();
+  });
+
+  test(
+      'Given a client that retrofitted as it opened, when the keys another '
+      'atSign shared are listed, then the scan goes to the client\'s current '
+      'connection and not the superseded one', () async {
+    final servers = <({MockAtLookupImpl lookUp, List<String> sent})>[];
+    final client = await Atsign(atSign).open(
+        keys: InMemoryAtKeysIo.holding(atSign, legacyKeys()),
+        preference: AtClientPreference(
+            authenticationKeyAlgorithm: SigningAlgoType.mldsa65,
+            dataSigningKeyAlgorithms: {SigningAlgoType.mldsa65})
+          ..namespace = 'lifecycle'
+          ..rootDomain = '127.0.0.1'
+          ..rootPort = 1,
+        secondaryAddressFinder: defaultAtDirectory,
+        lookUps: (
+            {required atSign,
+            required rootDomain,
+            required authenticator,
+            secondaryAddressFinder}) {
+          final server = atServer(record: {
+            'appName': 'wavi',
+            'deviceName': 'laptop',
+            'namespace': {'wavi': 'rw'},
+            'status': 'approved'
+          });
+          servers.add(server);
+          return server.lookUp;
+        },
+        storage: hiveStoreAt(atSign, dir.path));
+    expect(client.enrollmentId, newId,
+        reason: 'the premise: the client retrofitted as it opened');
+    final superseded = servers
+        .where((s) => s.sent.any((c) => c.startsWith('enroll:fetch')))
+        .single;
+    final current = servers
+        .where(
+            (s) => identical(s.lookUp, client.getRemoteSecondary()!.atLookUp))
+        .single;
+    expect(current.lookUp, isNot(same(superseded.lookUp)),
+        reason: 'the premise: the local secondary fetched the enrollment '
+            'record over a connection the client has since replaced');
+
+    final keys = await client.getKeys(sharedBy: '@bob');
+
+    expect(current.sent, contains('scan:@bob\n'),
+        reason: 'the scan goes over the connection the client holds now');
+    expect(superseded.sent, isNot(contains('scan:@bob\n')),
+        reason: 'the superseded connection was logged in as an enrollment the '
+            'client no longer runs as');
+    expect(keys, ['$atSign:phone.wavi@bob'],
+        reason: 'and what the current connection answered is what is listed');
 
     await client.stop();
   });
