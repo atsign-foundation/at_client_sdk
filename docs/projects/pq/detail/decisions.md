@@ -5533,9 +5533,10 @@ each keeping its rationale dartdoc. They are `appMetadata.providerId` wire
 vocabulary: a stored record cites its id forever, which is the same freeze
 the record names carry. `legacyCryptoProviderId` deliberately does not join
 them: it names the pre-pluggable default scheme, not nskey vocabulary. It has
-a file of its own, `legacy_crypto_provider_id.dart`, which imports nothing
-and which `crypto.dart` re-exports beside `CryptoConfig`, its consumer (this
-read "lives beside `CryptoConfig`" while `crypto.dart` declared it).
+a file of its own, `legacy_crypto_provider_id.dart`, which imports nothing,
+so that a file needing only the id does not import `crypto.dart` for it;
+`crypto.dart` re-exports it beside `CryptoConfig`, its consumer (this read
+"lives beside `CryptoConfig`" while `crypto.dart` declared it).
 `nskeyProviderIdFor` stays where it is: it
 is keyAlgo→provider *routing*, not a name, and belongs with the provider it
 routes to. Both ids and the barrel surface are unchanged; the ids are now
