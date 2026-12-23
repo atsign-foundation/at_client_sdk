@@ -118,8 +118,7 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
     return command;
   }
 
-  /// The builder for an `update` or `update:meta` [command], or null when
-  /// [command] is neither.
+  /// Reads an `update` or `update:meta` [command] into a builder.
   ///
   /// Gives null for a command that carries `expect`. To read one, take the
   /// token out with [VerbUtil.parseUpdateExpect], pass the command it

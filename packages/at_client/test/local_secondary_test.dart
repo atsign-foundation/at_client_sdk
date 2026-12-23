@@ -241,7 +241,7 @@ void main() {
   });
 
   /// Catalogue: features/at_client/local_store_refuses_expect.feature
-  group('Given a LocalSecondary', () {
+  group('The local store refuses an update that expects:', () {
     const name = 'phone.wavi@alice';
     late MemoryAtKeyValueStore keyStore;
     late LocalSecondary local;
