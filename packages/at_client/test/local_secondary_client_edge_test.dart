@@ -94,6 +94,12 @@ class _GatedStorage extends InMemoryAtClientStorage {
   Future<void> openBackend() => syncQueue.open(store: queueStore);
 
   @override
+  Future<void> closeBackend() async {
+    await syncQueue.close();
+    await keyStore.close();
+  }
+
+  @override
   Future<void> detach(AtClient owner) async {
     await detachGate?.pass();
     await super.detach(owner);
@@ -125,6 +131,7 @@ void main() {
 
   setUp(() {
     storage = _GatedStorage();
+    addTearDown(storage.close);
     connections = [];
     logs.records.clear();
   });
@@ -262,13 +269,14 @@ void main() {
           .executeVerb(update(key, 'local'))
           .whenComplete(() => putFinished = true);
       await gate.reached;
+      expect(local.isWriteInProgress(key), isTrue,
+          reason: 'the premise: the put is in progress as the pull starts');
 
       final result = await sync
           .syncInternal(1, SyncRequest()..result = SyncResult())
           .timeout(const Duration(seconds: 5),
-              onTimeout: () => fail('the pull waited behind the put that is '
-                  'still in progress, so it did not see that put as a '
-                  'conflict'));
+              onTimeout: () => fail('the pull did not return within 5 '
+                  'seconds while the put was held'));
 
       expect(putFinished, isFalse,
           reason: 'the pull returned while the put was still held');
@@ -311,12 +319,20 @@ void main() {
       // NOTE: a client asks a service for a sync as it is given it, so only
       // what a put adds to the count is the put's.
       client.syncService = first;
+      expect(first.syncsAsked, 1,
+          reason: 'the premise: the client has made its own request already, '
+              'so none is left to be taken for the put\'s');
       first.syncsAsked = 0;
       await local.executeVerb(update(key, 'one'));
       expect(first.syncsAsked, 1,
           reason: 'the put asks the service the client has now');
 
       client.syncService = second;
+      expect(first.syncsAsked, 1,
+          reason: 'the premise: replacing a service asks nothing more of it');
+      expect(second.syncsAsked, 1,
+          reason: 'the premise: the client has made its own request of this '
+              'service too');
       first.syncsAsked = 0;
       second.syncsAsked = 0;
       await local.executeVerb(update(key, 'two'));
@@ -355,9 +371,16 @@ void main() {
         'its storage not yet released, when a key that syncs is put, then the '
         'put succeeds, the write is in the sync queue, and no line about '
         'asking sync names the key', () async {
+      const earlierKey = 'public:phone.wavi@alice';
       final client = await createClient();
       final local = client.getLocalSecondary()!;
-      client.syncService = _CountingSyncService();
+      final sync = _CountingSyncService();
+      client.syncService = sync;
+      expect(sync.syncsAsked, 1,
+          reason: 'the premise: the client has made its own request already');
+      await local.executeVerb(update(earlierKey, 'local'));
+      expect(sync.syncsAsked, 2,
+          reason: 'the premise: until the stop, a put asks this service');
       final gate = storage.detachGate = _Gate();
       var stopped = false;
       final stopping = client.stop().whenComplete(() => stopped = true);
@@ -369,8 +392,10 @@ void main() {
 
       expect(await valueOf(local, key), 'data:local',
           reason: 'the storage is not released yet, so the put succeeds');
-      expect(await local.peekSyncQueue(), [key],
+      expect(await local.peekSyncQueue(), [earlierKey, key],
           reason: 'the write waits in the queue for the next client');
+      expect(sync.syncsAsked, 2,
+          reason: 'a stopping client\'s put asks no sync service');
       expect(stopped, isFalse,
           reason: 'the premise: the put ran while the stop was part-way '
               'through');
@@ -387,7 +412,7 @@ void main() {
 
   test(
       'Given a client that built its own connection after its local secondary '
-      'was built, when the keys another atSign shared are listed, then the '
+      'was built, when the keys another Atsign shared are listed, then the '
       'scan goes to that connection', () async {
     final client = await createClient();
     expect(
@@ -406,7 +431,7 @@ void main() {
 
   test(
       'Given a released local secondary, when its sync queue is peeked, then '
-      'the refusal is a StoppedException that names the client\'s atSign',
+      'the refusal is a StoppedException that names the client\'s Atsign',
       () async {
     final client = await createClient();
     final local = client.getLocalSecondary()!;
