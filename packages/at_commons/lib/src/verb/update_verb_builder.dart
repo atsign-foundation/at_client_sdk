@@ -64,6 +64,9 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
   ///
   /// Only an atServer checks it, and only one whose `info` features list
   /// [InfoFeature.updateExpect]: send it to no other.
+  ///
+  /// When it is set, [buildCommand] with [isJson] and [buildCommandForMeta]
+  /// throw [StateError]: neither form takes it.
   UpdateExpect? expect;
 
   @override

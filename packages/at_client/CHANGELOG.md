@@ -1,8 +1,7 @@
 ## 4.7.3
 
-- build: requires at_commons 5.28.0. The local store refuses that version's
-  `UpdateVerbBuilder.expect` with an `ArgumentError`: only an atServer checks
-  an expectation.
+- build: requires at_commons 5.28.0, and the local store refuses its
+  `UpdateVerbBuilder.expect` with an `ArgumentError`.
 
 ## 4.7.2
 
