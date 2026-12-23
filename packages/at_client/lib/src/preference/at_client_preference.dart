@@ -1,8 +1,7 @@
 import 'package:at_chops/at_chops.dart';
 import 'package:meta/meta.dart' show internal, visibleForTesting;
 import 'package:at_client/src/crypto/crypto.dart';
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/preference/posture_floor.dart'
     show raisedDataSigning, strongerOf;
 import 'package:at_client/src/preference/notification_replay.dart';
