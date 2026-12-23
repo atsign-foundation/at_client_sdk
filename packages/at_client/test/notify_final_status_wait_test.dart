@@ -311,8 +311,8 @@ void main() {
 
   test(
       'Given the clock a poll starts when no test gives it one, when real '
-      'time passes, then it reads more than zero, and never less than it read '
-      'before', () async {
+      'time passes, then it reads more than zero, and more again after a '
+      'further wait', () async {
     const realWait = Duration(milliseconds: 20);
     final service = await serviceReplying();
 
@@ -323,10 +323,10 @@ void main() {
     final second = waited();
 
     expect(first, greaterThan(Duration.zero),
-        reason: 'the clock moves with real time, which only a real wait '
-            'shows: the one real wait among these tests');
-    expect(second, greaterThanOrEqualTo(first),
-        reason: 'the clock never goes back');
+        reason: 'the clock has started, which only a real wait shows: this is '
+            'the one test here that waits in real time');
+    expect(second, greaterThan(first),
+        reason: 'the clock goes on moving with real time');
   });
 
   test('$s3, even when a pause ends early', () async {
