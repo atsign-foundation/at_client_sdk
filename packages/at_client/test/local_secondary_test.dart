@@ -240,6 +240,7 @@ void main() {
     });
   });
 
+  /// Catalogue: features/at_client/local_store_refuses_expect.feature
   group('Given a LocalSecondary', () {
     const name = 'phone.wavi@alice';
     late MemoryAtKeyValueStore keyStore;
@@ -261,8 +262,8 @@ void main() {
       ..value = value;
 
     test(
-        'when an UpdateVerbBuilder that expects none is executed, then it '
-        'throws ArgumentError and no record is stored', () async {
+        'A local store refuses an update that expects no record, and stores '
+        'nothing', () async {
       await expectLater(
           local.executeVerb(phone('123')..expect = const UpdateExpect.none()),
           throwsArgumentError);
@@ -270,9 +271,8 @@ void main() {
     });
 
     test(
-        'when an UpdateVerbBuilder that expects a version is executed over a '
-        'stored record, then it throws ArgumentError and the record is as it '
-        'was', () async {
+        'A local store refuses an update that expects a version, and leaves '
+        'the record as it was', () async {
       await local.executeVerb(phone('123'));
       final before = (await keyStore.get(name))!.toJson();
 
@@ -282,9 +282,8 @@ void main() {
       expect((await keyStore.get(name))!.toJson(), before);
     });
 
-    test(
-        'when putIfAbsent is given an UpdateVerbBuilder that expects none, '
-        'then it throws ArgumentError and no record is stored', () async {
+    test('putIfAbsent refuses an update that expects, and stores nothing',
+        () async {
       await expectLater(
           local.putIfAbsent(phone('123')..expect = const UpdateExpect.none()),
           throwsArgumentError);
