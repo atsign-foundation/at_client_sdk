@@ -1,15 +1,16 @@
 import 'package:at_client/at_client.dart';
 import 'package:at_client/src/client/local_secondary.dart';
+import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/sync/at_sync_queue.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart';
 
-/// A [LocalSecondary] wired to [client] as a client wires its own, its
-/// functions reading [client] each time they are called.
+/// A [LocalSecondary] wired to [client] by a copy, made by hand, of the wiring
+/// in `AtClientImpl._init`, its functions reading [client] each time they are
+/// called.
 LocalSecondary localSecondaryOver(
   AtClient client, {
   required AtSyncQueue syncQueue,
   AtKeyValueStore<String, AtData, AtMetaData?>? keyStore,
-  void Function(DataEvent)? onEvent,
 }) =>
     LocalSecondary(
       atSign: client.getCurrentAtSign()!,
@@ -18,6 +19,28 @@ LocalSecondary localSecondaryOver(
       remoteSecondary: () => client.getRemoteSecondary(),
       requestSync: () => client.syncService.sync(),
       isStopped: () => client.isStopped,
+      keyStore: keyStore,
+      syncQueue: syncQueue,
+    );
+
+LocalSecondary localSecondaryAlone(
+  String atSign, {
+  AtKeysIo? atKeysIo,
+  String? Function()? enrollmentId,
+  RemoteSecondary? Function()? remoteSecondary,
+  void Function()? requestSync,
+  bool Function()? isStopped,
+  AtKeyValueStore<String, AtData, AtMetaData?>? keyStore,
+  required AtSyncQueue syncQueue,
+  void Function(DataEvent)? onEvent,
+}) =>
+    LocalSecondary(
+      atSign: atSign,
+      atKeysIo: atKeysIo,
+      enrollmentId: enrollmentId ?? () => null,
+      remoteSecondary: remoteSecondary ?? () => null,
+      requestSync: requestSync ?? () {},
+      isStopped: isStopped ?? () => false,
       keyStore: keyStore,
       syncQueue: syncQueue,
       onEvent: onEvent,

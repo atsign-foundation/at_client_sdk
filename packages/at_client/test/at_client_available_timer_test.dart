@@ -18,6 +18,7 @@ import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_persistence_secondary_server/hive.dart';
 import 'package:test/test.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 
 void main() {
@@ -35,13 +36,8 @@ void main() {
         HivePersistenceConfig.clientDefaults(storagePath: storageDir));
 
     events = <DataEvent>[];
-    local = LocalSecondary(
-      atSign: atSignStr,
-      atKeysIo: null,
-      enrollmentId: () => null,
-      remoteSecondary: () => null,
-      requestSync: () {},
-      isStopped: () => false,
+    local = localSecondaryAlone(
+      atSignStr,
       syncQueue: memorySyncQueue(),
       keyStore: bundle.keyValueStore,
       onEvent: events.add,
@@ -220,13 +216,7 @@ void main() {
       // walk.
       await local.executeVerb(put('p1', 'v', ttbMs: 3600 * 1000));
 
-      final fresh = LocalSecondary(
-          atSign: atSignStr,
-          atKeysIo: null,
-          enrollmentId: () => null,
-          remoteSecondary: () => null,
-          requestSync: () {},
-          isStopped: () => false,
+      final fresh = localSecondaryAlone(atSignStr,
           syncQueue: memorySyncQueue(),
           keyStore: local.keyStore,
           onEvent: events.add);

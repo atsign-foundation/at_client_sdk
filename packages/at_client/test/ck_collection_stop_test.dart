@@ -2,12 +2,12 @@ import 'dart:async';
 
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
-import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import 'test_utils/mocks.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 
 class _Store extends Mock
@@ -73,17 +73,15 @@ void main() {
       when(() => client.getCurrentAtSign()).thenReturn(alice);
       when(() => client.enrollmentId).thenReturn('enr-1');
       final store = _Store();
-      when(() => client.getLocalSecondary()).thenReturn(LocalSecondary(
-          atSign: alice,
-          atKeysIo: null,
+      var isStopped = false;
+      when(() => client.getLocalSecondary()).thenReturn(localSecondaryAlone(
+          alice,
           enrollmentId: () => client.enrollmentId,
-          remoteSecondary: () => null,
           requestSync: () => client.syncService.sync(),
-          isStopped: () => false,
+          isStopped: () => isStopped,
           syncQueue: memorySyncQueue(),
           keyStore: store));
       final sync = MockSyncService();
-      var isStopped = false;
       when(() => client.syncService).thenAnswer((_) {
         if (isStopped) throw stopped();
         return sync;

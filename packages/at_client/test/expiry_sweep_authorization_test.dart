@@ -5,6 +5,7 @@ import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_persistence_secondary_server/hive.dart';
 import 'package:test/test.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 
 /// The expiry sweep reclaims a record whose namespace the client's enrollment
@@ -28,13 +29,8 @@ void main() {
     final bundle = await factory.initialize(atSignStr,
         HivePersistenceConfig.clientDefaults(storagePath: storageDir));
 
-    local = LocalSecondary(
-        atSign: atSignStr,
-        atKeysIo: null,
+    local = localSecondaryAlone(atSignStr,
         enrollmentId: () => 'enroll-1',
-        remoteSecondary: () => null,
-        requestSync: () {},
-        isStopped: () => false,
         syncQueue: memorySyncQueue(),
         keyStore: bundle.keyValueStore,
         onEvent: (_) {});

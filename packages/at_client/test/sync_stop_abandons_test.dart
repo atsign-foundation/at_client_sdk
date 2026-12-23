@@ -15,6 +15,7 @@ import 'package:hive/hive.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/recorded_logs.dart';
 
 class _MockNotificationService extends Mock implements NotificationService {}
@@ -308,15 +309,7 @@ void main() {
         await Hive.openBox<String>('snapshot_probe', bytes: Uint8List(0));
     final queue = AtSyncQueue(atSign: '@snapshot');
     await queue.open(store: HiveBoxSyncQueueStore(box));
-    final ls = LocalSecondary(
-        atSign: '@snapshot',
-        atKeysIo: null,
-        enrollmentId: () => null,
-        remoteSecondary: () => null,
-        requestSync: () {},
-        isStopped: () => false,
-        keyStore: null,
-        syncQueue: queue);
+    final ls = localSecondaryAlone('@snapshot', syncQueue: queue);
     expect(ls.syncQueueSyncSnapshot, 0);
     await queue.close();
     expect(ls.syncQueueSyncSnapshot, isNull,

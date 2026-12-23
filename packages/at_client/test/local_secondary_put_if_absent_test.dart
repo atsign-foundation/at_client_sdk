@@ -7,6 +7,7 @@ import 'package:at_persistence_secondary_server/at_persistence_secondary_server.
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 
 /// An in-memory keystore whose write of [parkedValue] waits for [release], so
@@ -48,15 +49,9 @@ void main() {
     ..atKey = AtKey.fromString(name)
     ..value = value;
 
-  LocalSecondary localSecondary(_ParkingKeyStore store) => LocalSecondary(
-      atSign: atSign,
-      atKeysIo: null,
-      enrollmentId: () => null,
-      remoteSecondary: () => null,
-      requestSync: () {},
-      isStopped: () => false,
-      syncQueue: memorySyncQueue(),
-      keyStore: store);
+  LocalSecondary localSecondary(_ParkingKeyStore store) =>
+      localSecondaryAlone(atSign,
+          syncQueue: memorySyncQueue(), keyStore: store);
 
   test('writes a record local storage does not hold', () async {
     final store = _ParkingKeyStore();
