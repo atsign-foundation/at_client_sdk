@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+const _filesInCyclesCeiling = 74;
+
 /// The public barrels are export surface only: no file under `lib/src` may
 /// import them.
 ///
@@ -80,7 +82,72 @@ void main() {
         contains(p.canonicalize(
             'lib/src/secret_sharing/pairwise_secret_sharing.dart')));
   });
+
+  test(
+      'Given a ring of three files, a separate pair that import each other, a '
+      'file that only imports one of them and a file that only one of them '
+      'imports, when the files in an import cycle are collected, then they '
+      'are the ring and the pair', () {
+    final cycles = _cycles({
+      'a': {'b', 'g'},
+      'b': {'c'},
+      'c': {'a'},
+      'd': {'e'},
+      'e': {'d'},
+      'f': {'a'},
+      'g': {},
+    });
+
+    expect(
+        cycles,
+        unorderedEquals([
+          {'a', 'b', 'c'},
+          {'d', 'e'},
+        ]));
+  });
+
+  test(
+      'Given every Dart file under lib, when the files in an import cycle are '
+      'counted, then there are no more than $_filesInCyclesCeiling', () {
+    final graph = _libGraph();
+    expect(graph.length, greaterThan(150),
+        reason: 'the walk must actually reach lib');
+    expect(graph[p.canonicalize('lib/src/client/at_client_impl.dart')],
+        contains(p.canonicalize('lib/src/client/at_client_spec.dart')),
+        reason: 'an import must be an edge');
+    expect(graph[p.canonicalize('lib/at_client.dart')],
+        contains(p.canonicalize('lib/src/client/at_client_spec.dart')),
+        reason: 'a package: export must be an edge');
+    expect(
+        graph[p.canonicalize('lib/src/crypto/backends/crypto_backends.dart')],
+        containsAll([
+          p.canonicalize('lib/src/crypto/backends/crypto_backends_dart.dart'),
+          p.canonicalize('lib/src/crypto/backends/crypto_backends_native.dart'),
+        ]),
+        reason: 'both sides of a conditional, relative export must be edges');
+
+    final cycles = _cycles(graph);
+    final count = cycles.fold(0, (sum, cycle) => sum + cycle.length);
+
+    if (count < _filesInCyclesCeiling) {
+      print('$count files under lib are in an import cycle, below the ceiling '
+          'of $_filesInCyclesCeiling; lower the number in '
+          'test/import_topology_test.dart.');
+    }
+    expect(count, lessThanOrEqualTo(_filesInCyclesCeiling),
+        reason: 'an import put more files in a cycle. If new files import each '
+            'other, move what they share into a file that imports neither; if '
+            'a file joined an existing cycle, import the concrete file that '
+            'is needed or have the value handed in. Raising the number needs '
+            'a code owner. The cycles now:\n${_describe(cycles)}');
+  });
 }
+
+String _describe(List<Set<String>> cycles) => [
+      for (final cycle in cycles)
+        '${cycle.length} files:\n'
+            '${(cycle.map(p.relative).toList()..sort()).map((f) => '  $f').join('\n')}',
+    ].join('\n');
 
 /// Canonicalized transitive at_client-internal import closure of [root].
 ///
@@ -88,22 +155,77 @@ void main() {
 /// forbidden edge spelled `import '../client/at_client_impl.dart'` is the
 /// same edge.
 Set<String> _importClosure(String root) {
-  final directive = RegExp(
-      r'''^\s*(?:import|export)\s+['"](package:at_client/|(?!package:|dart:))([^'"]+)['"]''',
-      multiLine: true);
   final seen = <String>{};
   final stack = [p.canonicalize(root)];
   while (stack.isNotEmpty) {
     final file = stack.removeLast();
     if (!seen.add(file)) continue;
-    final f = File(file);
-    if (!f.existsSync()) continue;
-    for (final m in directive.allMatches(f.readAsStringSync())) {
-      final target = m.group(1) == 'package:at_client/'
-          ? p.join('lib', m.group(2)!)
-          : p.join(p.dirname(file), m.group(2)!);
-      stack.add(p.canonicalize(target));
-    }
+    if (!File(file).existsSync()) continue;
+    stack.addAll(_targets(file));
   }
   return seen;
+}
+
+/// The at_client files that [file] imports or exports, on either side of a
+/// conditional directive.
+Iterable<String> _targets(String file) {
+  final directive =
+      RegExp(r'''^\s*(?:import|export)\s+['"][^;]+;''', multiLine: true);
+  final uri =
+      RegExp(r'''['"](package:at_client/|(?!package:|dart:))([^'"]+)['"]''');
+  return [
+    for (final d in directive.allMatches(File(file).readAsStringSync()))
+      for (final m in uri.allMatches(d.group(0)!))
+        p.canonicalize(m.group(1) == 'package:at_client/'
+            ? p.join('lib', m.group(2)!)
+            : p.join(p.dirname(file), m.group(2)!)),
+  ];
+}
+
+/// Every Dart file under `lib`, to the files it imports or exports.
+Map<String, Set<String>> _libGraph() {
+  final files = Directory('lib')
+      .listSync(recursive: true)
+      .whereType<File>()
+      .where((f) => f.path.endsWith('.dart'))
+      .map((f) => p.canonicalize(f.path));
+  return {
+    for (final file in files) file: _targets(file).toSet(),
+  };
+}
+
+/// Each import cycle in [graph], as the files in it.
+List<Set<String>> _cycles(Map<String, Set<String>> graph) {
+  final reversed = <String, Set<String>>{};
+  final visited = <String>{};
+  final finished = <String>[];
+  for (final root in graph.keys) {
+    final stack = [(root, false)];
+    while (stack.isNotEmpty) {
+      final (file, expanded) = stack.removeLast();
+      if (expanded) {
+        finished.add(file);
+      } else if (visited.add(file)) {
+        stack.add((file, true));
+        for (final target in graph[file] ?? const <String>{}) {
+          reversed.putIfAbsent(target, () => {}).add(file);
+          stack.add((target, false));
+        }
+      }
+    }
+  }
+  final placed = <String>{};
+  final cycles = <Set<String>>[];
+  for (final root in finished.reversed) {
+    final component = <String>{};
+    final stack = [root];
+    while (stack.isNotEmpty) {
+      final file = stack.removeLast();
+      if (!placed.add(file)) continue;
+      component.add(file);
+      stack.addAll(reversed[file] ?? const <String>{});
+    }
+    if (component.length > 1) cycles.add(component);
+  }
+  return cycles;
 }
