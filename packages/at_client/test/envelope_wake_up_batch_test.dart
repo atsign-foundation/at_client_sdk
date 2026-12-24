@@ -913,10 +913,8 @@ void main() {
 
       await expectLater(
           remote.executeBatch([llookup('phone'), llookup('email')]),
-          throwsA(isA<InvalidResponseException>().having(
-              (e) => e.message,
-              'message',
-              startsWith('batch reply cannot be read'))));
+          throwsA(isA<InvalidResponseException>().having((e) => e.message,
+              'message', startsWith('batch reply cannot be read'))));
     });
 
     test(

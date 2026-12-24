@@ -70,10 +70,8 @@ void main() {
 
     await expectLater(
         ask(ring(), _levels),
-        throwsA(isA<InvalidResponseException>().having(
-            (e) => e.message,
-            'message',
-            startsWith('batch reply cannot be read'))));
+        throwsA(isA<InvalidResponseException>().having((e) => e.message,
+            'message', startsWith('batch reply cannot be read'))));
     expect(verifier.verified, isEmpty,
         reason: 'the key that was answered is not read');
     expect(missed, isEmpty);
@@ -96,10 +94,8 @@ void main() {
     for (var i = 0; i < _levels.length; i++) {
       await expectLater(
           ask(ring(), _levels.sublist(i)),
-          throwsA(isA<InvalidResponseException>().having(
-              (e) => e.message,
-              'message',
-              startsWith('batch reply cannot be read'))),
+          throwsA(isA<InvalidResponseException>().having((e) => e.message,
+              'message', startsWith('batch reply cannot be read'))),
           reason: '${_levels[i]} is not read as having no key');
     }
     expect(missed, isEmpty);
