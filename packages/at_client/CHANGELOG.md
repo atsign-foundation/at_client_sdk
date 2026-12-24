@@ -4,7 +4,7 @@
   it uses, not an `AtClient`. Only code that constructs or extends it, through
   a `src/` import, has to change.
 - fix: a client whose stored last-received notification record cannot be decoded
-  replays notifications from when it started, and replaces the record.
+  starts notification replay as a new install does, and replaces the record.
 - chore: a client last run on at_client 3.0.43 or earlier starts notification
   replay as a new install does: its old record is no longer copied.
 

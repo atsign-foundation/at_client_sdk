@@ -2750,7 +2750,7 @@ void main() {
       final written = jsonDecode(captured[0] as String) as Map<String, dynamic>;
 
       expect(written['epochMillis'], isNotNull,
-          reason: 'the one field that is ever read back');
+          reason: 'the time a later start resumes from');
       expect(written.containsKey('value'), isFalse,
           reason: 'the payload is bounded only by maxDataSize, is rewritten on '
               'every notification, and is held here without value-level '

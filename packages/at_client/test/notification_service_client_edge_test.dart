@@ -558,8 +558,8 @@ void main() {
 
     test(
         'Given a store whose current record is readable, when the replay start '
-        'is resolved, then it resumes from the record, warns of nothing and '
-        'leaves the record as it was', () async {
+        'is resolved, then it resumes from the record, does not warn that it '
+        'could not be read and leaves the record as it was', () async {
       const stored = '{"epochMillis":1234567890123}';
       final storage =
           InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
