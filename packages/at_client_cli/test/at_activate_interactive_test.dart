@@ -1,19 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:at_client_cli/at_client_cli.dart';
-import 'package:at_client_cli/src/commands/auth_cli.dart' show wrappedMain;
-import 'package:at_client_cli/src/commands/auth_cli_args.dart'
-    show ProgramDefaults;
 import 'package:at_commons/at_builders.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'at_activate_rig.dart';
 import 'fake_terminal.dart';
-import 'keyfile_helpers.dart';
 import 'lifecycle_rig.dart';
-
-class _FakeVerbBuilder extends Fake implements VerbBuilder {}
 
 /// A standard input whose first line cannot be decoded.
 class _UndecodableFirstLine extends FakeStdin {
@@ -51,12 +45,6 @@ class _UndecodableLineAfter extends FakeStdin {
   }
 }
 
-/// What a run of at_activate did: its exit code and what it printed.
-typedef _Run = ({int code, String out, String err});
-
-/// An atServer a client authenticates to; it records what it is sent.
-typedef _Server = ({MockAtLookupImpl lookUp, List<String> sent});
-
 /// A line typed at a terminal in an at_activate interactive session that fails
 /// is reported and the next line runs, and the session exits 1 if a request
 /// failed; a session reading a pipe stops at the first line that did not work.
@@ -66,61 +54,18 @@ typedef _Server = ({MockAtLookupImpl lookUp, List<String> sent});
 /// A run is in this process, through `wrappedMain`, over a mocked atServer
 /// that records what it is sent.
 void main() {
-  AtSignLogger.root_level = 'SHOUT';
-  late Directory dir;
+  final dir = ActivateDirectory('interactive_');
+  final keyfile = dir.keyfile;
 
-  setUpAll(() => registerFallbackValue(_FakeVerbBuilder()));
-
-  setUp(() => dir = Directory.systemTemp.createTempSync('interactive_'));
-
-  tearDown(() async {
-    for (final client
-        in List<AtClient>.from(AtClientImpl.atClientInstanceMap.values)) {
-      await client.stop();
-    }
-    AtClientImpl.atClientInstanceMap.clear();
-    AtClientManager.getInstance().reset();
-    AtSignLogger.root_level = 'SHOUT';
-    dir.deleteSync(recursive: true);
-  });
-
-  Future<String> keyfile() async {
-    final path = '${dir.path}/key.atKeys';
-    await FileAtKeysIo(filePath: (_) => path)
-        .write(approvingAtSign, randomLegacyKeys());
-    return path;
-  }
-
-  List<String> commandArgs(String command, String keys,
-          [List<String> extra = const []]) =>
-      [
-        command, '-a', approvingAtSign, '-k', keys, //
-        '-r', '127.0.0.1:1', '--mca', '1',
-        ...extra,
-      ];
-
-  Future<_Run> run(List<String> args, _Server server,
-      {String input = '', Stdin? stdin, bool terminal = false}) async {
-    final out = CapturedOutput();
-    final err = CapturedOutput();
-    final standardInput =
-        stdin ?? FakeStdin(hasTerminal: terminal, input: input);
-    final code = await IOOverrides.runZoned(
-        () => wrappedMain(args,
-            program: 'at_activate',
-            programVersion: null,
-            defaults: ProgramDefaults.none,
-            commands: const [],
-            atLookUp: server.lookUp),
-        stdin: () => standardInput,
-        stdout: () => out,
-        stderr: () => err);
-    return (code: code, out: out.text, err: err.text);
-  }
+  Future<ActivateRun> run(List<String> args, ActivateServer server,
+          {String input = '', Stdin? stdin, bool terminal = false}) =>
+      runAtActivate(args,
+          atLookUp: server.lookUp,
+          stdin: stdin ?? FakeStdin(hasTerminal: terminal, input: input));
 
   /// A session over [server] typing [input], which ends with `exit`, at a
   /// terminal unless [terminal] is false.
-  Future<_Run> session(_Server server, String input,
+  Future<ActivateRun> session(ActivateServer server, String input,
           {bool terminal = true}) async =>
       run(commandArgs('interactive', await keyfile()), server,
           input: '${input}exit\n', terminal: terminal);
@@ -353,7 +298,7 @@ void main() {
       () {
     const stopped = 'Stopped at line';
 
-    int listsSent(_Server server) =>
+    int listsSent(ActivateServer server) =>
         server.sent.where((c) => c.startsWith('enroll:list')).length;
 
     test('a failed command, and the later lines are not run', () async {
@@ -539,7 +484,7 @@ String _enrollListReply({required String status}) => 'data:${jsonEncode({
 /// An atServer that answers an `otp:get` with what [otp] returns or throws,
 /// an `enroll:list` likewise with [enrollList], and refuses everything else,
 /// naming it.
-_Server _server(
+ActivateServer _server(
     {Future<String> Function()? otp, Future<String> Function()? enrollList}) {
   final lookUp = lookUpAnswering(() async => true);
   final sent = <String>[];

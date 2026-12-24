@@ -1,26 +1,13 @@
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:at_client_cli/at_client_cli.dart';
-import 'package:at_client_cli/src/commands/auth_cli.dart' show wrappedMain;
-import 'package:at_client_cli/src/commands/auth_cli_args.dart'
-    show ProgramDefaults;
 import 'package:at_commons/at_builders.dart';
 import 'package:at_lookup/at_lookup.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'at_activate_rig.dart';
 import 'fake_terminal.dart';
-import 'keyfile_helpers.dart';
 import 'lifecycle_rig.dart';
-
-class _FakeVerbBuilder extends Fake implements VerbBuilder {}
-
-/// What a run of at_activate did: its exit code and what it printed.
-typedef _Run = ({int code, String out, String err});
-
-/// An atServer a client authenticates to; it records what it is sent.
-typedef _Server = ({MockAtLookupImpl lookUp, List<String> sent});
 
 /// An enrollment as the atServer holds it.
 typedef _Enrollment = ({String app, String device, String status});
@@ -59,56 +46,14 @@ const _refusals = {
 /// A run is in this process, through `wrappedMain`, over a mocked atServer
 /// that records what it is sent.
 void main() {
-  AtSignLogger.root_level = 'SHOUT';
-  late Directory dir;
+  final dir = ActivateDirectory('decisions_');
+  final keyfile = dir.keyfile;
 
-  setUpAll(() => registerFallbackValue(_FakeVerbBuilder()));
-
-  setUp(() => dir = Directory.systemTemp.createTempSync('decisions_'));
-
-  tearDown(() async {
-    for (final client
-        in List<AtClient>.from(AtClientImpl.atClientInstanceMap.values)) {
-      await client.stop();
-    }
-    AtClientImpl.atClientInstanceMap.clear();
-    AtClientManager.getInstance().reset();
-    AtSignLogger.root_level = 'SHOUT';
-    dir.deleteSync(recursive: true);
-  });
-
-  Future<String> keyfile() async {
-    final path = '${dir.path}/key.atKeys';
-    await FileAtKeysIo(filePath: (_) => path)
-        .write(approvingAtSign, randomLegacyKeys());
-    return path;
-  }
-
-  List<String> commandArgs(String command, String keys,
-          [List<String> extra = const []]) =>
-      [
-        command, '-a', approvingAtSign, '-k', keys, //
-        '-r', '127.0.0.1:1', '--mca', '1',
-        ...extra,
-      ];
-
-  Future<_Run> run(List<String> args, _Server server,
-      {String input = '', bool terminal = false}) async {
-    final out = CapturedOutput();
-    final err = CapturedOutput();
-    final standardInput = FakeStdin(hasTerminal: terminal, input: input);
-    final code = await IOOverrides.runZoned(
-        () => wrappedMain(args,
-            program: 'at_activate',
-            programVersion: null,
-            defaults: ProgramDefaults.none,
-            commands: const [],
-            atLookUp: server.lookUp),
-        stdin: () => standardInput,
-        stdout: () => out,
-        stderr: () => err);
-    return (code: code, out: out.text, err: err.text);
-  }
+  Future<ActivateRun> run(List<String> args, ActivateServer server,
+          {String input = '', bool terminal = false}) =>
+      runAtActivate(args,
+          atLookUp: server.lookUp,
+          stdin: FakeStdin(hasTerminal: terminal, input: input));
 
   for (final (command, status, done) in _commands) {
     test(
@@ -234,7 +179,7 @@ _Enrollment _enrollment(String status,
 
 /// Every `enroll:` command [server] was sent other than the two that read,
 /// `enroll:fetch` and `enroll:list`.
-List<String> _decisionsSent(_Server server) => [
+List<String> _decisionsSent(ActivateServer server) => [
       for (final command in server.sent)
         if (command.startsWith('enroll:') &&
             !command.startsWith('enroll:fetch') &&
@@ -249,7 +194,8 @@ String _notHeld(String id) =>
 
 /// An atServer holding [held], keyed by enrollment id, that throws [refusal]
 /// for a decision when one is given.
-_Server _server(Map<String, _Enrollment> held, {AtLookUpException? refusal}) {
+ActivateServer _server(Map<String, _Enrollment> held,
+    {AtLookUpException? refusal}) {
   final lookUp = lookUpAnswering(() async => true);
   final sent = <String>[];
 
