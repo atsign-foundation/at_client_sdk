@@ -1059,7 +1059,7 @@ class NotificationServiceImpl extends NotificationService {
     required String namespace,
   }) {
     _throwIfStopped();
-    String r = '^$atSign:([^.]+\\.)?$namespace@';
+    String r = '^$atSign:([^.]+\\.)?${RegExp.escape(namespace)}@';
     // NOTE: a downstream pause buffers in this single-subscription
     // controller while the upstream subscription keeps delivering.
     StreamController<AtNotification> sc = StreamController<AtNotification>();

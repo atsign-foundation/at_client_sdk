@@ -142,4 +142,15 @@ void main() {
 
     expect(delivered, [inNamespace, oneBefore]);
   });
+
+  test(
+      'Given a filtered subscription for foo.my_app, when a notification '
+      'arrives for a key in fooxmy_app, then it is not delivered', () async {
+    final delivered = listen();
+
+    await receive('@bob', 'fooxmy_app');
+    final inNamespace = await receive('@bob', _namespace);
+
+    expect(delivered, [inNamespace]);
+  });
 }

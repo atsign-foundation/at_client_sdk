@@ -139,9 +139,10 @@ abstract class NotificationService {
 
   /// calls [subscribe] with regex constructed from the [namespace]
   ///
-  /// If namespace is `foo.my_app` then the constructed regex will match
-  /// `@alice:foo.my_app@bob` AND `@alice:12345.foo.my_app@bob`
-  /// but not `@alice:ffoo.my_appp@bob` or `@alice:bar.foo.my_app@bob`
+  /// A key in the namespace matches, and so does a key with one segment before
+  /// it, such as an id: for `foo.my_app`, both `@alice:foo.my_app@bob` and
+  /// `@alice:12345.foo.my_app@bob`. A key with two or more segments before it
+  /// does not match. [namespace] is read literally.
   ///
   /// [namespace] could be, for example 'foo.bar.my_application'
   /// We are setting shouldDecrypt to [true] when subscribing, so that the
