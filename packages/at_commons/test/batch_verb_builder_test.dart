@@ -130,6 +130,21 @@ void main() {
     });
   });
 
+  group('Given a batch whose command\'s value ends in a line feed', () {
+    test(
+        'when the batch command is built, then buildCommand throws IllegalArgumentException naming the line feed at the command\'s last character',
+        () {
+      final batch = BatchVerbBuilder([_update('mango\n')]);
+
+      expect(
+          batch.buildCommand,
+          throwsA(isA<IllegalArgumentException>().having(
+              (e) => e.message,
+              'message',
+              contains('entry 1 holds a line feed at offset 34 of 35'))));
+    });
+  });
+
   group(
       'Given a batch whose commands each end with one line feed and hold no other',
       () {
@@ -141,9 +156,12 @@ void main() {
         expect(command.indexOf('\n'), command.length - 1);
       }
 
-      final built = BatchVerbBuilder(commands).buildCommand();
-
-      expect(built.indexOf('\n'), built.length - 1);
+      expect(
+          BatchVerbBuilder(commands).buildCommand(),
+          'batch:'
+          r'[{"id":1,"command":"update:@bob:phone.wavi@alice abc"},'
+          r'{"id":2,"command":"notify:id:123:notifier:SYSTEM:isEncrypted:false:@bob:phone@alice:abc"}]'
+          '\n');
     });
   });
 
