@@ -5,7 +5,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-const _filesInCyclesCeiling = 68;
+const _filesInCyclesCeiling = 65;
 
 /// The public barrels are export surface only: no file under `lib/src` may
 /// import them.
@@ -15,6 +15,8 @@ const _filesInCyclesCeiling = 68;
 /// the subsystems — so the fix for a violation is a concrete
 /// `package:at_client/src/...` import of what the file actually uses.
 void main() {
+  late final graph = _libGraph();
+
   test('no file under lib/src imports a public barrel', () {
     final barrels = {
       p.canonicalize('lib/at_client.dart'),
@@ -42,35 +44,50 @@ void main() {
   });
 
   test('the enrollment service cannot reach the client impl', () {
-    final closure =
-        _importClosure('lib/src/service/enrollment_service_impl.dart');
-    expect(closure,
-        isNot(contains(p.canonicalize('lib/src/client/at_client_impl.dart'))),
+    final service =
+        p.canonicalize('lib/src/service/enrollment_service_impl.dart');
+    final impl = p.canonicalize('lib/src/client/at_client_impl.dart');
+    final manager = p.canonicalize('lib/src/manager/at_client_manager.dart');
+    expect(graph.keys, containsAll([service, impl, manager]),
+        reason: 'each path must name a file under lib; if one moved, name '
+            'its new path here');
+    final closure = _importClosure(graph, service);
+    expect(closure.where(graph.containsKey).length, greaterThan(1),
+        reason: 'the walk must leave its root');
+    expect(closure, isNot(contains(impl)),
         reason: 'the impl may depend on the service, never the reverse');
-    expect(
-        closure,
-        isNot(
-            contains(p.canonicalize('lib/src/manager/at_client_manager.dart'))),
+    expect(closure, isNot(contains(manager)),
         reason: 'the manager constructs clients; nothing below it may '
             'import it back');
-    // A positive control: the closure walk must actually walk.
-    expect(closure, contains(p.canonicalize('lib/src/crypto/crypto.dart')));
   });
 
   test('the secret-sharing substrate cannot reach the enrollment service', () {
-    final closure =
-        _importClosure('lib/src/secret_sharing/at_client_secret_sharing.dart');
-    expect(
-        closure,
-        isNot(contains(
-            p.canonicalize('lib/src/service/enrollment_service_impl.dart'))),
+    final substrate =
+        p.canonicalize('lib/src/secret_sharing/at_client_secret_sharing.dart');
+    final service =
+        p.canonicalize('lib/src/service/enrollment_service_impl.dart');
+    expect(graph.keys, containsAll([substrate, service]),
+        reason: 'each path must name a file under lib; if one moved, name '
+            'its new path here');
+    final closure = _importClosure(graph, substrate);
+    expect(closure.where(graph.containsKey).length, greaterThan(1),
+        reason: 'the walk must leave its root');
+    expect(closure, isNot(contains(service)),
         reason: 'privilege resolution reaches the substrate by injection, '
             'never by the substrate importing the service layer');
-    // A positive control: the closure walk must actually walk.
-    expect(
-        closure,
-        contains(p.canonicalize(
-            'lib/src/secret_sharing/pairwise_secret_sharing.dart')));
+  });
+
+  test(
+      'Given a file that imports a second, which imports a third, and a '
+      'fourth that imports the first, when the import closure of the first is '
+      'collected, then it is the first three', () {
+    final closure = _importClosure({
+      'a': {'b'},
+      'b': {'c'},
+      'c': {},
+      'd': {'a'},
+    }, 'a');
+    expect(closure, unorderedEquals({'a', 'b', 'c'}));
   });
 
   test(
@@ -99,7 +116,6 @@ void main() {
   test(
       'Given every Dart file under lib, when the files in an import cycle are '
       'counted, then there are no more than $_filesInCyclesCeiling', () {
-    final graph = _libGraph();
     expect(graph.length, greaterThan(150),
         reason: 'the walk must actually reach lib');
     expect(graph[p.canonicalize('lib/src/client/at_client_impl.dart')],
@@ -139,19 +155,14 @@ String _describe(List<Set<String>> cycles) => [
             '${(cycle.map(p.relative).toList()..sort()).map((f) => '  $f').join('\n')}',
     ].join('\n');
 
-/// Canonicalized transitive at_client-internal import closure of [root].
-///
-/// Follows relative directives as well as `package:at_client/` ones — a
-/// forbidden edge spelled `import '../client/at_client_impl.dart'` is the
-/// same edge.
-Set<String> _importClosure(String root) {
+/// [root] and every file it reaches in [graph] by imports and exports.
+Set<String> _importClosure(Map<String, Set<String>> graph, String root) {
   final seen = <String>{};
-  final stack = [p.canonicalize(root)];
+  final stack = [root];
   while (stack.isNotEmpty) {
     final file = stack.removeLast();
     if (!seen.add(file)) continue;
-    if (!File(file).existsSync()) continue;
-    stack.addAll(_targets(file));
+    stack.addAll(graph[file] ?? const <String>{});
   }
   return seen;
 }
