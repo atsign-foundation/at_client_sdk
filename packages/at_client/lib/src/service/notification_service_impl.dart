@@ -503,10 +503,12 @@ class NotificationServiceImpl extends NotificationService {
   /// and its metadata blob.
   ///
   /// [pairs] are the notification `[from, id]` pairs delivered at `n.epochMillis`,
-  /// stored as `idsAtEpochMillis`. Only `epochMillis`, `idsAtEpochMillis` and `id` are
-  /// ever read back — see [getLastNotificationTime]. The payload is dropped
-  /// because it is bounded only by [AtClientPreference.maxDataSize], rewritten
-  /// on every notification, and held here without value-level encryption.
+  /// stored as `idsAtEpochMillis`. `epochMillis`, `idsAtEpochMillis`, `id`,
+  /// `from` and `key` are read back — see [getLastNotificationTime] — and a
+  /// record is used only when `epochMillis` is an int and `key` a string or
+  /// absent. The payload is dropped because it is bounded only by
+  /// [AtClientPreference.maxDataSize], rewritten on every notification, and
+  /// held here without value-level encryption.
   static String _watermarkValue(AtNotification n, List<List<String>> pairs) =>
       jsonEncode(n.toJson()
         ..remove('value')
@@ -591,7 +593,7 @@ class NotificationServiceImpl extends NotificationService {
       final value = (await atClient.get(lastReceivedNotificationAtKey)).value;
       if (value == null) return null;
       logger.finer('json from hive: $value');
-      final record = value is String ? jsonDecode(value) : null;
+      final record = jsonDecode(value);
       if (record is Map<String, dynamic> &&
           record['epochMillis'] is int &&
           record['key'] is String?) {
@@ -604,7 +606,7 @@ class NotificationServiceImpl extends NotificationService {
       problem = e;
     }
     logger.warning('Could not read $name, so the monitor starts as if none '
-        'were stored, and the record is replaced: $problem');
+        'were stored and the service tries to replace it: $problem');
     return null;
   }
 
@@ -696,7 +698,8 @@ class NotificationServiceImpl extends NotificationService {
       rethrow;
     } catch (e) {
       logger.warning('Failed to seed the last-received-notification '
-          'watermark; the next monitor connect will seed it again: $e');
+          'watermark; the record stays as it is until a notification is '
+          'received or the next start: $e');
     }
 
     return null;
