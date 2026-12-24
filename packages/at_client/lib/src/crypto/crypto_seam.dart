@@ -131,9 +131,9 @@ class CryptoConfig {
 
   /// Asked whether a namespace key this Atsign owns should be replaced.
   ///
-  /// After a replacement, each content key conveyed to the replaced namespace
-  /// key is replaced in turn, at a later write by its writer. Defaults to
-  /// [rotateNskeyAfterOneYear].
+  /// After a replacement, each content key still in use that was conveyed to
+  /// the replaced namespace key is replaced in turn, at a later write by its
+  /// writer. Defaults to [rotateNskeyAfterOneYear].
   final NskeyRotationPolicy nskeyRotationPolicy;
 
   const CryptoConfig({
