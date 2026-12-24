@@ -2,6 +2,7 @@
 
 - fix: removing a recipient from a collection item, or scheduling an item for
   later, no longer makes an open sub-collection delete the sub-items under it.
+  Sub-items also stay when their parent could not be checked.
 
 ## 4.7.2
 

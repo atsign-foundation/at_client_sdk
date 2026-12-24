@@ -1946,8 +1946,9 @@ interface class AtCollection<T> {
   /// automatically deletes this atSign's own items scoped to it, but only
   /// when the parent's record is no longer held where the client's
   /// `remoteLocalPref` reads from. A parent that cannot be checked counts
-  /// as held. See [cleanupOrphans] for the cold-start / offline recovery
-  /// equivalent.
+  /// as held, and a client that reads from the atServer can be notified of
+  /// a delete before the atServer has removed the parent: in both cases
+  /// the items stay until [cleanupOrphans] runs or they expire.
   AtCollection<U> subCollection<U>({
     required CItem<T> parent,
     required String subName,
