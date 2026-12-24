@@ -7,6 +7,7 @@ import 'package:test/test.dart';
 
 import 'at_lookup_test_utils.dart';
 import 'fake_at_server_transport.dart';
+import 'virtual_time.dart';
 
 /// Catalogue: features/at_lookup/close_and_stop.feature
 void main() {
@@ -63,11 +64,13 @@ void main() {
         transport: AtLookupTransport(transportFactory: transportFactory),
       );
 
-  /// Sends [command] and answers it the way the atServer would.
+  /// Sends [command] and answers it the way the atServer would, waiting on
+  /// [time] when a test passes its clock.
   Future<String?> answered(AtLookupMuxable atLookup, String command,
-      {bool auth = false}) async {
+      {bool auth = false, VirtualTime? time}) async {
     final response = atLookup.executeCommand(command, auth: auth);
-    await Future.delayed(const Duration(milliseconds: 50));
+    const pause = Duration(milliseconds: 50);
+    await (time?.elapse(pause) ?? Future.delayed(pause));
     await sockets.last.serverSends('data:ok\n@alice@');
     return response;
   }
@@ -123,14 +126,14 @@ void main() {
     await atLookup.stop();
   });
 
-  test('Nothing reconnects by itself after close()', () async {
+  timed('Nothing reconnects by itself after close()', (time) async {
     final atLookup = build()..heartbeatInterval = const Duration(hours: 1);
     await atLookup.startNotifications();
     final notificationsDone = Completer<void>();
     atLookup.notifications.listen(null, onDone: notificationsDone.complete);
 
     await atLookup.close();
-    await Future.delayed(pastFirstReconnect);
+    await time.elapse(pastFirstReconnect);
 
     expect(atLookup.isNotifying, isFalse);
     expect(notificationsDone.isCompleted, isTrue,
@@ -138,20 +141,20 @@ void main() {
     expect(sockets, hasLength(1),
         reason: 'no connection opens until the caller runs a command');
 
-    expect(await answered(atLookup, 'noop:0\n'), 'data:ok');
+    expect(await answered(atLookup, 'noop:0\n', time: time), 'data:ok');
     expect(sockets, hasLength(2));
     await atLookup.stop();
   });
 
-  test('close() ends a reconnect loop sleeping on its backoff', () async {
+  timed('close() ends a reconnect loop sleeping on its backoff', (time) async {
     final atLookup = build()..heartbeatInterval = const Duration(hours: 1);
     await atLookup.startNotifications();
     await sockets.single.serverCloses();
-    await Future.delayed(const Duration(milliseconds: 50));
+    await time.elapse(const Duration(milliseconds: 50));
     expect(atLookup.isReconnectingNotifications, isTrue);
 
     await atLookup.close();
-    await Future.delayed(pastFirstReconnect);
+    await time.elapse(pastFirstReconnect);
 
     expect(sockets, hasLength(1),
         reason: 'a reconnect after close() reopens what its owner closed');
@@ -308,20 +311,20 @@ void main() {
     await atLookup.stop();
   });
 
-  test(
+  timed(
       'close() while a notification reconnect is connecting authenticates '
-      'nothing', () async {
+      'nothing', (time) async {
     final atLookup = build()..heartbeatInterval = const Duration(hours: 1);
     await atLookup.startNotifications();
     expect(authentications, hasLength(1));
     connectGate = Completer<void>();
     await sockets.single.serverCloses();
-    await Future.delayed(pastFirstReconnect);
+    await time.elapse(pastFirstReconnect);
     expect(sockets, hasLength(2), reason: 'the reconnect must be connecting');
 
     await atLookup.close();
     connectGate!.complete();
-    await Future.delayed(const Duration(milliseconds: 200));
+    await time.elapse(const Duration(milliseconds: 200));
 
     expect(authentications, hasLength(1),
         reason: 'a reconnect the owner closed under must not authenticate');
@@ -358,20 +361,20 @@ void main() {
         reason: 'no heartbeat runs for notifications the owner closed');
     await atLookup.stop();
   });
-  test(
+  timed(
       'stopNotifications() while a notification reconnect is connecting '
-      'authenticates nothing', () async {
+      'authenticates nothing', (time) async {
     final atLookup = build()..heartbeatInterval = const Duration(hours: 1);
     await atLookup.startNotifications();
     expect(authentications, hasLength(1));
     connectGate = Completer<void>();
     await sockets.single.serverCloses();
-    await Future.delayed(pastFirstReconnect);
+    await time.elapse(pastFirstReconnect);
     expect(sockets, hasLength(2), reason: 'the reconnect must be connecting');
 
     await atLookup.stopNotifications();
     connectGate!.complete();
-    await Future.delayed(const Duration(milliseconds: 200));
+    await time.elapse(const Duration(milliseconds: 200));
 
     expect(authentications, hasLength(1),
         reason: 'a reconnect retired before it authenticated must not');
