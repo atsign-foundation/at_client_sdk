@@ -13136,12 +13136,21 @@ which needs a mint to outlive its lease — a broken link rather than a slow one
 And the 25ms is CPU only; the round trips it does not include are the reason
 fifteen was chosen rather than something tighter.
 
-**The better fix is a protocol one, not a constant.** A sequential,
-abort-on-failure `batch` collapses the mint's round trips into one, which would
-leave the floor dominated by the measured 25ms — and *take the lock, publish
-only if that succeeded* becomes one atomic step rather than two round trips
-bridged by a client-side lease check. That bridge is exactly where a dying
-process leaves the lock held and nothing published.
+**The better fix is a protocol one, not a constant.** A mint's publish would
+be exclusive if the write itself carried a condition that the atServer checks
+at the record: publish only if nothing is published yet, or only if what is
+published is still what this client read. No such condition exists yet for
+a record that stays mutable, and it is not designed. Until one ships, the ttl
+above is the trade.
+
+**Amended 2026-12-23:** this paragraph used to say that a sequential,
+abort-on-failure `batch` would collapse the mint's round trips into one and
+make *take the lock, publish only if that succeeded* one atomic step. It
+would not. Between taking the lock and publishing, a mint reads what is
+published and stores its new private, and the namespace-key mint also
+conveys, so one request cannot hold both the take and the publish. Asked
+which way the mints should go, the flag or a condition on the write, Gary
+chose the condition (gkc: "A: conditional update").
 
 **Not taken:** opting the root path into `ownLockIsNotContention`, which would
 need `_mintUnderLock` to re-read inside the lock the way `_mintUnlessPublished`
