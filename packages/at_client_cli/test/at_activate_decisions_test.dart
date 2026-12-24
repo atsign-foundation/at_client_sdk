@@ -34,7 +34,8 @@ const _commands = [
   ('delete', 'denied', 'Deleted'),
 ];
 
-/// What the atServer says when it refuses each command's decision on `e1`.
+/// Refusal texts modelled on an atServer's, one for each command's decision
+/// on `e1`.
 const _refusals = {
   'deny': 'Illegal state exception : Failed to deny enrollment id: e1. '
       'Cannot deny a approved enrollment. Only pending enrollments can be '
@@ -111,8 +112,8 @@ void main() {
 
   for (final (command, status, done) in _commands) {
     test(
-        'Given an enrollment e1 that is $status, when at_activate $command '
-        '-i e1 runs, then the only decision sent is '
+        'Given an enrollment e1, when at_activate $command -i e1 runs, then '
+        'the only decision sent is '
         'enroll:$command:{"enrollmentId":"e1"}, stdout says $done e1, and it '
         'exits 0', () async {
       final server = _server({'e1': _enrollment(status)});
@@ -122,7 +123,7 @@ void main() {
 
       expect(
           _decisionsSent(server), ['enroll:$command:{"enrollmentId":"e1"}\n']);
-      expect(run_.out, contains('$done e1'));
+      expect(LineSplitter.split(run_.out), contains('$done e1'));
       expect(run_.code, 0, reason: run_.err);
     });
   }
@@ -155,8 +156,8 @@ void main() {
             'enroll:$command:{"enrollmentId":"wavi-phone"}\n',
             'enroll:$command:{"enrollmentId":"wavi-tablet"}\n',
           ]));
-      expect(run_.out, contains('$done wavi-phone'));
-      expect(run_.out, contains('$done wavi-tablet'));
+      expect(LineSplitter.split(run_.out),
+          containsAll(['$done wavi-phone', '$done wavi-tablet']));
       expect(run_.code, 0, reason: run_.err);
     });
   }
@@ -177,17 +178,17 @@ void main() {
       expect(
           _decisionsSent(server), ['enroll:$command:{"enrollmentId":"e1"}\n'],
           reason: 'the control: the decision was sent');
-      expect(run_.err, contains('ERROR: $command : '));
-      expect(run_.err, contains(reason));
-      expect(run_.out, isNot(contains('$done e1')));
+      expect(LineSplitter.split(run_.err),
+          contains(stringContainsInOrder(['ERROR: $command : ', reason])));
+      expect(LineSplitter.split(run_.out), isNot(contains('$done e1')));
       expect(run_.code, 1, reason: run_.err);
     });
   }
 
   test(
       'Given the atServer answers enroll:fetch for nosuch with AT0015, when '
-      'at_activate revoke -i nosuch runs, then stderr names nosuch, stdout '
-      'does not say Revoked, and it exits 1', () async {
+      'at_activate revoke -i nosuch runs, then stderr holds the atServer\'s '
+      'reason, no decision is sent, and it exits 1', () async {
     final server = _server({});
 
     final run_ = await run(
@@ -196,8 +197,8 @@ void main() {
     expect(server.sent.where((c) => c.startsWith('enroll:fetch')),
         ['enroll:fetch:{"enrollmentId":"nosuch"}\n'],
         reason: 'the control: the atServer was asked for it');
-    expect(run_.err, contains('nosuch'));
-    expect(run_.out, isNot(contains('Revoked')));
+    expect(run_.err, contains(_notHeld('nosuch')));
+    expect(_decisionsSent(server), isEmpty);
     expect(run_.code, 1, reason: run_.err);
   });
 
@@ -241,6 +242,11 @@ List<String> _decisionsSent(_Server server) => [
           command
     ];
 
+/// The reason an atServer gives for not holding the enrollment [id].
+String _notHeld(String id) =>
+    'key not found : $id.new.enrollments.__manage$approvingAtSign does not '
+    'exist in keystore';
+
 /// An atServer holding [held], keyed by enrollment id, that throws [refusal]
 /// for a decision when one is given.
 _Server _server(Map<String, _Enrollment> held, {AtLookUpException? refusal}) {
@@ -272,10 +278,7 @@ _Server _server(Map<String, _Enrollment> held, {AtLookUpException? refusal}) {
     if (verb[1] == 'fetch') {
       final enrollment = held[id];
       if (enrollment == null) {
-        throw AtLookUpException.errorReply(
-            'AT0015',
-            'key not found : $id.new.enrollments.__manage$approvingAtSign '
-                'does not exist in keystore');
+        throw AtLookUpException.errorReply('AT0015', _notHeld(id));
       }
       return 'data:${jsonEncode(record(enrollment))}';
     }
