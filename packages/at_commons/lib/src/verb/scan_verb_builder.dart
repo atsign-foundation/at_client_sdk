@@ -5,7 +5,7 @@ import 'package:at_commons/src/verb/verb_util.dart';
 /// Scan verb builder generates a command to scan keys of current atSign(with ot without auth).
 /// If a [regex] is set, keys matching the regex are returned.
 /// If a [sharedBy] is set, then a scan command is send to the secondary server of the [sharedBy].
-/// If a [sharedWith] is set, gets the keys shared to [sharedWith] atSign from the current atSign.
+/// A [sharedWith] is not part of the command: whoever executes the builder applies it.
 /// ```
 /// // Scans keys for the self in an unauthenticated way
 ///  var builder = ScanVerbBuilder();
@@ -26,7 +26,8 @@ class ScanVerbBuilder implements VerbBuilder {
 
   /// atSign to whom the current atClient user has shared the keys.
   /// If [sharedWith] is set then [auth] has to be true.
-  /// The command does not carry it; `AtClient.getKeys` applies it to the answer.
+  /// It is not part of the command this builds; whoever executes the builder
+  /// applies it.
   String? sharedWith;
 
   /// If set to true, then all keys(public, private, protected) are returned.

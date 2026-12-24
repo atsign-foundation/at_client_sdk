@@ -459,12 +459,14 @@ abstract class AtClient {
   /// Get all the keys stored in user's secondary in [AtKey] format. If [regex] is specified only matching keys are returned.
   /// If [sharedBy] is specified, then gets the keys from [sharedBy] user shared with current atClient user.
   /// If [sharedWith] is specified, then gets the keys shared to [sharedWith] user from the current atClient user.
-  /// [sharedWith] is an exact match on the recipient. It is not applied when
-  /// [sharedBy] names another Atsign, whose listing holds only what it shared
-  /// with this client.
+  /// [sharedWith] is an exact match on the recipient, read as an Atsign (`bob`
+  /// is `@bob`); non-empty text that is not one lists nothing and throws
+  /// nothing. Keys other Atsigns shared with this client are listed with
+  /// [sharedBy], not [sharedWith].
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
-  /// and follows [AtClientPreference.remoteLocalPref].
+  /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy], the
+  /// listing always comes from an atServer.
   /// ```
   /// e.g alice is the current atsign
   ///  scan
@@ -485,12 +487,14 @@ abstract class AtClient {
   /// Get all the keys stored in user's secondary in string format. If [regex] is specified only matching keys are returned.
   /// If [sharedBy] is specified, then gets the keys from [sharedBy] user shared with current atClient user.
   /// If [sharedWith] is specified, then gets the keys shared to [sharedWith] user from the current atClient user.
-  /// [sharedWith] is an exact match on the recipient. It is not applied when
-  /// [sharedBy] names another Atsign, whose listing holds only what it shared
-  /// with this client.
+  /// [sharedWith] is an exact match on the recipient, read as an Atsign (`bob`
+  /// is `@bob`); non-empty text that is not one lists nothing and throws
+  /// nothing. Keys other Atsigns shared with this client are listed with
+  /// [sharedBy], not [sharedWith].
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
-  /// and follows [AtClientPreference.remoteLocalPref].
+  /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy], the
+  /// listing always comes from an atServer.
   /// ```
   /// e.g alice is the current atsign
   ///  scan

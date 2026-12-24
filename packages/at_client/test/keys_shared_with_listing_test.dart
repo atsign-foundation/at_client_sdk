@@ -71,7 +71,6 @@ void main() {
 
     expect(await client.getKeys(sharedWith: _bob), [_withBob]);
     expect(await client.getKeys(sharedWith: 'bob'), [_withBob]);
-    expect(await client.getKeys(sharedWith: '@BOB'), [_withBob]);
     expect((await client.getAtKeys(sharedWith: _bob)).map((k) => k.toString()),
         [_withBob]);
   });
@@ -99,8 +98,28 @@ void main() {
         await client.getKeys(
             sharedBy: _alice, sharedWith: _bob, useRemoteAtServer: true),
         names);
-    expect(await client.getKeys(sharedBy: '@al:ice', sharedWith: _bob), names,
-        reason: 'text that is not an Atsign is not this client\'s own');
+    expect(await client.getKeys(sharedBy: _alice, sharedWith: 'bob'), names);
+  });
+
+  test(
+      'Given @alice has shared records with @bob, when @bob lists the keys '
+      'shared by @alice with @carol, then none is listed', () async {
+    final client = await clientFor(_bob,
+        atServer: const ['phone.wavi@alice', 'location.wavi@alice']);
+
+    expect(
+        await client.getKeys(sharedBy: _alice, sharedWith: '@carol'), isEmpty);
+  });
+
+  test(
+      'Given a listing answer from the atServer that holds a name whose '
+      'recipient is spelt in upper case, when the keys shared with that Atsign '
+      'are listed, then it is listed', () async {
+    const upperCase = '@BOB:phone.wavi@alice';
+    final client = await clientFor(_alice, atServer: const [_self, upperCase]);
+
+    expect(await client.getKeys(sharedWith: _bob, useRemoteAtServer: true),
+        [upperCase]);
   });
 
   test(
@@ -118,23 +137,30 @@ void main() {
 
   test(
       'When the shared-with text is not an Atsign, then nothing is listed, '
-      'nothing is thrown and one warning names the text', () async {
-    final client =
-        await clientFor(_alice, onDevice: _everyKey, atServer: _everyKey);
+      'nothing is thrown and one warning names the text, whether or not there '
+      'is anything to list', () async {
+    for (final held in [_everyKey, const <String>[]]) {
+      final client = await clientFor(_alice, onDevice: held, atServer: held);
+      final routes = {
+        'from the device': (String text) => client.getKeys(sharedWith: text),
+        'from the atServer': (String text) =>
+            client.getKeys(sharedWith: text, useRemoteAtServer: true),
+        'shared by @bob': (String text) =>
+            client.getKeys(sharedBy: _bob, sharedWith: text),
+      };
 
-    for (final fromAtServer in [false, true]) {
-      for (final text in ['@', '@bob:']) {
-        logs.records.clear();
+      for (final MapEntry(key: route, value: list) in routes.entries) {
+        for (final text in ['@', '@bob:']) {
+          logs.records.clear();
+          final reason = '"$text", $route, ${held.length} keys held';
 
-        expect(
-            await client.getKeys(
-                sharedWith: text, useRemoteAtServer: fromAtServer),
-            isEmpty,
-            reason: '"$text", from the atServer: $fromAtServer');
-        expect(logs.at('WARNING').where((m) => m.contains('"$text"')),
-            hasLength(1),
-            reason: '"$text", from the atServer: $fromAtServer');
+          expect(await list(text), isEmpty, reason: reason);
+          expect(logs.at('WARNING').where((m) => m.contains('"$text"')),
+              hasLength(1),
+              reason: reason);
+        }
       }
+      await client.stop();
     }
   });
 

@@ -26,6 +26,7 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show parseCkConveyanceKey, verifiedAdvertisementRecordName;
 import 'package:at_client/src/crypto/nskey/nskey_seeding.dart'
     show NskeySeedOutcome, NskeySeeding;
+import 'package:at_client/src/crypto/read_as_shared.dart' show isSameAtsign;
 import 'package:at_client/src/manager/at_client_manager.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_client/src/preference/client_config.dart';
@@ -1787,10 +1788,13 @@ class AtClientImpl implements AtClient {
     if (scanResult.isNotEmpty) {
       result = List<String>.from(jsonDecode(scanResult));
     }
-    // NOTE: another Atsign's listing carries no recipient, so sharedWith is not
-    // applied to it.
-    if (sharedBy == null || _isOwnAtsign(sharedBy)) {
-      result = keysSharedWith(result, sharedWith);
+    // NOTE: another Atsign's listing carries no recipient: every name in it is
+    // shared with this client.
+    if (secondary is! LocalSecondary || sharedBy != null) {
+      result = keysSharedWith(result, sharedWith,
+          recipient: sharedBy == null || isSameAtsign(sharedBy, _atSign)
+              ? null
+              : _atSign);
     }
     // NOTE: a content key's conveyance and a verified-advertisement record are
     // the SDK's own records, kept from an application like the other reserved
@@ -1801,14 +1805,6 @@ class AtClientImpl implements AtClient {
           key.startsWith('local:$verifiedAdvertisementRecordName.'));
     }
     return result;
-  }
-
-  bool _isOwnAtsign(String text) {
-    try {
-      return text.toAtsign() == _atSign;
-    } on InvalidAtSignException {
-      return false;
-    }
   }
 
   @override
