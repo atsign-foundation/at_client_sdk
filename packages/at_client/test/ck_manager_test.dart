@@ -1758,7 +1758,7 @@ void main() {
       expect(valueKey.metadata.appMetadata!.additional!['ckKid'], isNotNull);
     });
 
-    test('gives each call its own state, so two atSigns cannot share', () {
+    test('gives each call its own state, so two clients cannot share', () {
       final ring = InMemoryNskeyKeyRing();
       final a = CryptoConfig.nskey(keyRing: ring);
       final b = CryptoConfig.nskey(keyRing: ring);

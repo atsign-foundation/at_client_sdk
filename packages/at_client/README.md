@@ -667,9 +667,9 @@ provider. `appMetadata` is the wire field for this: the SDK owns `providerId`
 the atServer as plaintext metadata.
 
 A `CryptoProvider` implements three members. Everything the one below needs
-arrives per call via `CryptoContext` (the client) and the `AtKey`; a provider that keeps
-per-client state needs an instance per client, since one instance serves every
-client whose config holds it:
+arrives per call via `CryptoContext` (the client) and the `AtKey`; a provider
+that keeps per-client state needs an instance per client, since one instance
+serves every client whose config holds it:
 
 ```dart
 class DemoCryptoProvider extends CryptoProvider {
