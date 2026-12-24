@@ -42,6 +42,7 @@ import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/collections/collections.dart';
 import 'package:at_client/src/client/secondary.dart';
 import 'package:at_client/src/client/pq_client_bootstrap.dart';
+import 'package:at_client/src/client/pq_startup_gates.dart';
 import 'package:at_client/src/service/enrollment_privilege_resolver.dart';
 import 'package:at_client/src/client/verb_builder_manager.dart';
 import 'package:at_client/src/storage/at_client_storage.dart';
