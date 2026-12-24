@@ -2901,6 +2901,9 @@ void main() {
       when(() => mockAtClientImpl.put(any(), any(),
               putRequestOptions: any(named: 'putRequestOptions')))
           .thenThrow(StoppedException('the client has stopped'));
+      addTearDown(() => when(() => mockAtClientImpl.put(any(), any(),
+              putRequestOptions: any(named: 'putRequestOptions')))
+          .thenAnswer((_) async => true));
 
       await expectLater(
           service.getLastNotificationTime(), throwsA(isA<StoppedException>()));

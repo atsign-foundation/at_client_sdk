@@ -12,6 +12,7 @@ import 'support/notify_rig.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/test_crypto_provider.dart';
 import 'test_utils/transport.dart';
+import 'test_utils/virtual_timers.dart';
 
 /// A provider whose sealing is refused with [refusal].
 class _RefusingProvider extends CipherProvider {
@@ -204,12 +205,20 @@ void main() {
     }
 
     test('a lost reply, with no poll', () async {
+      final clock = VirtualTimers();
       final asked = statusAnswers(() async => 'data:null');
       final service = await serviceReplying(notifyReply: '');
 
-      final result = await service.notify(
-          NotificationParams.forUpdate(phone(), value: 'v'),
-          checkForFinalDeliveryStatus: false);
+      final result = await clock
+          .run(() => service.notify(
+              NotificationParams.forUpdate(phone(), value: 'v'),
+              checkForFinalDeliveryStatus: false))
+          .timeout(const Duration(seconds: 10));
+      await pumpEventQueue();
+      for (final timer in [...clock.held]) {
+        timer.fire();
+      }
+      await pumpEventQueue();
 
       expectPaired(result);
       expect(result.atClientException, isNotNull);

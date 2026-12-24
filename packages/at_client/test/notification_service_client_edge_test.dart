@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:at_auth/at_auth.dart' show CryptographicMaterialAlgorithm;
 import 'package:at_chops/at_chops.dart' show MlDsa65KeyPair, XWingKeyPair;
@@ -261,7 +263,9 @@ void main() {
           .firstWhere((state) => state == NotificationListenerState.listening);
       service.subscribe(regex: _namespace);
       expect(service.targetListenerState, NotificationListenerState.listening);
-      await listening;
+      await listening.timeout(const Duration(seconds: 5),
+          onTimeout: () => fail('the monitor did not reach listening after the '
+              'second subscribe'));
 
       expect(server.monitorCount, 1);
     });
@@ -346,10 +350,8 @@ void main() {
           sent('notify:'), [endsWith(':@bob:phone.$_namespace@alice:hello\n')]);
     });
 
-    test(
-        'Given no namespace key for the recipient and a preference that '
-        'refuses the legacy fallback, when send is called with a body to '
-        'encrypt, then it throws and nothing is sent', () async {
+    Future<NotificationServiceImpl> openWithNoKeyForBob(
+        {required bool allowLegacyCryptoFallback}) async {
       final pq = CryptoConfig.nskey(keyRing: InMemoryNskeyKeyRing());
       final (_, service) = await open(preference(
           posture: PqPosture.pqReady,
@@ -360,7 +362,16 @@ void main() {
                 _NamedProvider(legacyCryptoProviderId)
               ],
               keyRing: pq.keyRing))
-        ..allowLegacyCryptoFallback = false);
+        ..allowLegacyCryptoFallback = allowLegacyCryptoFallback);
+      return service;
+    }
+
+    test(
+        'Given no namespace key for the recipient and a preference that '
+        'refuses the legacy fallback, when send is called with a body to '
+        'encrypt, then it throws and nothing is sent', () async {
+      final service =
+          await openWithNoKeyForBob(allowLegacyCryptoFallback: false);
 
       await expectLater(
           service.send(
@@ -370,6 +381,25 @@ void main() {
           throwsA(isA<NamespaceKeyUnavailableException>()));
 
       expect(sent('notify:'), isEmpty);
+    });
+
+    test(
+        'Given no namespace key for the recipient and a preference that '
+        'allows the legacy fallback, when send is called with a body to '
+        'encrypt, then the legacy provider encrypts it and it is sent',
+        () async {
+      final service =
+          await openWithNoKeyForBob(allowLegacyCryptoFallback: true);
+
+      await service.send(
+          to: '@bob'.toAtsign(),
+          idAndNamespace: 'phone.$_namespace',
+          body: 'hello');
+
+      expect(sent('notify:'), [
+        endsWith(':@bob:phone.$_namespace@alice:'
+            'sealed-by-$legacyCryptoProviderId\n')
+      ]);
     });
 
     test(
@@ -495,6 +525,10 @@ void main() {
       expect(logs.at('WARNING'),
           contains(startsWith('Could not read $_watermark')));
       expect((await storage.keyStore.get(_watermark))?.data, olderValue);
+      expect((await client.get(service.lastReceivedNotificationAtKey)).value,
+          olderValue,
+          reason: 'a record seeded but still unreadable is lost to every later '
+              'start');
     });
 
     test(
@@ -523,7 +557,10 @@ void main() {
     final senders = InMemoryNskeyKeyRing();
     final kid = senders.seedPublicOnly(_alice, _namespace,
         publicKey: pair.publicKeyBytes);
-    final secret = ContentKey(pair.privateKeyBytes).toBase64();
+    final random = Random.secure();
+    final payload =
+        Uint8List.fromList(List.generate(32, (_) => random.nextInt(256)));
+    final secret = ContentKey(payload).toBase64();
     final key = AtKey.fromString('@alice:treaty.$_namespace@alice');
     final sealed =
         await NskeyProvider(keyRing: senders, cache: ContentKeyCache())
@@ -588,6 +625,7 @@ void main() {
         'Given stopAllSubscriptions has been called on the service, when the '
         'client stops, then the monitor is closed', () async {
       final (client, service) = await open(preference());
+      addTearDown(service.monitor.close);
       var ended = false;
       service.currentListenerStateStream
           .listen((_) {}, onDone: () => ended = true);
