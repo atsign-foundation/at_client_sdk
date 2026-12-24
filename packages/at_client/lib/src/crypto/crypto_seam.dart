@@ -15,14 +15,11 @@ import 'package:at_client/src/secret_sharing/algo_ids.dart'
 import 'package:at_commons/at_commons.dart';
 import 'package:meta/meta.dart' show internal, visibleForTesting;
 
-/// A write would have been encrypted with the legacy provider, and this client
-/// was told never to do that ([AtClientPreference.disallowLegacyEncryption]).
-///
-/// The data path did not fail: the destination is simply only reachable under
-/// a scheme a quantum computer will one day open, so an app that catches this
-/// can tell its user the recipient cannot be reached securely.
+/// A write refused because it would have been encrypted with the legacy
+/// provider and this client sets
+/// `AtClientPreference.disallowLegacyEncryption`.
 class LegacyEncryptionRefusedException extends AtEncryptionException {
-  /// The record that would have been written with the legacy provider.
+  /// The [AtKey.key] of the refused write.
   final String key;
 
   LegacyEncryptionRefusedException(this.key, String reason)
@@ -32,17 +29,14 @@ class LegacyEncryptionRefusedException extends AtEncryptionException {
             'one that can be harvested now and opened later.');
 }
 
-/// A record was sealed to an nskey generation whose private half this client
-/// does not hold **yet**.
+/// A record sealed to an nskey generation whose private half this client does
+/// not hold, so it cannot be opened now.
 ///
-/// Its own type because it is the one decryption failure worth retrying: the
-/// private is conveyed to an enrollment at approval and filed asynchronously,
-/// so a value that arrives in that gap is openable moments later. Everything
-/// else that fails to decrypt is final. An enrollment whose grants do not
-/// cover the namespace is never conveyed that private, so for it a retry
-/// does not help; `AtReachabilityResult.holdsPrivate` tells the two apart.
+/// A retry can succeed once the private is filed, and the notification service
+/// holds such a notification for a while to retry it. An enrollment whose
+/// grants do not cover the namespace is never conveyed the private.
 class NskeyPrivateUnavailableException extends AtDecryptionException {
-  /// The atSign whose namespace key this is — not necessarily the reader.
+  /// The Atsign whose namespace key this is, which need not be the reader's.
   final String owner;
   final String namespace;
 
@@ -55,15 +49,13 @@ class NskeyPrivateUnavailableException extends AtDecryptionException {
             '$nskeyKid — $reason');
 }
 
-/// This client was asked to seal the sibling copy of a content key it shares to
-/// its own atSign's nskey generation [nskeyKid] without holding that
-/// generation's private half.
+/// This client cannot seal the sibling copy of a content key it shares, which
+/// is its own record of that key, because it does not hold the private half of
+/// its Atsign's nskey generation [nskeyKid].
 ///
-/// A sibling copy is sealed only to a generation whose private this client
-/// holds, so that it can reopen it. Thrown once the client has fetched the
-/// conveyance records addressed to it and asked the other enrollments, so the
-/// private has not been conveyed to this enrollment yet. Never answered by
-/// falling back to the legacy path.
+/// A sibling copy is sealed only to a generation this client can reopen. No put
+/// or notification falls back to legacy encryption on this refusal, whatever
+/// `AtClientPreference.allowLegacyCryptoFallback` says.
 class NskeyPrivateNotHeldException extends AtEncryptionException {
   final String atSign;
   final String namespace;
@@ -74,26 +66,24 @@ class NskeyPrivateNotHeldException extends AtEncryptionException {
             'has not yet been conveyed to this enrollment');
 }
 
-/// A write that cannot be sealed under the scheme asked of it: the crypto
-/// provider its caller named cannot handle the key, the destination
-/// advertises no key under an algorithm this client seals to, or the
-/// generation a sender's own record names is a key of another algorithm.
+/// A write that cannot be sealed as asked.
+///
+/// Thrown when the provider its caller named cannot handle the key; when the
+/// destination advertises no key under an algorithm the provider or this client
+/// seals to, or none opening a seal construction the provider produces; or when
+/// the generation a sender's own record names is a key of another algorithm.
 class SealingSchemeMismatchException extends AtEncryptionException {
   SealingSchemeMismatchException(super.message);
 }
 
-/// A record identifying one filed nskey private, as [SignalsPrivateFiling]
-/// reports it.
+/// Identifies one filed nskey private, as [SignalsPrivateFiling] reports it.
 typedef FiledNskeyPrivate = ({String owner, String namespace, String nskeyKid});
 
-/// Implemented by an [NskeyKeyRing] that can say when a private half arrives.
-///
-/// A conveyed private is filed asynchronously, so a notification sealed to that
-/// generation can arrive before the key that opens it. The signal fires at the
-/// filing point rather than at the arrival of the secret, because a start-time
-/// sweep consumes waiting secrets before any per-secret stream exists.
+/// Implemented by an [NskeyKeyRing] that can say when a private half arrives,
+/// so that what was waiting for it can be retried.
 abstract interface class SignalsPrivateFiling {
-  /// Fires once per private half filed, after it is stored and readable.
+  /// Fires once per private half filed, however it arrived, after it is stored
+  /// and readable.
   ///
   /// Broadcast, so a late subscriber misses earlier events.
   Stream<FiledNskeyPrivate> get privatesFiled;
@@ -101,45 +91,44 @@ abstract interface class SignalsPrivateFiling {
 
 /// Selects and configures the crypto providers for an [AtClient].
 class CryptoConfig {
-  /// The provider a put or notification the SDK encrypts uses when it names no
-  /// `cryptoProviderId`.
+  /// The provider an encrypted put or notification uses when it names neither a
+  /// `cryptoProviderId` nor a `sealToNamespace`.
+  ///
+  /// A key this provider declines goes to the legacy provider, as
+  /// [HandlesSelectively] describes.
   final String defaultProviderId;
 
-  /// The provider instances the SDK resolves against, in addition to the
-  /// built-in legacy provider.
+  /// The providers the SDK resolves against, besides the built-in legacy one.
   ///
-  /// Providers are stateless, so an instance is normally safe to share. Supply
-  /// a fresh instance per atSign only if your provider holds per-atSign state —
-  /// the same config can back any client that reuses this preference.
+  /// One instance serves every client whose preference holds this config, so a
+  /// provider holding per-Atsign state needs a config of its own per Atsign.
   final List<CryptoProvider> providers;
 
-  /// The namespace key material these providers share, when there is any.
+  /// The namespace key ring the providers share, or null.
   ///
-  /// Held on the config as well as inside the providers so that a collaborator
-  /// outside the crypto path can reach it — [SignalsPrivateFiling] included —
-  /// without depending on which providers happen to be registered.
+  /// The SDK retries a notification waiting for a private only on a
+  /// [SignalsPrivateFiling] signal from this ring.
   final NskeyKeyRing? keyRing;
 
-  /// Asked, on the write path, whether the content key for a destination and
-  /// namespace should be replaced before anything else is written under it.
+  /// Asked on the write path whether to replace a destination's content key for
+  /// a namespace, independently of [nskeyRotationPolicy].
   ///
-  /// Answered per namespace, and independently of [nskeyRotationPolicy].
-  /// Defaults to [rotateCkAfterOneYear].
+  /// The [CryptoConfig.nskey] and [CryptoConfig.readsNskeyWritesLegacy]
+  /// factories hand it to their [CkManager]; on a hand-built config the SDK
+  /// does not read it. Defaults to [rotateCkAfterOneYear].
   final CkRotationPolicy ckRotationPolicy;
 
-  /// How long a superseded content key is kept after the key that replaced it
-  /// was cut, even when nothing in local storage cites it.
+  /// How long a superseded content key is kept after its replacement was cut,
+  /// even when nothing in local storage cites it.
   ///
-  /// Defaults to [defaultSupersededCkGrace], the longest an atServer keeps a
-  /// notification, so a recipient can still open one sent just before a
-  /// rotation.
+  /// Reaches a [CkManager] as [ckRotationPolicy] does. Defaults to
+  /// [defaultSupersededCkGrace], the longest an atServer keeps a notification,
+  /// so that a recipient can still open one sent just before a rotation.
   final Duration supersededCkGrace;
 
-  /// Asked whether a namespace key this atSign owns should be replaced.
+  /// Asked whether a namespace key this Atsign owns should be replaced.
   ///
-  /// Defaults to [rotateNskeyAfterOneYear]. Replacing one costs a conveyance to
-  /// every authorised enrollment and makes every peer cut a fresh content key,
-  /// which once a year is small.
+  /// Defaults to [rotateNskeyAfterOneYear].
   final NskeyRotationPolicy nskeyRotationPolicy;
 
   const CryptoConfig({
@@ -151,7 +140,8 @@ class CryptoConfig {
     this.nskeyRotationPolicy = rotateNskeyAfterOneYear,
   });
 
-  /// Legacy-only — the default for un-migrated apps.
+  /// Only the built-in legacy provider: a client on this config reads no
+  /// post-quantum data.
   const CryptoConfig.legacy()
       : defaultProviderId = legacyCryptoProviderId,
         providers = const [],
@@ -160,31 +150,23 @@ class CryptoConfig {
         supersededCkGrace = defaultSupersededCkGrace,
         nskeyRotationPolicy = rotateNskeyAfterOneYear;
 
-  /// The distinguished "the app named nothing" marker — the default value of
-  /// [AtClientPreference.crypto].
+  /// The default of `AtClientPreference.crypto`: the app has named no config.
   ///
-  /// The field is non-nullable, so this const instance is how the SDK tells
-  /// "the app chose a config" from "the app left the default": [forClient]
-  /// treats it as no choice and resolves the per-client era default instead,
-  /// while assigning any other config — [CryptoConfig.legacy] included — is an
-  /// explicit opt-out. Read directly rather than through [forClient], it
-  /// behaves exactly as [CryptoConfig.legacy].
+  /// [forClient] resolves it to the client's era default, while assigning any
+  /// other config, [CryptoConfig.legacy] included, opts out of that. Read
+  /// directly, it behaves as [CryptoConfig.legacy].
   const factory CryptoConfig.eraDefault() = _EraDefaultSentinel;
 
-  /// The nskey data path: application data under `at/symmetric/AES/GCM`, content
-  /// keys conveyed by `at/nskey`, and the CK manager that mints one the first
-  /// time a destination is written to.
+  /// The nskey data path: data under `at/symmetric/AES/GCM`, with content keys
+  /// conveyed by [NskeyProvider] and minted by a [CkManager] when a destination
+  /// needs one.
   ///
-  /// The SDK assembles the set because the parts are not independent — the
-  /// manager and both providers must share **one** [ContentKeyCache], or a
-  /// conveyance caches a CK the data provider then cannot find. A fresh set
-  /// comes back per call, and each atSign needs its own, because that cache is
-  /// per-atSign state.
-  ///
-  /// [keyRing] supplies the namespace key material. [sealsToKeyAlgorithms] is
-  /// which of a destination's advertised KEM keys this client will seal to —
-  /// `AtClientPreference.sealsToKeyAlgorithms` — defaulted to everything this
-  /// build can seal under, which refuses nobody.
+  /// Each call returns a fresh set sharing one [ContentKeyCache], which is
+  /// per-Atsign state, so each Atsign needs its own call; a set assembled by
+  /// hand must share one cache too. [keyRing] supplies the namespace keys.
+  /// [sealsToKeyAlgorithms] names the KEM algorithms this client seals to
+  /// (`AtClientPreference.sealsToKeyAlgorithms`), by default all that this
+  /// build can seal to.
   factory CryptoConfig.nskey(
           {required NskeyKeyRing keyRing,
           List<String> sealsToKeyAlgorithms = SecretSharingAlgos.keyAlgos,
@@ -194,14 +176,9 @@ class CryptoConfig {
       _nskeySet(keyRing, symmetricAesGcmCryptoProviderId, sealsToKeyAlgorithms,
           ckRotationPolicy, supersededCkGrace, nskeyRotationPolicy);
 
-  /// The nskey providers wired for **reading**, with writes still going out
-  /// under [legacyCryptoProviderId].
-  ///
-  /// Reading is *additive* — a record routes to the provider stamped on it,
-  /// so a client that cannot resolve that id fails on data someone already
-  /// sent it — while moving the write default is a fleet-wide commitment,
-  /// since the first client to write post-quantum produces records every
-  /// other client must already be able to read.
+  /// As [CryptoConfig.nskey], except that [defaultProviderId] is
+  /// [legacyCryptoProviderId]: post-quantum records are read, and a write goes
+  /// out legacy unless it names another provider or a `sealToNamespace`.
   factory CryptoConfig.readsNskeyWritesLegacy(
           {required NskeyKeyRing keyRing,
           List<String> sealsToKeyAlgorithms = SecretSharingAlgos.keyAlgos,
@@ -211,7 +188,7 @@ class CryptoConfig {
       _nskeySet(keyRing, legacyCryptoProviderId, sealsToKeyAlgorithms,
           ckRotationPolicy, supersededCkGrace, nskeyRotationPolicy);
 
-  /// One [ContentKeyCache] shared by the manager and both providers.
+  /// The manager and every provider share one [ContentKeyCache].
   static CryptoConfig _nskeySet(
       NskeyKeyRing keyRing,
       String defaultProviderId,
@@ -227,9 +204,8 @@ class CryptoConfig {
       supersededCkGrace: supersededCkGrace,
       nskeyRotationPolicy: nskeyRotationPolicy,
       providers: [
-        // NOTE: both KEM providers are registered on every client whatever
-        // this atSign mints — the KEM is the recipient's choice, and a read
-        // routes by the id the record carries.
+        // NOTE: register both KEM providers whatever this Atsign mints: the
+        // KEM is the recipient's choice.
         NskeyProvider(
             keyRing: keyRing, cache: cache, keyAlgo: SecretSharingAlgos.xWing),
         NskeyProvider(
@@ -249,16 +225,15 @@ class CryptoConfig {
     );
   }
 
-  /// The config [atClient] encrypts under — the app's if it named one, else
-  /// the SDK's default for this release.
+  /// The config [atClient] encrypts and decrypts with: the one its app named,
+  /// else the client's era default.
   ///
-  /// The era default is chosen from the client's `PqPosture` at construction
-  /// and adopted by [adoptEraDefault]: [CryptoConfig.legacy] where
-  /// `configuresPqProviders` is false, [CryptoConfig.readsNskeyWritesLegacy]
-  /// where `writesPqByDefault` is false, and [CryptoConfig.nskey] otherwise.
-  /// A client that was never given one falls back to [CryptoConfig.legacy]
-  /// rather than assembling a set here, because building one needs the client
-  /// and this is also called *during* construction.
+  /// The era default follows the client's `PqPosture`: [CryptoConfig.legacy]
+  /// where `configuresPqProviders` is false,
+  /// [CryptoConfig.readsNskeyWritesLegacy] where `writesPqByDefault` is false,
+  /// and [CryptoConfig.nskey] otherwise. With no named config, a null
+  /// [atClient], or one not yet given a default (as during construction), gets
+  /// [CryptoConfig.legacy].
   static CryptoConfig forClient(AtClient? atClient) {
     final named = namedFor(atClient);
     if (named != null) return named;
@@ -274,14 +249,13 @@ class CryptoConfig {
     return named is _EraDefaultSentinel ? null : named;
   }
 
-  /// Per-client era defaults, held beside the client and never resolved into
-  /// the shared preference object.
+  // NOTE: never write an era default into the preference, which clients can
+  // share.
   static final EraDefaults<CryptoConfig> _eraDefaults =
       EraDefaults<CryptoConfig>();
 
-  /// Gives [atClient] the era's default config, unless the app named its own.
-  /// Idempotent — a re-used cached client keeps the set it was built with, so
-  /// its content-key cache and key ring survive re-creation.
+  /// Gives [atClient] the era default [config], unless its app named a config
+  /// or it already has a default.
   static void adoptEraDefault(AtClient atClient, CryptoConfig config) {
     if (namedFor(atClient) != null) return;
     _eraDefaults.adoptIfAbsent(atClient, config);
@@ -292,17 +266,13 @@ class CryptoConfig {
   static CryptoConfig? eraDefaultFor(AtClient atClient) =>
       _eraDefaults.of(atClient);
 
-  /// Forgets [atClient]'s era default, so a test can rebuild a client's
-  /// crypto world from scratch.
+  /// Forgets [atClient]'s era default, so that a test can rebuild it.
   @visibleForTesting
   static void clearEraDefault(AtClient atClient) =>
       _eraDefaults.clear(atClient);
 
-  /// The content-key cache this config's nskey providers share, or null for a
-  /// config that has none (the legacy set, or a caller's own providers).
-  ///
-  /// Read back from the provider that owns it rather than held as a field, so
-  /// that the providers built together cannot drift onto different caches.
+  /// The content-key cache of the first [NskeyProvider] in [providers], or null
+  /// when there is none.
   ContentKeyCache? get contentKeyCache {
     for (final provider in providers) {
       if (provider is NskeyProvider) return provider.cache;
@@ -310,8 +280,8 @@ class CryptoConfig {
     return null;
   }
 
-  /// The [CkManager] the configured providers share, or null if this config
-  /// has no nskey data path.
+  /// The [CkManager] of the first [SymmetricAesGcmProvider] in [providers], or
+  /// null when there is none or it has no manager.
   CkManager? get ckManager {
     for (final provider in providers) {
       if (provider is SymmetricAesGcmProvider) return provider.ckManager;
@@ -319,11 +289,10 @@ class CryptoConfig {
     return null;
   }
 
-  /// The configured provider with [id], or null if none matches.
+  /// The first of [providers] with [id], or null if none matches.
   ///
-  /// The built-in legacy provider is not in [providers]; the SDK supplies it as
-  /// a fallback for [legacyCryptoProviderId], so a null result for that id
-  /// still resolves.
+  /// The SDK falls back to its built-in legacy provider for
+  /// [legacyCryptoProviderId], so null for that id is not a failure.
   CryptoProvider? lookup(String id) {
     for (final provider in providers) {
       if (provider.id == id) return provider;
@@ -332,69 +301,56 @@ class CryptoConfig {
   }
 }
 
-/// The marker type behind [CryptoConfig.eraDefault], private so that the type
-/// check can never collide with a caller-built config.
+/// The type behind [CryptoConfig.eraDefault].
 class _EraDefaultSentinel extends CryptoConfig {
   const _EraDefaultSentinel()
       : super(defaultProviderId: legacyCryptoProviderId);
 }
 
-/// What a [CryptoProvider] is handed per operation.
+/// What a [CryptoProvider] is handed for one operation.
 class CryptoContext {
-  /// The fully-wired client. A provider uses it to fetch whatever it needs to
-  /// complete an operation — a recipient's public key, a shared key, a
-  /// namespace key from the secondary, etc. The current atSign is
-  /// `atClient.getCurrentAtSign()`.
   final AtClient atClient;
 
-  /// The client's key source (ratified atsign-foundation/at_client_sdk#2045):
-  /// an `AtKeysIo` (`package:at_auth`) whose `read(atSign)` yields the
-  /// client's `AtKeys`. Sourced from [AtClient.atKeysIo], injected at client
-  /// construction (`AtClientImpl.create(atKeysIo:)`). Null until an app
-  /// injects one — store wiring (so this is populated by default) lands in a
-  /// later project. The built-in legacy provider deliberately does not read
-  /// this yet.
+  /// The client's key source, whose `read(atSign)` yields its `AtKeys`.
+  ///
+  /// The SDK passes [AtClient.atKeysIo] with each operation it routes to a
+  /// provider; a context built without one holds null.
   final AtKeysIo? atKeysIo;
 
   const CryptoContext({required this.atClient, this.atKeysIo});
 }
 
-/// The contract every encryption scheme implements. The SDK routes each
-/// [AtKey] to a provider by its `appMetadata.providerId`.
+/// Encrypts and decrypts record values. The SDK routes each [AtKey] to the
+/// provider its `appMetadata.providerId` names, and one that names none to the
+/// legacy provider.
 ///
-/// Providers are **stateless**: everything they need is handed in per call via
-/// [context] (the client) and [atKey] (the record and its metadata), so a
-/// single instance is safely shared across atSigns.
+/// One instance serves every client whose config holds it, so a provider
+/// holding per-Atsign state needs an instance per Atsign.
 abstract class CryptoProvider {
   /// Stable wire id, stamped into `appMetadata.providerId`.
   String get id;
 
   /// Encrypt [plaintext] for [atKey], returning the wire ciphertext.
   ///
-  /// The SDK owns routing metadata: after this returns it stamps
-  /// `atKey.metadata.appMetadata.providerId` (to this provider's [id]) and sets
-  /// `isEncrypted`, so you can't accidentally break read-routing. After
-  /// `encrypt`, the SDK also sets `metadata.pubKeyHash` to
-  /// `post-quantum-not-legacy` (algorithm `sha512`) for every provider but the
-  /// legacy one, replacing any value the provider set. To carry
-  /// per-record data you'll need on [decrypt] (an IV, a key id, a format
-  /// version, …), set `atKey.metadata.appMetadata` with those entries in
-  /// [AppMetadata.additional]; they travel with the record (as atServer-visible
-  /// plaintext metadata) and are readable on [decrypt].
+  /// [plaintext] is opaque: for a binary record it is a `Base2e15`-encoded
+  /// string, not readable text. Throw an [AtException] subclass, such as
+  /// [AtEncryptionException], on failure so that the SDK can chain diagnostics.
   ///
-  /// [plaintext] is opaque: for binary records it is a `Base2e15`-encoded
-  /// string, not human-readable text — treat it as bytes, don't assume UTF-8.
-  /// [context] gives access to the client (and, later, key material). Throw an
-  /// [AtException] subclass (e.g. [AtEncryptionException]) on failure so the SDK
-  /// can chain diagnostics.
+  /// After this returns, the SDK sets `appMetadata.providerId` to [id],
+  /// `isEncrypted` to true and, for every provider but the legacy one,
+  /// `pubKeyHash` to `post-quantum-not-legacy` (algorithm `sha512`), replacing
+  /// any value set here. Put what [decrypt] needs for this record (an IV, a key
+  /// id, a format version) in [AppMetadata.additional] on
+  /// `atKey.metadata.appMetadata`; it travels with the record unencrypted, so
+  /// the atServer can read it.
   Future<String> encrypt(CryptoContext context, AtKey atKey, String plaintext);
 
   /// Decrypt wire [ciphertext] for [atKey], returning the plaintext.
   ///
-  /// Read any per-record data you stored on [encrypt] from
+  /// What [encrypt] stored for this record is in
   /// `atKey.metadata.appMetadata.additional`. The returned plaintext is opaque
-  /// (a `Base2e15`-encoded string for binary records). Throw an [AtException]
-  /// subclass (e.g. [AtDecryptionException]) on failure.
+  /// (a `Base2e15`-encoded string for a binary record). Throw an [AtException]
+  /// subclass, such as [AtDecryptionException], on failure.
   ///
   /// When another Atsign owns the record and the caller's key names no
   /// recipient, [atKey] is a copy naming this client as recipient, the record
@@ -404,55 +360,53 @@ abstract class CryptoProvider {
   Future<String> decrypt(CryptoContext context, AtKey atKey, String ciphertext);
 }
 
-/// Implemented by a [CryptoProvider] that needs to do work — including writing
-/// records of its own — *before* the write pipeline starts.
+/// Implemented by a [CryptoProvider] that must do work, such as writing records
+/// of its own, before a write.
 ///
-/// [CryptoProvider.encrypt] runs inside the request transformer, part-way
-/// through building a verb builder, so a provider cannot issue its own `put`
-/// from there without re-entering the pipeline on a half-built request. The SDK
-/// calls [prepareForWrite] ahead of that, with the fully resolved [AtKey] and
-/// nothing yet in flight.
+/// Write those records from [prepareForWrite], not from
+/// [CryptoProvider.encrypt], which runs part-way through building the write.
+/// The SDK calls [prepareForWrite] ahead of [CryptoProvider.encrypt], with the
+/// fully resolved [AtKey] and nothing yet in flight, for each put or
+/// notification it routes to this provider.
 abstract interface class PreparesWrites {
   /// Prepare for a write of [atKey].
   ///
-  /// A provider issuing a write from here must ensure that write does not
-  /// itself need preparing, or the recursion will not terminate.
+  /// A write issued from here must not itself need preparing, or the recursion
+  /// never ends.
   ///
-  /// [useRemoteAtServer] is how the *outer* write is being routed. A provider
-  /// writing a record the outer value will depend on must route it the same
-  /// way: a local-first record cannot satisfy a value that went straight to
-  /// the atServer, because it does not arrive until the next sync. Null means
-  /// the caller expressed no preference and the client default applies.
+  /// [useRemoteAtServer] is how the outer write is routed, and a record that
+  /// write will depend on must be routed the same way, since a local-first
+  /// record does not reach the atServer until the next sync. Null means the
+  /// caller gave no preference; the SDK's own puts and notifications always
+  /// give one.
   ///
-  /// [sealToNamespace] is the namespace of the owner's namespace key the
-  /// write must be sealed to, the recipient's for a share and this client's
-  /// own atSign's otherwise, with no other level tried.
+  /// [sealToNamespace], when given, is the namespace of the owner's namespace
+  /// key the write must be sealed to, with no other level tried: the
+  /// recipient's key for a share, else this client's own Atsign's.
   Future<void> prepareForWrite(CryptoContext context, AtKey atKey,
       {bool? useRemoteAtServer, String? sealToNamespace});
 }
 
 /// Implemented by a [CryptoProvider] that can only handle some keys.
 ///
-/// A provider that declines is skipped **at write-time selection only**: a
-/// record already stamped with its id always routes back to it on read, because
-/// that is the only thing that can open it.
+/// It is asked only when a write's provider is chosen: a declined default falls
+/// back to the legacy provider (or the write is refused with
+/// [LegacyEncryptionRefusedException]), a declined provider the caller named
+/// throws [SealingSchemeMismatchException], and a read routes by the record's
+/// id regardless.
 abstract interface class HandlesSelectively {
   /// Whether this provider can encrypt [atKey].
   bool canHandle(AtKey atKey);
 }
 
-/// Implemented by a [CryptoProvider] whose ability to encrypt for a destination
-/// depends on something that destination must have published.
-///
-/// Sealing to a recipient-published key has an answerable precondition, so an
-/// app can ask before the user composes rather than reporting a failed write
-/// afterwards.
+/// Implemented by a [CryptoProvider] that can encrypt for a destination only
+/// once that destination has published something, so that a caller can ask
+/// before writing.
 abstract interface class ReportsReadiness {
   /// Whether this provider could encrypt for [atSign] in [namespace] right now.
   ///
-  /// Throws rather than answering false when the answer cannot be established:
-  /// an unreachable atServer is not the same as a recipient who has not enabled
-  /// the namespace.
+  /// Throws rather than answering false when that cannot be established: an
+  /// unreachable atServer is not a recipient who has not enabled the namespace.
   Future<bool> isReadyFor(
       CryptoContext context, String atSign, String namespace);
 }
