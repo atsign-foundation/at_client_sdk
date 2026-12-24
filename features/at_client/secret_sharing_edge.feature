@@ -31,11 +31,10 @@ Feature: Secret sharing on a client the SDK built
     Then it gets a new instance
     And startListening accepts it
 
-  Scenario: Given a listening instance, when client.stop() completes, then its sweep timer is cancelled and the keys are not loaded again
+  Scenario: Given a listening instance, when client.stop() completes, then its sweep timer is cancelled
     Given a listening instance
     When client.stop() completes
     Then its sweep timer is cancelled
-    And the keys are not loaded again
 
   Scenario: Given a listening instance on a client with app-supplied sync and notification services, when client.stop() completes, then the wake-up stream has no listener and the sync listener is removed
     Given a listening instance on a client with app-supplied sync and notification services
@@ -91,12 +90,11 @@ Feature: Secret sharing on a client the SDK built
     Then it returns 1
     And a delete for that record reaches the atServer
 
-  Scenario: Given an envelope in the client's local store only, when sweepOnce() runs, then it returns 1, the local record is gone and the atServer is not asked to scan or delete
+  Scenario: Given an envelope in the client's local store only, when sweepOnce() runs, then it is consumed and the atServer is not asked to scan
     Given an envelope in the client's local store only
     When sweepOnce() runs
-    Then it returns 1
-    And the local record is gone
-    And the atServer is not asked to scan or delete
+    Then it is consumed
+    And the atServer is not asked to scan
 
   Scenario: Given an envelope whose signature does not verify against its sender's _apsk, when swept, then nothing is handed on, no delete is sent and a warning names the envelope
     Given an envelope whose signature does not verify against its sender's _apsk

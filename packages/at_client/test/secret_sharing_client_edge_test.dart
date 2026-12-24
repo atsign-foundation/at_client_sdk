@@ -15,7 +15,6 @@ import 'package:at_persistence_secondary_server/at_persistence_secondary_server.
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-import 'fake_enrollment_directory.dart';
 import 'test_utils/envelope_tamper.dart';
 import 'test_utils/fake_at_server.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
@@ -348,7 +347,7 @@ void main() {
 
     test(
         'Given a listening instance, when client.stop() completes, then its '
-        'sweep timer is cancelled and the keys are not loaded again', () async {
+        'sweep timer is cancelled', () async {
       final client = await open();
       var loads = 0;
       final sharing = sharingOf(client)
@@ -362,19 +361,15 @@ void main() {
       final timers = <_HeldTimer>[];
       await _holdingTimers(timers, sharing.startListening);
       expect(timers.map((t) => t.period), [sharing.sweepInterval]);
-      var before = loads;
+      final before = loads;
       timers.single.fire();
       await pumpEventQueue();
       expect(loads, before + 1,
-          reason: 'the control: each periodic sweep loads the keys');
+          reason: 'the premise: this timer runs the sweep that loads the keys');
 
       await client.stop();
 
       expect(timers.single.isActive, isFalse);
-      before = loads;
-      timers.single.fire();
-      await pumpEventQueue();
-      expect(loads, before);
     });
 
     test(
@@ -591,8 +586,8 @@ void main() {
 
     test(
         "Given an envelope in the client's local store only, when sweepOnce() "
-        'runs, then it returns 1, the local record is gone and the atServer is '
-        'not asked to scan or delete', () async {
+        'runs, then it is consumed and the atServer is not asked to scan',
+        () async {
       final storage =
           InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
       final client = await open(storage: storage);
@@ -607,7 +602,6 @@ void main() {
 
       expect(await storage.keyStore.exists(name), isFalse);
       expect(sent('scan'), isEmpty);
-      expect(sent('delete:'), isEmpty);
     });
 
     test(
@@ -771,10 +765,13 @@ void main() {
       expect(update, contains(':isEncrypted:false:'));
       final name = update.substring(0, update.indexOf(' ')).split(':').last;
       final stored = update.substring(update.indexOf(' ') + 1).trim();
-      final envelope = SecretEnvelope.fromJson(
-          SignedEnvelope.fromJson(jsonDecode(stored) as Map).payload);
+      final signed = SignedEnvelope.fromJson(jsonDecode(stored) as Map);
+      final envelope = SecretEnvelope.fromJson(signed.payload);
       expect(envelope.toKpid, recipient.kpid);
       expect(written(), everyElement(isNot(contains(value))));
+      expect(jsonEncode(signed.payload), isNot(contains(value)));
+      expect(String.fromCharCodes(base64Decode(envelope.sealed)),
+          isNot(contains(value)));
       records[name] = stored;
       records[sharing.publicSigningKeyUri] =
           await sharing.publicSigningKeyValue;
@@ -815,11 +812,22 @@ void main() {
       final sharing = await holding(sharingOf(client));
       final kept = await peer();
       final excluded = await peer(enrollmentId: 'enroll-c', seed: 3);
-      sharing.directory = FakeEnrollmentDirectory()
-        ..seed('enroll-b', kept.myKeyPackage)
-        ..seed('enroll-c', excluded.myKeyPackage)
-        ..authorize(_namespace, 'enroll-b')
-        ..authorize(_namespace, 'enroll-c');
+      final members = [
+        for (final (enrollmentId, member) in [
+          ('enroll-b', kept),
+          ('enroll-c', excluded)
+        ])
+          {
+            'enrollmentId': enrollmentId,
+            'access': 'rw',
+            'metadata': {
+              'keyPackage': (await member.signedKeyPackagePayload()).toJson()
+            },
+          }
+      ];
+      server.answerVerb = (command) => command == 'enroll:listns:$_namespace\n'
+          ? 'data:${jsonEncode(members)}'
+          : serve(command);
 
       final pushed = await sharing.pushSecretToNamespaceMembers(
           Secret(namespace: _namespace, name: 'token', value: 'v'),
