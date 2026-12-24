@@ -53,9 +53,10 @@ class NskeyPrivateUnavailableException extends AtDecryptionException {
 /// is its own record of that key, because it does not hold the private half of
 /// its Atsign's nskey generation [nskeyKid].
 ///
-/// A sibling copy is sealed only to a generation this client can reopen. No put
-/// or notification falls back to legacy encryption on this refusal, whatever
-/// `AtClientPreference.allowLegacyCryptoFallback` says.
+/// A sibling copy is sealed only to a generation this client can reopen.
+/// Neither `put` nor `notify` falls back to legacy encryption on this refusal,
+/// whatever `AtClientPreference.allowLegacyCryptoFallback` says, and a later
+/// write can succeed once the private is filed.
 class NskeyPrivateNotHeldException extends AtEncryptionException {
   final String atSign;
   final String namespace;
@@ -101,7 +102,7 @@ class CryptoConfig {
   /// The providers the SDK resolves against, besides the built-in legacy one.
   ///
   /// One instance serves every client whose preference holds this config, so a
-  /// provider holding per-Atsign state needs a config of its own per Atsign.
+  /// provider holding per-client state needs a config of its own per client.
   final List<CryptoProvider> providers;
 
   /// The namespace key ring the providers share, or null.
@@ -162,7 +163,7 @@ class CryptoConfig {
   /// needs one.
   ///
   /// Each call returns a fresh set sharing one [ContentKeyCache], which is
-  /// per-Atsign state, so each Atsign needs its own call; a set assembled by
+  /// per-client state, so each client needs its own call; a set assembled by
   /// hand must share one cache too. [keyRing] supplies the namespace keys.
   /// [sealsToKeyAlgorithms] names the KEM algorithms this client seals to
   /// (`AtClientPreference.sealsToKeyAlgorithms`), by default all that this
@@ -320,12 +321,13 @@ class CryptoContext {
   const CryptoContext({required this.atClient, this.atKeysIo});
 }
 
-/// Encrypts and decrypts record values. The SDK routes each [AtKey] to the
-/// provider its `appMetadata.providerId` names, and one that names none to the
-/// legacy provider.
+/// Encrypts and decrypts record values. A read goes to the provider the
+/// record's `appMetadata.providerId` names, or to the legacy provider when it
+/// names none; a write goes to the one its options or
+/// [CryptoConfig.defaultProviderId] choose.
 ///
 /// One instance serves every client whose config holds it, so a provider
-/// holding per-Atsign state needs an instance per Atsign.
+/// holding per-client state needs an instance per client.
 abstract class CryptoProvider {
   /// Stable wire id, stamped into `appMetadata.providerId`.
   String get id;
@@ -389,11 +391,13 @@ abstract interface class PreparesWrites {
 
 /// Implemented by a [CryptoProvider] that can only handle some keys.
 ///
-/// It is asked only when a write's provider is chosen: a declined default falls
-/// back to the legacy provider (or the write is refused with
-/// [LegacyEncryptionRefusedException]), a declined provider the caller named
-/// throws [SealingSchemeMismatchException], and a read routes by the record's
-/// id regardless.
+/// It is asked only when a write's provider is chosen. A declined default, or
+/// a declined provider chosen for a `sealToNamespace`, falls back to the legacy
+/// provider (or the write is refused with [LegacyEncryptionRefusedException]);
+/// the legacy provider seals to no namespace key, so a write naming a
+/// `sealToNamespace` then throws [ArgumentError]. A declined provider the
+/// caller named throws [SealingSchemeMismatchException]. A read routes by the
+/// record's id regardless.
 abstract interface class HandlesSelectively {
   /// Whether this provider can encrypt [atKey].
   bool canHandle(AtKey atKey);

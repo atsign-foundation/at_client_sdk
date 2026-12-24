@@ -74,7 +74,7 @@ Future<bool> _ranOrGaveUp(CkManager? manager, CryptoContext context) async {
 ///
 /// Content keys are scoped per recipient, and minting one writes a conveyance
 /// record, which cannot happen inside `encrypt` — so this runs before the put
-/// pipeline starts, via [CryptoProvider.prepareForWrite].
+/// pipeline starts, via [PreparesWrites.prepareForWrite].
 class CkManager {
   final ContentKeyCache cache;
   final NskeyKeyRing keyRing;

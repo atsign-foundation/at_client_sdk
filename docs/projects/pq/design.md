@@ -1950,11 +1950,16 @@ abstract class CryptoProvider {
 These live in `lib/src/crypto/crypto_seam.dart`, which
 `lib/src/crypto/crypto.dart` exports.
 
-- **Providers are stateless.** `CryptoContext` carries the `atClient` and the
-  client's `atKeysIo`.
+- **What a provider is given.** `CryptoContext` carries the `atClient` and the
+  client's `atKeysIo`. One provider instance serves every client whose config
+  holds it. The built-in `NskeyProvider` and `SymmetricAesGcmProvider` hold a
+  `ContentKeyCache`, which is per-client state, so each client needs a set of
+  its own.
 - **Routing.** `CryptoRuntime` routes each put, get, notify and sync to the
   provider named by the key's `appMetadata.providerId`, looked up in the client's
-  `CryptoConfig` (`CryptoConfig.forClient`). That config is the one the app set
+  `CryptoConfig` (`CryptoConfig.forClient`). On a write that id is the one the
+  SDK has stamped from the request's options or the config's
+  `defaultProviderId`; on a read it is the one the record carries. That config is the one the app set
   on `AtClientPreference.crypto`. When the app left the default,
   `CryptoConfig.eraDefault()`, it is the era default the client adopted from its
   `PqPosture`: `CryptoConfig.legacy`, `CryptoConfig.readsNskeyWritesLegacy` or

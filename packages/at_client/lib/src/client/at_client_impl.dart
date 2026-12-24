@@ -1109,8 +1109,8 @@ class AtClientImpl implements AtClient {
   /// Without that the ring sees only what this process minted itself, so every
   /// restart would read as "this atSign cannot open its own namespace".
   ///
-  /// Built once per client because these providers hold per-atSign state; a
-  /// shared instance would let two atSigns see each other's cached content
+  /// Built once per client because these providers hold per-client state; a
+  /// shared instance would let two clients see each other's cached content
   /// keys. The ring is the bootstrap's, so a private the seeding step just
   /// minted is visible to the very next read.
   void _adoptEraCryptoDefault() {

@@ -1766,8 +1766,8 @@ void main() {
           identical(
               a.lookup(nskeyCryptoProviderId), b.lookup(nskeyCryptoProviderId)),
           isFalse,
-          reason: 'these providers hold per-atSign state; sharing one set '
-              'across atSigns would cross their content keys');
+          reason: 'these providers hold per-client state; sharing one set '
+              'across clients would cross their content keys');
     });
   });
 

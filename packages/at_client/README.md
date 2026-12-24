@@ -666,8 +666,10 @@ provider. `appMetadata` is the wire field for this: the SDK owns `providerId`
 `appMetadata.additional` are provider-owned, opaque to the SDK, and visible to
 the atServer as plaintext metadata.
 
-A `CryptoProvider` is stateless and implements three members — everything it
-needs arrives per call via `CryptoContext` (the client) and the `AtKey`:
+A `CryptoProvider` implements three members. Everything the one below needs
+arrives per call via `CryptoContext` (the client) and the `AtKey`; a provider that keeps
+per-client state needs an instance per client, since one instance serves every
+client whose config holds it:
 
 ```dart
 class DemoCryptoProvider extends CryptoProvider {
@@ -705,8 +707,8 @@ final preference = AtClientPreference()
 `plaintext`/`ciphertext` are opaque strings — for binary records (`putBinary`)
 a `Base2e15`-encoded string, so treat them as bytes, not text. Throw an
 `AtException` subclass (`AtEncryptionException` / `AtDecryptionException`) on
-failure. Supply a fresh provider instance per atSign only if your provider
-holds per-atSign state.
+failure. Supply a fresh provider instance per client only if your provider
+holds per-client state.
 
 Per-write provider overrides use `PutRequestOptions.cryptoProviderId`;
 notification overrides use `NotificationService.send(..., cryptoProviderId:)`
