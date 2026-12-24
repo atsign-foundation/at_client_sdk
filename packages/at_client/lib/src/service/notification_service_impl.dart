@@ -1301,6 +1301,16 @@ class NotificationServiceImpl extends NotificationService {
   @visibleForTesting
   Duration finalStatusWaitLimit = const Duration(minutes: 5);
 
+  /// Starts the clock a poll measures [finalStatusWaitLimit] on, and returns
+  /// what reads the time since.
+  @visibleForTesting
+  Duration Function() Function() startClock = _stopwatchClock;
+
+  static Duration Function() _stopwatchClock() {
+    final stopwatch = Stopwatch()..start();
+    return () => stopwatch.elapsed;
+  }
+
   /// The pauses between asks after the first, in seconds; the last repeats.
   static const List<int> _statusPauses = [2, 3, 5, 8, 13, 20, 30];
 
@@ -1323,7 +1333,7 @@ class NotificationServiceImpl extends NotificationService {
     String status = '';
     var asks = 0;
     var last = false;
-    final waited = Stopwatch()..start();
+    final waited = startClock();
     while (status.isEmpty || status == 'data:queued') {
       if (isStopped) {
         throw AtClientException(
@@ -1331,7 +1341,7 @@ class NotificationServiceImpl extends NotificationService {
             'Stopped before notification $notificationId reached a final '
             'status');
       }
-      final left = finalStatusWaitLimit - waited.elapsed;
+      final left = finalStatusWaitLimit - waited();
       // NOTE: the stop is tested before the pause is worked out, so a pause
       // shortened to the time left is never followed by another ask.
       if (last || left <= Duration.zero) {
