@@ -306,7 +306,14 @@ void main() {
 
   /// An envelope name at [sharing]'s address.
   String envelopeFor(AtClientSecretSharing sharing, String id) =>
-      '$id.0.${sharing.kpid}.__ssenv.$_namespace$_alice';
+      EnvelopeAddressing.envelopeKey(
+        msgId: id,
+        inReplyTo: EnvelopeAddressing.unsolicited,
+        recipientKpid: sharing.kpid,
+        appNamespace: _namespace,
+        sharedBy: _alice,
+        ttl: sharing.envelopeTtl,
+      ).toString();
 
   group('lifecycle and stop', () {
     test(
@@ -386,7 +393,7 @@ void main() {
       await sharing.startListening();
       final added = sync.listeners.where((l) => !others.contains(l)).toList();
       final wakeUps = notifications.subscriptions
-          .singleWhere((s) => s.regex!.contains('__ssenv'))
+          .singleWhere((s) => s.regex!.contains(EnvelopeAddressing.marker))
           .controller;
       expect(added, hasLength(1), reason: 'the premise');
       expect(wakeUps.hasListener, isTrue, reason: 'the premise');
@@ -422,7 +429,8 @@ void main() {
           sharing.sweepOnce(fromRemote: true), throwsA(isA<StoppedException>()),
           reason: 'this pins the outcome: the sweep has two checks for a stop '
               'after a failed read, and either gives it');
-      await asked.future;
+      await asked.future.timeout(const Duration(seconds: 5),
+          onTimeout: () => fail('the first envelope was never asked for'));
       await client.stop();
       await outcome;
 
@@ -505,7 +513,8 @@ void main() {
       final outcome = expectLater(
           sharing.requestSecretsFromNamespace(_namespace),
           throwsA(isA<StoppedException>()));
-      await asked.future;
+      await asked.future.timeout(const Duration(seconds: 5),
+          onTimeout: () => fail("the member's _apsk was never asked for"));
       await client.stop();
       await outcome;
 
@@ -657,7 +666,7 @@ void main() {
         'Given a client whose start-up started the envelope listener and no '
         'call from the app, when a matching wake-up arrives, then the envelope '
         'is read from the atServer, verified and handed on', () async {
-      const listenerOnly = PqStartupGates(
+      const collectAndListen = PqStartupGates(
           hydrateHeldSecrets: false,
           mintInUseSigningKeys: false,
           refreshOwnLinks: false,
@@ -672,7 +681,7 @@ void main() {
       final client = await open(
           atKeysIo: await pqKeys(),
           using: AtClientPreference(
-              posture: PqPosture.pqReady, pqStartupGates: listenerOnly)
+              posture: PqPosture.pqReady, pqStartupGates: collectAndListen)
             ..rootDomain = '127.0.0.1'
             ..rootPort = 1
             ..namespace = _namespace
@@ -834,7 +843,8 @@ void main() {
           excludeEnrollmentIds: {'enroll-c'});
 
       expect(pushed, 1);
-      expect(batched().first, contains('.${kept.kpid}.__ssenv.'));
+      expect(
+          batched().first, contains(EnvelopeAddressing.fragmentFor(kept.kpid)));
       expect(written(), everyElement(isNot(contains(excluded.kpid))));
     });
   });

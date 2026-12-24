@@ -7,10 +7,14 @@ Feature: Secret sharing on a client the SDK built
   Races: a stop during a sweep, during a check of a member's key package,
   before a send, before startListening and before sweepOnce; the other party is
   the application itself or a slow network.
-  Replay: none applies; these scenarios change no library code and add no way to
-  deliver an envelope.
-  DoS: none applies; these scenarios change no library code and add no work a
-  sender could drive.
+  Replay: a wake-up delivered again, by the atServer or a monitor replay, under
+  a sender and id the client's notification service still remembers starts no
+  further sweep; one it no longer remembers, or one under a new id, starts one
+  more sweep of the client's own atServer.
+  DoS: any Atsign that names one of the client's key-package ids in a
+  notification's key costs the client one scan of its own atServer for each new
+  notification; overlapping sweeps share the envelopes listed, each claimed by
+  one sweep before it is read.
   Forgery: an envelope whose signature does not verify against its sender's
   _apsk, checked by a real client; the bad input comes from another enrollment
   of the Atsign.
