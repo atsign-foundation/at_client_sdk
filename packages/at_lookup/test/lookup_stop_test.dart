@@ -60,7 +60,7 @@ void main() {
   /// Sends [command] and answers it the way the atServer would.
   Future<String?> answered(AtLookupMuxable atLookup, String command) async {
     final response = atLookup.executeCommand(command);
-    await Future.delayed(const Duration(milliseconds: 50));
+    await pause(const Duration(milliseconds: 50));
     await sockets().last.serverSends('data:ok\n@alice@');
     return response;
   }
