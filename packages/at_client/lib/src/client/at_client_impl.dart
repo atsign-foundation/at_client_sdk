@@ -36,6 +36,7 @@ import 'package:at_client/src/service/notification_service.dart';
 import 'package:at_client/src/service/sync_service.dart';
 import 'package:at_client/src/util/at_client_util.dart';
 import 'package:at_client/src/util/close_without_waiting.dart';
+import 'package:at_client/src/util/keys_shared_with.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/collections/collections.dart';
 import 'package:at_client/src/client/secondary.dart';
@@ -1786,6 +1787,11 @@ class AtClientImpl implements AtClient {
     if (scanResult.isNotEmpty) {
       result = List<String>.from(jsonDecode(scanResult));
     }
+    // NOTE: another Atsign's listing carries no recipient, so sharedWith is not
+    // applied to it.
+    if (sharedBy == null || _isOwnAtsign(sharedBy)) {
+      result = keysSharedWith(result, sharedWith);
+    }
     // NOTE: a content key's conveyance and a verified-advertisement record are
     // the SDK's own records, kept from an application like the other reserved
     // ones unless it asks for them.
@@ -1795,6 +1801,14 @@ class AtClientImpl implements AtClient {
           key.startsWith('local:$verifiedAdvertisementRecordName.'));
     }
     return result;
+  }
+
+  bool _isOwnAtsign(String text) {
+    try {
+      return text.toAtsign() == _atSign;
+    } on InvalidAtSignException {
+      return false;
+    }
   }
 
   @override

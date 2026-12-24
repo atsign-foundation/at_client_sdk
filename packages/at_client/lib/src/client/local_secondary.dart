@@ -22,6 +22,7 @@ import 'package:at_persistence_secondary_server/at_persistence_secondary_server.
 import 'package:at_utils/at_utils.dart';
 import 'package:meta/meta.dart';
 import 'package:at_client/src/util/swallowed_error.dart';
+import 'package:at_client/src/util/keys_shared_with.dart';
 
 /// Contains methods to execute verb on local secondary storage using [executeVerb]
 /// Delete and Update commands will be synced to the server
@@ -697,13 +698,9 @@ class LocalSecondary implements Secondary {
             .getRemoteSecondary()!
             .executeCommand(command, auth: true);
       }
-      List<String?> keys =
-          await (await keyStore!.getKeys(regex: builder.regex)).toList();
-      // Gets keys shared to sharedWith atSign.
-      if (builder.sharedWith != null) {
-        keys.retainWhere(
-            (element) => element!.startsWith(builder.sharedWith!) == true);
-      }
+      List<String?> keys = keysSharedWith(
+          await (await keyStore!.getKeys(regex: builder.regex)).toList(),
+          builder.sharedWith);
       keys.removeWhere((key) => _shouldHideKeys(key!, builder.showHiddenKeys));
       final keysToRemove = <String>[];
       await Future.forEach(keys, (key) async {

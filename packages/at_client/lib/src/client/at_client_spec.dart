@@ -459,6 +459,9 @@ abstract class AtClient {
   /// Get all the keys stored in user's secondary in [AtKey] format. If [regex] is specified only matching keys are returned.
   /// If [sharedBy] is specified, then gets the keys from [sharedBy] user shared with current atClient user.
   /// If [sharedWith] is specified, then gets the keys shared to [sharedWith] user from the current atClient user.
+  /// [sharedWith] is an exact match on the recipient. It is not applied when
+  /// [sharedBy] names another Atsign, whose listing holds only what it shared
+  /// with this client.
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
   /// and follows [AtClientPreference.remoteLocalPref].
@@ -482,6 +485,9 @@ abstract class AtClient {
   /// Get all the keys stored in user's secondary in string format. If [regex] is specified only matching keys are returned.
   /// If [sharedBy] is specified, then gets the keys from [sharedBy] user shared with current atClient user.
   /// If [sharedWith] is specified, then gets the keys shared to [sharedWith] user from the current atClient user.
+  /// [sharedWith] is an exact match on the recipient. It is not applied when
+  /// [sharedBy] names another Atsign, whose listing holds only what it shared
+  /// with this client.
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
   /// and follows [AtClientPreference.remoteLocalPref].

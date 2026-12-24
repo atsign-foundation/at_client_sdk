@@ -26,6 +26,7 @@ class ScanVerbBuilder implements VerbBuilder {
 
   /// atSign to whom the current atClient user has shared the keys.
   /// If [sharedWith] is set then [auth] has to be true.
+  /// The command does not carry it; `AtClient.getKeys` applies it to the answer.
   String? sharedWith;
 
   /// If set to true, then all keys(public, private, protected) are returned.
