@@ -56,10 +56,6 @@ class NotificationServiceImpl extends NotificationService {
       _subscriptions = {};
   final emptyRegex = '';
 
-  /// The original name of the last-received-notification record, which a
-  /// monitor resumes from. Read only to migrate it.
-  static const notificationIdKey = AtConstants.statsNotificationId;
-
   /// The name of the last-received-notification record, which a monitor
   /// resumes from.
   static const lastReceivedNotificationKey = lastReceivedNotificationKeyName;
@@ -529,110 +525,6 @@ class NotificationServiceImpl extends NotificationService {
     return _watermarkIds;
   }
 
-  /// Migrate any legacy (non-`local:`) forms of the
-  /// last-received-notification key to the canonical
-  /// `local:lastreceivednotification.<ns>@<atSign>` form, and delete
-  /// every legacy form found so they no longer pollute the local
-  /// keystore.
-  ///
-  /// Fixes the underlying defect behind #1942 — `AtCollection`
-  /// regex scans over the local keystore were matching the bare
-  /// (non-`local:`) `lastreceivednotification.<ns>@<atSign>` key
-  /// because it has the same structural shape as a self-owned
-  /// collection item. The canonical key has been `local:`-prefixed
-  /// since the move to `AtKey.local`, but clients upgraded from
-  /// older builds still carry the bare form on disk.
-  ///
-  /// Three forms have existed:
-  ///   1. `local:lastreceivednotification.<ns>@<atSign>` — canonical
-  ///   2. `      lastreceivednotification.<ns>@<atSign>` — intermediate
-  ///   3. `      _latestNotificationIdv2.<ns>@<atSign>`  — original
-  ///
-  /// If the canonical key is missing its value is seeded from the
-  /// newest legacy form that has one (preferring the intermediate
-  /// over the original — its value is fresher). Every legacy entry
-  /// is then deleted. The migration is idempotent: re-running it
-  /// after a clean DB is a no-op.
-  ///
-  /// Deletes are local-only — both legacy name prefixes are
-  /// excluded by `SyncUtil.shouldSync`, so the removals do not
-  /// propagate to the atServer.
-  /// Returns the canonical value after migration. The seeded value
-  /// is returned directly (rather than re-read by the caller) so the
-  /// `put` we just did doesn't have to round-trip back through a
-  /// `get` — useful both for performance and because some mocks /
-  /// fakes aren't stateful across the put-then-get.
-  @visibleForTesting
-  Future<AtValue?> migrateLegacyLastReceivedNotificationKeysForTest() =>
-      _migrateLegacyLastReceivedNotificationKeys();
-
-  Future<AtValue?> _migrateLegacyLastReceivedNotificationKeys() async {
-    final keyStore = atClient.getLocalSecondary()!.keyStore!;
-    final ns = atClient.getPreferences()!.namespace;
-    final currentAtSign = atClient.getCurrentAtSign()!;
-    final canonicalStr = lastReceivedNotificationAtKey.toString();
-
-    // The canonical key can exist with a null value (e.g. when an
-    // earlier `put` seeded a placeholder). Check the actual value,
-    // not just existence — otherwise we'd never seed from a legacy
-    // form when the canonical row is present-but-empty.
-    AtValue? canonicalValue;
-    if (await keyStore.exists(canonicalStr)) {
-      try {
-        canonicalValue = await atClient.get(lastReceivedNotificationAtKey);
-        if (canonicalValue.value == null) canonicalValue = null;
-      } on StoppedException {
-        rethrow;
-      } on Exception catch (e) {
-        // Treat read failures as "needs seeding" — the legacy
-        // forms become the source of truth.
-        logger.warning('Could not read $canonicalStr; the monitor resumes '
-            'from a legacy watermark if one exists, else from when this '
-            'service was created, so nothing sent before then is fetched: $e');
-      }
-    }
-
-    // Newest legacy form first so we prefer fresher values when
-    // seeding the canonical key.
-    final legacyForms = <String>[
-      'lastreceivednotification.$ns$currentAtSign',
-      '$notificationIdKey.$ns$currentAtSign',
-    ];
-    for (final legacyStr in legacyForms) {
-      if (!await keyStore.exists(legacyStr)) continue;
-
-      // Seed the canonical key from the first legacy form that has a
-      // value — only when the canonical doesn't already carry one.
-      if (canonicalValue == null) {
-        try {
-          final v = await atClient.get(AtKey.fromString(legacyStr));
-          if (v.value != null) {
-            await atClient.put(lastReceivedNotificationAtKey, v.value,
-                putRequestOptions: _watermarkPutOptions);
-            canonicalValue = v;
-          }
-        } on StoppedException {
-          rethrow;
-        } on Exception catch (e) {
-          logger.warning(
-              'Migration: failed to seed canonical key from $legacyStr: $e');
-        }
-      }
-
-      // Drop the legacy key regardless of whether we seeded from it
-      // — older forms are no longer load-bearing once the canonical
-      // exists, and pollute the local keystore (#1942).
-      try {
-        await atClient.delete(AtKey.fromString(legacyStr));
-      } on StoppedException {
-        rethrow;
-      } on Exception catch (e) {
-        logger.warning('Migration: failed to delete legacy key $legacyStr: $e');
-      }
-    }
-    return canonicalValue;
-  }
-
   /// The epochMillis a monitor connect asks the atServer to deliver
   /// notifications from: the later of the replay start that
   /// [AtClientPreference.notificationReplay] resolves to, and the latest
@@ -690,11 +582,18 @@ class NotificationServiceImpl extends NotificationService {
   /// The stored watermark's epochMillis, or null when the store held none. In
   /// that case the store is seeded with the creation time.
   Future<int?> _storedOrSeededWatermark() async {
-    // Migration runs first and returns the canonical key's value
-    // (either the pre-existing value or one freshly seeded from a
-    // legacy form). Use that directly instead of re-reading the
-    // canonical key — the migration has already done that work.
-    AtValue? atValue = await _migrateLegacyLastReceivedNotificationKeys();
+    final name = lastReceivedNotificationAtKey.toString();
+    AtValue? atValue;
+    if (await atClient.getLocalSecondary()!.keyStore!.exists(name)) {
+      try {
+        atValue = await atClient.get(lastReceivedNotificationAtKey);
+      } on StoppedException {
+        rethrow;
+      } on Exception catch (e) {
+        logger.warning('Could not read $name, so the monitor starts as if none '
+            'were stored, and the record is replaced: $e');
+      }
+    }
     if (atValue?.value != null) {
       logger.finer('json from hive: ${atValue?.value}');
       final watermark = jsonDecode(atValue?.value);
