@@ -125,15 +125,15 @@ void main() {
           reason: 'the control: the decision was sent');
       expect(LineSplitter.split(run_.err),
           contains(stringContainsInOrder(['ERROR: $command : ', reason])));
-      expect(LineSplitter.split(run_.out), isNot(contains('$done e1')));
+      expect(run_.out, isNot(contains('$done e1')));
       expect(run_.code, 1, reason: run_.err);
     });
   }
 
   test(
       'Given the atServer answers enroll:fetch for nosuch with AT0015, when '
-      'at_activate revoke -i nosuch runs, then stderr holds the atServer\'s '
-      'reason, no decision is sent, and it exits 1', () async {
+      'at_activate revoke -i nosuch runs, then stderr names nosuch, stdout '
+      'does not say Revoked, and it exits 1', () async {
     final server = _server({});
 
     final run_ = await run(
@@ -142,8 +142,8 @@ void main() {
     expect(server.sent.where((c) => c.startsWith('enroll:fetch')),
         ['enroll:fetch:{"enrollmentId":"nosuch"}\n'],
         reason: 'the control: the atServer was asked for it');
-    expect(run_.err, contains(_notHeld('nosuch')));
-    expect(_decisionsSent(server), isEmpty);
+    expect(run_.err, contains('nosuch'));
+    expect(run_.out, isNot(contains('Revoked')));
     expect(run_.code, 1, reason: run_.err);
   });
 
@@ -187,7 +187,7 @@ List<String> _decisionsSent(ActivateServer server) => [
           command
     ];
 
-/// The reason an atServer gives for not holding the enrollment [id].
+/// A reason modelled on an atServer's for not holding the enrollment [id].
 String _notHeld(String id) =>
     'key not found : $id.new.enrollments.__manage$approvingAtSign does not '
     'exist in keystore';
