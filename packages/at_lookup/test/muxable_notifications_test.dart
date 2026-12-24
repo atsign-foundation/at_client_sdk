@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import 'at_lookup_test_utils.dart';
 import 'fake_at_server_transport.dart';
+import 'virtual_time.dart';
 
 /// Captures what at_lookup logs, so a claim about a level is asserted.
 ///
@@ -224,9 +225,9 @@ void main() {
   });
 
   group('reconnect, reauth and heartbeat', () {
-    test(
+    timed(
         'losing the connection reconnects, reauthenticates, and re-issues '
-        'monitor: with the same regex', () async {
+        'monitor: with the same regex', (time) async {
       var authCount = 0;
       final atLookup = build(authenticator: (_) async {
         authCount++;
@@ -245,13 +246,13 @@ void main() {
 
       // The far end goes away.
       await first.serverCloses();
-      await Future.delayed(const Duration(milliseconds: 50));
+      await time.elapse(const Duration(milliseconds: 50));
       expect(atLookup.isReconnectingNotifications, isTrue,
           reason: 'the listener must tell the muxable the transport() died - '
               'without the onDisconnect seam nothing here ever learns it');
 
       // First delay in the backoff is 1s.
-      await Future.delayed(const Duration(milliseconds: 1400));
+      await time.elapse(const Duration(milliseconds: 1400));
 
       expect(transports(), hasLength(2),
           reason: 'a new connection must have been opened');
@@ -272,7 +273,8 @@ void main() {
       await atLookup.stopNotifications();
     });
 
-    test('notifications flow again on the reconnected transport()', () async {
+    timed('notifications flow again on the reconnected transport()',
+        (time) async {
       final atLookup = authenticated()
         ..heartbeatInterval = const Duration(hours: 1);
       await atLookup.startNotifications();
@@ -280,7 +282,7 @@ void main() {
       atLookup.notifications.listen(seen.add);
 
       await transport().serverCloses();
-      await Future.delayed(const Duration(milliseconds: 1400));
+      await time.elapse(const Duration(milliseconds: 1400));
       await transport().serverSends('notification: {"id":"after-reconnect"}\n');
       await transport().settle();
 
@@ -292,17 +294,17 @@ void main() {
       await atLookup.stopNotifications();
     });
 
-    test('stopNotifications ends the reconnect loop', () async {
+    timed('stopNotifications ends the reconnect loop', (time) async {
       final atLookup = authenticated()
         ..heartbeatInterval = const Duration(hours: 1);
       await atLookup.startNotifications();
 
       await transport().serverCloses();
-      await Future.delayed(const Duration(milliseconds: 50));
+      await time.elapse(const Duration(milliseconds: 50));
       expect(atLookup.isReconnectingNotifications, isTrue);
 
       await atLookup.stopNotifications();
-      await Future.delayed(const Duration(milliseconds: 1400));
+      await time.elapse(const Duration(milliseconds: 1400));
 
       expect(transports(), hasLength(1),
           reason: 'a reconnect landing after stopNotifications would resurrect '
@@ -469,8 +471,8 @@ void main() {
               'each start');
     });
 
-    test('a watermark read that throws does not leave the client deaf',
-        () async {
+    timed('a watermark read that throws does not leave the client deaf',
+        (time) async {
       // This callback is CALLER code running inside the reconnect loop. If it
       // throws and the attempt aborts, the connection it already opened and
       // authenticated stays valid - so every later attempt skips the connect,
@@ -491,7 +493,7 @@ void main() {
 
       boom = true;
       await transport().serverCloses();
-      await Future.delayed(const Duration(milliseconds: 1400));
+      await time.elapse(const Duration(milliseconds: 1400));
 
       expect(transports(), hasLength(2),
           reason: 'the attempt must have reached the point of opening a '
@@ -508,13 +510,14 @@ void main() {
       // so this cannot pass by the watermark being ignored altogether.
       boom = false;
       await transports().last.serverCloses();
-      await Future.delayed(const Duration(milliseconds: 1400));
+      await time.elapse(const Duration(milliseconds: 1400));
       expect(transports().last.written,
           ['monitor:selfNotifications:1755600000000\n'],
           reason: 'a transient watermark failure is not terminal');
     });
 
-    test('a reconnect asks the caller for its CURRENT watermark', () async {
+    timed('a reconnect asks the caller for its CURRENT watermark',
+        (time) async {
       // The caller's position moves as it consumes notifications, and it is
       // the caller that holds it durably. Freezing the value at
       // startNotifications makes every reconnect re-request the whole retained
@@ -532,7 +535,7 @@ void main() {
       watermark = 1755600009999;
       await first.serverCloses();
       await first.settle();
-      await Future.delayed(const Duration(milliseconds: 1400));
+      await time.elapse(const Duration(milliseconds: 1400));
 
       expect(transports(), hasLength(2),
           reason: 'the test needs an actual reconnect to have happened');
@@ -544,8 +547,9 @@ void main() {
       await atLookup.stopNotifications();
     });
 
-    test('a restart inside the backoff window is not disturbed by the old loop',
-        () async {
+    timed(
+        'a restart inside the backoff window is not disturbed by the old loop',
+        (time) async {
       // stopNotifications puts `_isNotifying` back to false and a following
       // startNotifications puts it back to true - so a reconnect loop still
       // sleeping from before the stop wakes to a flag that says "carry on",
@@ -574,7 +578,7 @@ void main() {
       atLookup.notificationConnectionUp.listen(states.add);
 
       // Past the first backoff, so the orphaned loop has woken.
-      await Future.delayed(const Duration(milliseconds: 1400));
+      await time.elapse(const Duration(milliseconds: 1400));
 
       expect(restarted.written.where((w) => w.startsWith('monitor:')),
           hasLength(1),
@@ -707,7 +711,8 @@ void main() {
   });
 
   group('notificationConnectionUp', () {
-    test('reports up on start, down on loss, up again on reconnect', () async {
+    timed('reports up on start, down on loss, up again on reconnect',
+        (time) async {
       final atLookup = authenticated()
         ..heartbeatInterval = const Duration(hours: 1);
       // Subscribed BEFORE the trigger: it is a broadcast stream, so it does
@@ -720,13 +725,13 @@ void main() {
       expect(seen, [true], reason: 'monitor: accepted on a live connection');
 
       await transport().serverCloses();
-      await Future.delayed(const Duration(milliseconds: 50));
+      await time.elapse(const Duration(milliseconds: 50));
       expect(seen, [true, false],
           reason: 'the muxable owns reconnection, so it is the only thing that '
               'knows the connection dropped - a subscriber cannot tell an '
               'outage from a quiet atServer any other way');
 
-      await Future.delayed(const Duration(milliseconds: 1400));
+      await time.elapse(const Duration(milliseconds: 1400));
       expect(seen, [true, false, true],
           reason: 'and it must say so again when the reconnect succeeds');
 
