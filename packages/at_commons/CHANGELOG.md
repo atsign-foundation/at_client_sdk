@@ -11,7 +11,9 @@
   atServer that honours the flag lists in its `info` features.
 - feat: `BatchVerbBuilder` builds a `batch` command from a list of verb
   builders, with the `abortOnFailure` flag when asked. It is not a
-  `VerbBuilder`: send the command its `buildCommand()` returns.
+  `VerbBuilder`: send the command its `buildCommand()` returns. It throws
+  `IllegalArgumentException` when a command in the batch holds a line feed
+  before its closing newline.
 - feat: `BatchResponse.listFromReply` reads the reply to a `batch` into one
   answer for each command sent, and throws `InvalidResponseException`, saying
   the commands may have run, for a reply that is not one readable entry for

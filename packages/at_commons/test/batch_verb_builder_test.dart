@@ -73,16 +73,6 @@ void main() {
     });
 
     test(
-        'when a command holds a line feed, then the built command holds no line feed before its last character and no ~NL~',
-        () {
-      final command = BatchVerbBuilder([_update('one\ntwo')]).buildCommand();
-
-      expect(command.indexOf('\n'), command.length - 1);
-      expect(command, isNot(contains('~NL~')));
-      expect(command, contains(r'update:@bob:phone.wavi@alice one\ntwo"'));
-    });
-
-    test(
         'when it holds a metadata-only update, then its entry is the update:meta command',
         () {
       final update = UpdateVerbBuilder()
@@ -116,6 +106,58 @@ void main() {
 
     test('when it holds no commands, then it builds batch:[]', () {
       expect(BatchVerbBuilder([]).buildCommand(), 'batch:[]\n');
+    });
+  });
+
+  group(
+      'Given a batch of two commands whose second holds a line feed before its end',
+      () {
+    test(
+        'when the batch command is built, then buildCommand throws IllegalArgumentException naming entry 2, the line feed\'s offset and the command\'s length, and none of the command\'s text',
+        () {
+      final batch = BatchVerbBuilder([_update('abc'), _update('mango\nkiwi')]);
+
+      expect(
+          batch.buildCommand,
+          throwsA(isA<IllegalArgumentException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                  contains('entry 2 holds a line feed at offset 34 of 39'),
+                  isNot(contains('mango')),
+                  isNot(contains('kiwi')),
+                  isNot(contains('phone'))))));
+    });
+  });
+
+  group(
+      'Given a batch whose commands each end with one line feed and hold no other',
+      () {
+    test(
+        'when the batch command is built, then it is built with no line feed before its last character',
+        () {
+      final commands = [_update('abc'), _notify()];
+      for (final command in commands.map((c) => c.buildCommand())) {
+        expect(command.indexOf('\n'), command.length - 1);
+      }
+
+      final built = BatchVerbBuilder(commands).buildCommand();
+
+      expect(built.indexOf('\n'), built.length - 1);
+    });
+  });
+
+  group(
+      'Given a batch whose command holds a carriage return and no line feed before its end',
+      () {
+    test(
+        'when the batch command is built, then it is built with the carriage return as given',
+        () {
+      expect(
+          BatchVerbBuilder([_update('one\rtwo')]).buildCommand(),
+          'batch:'
+          r'[{"id":1,"command":"update:@bob:phone.wavi@alice one\rtwo"}]'
+          '\n');
     });
   });
 }

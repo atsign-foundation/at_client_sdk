@@ -211,6 +211,8 @@ class RemoteSecondary implements Secondary {
   /// Throws what [executeCommand] throws when the batch itself fails, and
   /// [InvalidResponseException] when the reply cannot be read. When the reply
   /// does not arrive or cannot be read, the atServer may have run the commands.
+  /// Throws [IllegalArgumentException], sending nothing, when a command holds a
+  /// line feed before its end.
   @internal
   Future<List<BatchResponse>> executeBatch(List<VerbBuilder> builders,
       {bool abortOnFailure = false}) async {

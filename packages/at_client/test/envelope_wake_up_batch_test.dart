@@ -931,22 +931,26 @@ void main() {
     });
 
     test(
-        'when a command\'s value holds a line feed, then the command sent holds '
-        'no ~NL~', () async {
-      await remote.executeBatch([
-        UpdateVerbBuilder()
-          ..atKey = AtKey.fromString('phone.wavi@batcher')
-          ..value = 'one\ntwo'
-          ..omitMetadata = true
-      ]);
+        'when a command\'s value holds a line feed, then it throws '
+        'IllegalArgumentException and sends nothing', () async {
+      await expectLater(
+          remote.executeBatch([
+            llookup('email'),
+            UpdateVerbBuilder()
+              ..atKey = AtKey.fromString('phone.wavi@batcher')
+              ..value = 'mango\nkiwi'
+              ..omitMetadata = true
+          ]),
+          throwsA(isA<IllegalArgumentException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                  contains('entry 2 holds a line feed at offset 31 of 36'),
+                  isNot(contains('mango')),
+                  isNot(contains('kiwi')),
+                  isNot(contains('phone'))))));
 
-      final sent = server.received.single;
-      expect(sent, isNot(contains('~NL~')));
-      expect(
-          sent,
-          'batch:'
-          r'[{"id":1,"command":"update:phone.wavi@batcher one\ntwo"}]'
-          '\n');
+      expect(server.received, isEmpty);
     });
   });
 }
