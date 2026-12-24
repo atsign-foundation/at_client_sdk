@@ -8,9 +8,12 @@ import 'package:at_persistence_secondary_server/at_persistence_secondary_server.
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'test_utils/fake_at_server.dart';
+import 'test_utils/ml_dsa_keyfile.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/no_keys.dart';
 import 'test_utils/recorded_logs.dart';
+import 'test_utils/test_keypairs.dart';
 import 'test_utils/transport.dart';
 
 const _alice = '@alice';
@@ -74,6 +77,83 @@ void main() {
     scans.clear();
     return client;
   }
+
+  /// A client of @alice whose atServer refuses every scan as invalid syntax.
+  Future<AtClient> clientRefusedEveryScan() async {
+    final server = FakeAtServer(atSign: _alice, runsClientAuthenticator: true);
+    final client = await buildAtClient(
+        atSign: _alice,
+        namespace: 'wavi',
+        preference: AtClientPreference(posture: PqPosture.legacy)
+          ..namespace = 'wavi'
+          ..monitorAutoStart = false,
+        secondaryAddressFinder: defaultAtDirectory,
+        atKeysIo: keysHoldingApkam(_alice, null, pkamKeyPairFor(_alice, null)),
+        lookUps: server.lookUps,
+        storage: InMemoryAtClientStorage(atSign: _alice, closedByClient: true));
+    addTearDown(client.stop);
+    server.answerVerb = (command) {
+      if (!command.startsWith('scan')) return null;
+      scans.add(command);
+      return 'error:AT0003-Invalid syntax';
+    };
+    return client;
+  }
+
+  /// Lists by each route, and expects one scan of [scan] to be refused.
+  Future<void> expectRefusedScan(AtClient client,
+      {required String sharedBy,
+      required String sharedWith,
+      required String scan}) async {
+    for (final useRemoteAtServer in [false, true]) {
+      logs.records.clear();
+      scans.clear();
+      final reason = 'sharedBy ${jsonEncode(sharedBy)}, sharedWith '
+          '${jsonEncode(sharedWith)}, from the atServer: $useRemoteAtServer';
+
+      await expectLater(
+          client.getKeys(
+              sharedBy: sharedBy,
+              sharedWith: sharedWith,
+              useRemoteAtServer: useRemoteAtServer),
+          throwsA(isA<InvalidSyntaxException>()),
+          reason: reason);
+      expect(scans, [scan], reason: reason);
+      expect(
+          logs
+              .at('WARNING')
+              .where((m) => m.contains('sharedWith is not an Atsign')),
+          isEmpty,
+          reason: reason);
+    }
+  }
+
+  test(
+      'Given sharedBy is empty or text that is not an Atsign, when keys are '
+      'listed with sharedWith @bob, then the scan is sent with that sharedBy as '
+      'given and the atServer\'s refusal reaches the caller', () async {
+    final client = await clientRefusedEveryScan();
+
+    for (final (sharedBy, scan) in const [
+      ('', 'scan:@\n'),
+      ('not an atsign', 'scan:@not an atsign\n'),
+    ]) {
+      await expectRefusedScan(client,
+          sharedBy: sharedBy, sharedWith: _bob, scan: scan);
+    }
+  });
+
+  test(
+      'Given sharedBy and sharedWith are both text that is not an Atsign, when '
+      'keys are listed, then the scan is sent and no sharedWith warning is '
+      'logged', () async {
+    final client = await clientRefusedEveryScan();
+
+    await expectRefusedScan(client,
+        sharedBy: 'not an atsign',
+        sharedWith: '@bob:',
+        scan: 'scan:@not an atsign\n');
+  });
 
   test(
       'Given @alice has shared records with @bob and with @bobby, when she '
@@ -150,9 +230,9 @@ void main() {
   test(
       'Given text that is not an Atsign as sharedWith, when keys are listed '
       'from the atServer, with sharedBy naming another Atsign, from the device '
-      'or by a scan of local storage, then nothing is listed, nothing is '
-      'thrown, one warning is logged and no scan is sent to an atServer',
-      () async {
+      'or by a scan of local storage without sharedBy, then nothing is listed, '
+      'nothing is thrown, one warning is logged and no scan is sent to an '
+      'atServer', () async {
     final client =
         await clientFor(_alice, onDevice: _everyKey, atServer: _everyKey);
     final routes = {

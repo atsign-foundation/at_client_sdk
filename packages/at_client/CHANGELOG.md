@@ -2,6 +2,7 @@
 
 - fix: `getKeys` and `getAtKeys` list only the keys shared with `sharedWith`, on
   device and atServer; text that is not an Atsign lists nothing.
+- fix: with another Atsign's `sharedBy`, a `sharedWith` not yours lists nothing.
 
 ## 4.7.2
 

@@ -324,6 +324,9 @@ class LocalSecondary implements Secondary {
 
   /// Executes a verb builder on the local secondary.
   ///
+  /// A scan with a `sharedBy` goes to the atServer and its answer is returned
+  /// as received, without `sharedWith` applied.
+  ///
   /// Updates and deletes of one record name run one at a time, in the order
   /// they were started.
   ///

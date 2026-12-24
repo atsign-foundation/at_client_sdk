@@ -462,11 +462,14 @@ abstract class AtClient {
   /// [sharedWith] is an exact match on the recipient, read as an Atsign (`bob`
   /// is `@bob`); non-empty text that is not one lists nothing and throws
   /// nothing. Keys other Atsigns shared with this client are listed with
-  /// [sharedBy], not [sharedWith].
+  /// [sharedBy], not [sharedWith]. When both are given and [sharedBy] names
+  /// another Atsign, every key is listed if [sharedWith] is this client's
+  /// Atsign and none otherwise.
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
-  /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy], the
-  /// scan always goes to an atServer.
+  /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy],
+  /// nothing is read from the device; a listing known to be empty makes no
+  /// scan.
   /// ```
   /// e.g alice is the current atsign
   ///  scan
@@ -490,11 +493,14 @@ abstract class AtClient {
   /// [sharedWith] is an exact match on the recipient, read as an Atsign (`bob`
   /// is `@bob`); non-empty text that is not one lists nothing and throws
   /// nothing. Keys other Atsigns shared with this client are listed with
-  /// [sharedBy], not [sharedWith].
+  /// [sharedBy], not [sharedWith]. When both are given and [sharedBy] names
+  /// another Atsign, every key is listed if [sharedWith] is this client's
+  /// Atsign and none otherwise.
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
-  /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy], the
-  /// scan always goes to an atServer.
+  /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy],
+  /// nothing is read from the device; a listing known to be empty makes no
+  /// scan.
   /// ```
   /// e.g alice is the current atsign
   ///  scan
