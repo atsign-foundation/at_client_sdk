@@ -132,7 +132,7 @@ void main() {
 
   group('Given a batch whose command\'s value ends in a line feed', () {
     test(
-        'when the batch command is built, then buildCommand throws IllegalArgumentException naming the line feed at the command\'s last character',
+        'when the batch command is built, then buildCommand throws IllegalArgumentException naming the line feed just before the closing newline',
         () {
       final batch = BatchVerbBuilder([_update('mango\n')]);
 
