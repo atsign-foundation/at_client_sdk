@@ -64,13 +64,11 @@ void main() {
         transport: AtLookupTransport(transportFactory: transportFactory),
       );
 
-  /// Sends [command] and answers it the way the atServer would, waiting on
-  /// [time] when a test passes its clock.
+  /// Sends [command] and answers it the way the atServer would.
   Future<String?> answered(AtLookupMuxable atLookup, String command,
-      {bool auth = false, VirtualTime? time}) async {
+      {bool auth = false}) async {
     final response = atLookup.executeCommand(command, auth: auth);
-    const pause = Duration(milliseconds: 50);
-    await (time?.elapse(pause) ?? Future.delayed(pause));
+    await pause(const Duration(milliseconds: 50));
     await sockets.last.serverSends('data:ok\n@alice@');
     return response;
   }
@@ -87,7 +85,7 @@ void main() {
 
   Future<void> eventually(bool Function() condition, String what) async {
     for (var i = 0; i < 100 && !condition(); i++) {
-      await Future.delayed(const Duration(milliseconds: 20));
+      await pause(const Duration(milliseconds: 20));
     }
     expect(condition(), isTrue, reason: what);
   }
@@ -141,7 +139,7 @@ void main() {
     expect(sockets, hasLength(1),
         reason: 'no connection opens until the caller runs a command');
 
-    expect(await answered(atLookup, 'noop:0\n', time: time), 'data:ok');
+    expect(await answered(atLookup, 'noop:0\n'), 'data:ok');
     expect(sockets, hasLength(2));
     await atLookup.stop();
   });

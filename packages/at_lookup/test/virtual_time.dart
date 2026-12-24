@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:test/test.dart';
 
+final _clockKey = Object();
+
 /// A clock that moves only when a test moves it: every [Timer] made in the zone
 /// of [timed] waits on it instead of the wall clock.
 //
@@ -11,6 +13,9 @@ class VirtualTime {
   Duration now = Duration.zero;
   final _timers = <FakeTimer>[];
   var _created = 0;
+
+  /// The clock of the current zone, or null off the virtual clock.
+  static VirtualTime? get current => Zone.current[_clockKey] as VirtualTime?;
 
   /// The zone that makes every timer a virtual one.
   late final spec =
@@ -111,11 +116,16 @@ class FakeTimer implements Timer {
   int get tick => 0;
 }
 
+/// Waits [duration] on the current zone's clock, or really when it has none.
+Future<void> pause(Duration duration) =>
+    VirtualTime.current?.elapse(duration) ?? Future<void>.delayed(duration);
+
 /// A test whose timers run on a [VirtualTime].
 void timed(String name, Future<void> Function(VirtualTime time) body,
     {Timeout? timeout}) {
   test(name, () {
     final time = VirtualTime();
-    return runZoned(() => body(time), zoneSpecification: time.spec);
+    return runZoned(() => body(time),
+        zoneValues: {_clockKey: time}, zoneSpecification: time.spec);
   }, timeout: timeout);
 }
