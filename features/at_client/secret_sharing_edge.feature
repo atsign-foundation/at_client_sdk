@@ -14,9 +14,9 @@ Feature: Secret sharing on a client the SDK built
   Forgery: an envelope whose signature does not verify against its sender's
   _apsk, checked by a real client; the bad input comes from another enrollment
   of the Atsign.
-  Impersonation: a payload naming a namespace its envelope was not signed for,
-  one enrollment handed another's instance, and an excluded enrollment sent a
-  secret.
+  Impersonation: covered by the scenarios where a payload names a namespace its
+  envelope was not signed for, where two enrollments of one Atsign each get
+  their own instance, and where an excluded enrollment is sent nothing.
 
   Scenario: Given a client the SDK built, when an app calls AtClientSecretSharing.forClient with its own persistence and null publicKeyCacheSettings, then it gets the instance the client already uses, with the five-minute cache and no persistence
     Given a client the SDK built
