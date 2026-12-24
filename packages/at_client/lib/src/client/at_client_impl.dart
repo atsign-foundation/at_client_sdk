@@ -1102,7 +1102,9 @@ class AtClientImpl implements AtClient {
         'for more information regarding migration');
   }
 
-  /// [KeystoreTimers.expiryTimerDelay], for tests.
+  /// How long to wait before the next expiry sweep: [untilNextExpiry], except
+  /// that a past expiry is swept at once, or after the back-off when the last
+  /// sweep removed nothing ([afterFruitlessSweep]).
   @visibleForTesting
   static Duration expiryTimerDelay(Duration untilNextExpiry,
           {required bool afterFruitlessSweep}) =>

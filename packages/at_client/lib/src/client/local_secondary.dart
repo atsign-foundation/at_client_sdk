@@ -52,9 +52,8 @@ class LocalSecondary implements Secondary {
   /// `availableAt` causes the cache's value to differ from this map's
   /// — the sweep then refires.
   ///
-  /// In-memory only — does NOT survive process restart. Restart-side
-  /// re-fire is acceptable: subscribers come up fresh and a single
-  /// `DataUpdated` per restart is the consistent answer.
+  /// In memory only: [seedAvailabilityFiredAsOf] seeds it at start, so a start
+  /// announces nothing that was already available.
   ///
   /// **Why a per-key fired map rather than a single `(since, asOf]`
   /// watermark** (the alternative the keystore's

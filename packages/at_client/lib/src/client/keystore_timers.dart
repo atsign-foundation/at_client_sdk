@@ -63,7 +63,8 @@ class KeystoreTimers {
   }
 
   /// Cancels both timers and stops listening for data events. Call it once
-  /// `isStopped` answers true, so that an arm or a sweep in flight arms nothing.
+  /// `isStopped` answers true, so that an arm or a sweep in flight arms
+  /// nothing.
   Future<void> stop() async {
     _expiryTimer?.cancel();
     _expiryTimer = null;
@@ -104,8 +105,8 @@ class KeystoreTimers {
   }
 
   /// How long to wait before the next expiry sweep, given [untilNextExpiry]
-  /// (negative when the earliest expiry is already past). A past expiry is swept
-  /// at once, or after a back-off when [afterFruitlessSweep].
+  /// (negative when the earliest expiry is already past). A past expiry is
+  /// swept at once, or after a back-off when [afterFruitlessSweep].
   static Duration expiryTimerDelay(Duration untilNextExpiry,
       {required bool afterFruitlessSweep}) {
     if (!untilNextExpiry.isNegative) return untilNextExpiry;
@@ -127,6 +128,8 @@ class KeystoreTimers {
       _logger.warning('Expiry sweep failed: $e\n$st');
     } finally {
       _expirySweepInFlight = false;
+      // NOTE: this re-arm also covers records written while the sweep ran,
+      // since the listener skips arming during a sweep.
       await armExpiryTimer(afterFruitlessSweep: removed == 0);
     }
   }
