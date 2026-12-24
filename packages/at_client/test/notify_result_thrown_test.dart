@@ -213,12 +213,12 @@ void main() {
           .run(() => service.notify(
               NotificationParams.forUpdate(phone(), value: 'v'),
               checkForFinalDeliveryStatus: false))
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 10),
+              onTimeout: () => fail('notify has not returned, and has made '
+                  '${clock.held.length} timers'));
       await pumpEventQueue();
-      for (final timer in [...clock.held]) {
-        timer.fire();
-      }
-      await pumpEventQueue();
+      expect(clock.held, isEmpty,
+          reason: 'no pause was begun, so nothing is left that could ask');
 
       expectPaired(result);
       expect(result.atClientException, isNotNull);
