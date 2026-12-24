@@ -5524,16 +5524,20 @@ The `__ck` conveyance pair is deliberately **not** here yet: its builder and
 parser meet in a known defect (the eviction scope), so it moves under its own
 flagged entry rather than inside a pure-motion commit.
 
-### 57.2 The provider ids join the registry; `legacy` stays with CryptoConfig
+### 57.2 The provider ids join the registry; `legacy` stays out of it
 
 The three `at/*` provider ids — `at/nskey/XWING`,
 `at/nskey/MLKEM1024`, `at/symmetric/AES/GCM` — and the `at/nskey`
 family prefix move from the two provider files into `nskey_records.dart`,
 each keeping its rationale dartdoc. They are `appMetadata.providerId` wire
 vocabulary: a stored record cites its id forever, which is the same freeze
-the record names carry. `legacyCryptoProviderId` deliberately does not move —
-it names the pre-pluggable default scheme, not nskey vocabulary, and lives
-beside `CryptoConfig`, its consumer. `nskeyProviderIdFor` also stays put: it
+the record names carry. `legacyCryptoProviderId` deliberately does not join
+them: it names the pre-pluggable default scheme, not nskey vocabulary. It has
+a file of its own, `legacy_crypto_provider_id.dart`, which imports nothing,
+so that a file needing only the id does not import `crypto.dart` for it;
+`crypto.dart` re-exports it beside `CryptoConfig`, its consumer (this read
+"lives beside `CryptoConfig`" while `crypto.dart` declared it).
+`nskeyProviderIdFor` stays where it is: it
 is keyAlgo→provider *routing*, not a name, and belongs with the provider it
 routes to. Both ids and the barrel surface are unchanged; the ids are now
 exported from the registry file instead of the provider files.

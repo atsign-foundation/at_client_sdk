@@ -1,6 +1,7 @@
 import 'package:at_auth/at_auth.dart' show AtKeysIo;
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/crypto/era_defaults.dart';
+import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart';
 import 'package:at_client/src/crypto/nskey/ck_manager.dart';
 import 'package:at_client/src/crypto/nskey/content_key.dart';
 import 'package:at_client/src/crypto/nskey/nskey_key_ring.dart';
@@ -14,6 +15,7 @@ import 'package:at_client/src/secret_sharing/algo_ids.dart'
 import 'package:at_commons/at_commons.dart';
 import 'package:meta/meta.dart' show internal, visibleForTesting;
 
+export 'package:at_client/src/crypto/legacy_crypto_provider_id.dart';
 // NOTE: the nskey data path is public surface — these types are what
 // `CryptoConfig.nskey` requires, returns and throws, so they have to reach the
 // package barrel.
@@ -42,10 +44,6 @@ export 'package:at_client/src/crypto/nskey/pq_signing_root.dart';
 export 'package:at_client/src/crypto/nskey/published_nskey_key_ring.dart';
 export 'package:at_client/src/crypto/nskey/symmetric_aes_gcm_provider.dart';
 export 'package:at_client/src/crypto/received_scheme.dart';
-
-/// The id of the built-in legacy (pre-pluggable) encryption scheme — the
-/// default provider and the fallback for records with no `appMetadata`.
-const String legacyCryptoProviderId = 'legacy';
 
 /// A write would have been encrypted with the legacy provider, and this client
 /// was told never to do that ([AtClientPreference.disallowLegacyEncryption]).
