@@ -2894,6 +2894,18 @@ void main() {
           putRequestOptions: any(named: 'putRequestOptions'))).called(1);
     });
 
+    test(
+        'Given nothing stored and a seeding write that throws '
+        'StoppedException, when the replay start is resolved, then it reaches '
+        'the caller', () async {
+      when(() => mockAtClientImpl.put(any(), any(),
+              putRequestOptions: any(named: 'putRequestOptions')))
+          .thenThrow(StoppedException('the client has stopped'));
+
+      await expectLater(
+          service.getLastNotificationTime(), throwsA(isA<StoppedException>()));
+    });
+
     test('a record written by an older build still reads back', () async {
       final legacyShape = AtNotification(
           Uuid().v4(), 'k', '@bob', '@alice', 1234567890123, 'update', true,

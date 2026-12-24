@@ -9,6 +9,8 @@ import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_lookup/at_lookup.dart' show AtLookUp;
+import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart'
+    show AtData, AtMetaData;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -16,11 +18,13 @@ import 'test_utils/fake_at_server.dart';
 import 'test_utils/mocks.dart'
     show MockAtLookupImpl, MockSecondaryAddressFinder;
 import 'test_utils/ml_dsa_keyfile.dart' show keysHoldingApkam;
+import 'test_utils/recorded_logs.dart';
 import 'test_utils/test_crypto_provider.dart';
 import 'test_utils/test_keypairs.dart';
 
 const _alice = '@alice';
 const _namespace = 'wavi';
+const _watermark = 'local:lastreceivednotification.$_namespace$_alice';
 
 /// What a client asked its lookup factory for, and the lookup it was given.
 typedef _Asked = ({
@@ -76,14 +80,17 @@ class _SignallingRing extends InMemoryNskeyKeyRing
 /// What the notification service does with its client, seen from outside: on a
 /// client `buildAtClient` built, whose atServer is a [FakeAtServer].
 void main() {
+  final logs = RecordedLogs();
   late FakeAtServer server;
 
   setUpAll(() {
+    logs.installOn();
     registerFallbackValue(NotifyStatusVerbBuilder());
   });
 
   setUp(() {
     server = FakeAtServer(atSign: _alice, runsClientAuthenticator: true);
+    logs.records.clear();
   });
 
   tearDown(() async {
@@ -124,12 +131,14 @@ void main() {
       {AtLookUpFactory? lookUps,
       AtLookUp? atLookUp,
       SecondaryAddressFinder? finder,
+      AtClientStorage? storage,
       Future<NotificationService> Function(AtClient)? serviceBuilder}) async {
     final client = await buildAtClient(
         atSign: _alice,
         namespace: _namespace,
         preference: preference,
-        storage: InMemoryAtClientStorage(atSign: _alice, closedByClient: true),
+        storage: storage ??
+            InMemoryAtClientStorage(atSign: _alice, closedByClient: true),
         atKeysIo: preference.posture == PqPosture.legacy
             ? keysHoldingApkam(_alice, null, pkamKeyPairFor(_alice, null))
             : await mlDsaKeys(),
@@ -439,6 +448,68 @@ void main() {
       expect(notifies.first, contains(':eph:'));
       expect(sent('info'), hasLength(1),
           reason: "the client's answer about its atServer serves both");
+    });
+  });
+
+  group('the last-received-notification record', () {
+    test(
+        'Given a client that has stopped, when the replay start is resolved '
+        'under resume, then StoppedException reaches the caller', () async {
+      final (client, service) = await open(
+          preference()..notificationReplay = const NotificationReplay.resume());
+      await client.stop();
+
+      await expectLater(
+          service.getLastNotificationTime(), throwsA(isA<StoppedException>()));
+    });
+
+    test(
+        'Given a current record that cannot be read and an older name that '
+        'holds a value, when the replay start is resolved, then a warning is '
+        "logged and the older name's value seeds the record", () async {
+      const older = 'lastreceivednotification.$_namespace$_alice';
+      const olderValue = '{"epochMillis":1234567890123}';
+      final storage =
+          InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
+      final (client, service) = await open(
+          preference()..notificationReplay = const NotificationReplay.resume(),
+          storage: storage);
+      await storage.keyStore.put(
+          _watermark,
+          AtData()
+            ..data = 'sealed'
+            ..metaData = (AtMetaData()
+              ..isEncrypted = true
+              ..appMetadata = AppMetadata(providerId: 'unregistered')));
+      await storage.keyStore.put(
+          older,
+          AtData()
+            ..data = olderValue
+            ..metaData = (AtMetaData()..isEncrypted = false));
+      await expectLater(client.get(service.lastReceivedNotificationAtKey),
+          throwsA(isA<Exception>()),
+          reason: 'the premise: the current record cannot be read');
+
+      expect(await service.getLastNotificationTime(), 1234567890123);
+
+      expect(logs.at('WARNING'),
+          contains(startsWith('Could not read $_watermark')));
+      expect((await storage.keyStore.get(_watermark))?.data, olderValue);
+    });
+
+    test(
+        'Given a notification with id -1, when it is received, then no '
+        'watermark is written', () async {
+      final storage =
+          InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
+      final (_, service) = await open(preference(), storage: storage);
+
+      await service.handleNotificationReceipt(frame('-1'));
+      expect(await storage.keyStore.exists(_watermark), isFalse);
+
+      await service.handleNotificationReceipt(frame('n1'));
+      expect(await storage.keyStore.exists(_watermark), isTrue,
+          reason: 'the control: any other id writes it');
     });
   });
 }
