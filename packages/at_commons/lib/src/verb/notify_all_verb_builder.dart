@@ -2,6 +2,8 @@ import 'package:at_commons/src/verb/abstract_verb_builder.dart';
 import 'package:at_commons/src/verb/operation_enum.dart';
 import 'package:at_commons/src/verb/verb_util.dart';
 
+@Deprecated(
+    'Send a batch of notify commands instead, each built with a NotifyVerbBuilder; removed in 6.0.0')
 class NotifyAllVerbBuilder extends AbstractVerbBuilder {
   /// Value of the key typically in string format. Images, files, etc.,
   /// must be converted to unicode string before storing.
