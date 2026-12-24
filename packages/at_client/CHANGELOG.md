@@ -1,3 +1,9 @@
+## 4.7.3
+
+- chore: `LocalSecondary`'s constructor takes named parameters for the things
+  it uses, not an `AtClient`. Only code that constructs or extends it, through
+  a `src/` import, has to change.
+
 ## 4.7.2
 
 - fix: code outside a test directory that passes the test-only
