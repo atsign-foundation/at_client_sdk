@@ -12,9 +12,10 @@ Feature: Secret sharing on a client the SDK built
   further sweep; one it no longer remembers, or one under a new id, starts one
   more sweep of the client's own atServer.
   DoS: any Atsign that names one of the client's key-package ids in a
-  notification's key costs the client one scan of its own atServer for each new
-  notification; overlapping sweeps share the envelopes listed, each claimed by
-  one sweep before it is read.
+  notification's key costs the client one sweep of its own atServer for each
+  new notification: a scan, and a read of each envelope listed that no other
+  sweep has claimed. A sweep that fails is tried again at the next periodic
+  one.
   Forgery: an envelope whose signature does not verify against its sender's
   _apsk, checked by a real client; the bad input comes from another enrollment
   of the Atsign.
