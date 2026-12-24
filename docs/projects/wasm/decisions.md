@@ -1452,8 +1452,8 @@ covered by T3.1 and X1. Note D-7 makes this the *less* critical of the two paths
 
 ### OQ-13 — Where does the monitor resume checkpoint live in remote-only? **RESOLVED 2026-09-15 by D-24**
 
-`notification_service_impl.dart:434` (`_migrateLegacyLastReceivedNotificationKeys`) reads
-`lastReceivedNotificationAtKey` from `getLocalSecondary()!.keyStore!`. Under D-18 (reversed
+`notification_service_impl.dart` (`_readWatermark`) looks for
+`lastReceivedNotificationAtKey` in `getLocalSecondary()!.keyStore!`. Under D-18 (reversed
 2026-11-13; the browser client now holds that key in `InMemoryAtClientStorage` for the session)
 that call **silently succeeded and returned nothing** after every reload, replaying all notifications
 with no error — a correctness bug rather than a crash, which is worse.

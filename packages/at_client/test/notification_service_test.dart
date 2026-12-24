@@ -2193,9 +2193,9 @@ void main() {
       expect(delivered, isEmpty);
     });
 
-    /// The test case verifies that when a new exists, fetch data from the new key and return epochMillis
+    /// A stored last-received record's epochMillis is returned.
     test(
-        'getLastNotificationTime() returns the stored value from new key - local:lastReceivedNotification',
+        'getLastNotificationTime() returns the stored value from the record local:lastReceivedNotification',
         () async {
       registerFallbackValue(FakeAtKey());
       int epochMillis = DateTime.now().millisecondsSinceEpoch;
