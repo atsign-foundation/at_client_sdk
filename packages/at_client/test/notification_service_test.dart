@@ -2794,13 +2794,20 @@ void main() {
     });
 
     test(
-        'Given a stored record whose read throws StoppedException, when the '
-        'replay start is resolved, then it reaches the caller and nothing is '
-        'written', () async {
+        'Given a current record whose read is refused because the client has '
+        'stopped, when the service resolves where to resume from, then the '
+        'refusal reaches the caller and nothing is written', () async {
       when(() => mockAtClientImpl.getLocalSecondary()!.keyStore!.exists(any()))
           .thenAnswer((_) async => true);
       when(() => mockAtClientImpl.get(service.lastReceivedNotificationAtKey))
           .thenThrow(StoppedException('the client has stopped'));
+      addTearDown(() {
+        when(() =>
+                mockAtClientImpl.getLocalSecondary()!.keyStore!.exists(any()))
+            .thenAnswer((_) async => false);
+        when(() => mockAtClientImpl.get(service.lastReceivedNotificationAtKey))
+            .thenAnswer((_) async => AtValue());
+      });
 
       // NOTE: the mock client is shared across this file, so puts other tests
       // made are still recorded on it.
