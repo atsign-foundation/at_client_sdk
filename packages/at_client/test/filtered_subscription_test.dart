@@ -16,6 +16,8 @@ const _namespace = 'foo.my_app';
 
 /// What a [NotificationService.subscribeFiltered] stream delivers, and when it
 /// ends.
+///
+/// Catalogue: features/at_client/filtered_subscription.feature
 void main() {
   final recorded = RecordedLogs();
   late AtClient client;
@@ -73,15 +75,43 @@ void main() {
   test(
       'Given a listened filtered subscription, when the client stops, then the '
       'stream ends', () async {
+    final stream = notifications.subscribeFiltered(namespace: _namespace);
+    final reading = Completer<void>();
+    final release = Completer<void>();
+    Future<void> readToTheEnd() async {
+      await for (final _ in stream) {
+        reading.complete();
+        await release.future;
+      }
+    }
+
+    final loop = readToTheEnd();
+    await pumpEventQueue();
+    await receive('@bob', _namespace);
+    expect(reading.isCompleted, isTrue,
+        reason: 'the premise: the loop is in its body, so its listener is '
+            'paused');
+
+    await client.stop();
+    release.complete();
+
+    await loop.timeout(const Duration(seconds: 5),
+        onTimeout: () => fail('the await for loop over the stream did not '
+            'finish when the client stopped'));
+  });
+
+  test(
+      'Given a listened filtered subscription, when stopAllSubscriptions is '
+      'called, then the stream ends', () async {
     var ended = false;
     notifications
         .subscribeFiltered(namespace: _namespace)
         .listen((_) {}, onDone: () => ended = true);
 
-    await client.stop();
+    notifications.stopAllSubscriptions();
     await pumpEventQueue();
 
-    expect(ended, isTrue, reason: 'the stream ends with the client');
+    expect(ended, isTrue, reason: 'the stream ends with the subscriptions');
   });
 
   test(
@@ -144,11 +174,13 @@ void main() {
   });
 
   test(
-      'Given a filtered subscription for foo.my_app, when a notification '
-      'arrives for a key in fooxmy_app, then it is not delivered', () async {
+      'Given a filtered subscription for foo.my_app, when notifications arrive '
+      'for a key in fooxmy_app and for one in foo.my_app2, then neither is '
+      'delivered', () async {
     final delivered = listen();
 
     await receive('@bob', 'fooxmy_app');
+    await receive('@bob', 'foo.my_app2');
     final inNamespace = await receive('@bob', _namespace);
 
     expect(delivered, [inNamespace]);

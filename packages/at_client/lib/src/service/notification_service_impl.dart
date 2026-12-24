@@ -1076,7 +1076,8 @@ class NotificationServiceImpl extends NotificationService {
         shouldDecrypt: true,
       );
       notifStreamSubscription = notifStream.listen((AtNotification n) async {
-        if (acceptedSenders == null || acceptedSenders.contains(n.from)) {
+        if (acceptedSenders == null ||
+            acceptedSenders.contains(n.from.toAtsign())) {
           sc.add(n);
         } else {
           logger.warning('Ignored notification ${n.key}');
