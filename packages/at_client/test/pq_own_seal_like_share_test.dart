@@ -9,6 +9,7 @@ import 'package:at_client/src/crypto/nskey/start_up_seeding.dart';
 import 'package:at_client/src/signing/envelope_signature.dart'
     show ApkamSigningKeys, EnvelopeType, SignedEnvelope, signEnvelope;
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
+import 'package:at_commons/at_builders.dart' show VerbBuilder;
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart'
     show AtData, AtKeyValueStore, AtMetaData;
 import 'package:mocktail/mocktail.dart';
@@ -151,6 +152,7 @@ void main() {
     registerFallbackValue(PutRequestOptions());
     registerFallbackValue(GetRequestOptions());
     registerFallbackValue(DeleteRequestOptions());
+    registerFallbackValue(<VerbBuilder>[]);
   });
 
   setUp(() => server = _Server());
@@ -499,15 +501,17 @@ void main() {
       final c = clientOf('e2-eid', {'todos': 'rw'},
           (client) => PublishedNskeyKeyRing(client, verifier: verifier));
       final remote = MockRemoteSecondary();
-      when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
-          .thenAnswer((_) async => 'data:${jsonEncode([
+      when(() => remote.executeBatch(any()))
+          .thenAnswer((inv) async => BatchResponse.listFromReply(
+              'data:${jsonEncode([
                     {
-                      'id': 0,
+                      'id': 1,
                       'response': {
                         'data': jsonEncode({'data': signed(_bob)})
                       }
                     }
-                  ])}');
+                  ])}',
+              sent: (inv.positionalArguments.first as List).length));
       when(() => c.client.getRemoteSecondary()).thenReturn(remote);
       return c;
     }

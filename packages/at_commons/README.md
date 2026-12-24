@@ -120,6 +120,14 @@ tooling (see the test suite in [`test/`](test) for concrete usage).
 | `SyncVerbBuilder`    | `sync:`       |
 | `EnrollVerbBuilder`  | `enroll:`     |
 | `StatsVerbBuilder`   | `stats:`      |
+| `BatchVerbBuilder`   | `batch:`      |
+
+`BatchVerbBuilder` is not a `VerbBuilder`, so it is not passed where one is
+taken. Its `buildCommand()` throws `IllegalArgumentException` when a command
+holds a line feed before its closing newline. `BatchResponse.listFromReply`
+reads the reply to a `batch` into one answer for each command sent, given their
+number as `sent`. One marked `skipped` was not run and has no `response`; any
+other has a `response`, whose `isError` says whether the command failed.
 
 `UpdateVerbBuilder.expect` makes an `update` conditional:
 `UpdateExpect.none()` writes only when no record is stored under the key, and

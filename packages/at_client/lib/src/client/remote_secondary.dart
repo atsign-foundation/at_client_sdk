@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert' show jsonDecode, jsonEncode;
 
 import 'package:at_auth/at_auth.dart'
     show
@@ -197,46 +196,29 @@ class RemoteSecondary implements Secondary {
   }
 
   /// Sends the commands [builders] build to the atServer as one authenticated
-  /// `batch:` request, in order, and returns what it answered each with, at
-  /// the entry's own position.
+  /// `batch:` request, in order, and returns its answer to each, in the order
+  /// sent.
   ///
-  /// The atServer runs the entries one after another and answers each on its
-  /// own, so one entry's refusal says nothing of another's: an answer with no
-  /// `data` carries the entry's error code and message, and an entry the reply
-  /// does not mention carries neither.
+  /// With [abortOnFailure] the atServer is asked to run no command after the
+  /// first that fails, and each command it did not run is `skipped`, with no
+  /// response. A caller sets it only for an atServer that lists
+  /// `InfoFeature.batchAbortOnFailure`: one that does not refuses a batch that
+  /// carries the flag. Without it, the atServer answers each command on its
+  /// own.
   ///
-  /// Throws what [executeCommand] throws when the batch itself fails.
+  /// A caller tests `response.isError` to find a command that failed.
+  ///
+  /// Throws what [executeCommand] throws when the batch itself fails, and
+  /// [InvalidResponseException] when the reply cannot be read. When the reply
+  /// does not arrive or cannot be read, the atServer may have run the commands.
+  /// Throws [IllegalArgumentException], sending nothing, when a command holds a
+  /// line feed before its end.
   @internal
-  Future<List<Response>> executeBatch(List<VerbBuilder> builders) async {
-    final requests = [
-      for (var i = 0; i < builders.length; i++)
-        BatchRequest(i + 1, VerbUtil.replaceNewline(_commandOf(builders[i])))
-    ];
-    final reply =
-        await executeCommand('batch:${jsonEncode(requests)}\n', auth: true);
-    final entries =
-        jsonDecode((reply ?? '').replaceFirst(RegExp('^data:'), '')) as List;
-    final answers = List.generate(
-        builders.length,
-        (_) => Response()
-          ..isError = true
-          ..errorMessage = 'the atServer gave no answer for this entry, so '
-              'whether it ran is unknown');
-    for (final entry in entries.cast<Map>()) {
-      final response = entry['response'] as Map;
-      answers[(entry['id'] as int) - 1] = Response.fromJson(response)
-        ..isError = response['data'] == null;
-    }
-    return answers;
-  }
-
-  /// [builder]'s command without its closing newline, as a batch entry is
-  /// written.
-  String _commandOf(VerbBuilder builder) {
-    final command = builder.buildCommand();
-    return command.endsWith('\n')
-        ? command.substring(0, command.length - 1)
-        : command;
+  Future<List<BatchResponse>> executeBatch(List<VerbBuilder> builders,
+      {bool abortOnFailure = false}) async {
+    final batch = BatchVerbBuilder(builders, abortOnFailure: abortOnFailure);
+    final reply = await executeCommand(batch.buildCommand(), auth: true);
+    return BatchResponse.listFromReply(reply ?? '', sent: builders.length);
   }
 
   Future<String?> executeCommand(String atCommand, {bool auth = false}) async {

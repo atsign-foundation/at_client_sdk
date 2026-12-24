@@ -10,6 +10,7 @@ import 'package:at_base2e15/at_base2e15.dart';
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/at_reachability.dart';
+import 'package:at_client/src/client/at_server_features.dart';
 import 'package:at_client/src/lifecycle/at_connection.dart';
 import 'package:at_client/src/client/data_event.dart';
 import 'package:at_client/src/client/durable_address_finder.dart';
@@ -1929,10 +1930,12 @@ class AtClientImpl implements AtClient {
   /// This client's `PairwiseSecretSharing.storeWithWakeUp`: the `update:`
   /// that putting [text] under [atKey] with [options] builds, and the
   /// `notify:` for [wakeUp], sent to the atServer in one batch whatever
-  /// routing [options] names. Returns null, with nothing stored, when this
-  /// client's notification service is not the SDK's, when the batch is longer
-  /// than the client's limit allows, or when the atServer refuses it as too
-  /// long; a batch whose refusal never arrives fails as a lost connection does.
+  /// routing [options] names. An atServer that lists
+  /// [InfoFeature.batchAbortOnFailure] is sent the batch with
+  /// `abortOnFailure`. Returns null, with nothing stored, when this client's
+  /// notification service is not the SDK's, when the batch is longer than the
+  /// client's limit allows, or when the atServer refuses it as too long; a
+  /// batch whose refusal never arrives fails as a lost connection does.
   Future<List<Response>?> _storeWithWakeUp(AtKey atKey, String text,
       PutRequestOptions options, NotificationParams wakeUp) async {
     final notifications = _notificationService;
@@ -1947,16 +1950,24 @@ class AtClientImpl implements AtClient {
         ..isError = true
         ..errorMessage = '$e';
     }
-    final List<Response> answers;
+    final abortOnFailure =
+        await AtServerFeatures.of(this).has(InfoFeature.batchAbortOnFailure);
+    final List<BatchResponse> answers;
     try {
-      answers = await getRemoteSecondary()!
-          .executeBatch([store, if (notify != null) notify]);
+      answers = await getRemoteSecondary()!.executeBatch(
+          [store, if (notify != null) notify],
+          abortOnFailure: abortOnFailure);
     } on BufferOverFlowException {
       // NOTE: a batch too long for either limit is refused before any entry
       // in it runs.
       return null;
     }
-    return [answers.first, unbuilt ?? answers.last];
+    Response answerOf(BatchResponse entry) =>
+        entry.response ??
+        (Response()
+          ..isError = true
+          ..errorMessage = 'the atServer did not run this entry');
+    return [answerOf(answers.first), unbuilt ?? answerOf(answers.last)];
   }
 
   /// Everything a put does before it sends: validation, the crypto provider's

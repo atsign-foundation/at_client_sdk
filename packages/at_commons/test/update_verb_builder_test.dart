@@ -1049,6 +1049,26 @@ void main() {
     });
 
     test(
+        'when its operation is update:meta, then buildCommand throws StateError',
+        () {
+      var builder = phone()
+        ..operation = AtConstants.updateMeta
+        ..expect = const UpdateExpect.none();
+      expect(() => builder.buildCommand(), throwsStateError);
+    });
+
+    test(
+        'when its operation is update:meta and isJson is true, then buildCommand throws StateError',
+        () {
+      var builder = phone()
+        ..operation = AtConstants.updateMeta
+        ..isJson = true
+        ..value = '+1-1234'
+        ..expect = UpdateExpect.version(3);
+      expect(() => builder.buildCommand(), throwsStateError);
+    });
+
+    test(
         'when getBuilder is given a command that carries expect, then it returns null',
         () {
       expect(UpdateVerbBuilder.getBuilder(r'update:phone.wavi@alice 123'),
@@ -1069,6 +1089,64 @@ void main() {
       expect(builder, isNot(phone()));
       expect(builder, same);
       expect(builder.hashCode, same.hashCode);
+    });
+  });
+
+  group('Given an UpdateVerbBuilder whose operation is update:meta', () {
+    test(
+        'when buildCommand is called, then it builds what buildCommandForMeta builds',
+        () {
+      final builder = UpdateVerbBuilder()
+        ..operation = AtConstants.updateMeta
+        ..atKey = AtKey.fromString('@bob:phone.wavi@alice');
+      builder.atKey.metadata.ttl = 60000;
+
+      expect(builder.buildCommand(),
+          'update:meta:@bob:phone.wavi@alice:ttl:60000:isEncrypted:false\n');
+      expect(builder.buildCommand(), builder.buildCommandForMeta());
+    });
+  });
+
+  group(
+      'Given an UpdateVerbBuilder whose operation is update:meta and whose '
+      'isJson is true', () {
+    test(
+        'when buildCommand is called, then it builds the JSON update with its '
+        'value', () {
+      final builder = UpdateVerbBuilder()
+        ..operation = AtConstants.updateMeta
+        ..isJson = true
+        ..atKey = AtKey.fromString('@bob:phone.wavi@alice')
+        ..value = '+1-1234';
+      builder.atKey.metadata.ttl = 60000;
+
+      expect(
+          builder.buildCommand(),
+          'update:json:{"atKey":"@bob:phone.wavi@alice","value":"+1-1234",'
+          '"metadata":{"availableAt":null,"expiresAt":null,"refreshAt":null,'
+          '"createdAt":null,"updatedAt":null,"isPublic":false,"ttl":60000,'
+          '"ttb":null,"ttr":null,"ccd":null,"isBinary":false,'
+          '"isEncrypted":false,"dataSignature":null,"sharedKeyStatus":null,'
+          '"sharedKeyEnc":null,"pubKeyCS":null,"pubKeyHash":null,'
+          '"encoding":null,"encKeyName":null,"encAlgo":null,"ivNonce":null,'
+          '"skeEncKeyName":null,"skeEncAlgo":null,"immutable":false,'
+          '"appMetadata":null,"namespaceAware":true,"isCached":false}}\n');
+    });
+  });
+
+  group(
+      'Given an UpdateVerbBuilder whose operation is the one a full update '
+      'carries', () {
+    test(
+        'when buildCommand is called, then it builds a plain update with its '
+        'value', () {
+      final builder = UpdateVerbBuilder()
+        ..operation = AtConstants.updateAll
+        ..atKey = AtKey.fromString('@bob:phone.wavi@alice')
+        ..value = '+1-1234';
+
+      expect(builder.buildCommand(),
+          'update:isEncrypted:false:@bob:phone.wavi@alice +1-1234\n');
     });
   });
 }
