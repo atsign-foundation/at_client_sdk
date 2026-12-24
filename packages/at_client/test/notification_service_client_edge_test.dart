@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:at_auth/at_auth.dart' show CryptographicMaterialAlgorithm;
-import 'package:at_chops/at_chops.dart' show MlDsa65KeyPair;
+import 'package:at_chops/at_chops.dart' show MlDsa65KeyPair, XWingKeyPair;
 import 'package:at_client/at_client.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
@@ -510,6 +510,99 @@ void main() {
       await service.handleNotificationReceipt(frame('n1'));
       expect(await storage.keyStore.exists(_watermark), isTrue,
           reason: 'the control: any other id writes it');
+    });
+  });
+
+  test(
+      'Given a client whose app named no crypto, when a notification is '
+      'parked for a missing key and that key is then filed, then the '
+      'notification is delivered', () async {
+    final (client, service) =
+        await open(preference(posture: PqPosture.pqReady));
+    final pair = await XWingKeyPair.generate();
+    final senders = InMemoryNskeyKeyRing();
+    final kid = senders.seedPublicOnly(_alice, _namespace,
+        publicKey: pair.publicKeyBytes);
+    final secret = ContentKey(pair.privateKeyBytes).toBase64();
+    final key = AtKey.fromString('@alice:treaty.$_namespace@alice');
+    final sealed =
+        await NskeyProvider(keyRing: senders, cache: ContentKeyCache())
+            .encrypt(CryptoContext(atClient: client), key, secret);
+    final delivered = Completer<String?>();
+    service
+        .subscribe(shouldDecrypt: true)
+        .listen((n) => delivered.complete(n.value));
+
+    await service.handleNotificationReceipt(
+        frame('n1', value: sealed, sealedAs: key.metadata.appMetadata));
+    await pumpEventQueue();
+    expect(service.parkedCount, 1);
+    expect(delivered.isCompleted, isFalse);
+
+    final filed = await client.pqBootstrap!.filing!.store(
+        namespace: _namespace,
+        nskeyKid: kid,
+        seed: NskeySeed(pair.privateKeyBytes));
+    expect(filed, isTrue, reason: 'the premise: the key was filed');
+
+    expect(
+        await delivered.future.timeout(const Duration(seconds: 5),
+            onTimeout: () =>
+                fail('the filing did not deliver the parked notification')),
+        secret);
+    expect(service.parkedCount, 0);
+  });
+
+  group('a stop', () {
+    test(
+        'Given listeners on a subscribe stream, on droppedEvents and on '
+        'parkedEvents, when the client stops, then each stream ends and the '
+        "key ring's filing stream has no listener", () async {
+      final waiting = _WaitingProvider();
+      final ring = _SignallingRing();
+      final (client, service) = await open(preference(
+          crypto: CryptoConfig(
+              defaultProviderId: waiting.id,
+              providers: [waiting],
+              keyRing: ring)));
+      final ended = <String>{};
+      service
+          .subscribe(regex: _namespace)
+          .listen((_) {}, onDone: () => ended.add('subscribe'));
+      service.droppedEvents
+          .listen((_) {}, onDone: () => ended.add('droppedEvents'));
+      service.parkedEvents
+          .listen((_) {}, onDone: () => ended.add('parkedEvents'));
+      await pumpEventQueue();
+      expect(ended, isEmpty);
+      expect(ring.hasListener, isTrue, reason: 'the premise');
+
+      await client.stop();
+      await pumpEventQueue();
+
+      expect(ended, {'subscribe', 'droppedEvents', 'parkedEvents'});
+      expect(ring.hasListener, isFalse);
+    });
+
+    test(
+        'Given stopAllSubscriptions has been called on the service, when the '
+        'client stops, then the monitor is closed', () async {
+      final (client, service) = await open(preference());
+      var ended = false;
+      service.currentListenerStateStream
+          .listen((_) {}, onDone: () => ended = true);
+
+      service.stopAllSubscriptions();
+      await pumpEventQueue();
+      expect(ended, isFalse,
+          reason: 'the control: stopping the subscriptions leaves the monitor '
+              'open');
+
+      await client.stop();
+      await pumpEventQueue();
+
+      expect(ended, isTrue);
+      expect(service.monitor.start, throwsA(isA<StoppedException>()));
     });
   });
 }
