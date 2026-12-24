@@ -374,13 +374,4 @@ class _Transport extends FakeAtServerTransport {
     super.destroy();
     if (!_closed.isCompleted) _closed.complete();
   }
-
-  /// The event loop turns that let the lookup's handlers run, on the real
-  /// event loop even in a test whose timers are virtual.
-  @override
-  Future<void> settle() => Zone.root.run(() async {
-        for (var i = 0; i < 3; i++) {
-          await Future<void>.delayed(Duration.zero);
-        }
-      });
 }
