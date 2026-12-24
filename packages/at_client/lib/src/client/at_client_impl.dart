@@ -1762,6 +1762,15 @@ class AtClientImpl implements AtClient {
     bool showHiddenKeys = false,
     bool? useRemoteAtServer,
   }) async {
+    // NOTE: another Atsign's listing carries no recipient: every name in it is
+    // shared with this client.
+    final isOwnListing = sharedBy == null || isSameAtsign(sharedBy, _atSign);
+    if (sharedWith != null &&
+        sharedWith.isNotEmpty &&
+        (sharedWithAtsign(sharedWith) == null ||
+            !(isOwnListing || isSameAtsign(sharedWith, _atSign)))) {
+      return [];
+    }
     var scanBuilder = ScanVerbBuilder()
       ..sharedWith = sharedWith
       ..sharedBy = sharedBy
@@ -1788,13 +1797,8 @@ class AtClientImpl implements AtClient {
     if (scanResult.isNotEmpty) {
       result = List<String>.from(jsonDecode(scanResult));
     }
-    // NOTE: another Atsign's listing carries no recipient: every name in it is
-    // shared with this client.
-    if (secondary is! LocalSecondary || sharedBy != null) {
-      result = keysSharedWith(result, sharedWith,
-          recipient: sharedBy == null || isSameAtsign(sharedBy, _atSign)
-              ? null
-              : _atSign);
+    if (isOwnListing) {
+      result = keysSharedWith(result, sharedWith);
     }
     // NOTE: a content key's conveyance and a verified-advertisement record are
     // the SDK's own records, kept from an application like the other reserved

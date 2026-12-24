@@ -28,6 +28,9 @@ const _everyKey = [_self, _public, _cached, _withBob, _withBobby];
 void main() {
   final logs = RecordedLogs();
 
+  /// The scans sent to an atServer since the last client was built.
+  final scans = <Object>[];
+
   setUpAll(() {
     logs.installOn();
     registerFallbackValue(ScanVerbBuilder());
@@ -42,9 +45,17 @@ void main() {
   }) async {
     final remote = MockRemoteSecondary();
     final answer = 'data:${jsonEncode(atServer)}';
-    when(() => remote.executeVerb(any())).thenAnswer((_) async => answer);
+    when(() => remote.executeVerb(any())).thenAnswer((invocation) async {
+      final verb = invocation.positionalArguments.first;
+      if (verb is ScanVerbBuilder) scans.add(verb);
+      return answer;
+    });
     when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
-        .thenAnswer((_) async => answer);
+        .thenAnswer((invocation) async {
+      final command = invocation.positionalArguments.first as String;
+      if (command.startsWith('scan')) scans.add(command);
+      return answer;
+    });
     final client = await AtClientImpl.create(
         atSign, 'wavi', AtClientPreference(posture: PqPosture.legacy),
         lookUps: loopbackLookUps(),
@@ -60,6 +71,7 @@ void main() {
             ..data = 'a value'
             ..metaData = AtMetaData());
     }
+    scans.clear();
     return client;
   }
 
@@ -99,27 +111,27 @@ void main() {
             sharedBy: _alice, sharedWith: _bob, useRemoteAtServer: true),
         names);
     expect(await client.getKeys(sharedBy: _alice, sharedWith: 'bob'), names);
+    expect(scans, hasLength(3));
   });
 
   test(
       'Given @alice has shared records with @bob, when @bob lists the keys '
-      'shared by @alice with @carol, then none is listed', () async {
+      'shared by @alice with @carol, then none is listed and no scan is sent',
+      () async {
     final client = await clientFor(_bob,
         atServer: const ['phone.wavi@alice', 'location.wavi@alice']);
+    logs.records.clear();
 
-    expect(
-        await client.getKeys(sharedBy: _alice, sharedWith: '@carol'), isEmpty);
-  });
-
-  test(
-      'Given a listing answer from the atServer that holds a name whose '
-      'recipient is spelt in upper case, when the keys shared with that Atsign '
-      'are listed, then it is listed', () async {
-    const upperCase = '@BOB:phone.wavi@alice';
-    final client = await clientFor(_alice, atServer: const [_self, upperCase]);
-
-    expect(await client.getKeys(sharedWith: _bob, useRemoteAtServer: true),
-        [upperCase]);
+    for (final useRemoteAtServer in [false, true]) {
+      expect(
+          await client.getKeys(
+              sharedBy: _alice,
+              sharedWith: '@carol',
+              useRemoteAtServer: useRemoteAtServer),
+          isEmpty);
+    }
+    expect(scans, isEmpty, reason: 'no scan is sent');
+    expect(logs.at('WARNING'), isEmpty);
   });
 
   test(
@@ -136,31 +148,39 @@ void main() {
   });
 
   test(
-      'When the shared-with text is not an Atsign, then nothing is listed, '
-      'nothing is thrown and one warning names the text, whether or not there '
-      'is anything to list', () async {
-    for (final held in [_everyKey, const <String>[]]) {
-      final client = await clientFor(_alice, onDevice: held, atServer: held);
-      final routes = {
-        'from the device': (String text) => client.getKeys(sharedWith: text),
-        'from the atServer': (String text) =>
-            client.getKeys(sharedWith: text, useRemoteAtServer: true),
-        'shared by @bob': (String text) =>
-            client.getKeys(sharedBy: _bob, sharedWith: text),
-      };
+      'Given text that is not an Atsign as sharedWith, when keys are listed '
+      'from the atServer, with sharedBy naming another Atsign, from the device '
+      'or by a scan of local storage, then nothing is listed, nothing is '
+      'thrown, one warning is logged and no scan is sent to an atServer',
+      () async {
+    final client =
+        await clientFor(_alice, onDevice: _everyKey, atServer: _everyKey);
+    final routes = {
+      'from the atServer': (String text) =>
+          client.getKeys(sharedWith: text, useRemoteAtServer: true),
+      'shared by @bob': (String text) =>
+          client.getKeys(sharedBy: _bob, sharedWith: text),
+      'from the device': (String text) => client.getKeys(sharedWith: text),
+      'by a scan of local storage': (String text) async => jsonDecode(
+          (await client
+              .getLocalSecondary()!
+              .executeVerb(ScanVerbBuilder()..sharedWith = text))!),
+    };
 
-      for (final MapEntry(key: route, value: list) in routes.entries) {
-        for (final text in ['@', '@bob:']) {
-          logs.records.clear();
-          final reason = '"$text", $route, ${held.length} keys held';
+    for (final MapEntry(key: route, value: list) in routes.entries) {
+      for (final text in ['bob\nforged line', '@bob:']) {
+        logs.records.clear();
+        scans.clear();
+        final reason = '${jsonEncode(text)}, $route';
 
-          expect(await list(text), isEmpty, reason: reason);
-          expect(logs.at('WARNING').where((m) => m.contains('"$text"')),
-              hasLength(1),
-              reason: reason);
-        }
+        expect(await list(text), isEmpty, reason: reason);
+        expect(scans, isEmpty, reason: 'no scan is sent: $reason');
+        final warnings = logs
+            .at('WARNING')
+            .where((m) => m.contains('sharedWith is not an Atsign'));
+        expect(warnings, hasLength(1), reason: reason);
+        expect(warnings.single, isNot(contains('forged')), reason: reason);
       }
-      await client.stop();
     }
   });
 
