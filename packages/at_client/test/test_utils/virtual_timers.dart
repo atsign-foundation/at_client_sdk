@@ -22,6 +22,12 @@ class VirtualTimers {
   /// The latest due time of a timer fired so far.
   Duration get now => _now;
 
+  /// Starts a clock that reads how far [now] has moved since.
+  Duration Function() Function() get startClock => () {
+        final started = _now;
+        return () => _now - started;
+      };
+
   /// Runs [body] in a zone whose held timers wait on this clock.
   T run<T>(T Function() body) =>
       runZoned(body, zoneSpecification: ZoneSpecification(

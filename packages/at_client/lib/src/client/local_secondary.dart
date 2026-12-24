@@ -1204,6 +1204,7 @@ class LocalSecondary implements Secondary {
     return (verbBuilder is UpdateVerbBuilder ||
             verbBuilder is DeleteVerbBuilder ||
             verbBuilder is NotifyVerbBuilder ||
+            // ignore: deprecated_member_use
             verbBuilder is NotifyAllVerbBuilder ||
             verbBuilder is NotifyRemoveVerbBuilder) &&
         access == 'rw';
