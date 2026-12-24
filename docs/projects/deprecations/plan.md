@@ -75,6 +75,7 @@ zero; a new use on any other line still reports. Both CLI packs were
 recorded at zero until 2026-09-11 while one held 47, because the
 re-derivation loop then hand-listed 6 members and reached neither; the
 recipe above enumerates every pubspec for that reason.
+
 The other `packages/*_flutter` directories are not members; the 10 of them
 with a `lib` carry 16 between them (at_events_flutter 6, at_follows_flutter 3,
 at_contacts_group_flutter 2, at_login_flutter 2, one each in at_contacts,
@@ -98,6 +99,14 @@ this work: `example/` imports three packages its pubspec never declares, and
 its `apkam_example.dart` has omitted a required `signingAlgo` since
 `4.0.0-rc1`. `example/todos` is a canonical example the tree tells authors to
 copy, so it is the one that has to end up showing the right thing.
+
+at_commons 5.28.0 deprecates `NotifyAllVerbBuilder` and
+`VerbSyntax.notifyAll`. The builder's three uses in `lib`, two in at_lookup
+(`executeVerb` and `_notifyAll`) and one in at_client's
+`LocalSecondary._isWriteAllowed`, and one in at_client's test fake, each sit
+under a line-level ignore and leave when at_commons 6.0.0 removes the builder.
+No member reads `VerbSyntax.notifyAll`; the atServer does, and takes its own
+copy of the pattern before it moves to at_commons 6.0.0.
 
 ## 1. Where the debt is
 

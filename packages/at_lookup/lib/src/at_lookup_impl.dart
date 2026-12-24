@@ -230,7 +230,9 @@ class AtLookupImpl implements AtLookUp, AtCommandExecutor, AtLookupMuxable {
         verbResult = await _notifyStatus(builder);
       } else if (builder is NotifyListVerbBuilder) {
         verbResult = await _notifyList(builder);
-      } else if (builder is NotifyAllVerbBuilder) {
+      } else if (
+          // ignore: deprecated_member_use
+          builder is NotifyAllVerbBuilder) {
         verbResult = await _notifyAll(builder);
       } else if (builder is SyncVerbBuilder) {
         verbResult = await _sync(builder);
@@ -325,6 +327,7 @@ class AtLookupImpl implements AtLookUp, AtCommandExecutor, AtLookupMuxable {
     return await _process(command, auth: true);
   }
 
+  // ignore: deprecated_member_use
   Future<String> _notifyAll(NotifyAllVerbBuilder builder) async {
     var command = builder.buildCommand();
     return await _process(command, auth: true);

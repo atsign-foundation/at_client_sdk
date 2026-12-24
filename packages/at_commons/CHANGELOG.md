@@ -12,6 +12,8 @@
 - fix: `BatchResponse.fromJson` reads a decoded reply entry, and throws
   `InvalidResponseException` for one that has no response and is not skipped.
 - fix: `Response.fromJson` sets `isError` when the reply has an `error_code`.
+- chore: `VerbSyntax.notifyAll` and `NotifyAllVerbBuilder` are deprecated:
+  send a batch of `notify` commands instead. Both are removed in 6.0.0.
 
 ## 5.27.0
 
