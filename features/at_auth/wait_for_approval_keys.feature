@@ -7,13 +7,10 @@ Feature: at_auth's wait for an enrollment's approval completes and hands back th
   enrollment. A response lacking its Atsign, root domain or keys is refused.
 
   Races: a cancel that completes during the approving poll ends the wait as a
-  cancel (enrollment_handshake_test). The cancel is last checked straight after
-  that poll, and the key fetches and the flush follow without another check;
-  no unit test in at_auth covers a cancel arriving then. at_client's
-  PendingEnrollment checks again inside its own keys.update before it files
-  anything. Writing the same keyfile before the flush takes a process that
-  already holds it; the file store validates under a lock, and its refusal
-  reaches the caller as any store error does.
+  cancel, which enrollment_handshake_test covers; these scenarios start no
+  cancel. A keyfile written at the same path before the flush takes a process
+  able to write there; the file store validates against it under a lock, and
+  its refusal reaches the caller as any store error does.
   Replay: none arises; the only party able to replay an approval or a key
   record is the atServer the Atsign relies on.
   Denial of service: none arises; these scenarios add no polls. A wait given
@@ -36,7 +33,7 @@ Feature: at_auth's wait for an enrollment's approval completes and hands back th
     When it is approved and waitForApproval returns
     Then the keyfile, read back through a new FileAtKeysIo, holds the APKAM keypair, the enrollment id, the encryption keypair, the self encryption key and the symmetric key
 
-  Scenario: Given the same submitted enrollment, when waitForApproval returns, then response.session names that store, the Atsign, the request's rootDomain and the enrollment id the atServer assigned
+  Scenario: Given an enrollment submitted with AtEnrollment.submit whose session names a keyfile that does not exist yet, when waitForApproval returns, then response.session names that store, the Atsign, the request's rootDomain and the enrollment id the atServer assigned
     # packages/at_auth/test/wait_for_approval_keys_test.dart
     Given an enrollment submitted with AtEnrollment.submit whose session names a keyfile that does not exist yet
     When waitForApproval returns
@@ -49,9 +46,9 @@ Feature: at_auth's wait for an enrollment's approval completes and hands back th
     Then the resolver was handed keys holding that private half under the assigned enrollment id
     And the keyfile holds that private half, the conveyed symmetric key and the two keys decrypted under it
 
-  Scenario: Given an enrollment whose session's store takes no write by the time the approval arrives, when waitForApproval runs, then it throws the store's own error
+  Scenario: Given an enrollment whose session's store refuses the write, when waitForApproval runs, then it throws the store's own error
     # packages/at_auth/test/wait_for_approval_keys_test.dart
-    Given an enrollment whose session's store takes no write by the time the approval arrives
+    Given an enrollment whose session's store refuses the write
     When waitForApproval runs
     Then it throws the store's own error
 

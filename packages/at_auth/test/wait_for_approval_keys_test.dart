@@ -1,5 +1,3 @@
-// ignore_for_file: deprecated_member_use
-
 import 'dart:convert';
 import 'dart:io';
 
@@ -57,9 +55,13 @@ class _Approval {
     when(() => lookUp.executeCommand(
         any(that: startsWith('keys:get:keyName:$_enrollmentId.$keyName')),
         auth: any(named: 'auth'))).thenAnswer((_) async {
-      final sealed = StringAESEncryptor(AESKey(symmetricKey!))
-          .encrypt(value, iv: InitialisationVector.legacy());
-      return 'data:${jsonEncode({'value': sealed})}';
+      final iv = InitialisationVector.random(16);
+      final sealed =
+          StringAESEncryptor(AESKey(symmetricKey!)).encrypt(value, iv: iv);
+      return 'data:${jsonEncode({
+            'value': sealed,
+            'iv': base64Encode(iv.ivBytes),
+          })}';
     });
   }
 }
@@ -67,7 +69,8 @@ class _Approval {
 /// A store that takes no write.
 class _RefusingWritesKeysIo extends InMemoryAtKeysIo {
   @override
-  Future<void> flush(Atsign atsign, AtKeys atKeys) => throw _WriteRefused();
+  Future<void> flush(Atsign atsign, AtKeys atKeys) async =>
+      throw _WriteRefused();
 }
 
 class _WriteRefused implements Exception {}
@@ -102,6 +105,7 @@ Future<void> _wait(AtEnrollment enrollment, AtEnrollmentResponse response,
     enrollment.waitForApproval(response,
         atLookup: approval.lookUp, retryInterval: _pause, logProgress: false);
 
+/// Catalogue: features/at_auth/wait_for_approval_keys.feature
 void main() {
   setUpAll(() => registerFallbackValue(_FakeLookupVerbBuilder()));
 
@@ -122,22 +126,24 @@ void main() {
     await _wait(enrollment, response, approval);
 
     final stored = await _keyfileAt(path).read(_atSign);
-    expect(stored.apkamPublicKey.toString(), pkamPublicKeyMap[_atSign]);
-    expect(stored.apkamPrivateKey.toString(), pkamPrivateKeyMap[_atSign]);
-    expect(stored.enrollmentId, _enrollmentId);
-    expect(stored.defaultEncryptionPublicKey.toString(),
-        encryptionPublicKeyMap[_atSign]);
-    expect(stored.defaultEncryptionPrivateKey.toString(),
-        encryptionPrivateKeyMap[_atSign]);
-    expect(stored.defaultSelfEncryptionKey.toString(), aesKeyMap[_atSign]);
-    expect(stored.apkamSymmetricKey.toString(), approval.symmetricKey,
+    final apkam = stored.authenticationKeyPairFor(_enrollmentId);
+    expect(apkam?.publicKey, pkamPublicKeyMap[_atSign]);
+    expect(apkam?.privateKey, pkamPrivateKeyMap[_atSign]);
+    expect(stored.storedEnrollmentId, _enrollmentId);
+    final encryption = stored.encryptionKeyPair;
+    expect(encryption?.atPublicKey.publicKey, encryptionPublicKeyMap[_atSign]);
+    expect(
+        encryption?.atPrivateKey.privateKey, encryptionPrivateKeyMap[_atSign]);
+    expect(stored.selfEncryptionKey?.key, aesKeyMap[_atSign]);
+    expect(stored.enrollmentSymmetricKey?.key, approval.symmetricKey,
         reason: 'the key the approver unwrapped from the request');
   });
 
   test(
-      "Given the same submitted enrollment, when waitForApproval returns, then "
-      "response.session names that store, the Atsign, the request's rootDomain "
-      "and the enrollment id the atServer assigned", () async {
+      "Given an enrollment submitted with AtEnrollment.submit whose session "
+      "names a keyfile that does not exist yet, when waitForApproval returns, "
+      "then response.session names that store, the Atsign, the request's "
+      "rootDomain and the enrollment id the atServer assigned", () async {
     final store = _keyfileAt(_keyfilePath());
     final approval = _Approval();
     final enrollment = AtEnrollment.create();
@@ -206,16 +212,15 @@ void main() {
     expect(handedToResolver, [privateHalf]);
     final stored = await _keyfileAt(path).read(_atSign);
     expect(privateHalfIn(stored), privateHalf);
-    expect(stored.apkamSymmetricKey.toString(), conveyedKey);
-    expect(stored.defaultEncryptionPrivateKey.toString(),
+    expect(stored.enrollmentSymmetricKey?.key, conveyedKey);
+    expect(stored.encryptionKeyPair?.atPrivateKey.privateKey,
         encryptionPrivateKeyMap[_atSign]);
-    expect(stored.defaultSelfEncryptionKey.toString(), aesKeyMap[_atSign]);
+    expect(stored.selfEncryptionKey?.key, aesKeyMap[_atSign]);
   });
 
   test(
-      "Given an enrollment whose session's store takes no write by the time "
-      "the approval arrives, when waitForApproval runs, then it throws the "
-      "store's own error", () async {
+      "Given an enrollment whose session's store refuses the write, when "
+      "waitForApproval runs, then it throws the store's own error", () async {
     final approval = _Approval();
     final enrollment = AtEnrollment.create();
     final response = await enrollment.submit(
@@ -229,16 +234,19 @@ void main() {
       "Given a response lacking its Atsign, root domain or keys, when "
       "waitForApproval runs, then it refuses it with InvalidResponseException "
       "before anything is sent", () async {
-    final keys = AtKeys()
-      ..apkamPublicKey = AtBytes.fromString(pkamPublicKeyMap[_atSign]!)
-      ..apkamPrivateKey = AtBytes.fromString(pkamPrivateKeyMap[_atSign]!)
-      ..apkamSymmetricKey = AtBytes.fromString(apkamSymmetricKeyMap[_atSign]!);
+    final keys = AtKeys.legacy(
+      apkamPublicKey: pkamPublicKeyMap[_atSign],
+      apkamPrivateKey: pkamPrivateKeyMap[_atSign],
+      apkamSymmetricKey: apkamSymmetricKeyMap[_atSign],
+    );
     AtEnrollmentResponse response(
             {String? atSign, AtRootDomain? rootDomain, AtKeys? atAuthKeys}) =>
         AtEnrollmentResponse(_enrollmentId, EnrollmentStatus.pending,
             atSign: atSign, rootDomain: rootDomain, atAuthKeys: atAuthKeys);
     final lacking = {
       'no Atsign': response(rootDomain: _rootDomain, atAuthKeys: keys),
+      'empty Atsign':
+          response(atSign: '', rootDomain: _rootDomain, atAuthKeys: keys),
       'no root domain': response(atSign: _atSign, atAuthKeys: keys),
       'no keys': response(atSign: _atSign, rootDomain: _rootDomain),
       'read back by fromJson': AtEnrollmentResponse.fromJson(
