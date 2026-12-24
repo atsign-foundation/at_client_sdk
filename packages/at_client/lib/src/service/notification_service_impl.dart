@@ -1081,7 +1081,7 @@ class NotificationServiceImpl extends NotificationService {
         } else {
           logger.warning('Ignored notification ${n.key}');
         }
-      });
+      }, onDone: () => unawaited(sc.close()));
     };
     sc.onCancel = () {
       notifStreamSubscription?.cancel();
