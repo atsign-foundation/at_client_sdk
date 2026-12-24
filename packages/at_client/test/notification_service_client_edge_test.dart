@@ -1,16 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:at_auth/at_auth.dart' show CryptographicMaterialAlgorithm;
+import 'package:at_chops/at_chops.dart' show MlDsa65KeyPair;
 import 'package:at_client/at_client.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/service/notification_service_impl.dart';
+import 'package:at_commons/at_builders.dart';
 import 'package:at_lookup/at_lookup.dart' show AtLookUp;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import 'test_utils/fake_at_server.dart';
-import 'test_utils/mocks.dart' show MockSecondaryAddressFinder;
+import 'test_utils/mocks.dart'
+    show MockAtLookupImpl, MockSecondaryAddressFinder;
 import 'test_utils/ml_dsa_keyfile.dart' show keysHoldingApkam;
 import 'test_utils/test_crypto_provider.dart';
 import 'test_utils/test_keypairs.dart';
@@ -74,6 +78,10 @@ class _SignallingRing extends InMemoryNskeyKeyRing
 void main() {
   late FakeAtServer server;
 
+  setUpAll(() {
+    registerFallbackValue(NotifyStatusVerbBuilder());
+  });
+
   setUp(() {
     server = FakeAtServer(atSign: _alice, runsClientAuthenticator: true);
   });
@@ -85,8 +93,10 @@ void main() {
     }
   });
 
-  AtClientPreference preference({CryptoConfig? crypto}) =>
-      AtClientPreference(pqStartupGates: const PqStartupGates.inert())
+  AtClientPreference preference(
+          {CryptoConfig? crypto, PqPosture posture = PqPosture.legacy}) =>
+      AtClientPreference(
+          posture: posture, pqStartupGates: const PqStartupGates.inert())
         ..rootDomain = '127.0.0.1'
         ..rootPort = 1
         ..namespace = _namespace
@@ -94,10 +104,25 @@ void main() {
         ..atClientParticulars.appName = 'edge_test'
         ..crypto = crypto ?? const CryptoConfig.eraDefault();
 
+  /// Alice's keys, holding a real ML-DSA-65 authentication keypair, which a
+  /// client at a post-quantum posture signs with.
+  Future<AtKeysIo> mlDsaKeys() async {
+    final pair = await MlDsa65KeyPair.generate();
+    return InMemoryAtKeysIo.holding(
+        _alice,
+        AtKeys(atsign: _alice.toAtsign())
+          ..fileApkamMaterial(
+              enrollmentId: 'enroll-a',
+              algorithm: CryptographicMaterialAlgorithm.mlDsa65,
+              publicKey: pair.atPublicKey.publicKey,
+              privateKey: pair.atPrivateKey.privateKey));
+  }
+
   /// A client on [server] and the notification service it was built with.
   Future<(AtClientImpl, NotificationServiceImpl)> open(
       AtClientPreference preference,
       {AtLookUpFactory? lookUps,
+      AtLookUp? atLookUp,
       SecondaryAddressFinder? finder,
       Future<NotificationService> Function(AtClient)? serviceBuilder}) async {
     final client = await buildAtClient(
@@ -105,7 +130,10 @@ void main() {
         namespace: _namespace,
         preference: preference,
         storage: InMemoryAtClientStorage(atSign: _alice, closedByClient: true),
-        atKeysIo: keysHoldingApkam(_alice, null, pkamKeyPairFor(_alice, null)),
+        atKeysIo: preference.posture == PqPosture.legacy
+            ? keysHoldingApkam(_alice, null, pkamKeyPairFor(_alice, null))
+            : await mlDsaKeys(),
+        atLookUp: atLookUp,
         lookUps: lookUps ?? server.lookUps,
         secondaryAddressFinder: finder ?? server.addressFinder,
         notificationServiceBuilder: serviceBuilder) as AtClientImpl;
@@ -137,6 +165,11 @@ void main() {
         for (final socket in server.sockets)
           ...socket.written.where((command) => command.startsWith(prefix))
       ];
+
+  AtKey phoneForBob() => AtKey()
+    ..key = 'phone'
+    ..namespace = _namespace
+    ..sharedWith = '@bob';
 
   /// A notification as the monitor hands it on, sealed as [sealedAs] says.
   String frame(String id, {String? value, AppMetadata? sealedAs}) =>
@@ -286,6 +319,126 @@ void main() {
 
       expect(received, ['opened:sealed']);
       expect(service.parkedCount, 0);
+    });
+  });
+
+  group('sending', () {
+    test(
+        'Given a notification whose key has no sharedBy, when it is notified, '
+        "then the command names the client's Atsign as the sender", () async {
+      final (_, service) = await open(preference());
+      final key = phoneForBob();
+      expect(key.sharedBy, isNull, reason: 'the premise');
+
+      await service.notify(NotificationParams.forUpdate(key, value: 'hello'),
+          encryptValue: false, checkForFinalDeliveryStatus: false);
+
+      expect(
+          sent('notify:'), [endsWith(':@bob:phone.$_namespace@alice:hello\n')]);
+    });
+
+    test(
+        'Given no namespace key for the recipient and a preference that '
+        'refuses the legacy fallback, when send is called with a body to '
+        'encrypt, then it throws and nothing is sent', () async {
+      final pq = CryptoConfig.nskey(keyRing: InMemoryNskeyKeyRing());
+      final (_, service) = await open(preference(
+          posture: PqPosture.pqReady,
+          crypto: CryptoConfig(
+              defaultProviderId: pq.defaultProviderId,
+              providers: [
+                ...pq.providers,
+                _NamedProvider(legacyCryptoProviderId)
+              ],
+              keyRing: pq.keyRing))
+        ..allowLegacyCryptoFallback = false);
+
+      await expectLater(
+          service.send(
+              to: '@bob'.toAtsign(),
+              idAndNamespace: 'phone.$_namespace',
+              body: 'hello'),
+          throwsA(isA<NamespaceKeyUnavailableException>()));
+
+      expect(sent('notify:'), isEmpty);
+    });
+
+    test(
+        'Given an atServer connection that throws on the command, when send '
+        'is called, then the caller gets that exception', () async {
+      final failure = SecondaryConnectException('unreachable');
+      final lookUp = MockAtLookupImpl();
+      when(() => lookUp.executeCommand(any(that: startsWith('notify:')),
+          auth: any(named: 'auth'))).thenAnswer((_) async => throw failure);
+      final (_, service) = await open(preference(), atLookUp: lookUp);
+
+      await expectLater(
+          service.send(
+              to: '@bob'.toAtsign(),
+              idAndNamespace: 'phone.$_namespace',
+              body: 'hello',
+              shouldEncrypt: false),
+          throwsA(same(failure)));
+    });
+
+    test(
+        'Given an atServer connection that throws when the status is asked '
+        'for, when getStatus is called, then the caller gets that exception',
+        () async {
+      final failure = SecondaryConnectException('unreachable');
+      final lookUp = MockAtLookupImpl();
+      when(() => lookUp.executeVerb(any(that: isA<NotifyStatusVerbBuilder>())))
+          .thenAnswer((_) async => throw failure);
+      final (_, service) = await open(preference(), atLookUp: lookUp);
+
+      await expectLater(service.getStatus('n1'), throwsA(same(failure)));
+    });
+
+    test(
+        'Given a service obtained before its client stopped, when notify is '
+        'called after the stop, then it throws StoppedException', () async {
+      final (client, service) = await open(preference());
+      await client.stop();
+
+      await expectLater(
+          service.notify(
+              NotificationParams.forUpdate(phoneForBob(), value: 'hello'),
+              encryptValue: false,
+              checkForFinalDeliveryStatus: false),
+          throwsA(isA<StoppedException>()));
+
+      expect(sent('notify:'), isEmpty);
+    });
+
+    test(
+        'Given an atServer that lists notify.eph and notify.eAtn, when an '
+        'ephemeral send and then a notify go out, then both carry the '
+        'explicit expiry and info is asked once', () async {
+      server.answerVerb = (command) => command.startsWith('info')
+          ? 'data:{"version":"3.17.0","features":['
+              '{"name":"notify.eAtn","status":"GA","description":"x"},'
+              '{"name":"notify.eph","status":"GA","description":"x"}]}'
+          : null;
+      final (_, service) = await open(preference());
+
+      await service.send(
+          to: '@bob'.toAtsign(),
+          idAndNamespace: 'phone.$_namespace',
+          body: 'hello',
+          shouldEncrypt: false,
+          ephemeral: true);
+      await service.notify(
+          NotificationParams.forUpdate(phoneForBob(), value: 'hello'),
+          encryptValue: false,
+          checkForFinalDeliveryStatus: false);
+
+      final notifies = sent('notify:');
+      expect(notifies, hasLength(2));
+      expect(notifies, everyElement(contains(':eAtn:')));
+      expect(notifies, everyElement(isNot(contains(':ttln:'))));
+      expect(notifies.first, contains(':eph:'));
+      expect(sent('info'), hasLength(1),
+          reason: "the client's answer about its atServer serves both");
     });
   });
 }

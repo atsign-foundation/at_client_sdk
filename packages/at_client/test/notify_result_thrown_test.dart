@@ -204,6 +204,7 @@ void main() {
     }
 
     test('a lost reply, with no poll', () async {
+      final asked = statusAnswers(() async => 'data:null');
       final service = await serviceReplying(notifyReply: '');
 
       final result = await service.notify(
@@ -214,6 +215,7 @@ void main() {
       expect(result.atClientException, isNotNull);
       expect(result.thrown?.message, result.atClientException!.message,
           reason: 'thrown is what the lost reply threw');
+      expect(asked, isEmpty, reason: 'notify:status is not asked');
     });
 
     test('a lost reply, then the atServer reports it undelivered', () async {
