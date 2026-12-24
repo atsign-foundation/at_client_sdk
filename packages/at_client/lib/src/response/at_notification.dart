@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:at_client/src/crypto/crypto.dart' show legacyCryptoProviderId;
+import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart';
 import 'package:at_commons/at_commons.dart';
 
 class AtNotification {
