@@ -19,7 +19,9 @@ sealed class NotificationReplay {
   const factory NotificationReplay.connect() = _Connect;
 
   /// Replays from the last notification the store holds. A store holding none
-  /// starts from the service's creation time, seeded into the store.
+  /// starts from the service's creation time, seeded into the store. A stored
+  /// record that cannot be read or decoded counts as none: the service warns
+  /// and replaces it.
   const factory NotificationReplay.resume() = _Resume;
 
   /// Replays from the later of the last notification the store holds and
@@ -27,7 +29,8 @@ sealed class NotificationReplay {
   /// starts [within] before now. The start is never later than the service's
   /// creation time, so notifications received since then are delivered once:
   /// a short [within] replays from creation, and a negative [within], treated
-  /// as zero, does the same.
+  /// as zero, does the same. A stored record that cannot be read or decoded
+  /// counts as none, as under [NotificationReplay.resume].
   const factory NotificationReplay.window([Duration within]) = _Window;
 
   /// Replays everything the atServer still holds for this atSign, on every
