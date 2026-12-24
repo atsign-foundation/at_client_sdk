@@ -460,9 +460,9 @@ abstract class AtClient {
   /// If [sharedBy] is specified, then gets the keys from [sharedBy] user shared with current atClient user.
   /// If [sharedWith] is specified, then gets the keys shared to [sharedWith] user from the current atClient user.
   /// [sharedWith] is an exact match on the recipient, read as an Atsign (`bob`
-  /// is `@bob`); non-empty text that is not one lists nothing and throws
-  /// nothing. Keys other Atsigns shared with this client are listed with
-  /// [sharedBy], not [sharedWith]. When both are given and [sharedBy] names
+  /// is `@bob`); non-empty text that is not one lists nothing. Keys other
+  /// Atsigns shared with this client are listed with [sharedBy], not
+  /// [sharedWith]. When both are given and [sharedBy] names
   /// another Atsign, every key is listed if [sharedWith] is this client's
   /// Atsign and none otherwise.
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
@@ -491,9 +491,9 @@ abstract class AtClient {
   /// If [sharedBy] is specified, then gets the keys from [sharedBy] user shared with current atClient user.
   /// If [sharedWith] is specified, then gets the keys shared to [sharedWith] user from the current atClient user.
   /// [sharedWith] is an exact match on the recipient, read as an Atsign (`bob`
-  /// is `@bob`); non-empty text that is not one lists nothing and throws
-  /// nothing. Keys other Atsigns shared with this client are listed with
-  /// [sharedBy], not [sharedWith]. When both are given and [sharedBy] names
+  /// is `@bob`); non-empty text that is not one lists nothing. Keys other
+  /// Atsigns shared with this client are listed with [sharedBy], not
+  /// [sharedWith]. When both are given and [sharedBy] names
   /// another Atsign, every key is listed if [sharedWith] is this client's
   /// Atsign and none otherwise.
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
