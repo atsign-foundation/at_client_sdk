@@ -1,14 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:at_auth/at_auth.dart' show CryptographicMaterialAlgorithm;
+import 'package:at_chops/at_chops.dart' show MlDsa65KeyPair;
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
+import 'package:at_client/src/secret_sharing/envelope_addressing.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
+import 'package:at_client/src/service/sync_service_impl.dart';
+import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart'
+    show AtData, AtMetaData, CommitOp;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'fake_enrollment_directory.dart';
+import 'test_utils/envelope_tamper.dart';
 import 'test_utils/fake_at_server.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
 import 'test_utils/recorded_logs.dart';
@@ -69,6 +77,17 @@ class _AppSync extends Fake implements SyncService {
   @override
   void removeProgressListener(SyncProgressListener listener) =>
       listeners.remove(listener);
+
+  /// Tells every listener that sync brought [name] down.
+  void delivers(String name) {
+    final progress = SyncProgress()
+      ..keyInfoList = [
+        KeyInfo(name, SyncDirection.remoteToLocal, CommitOp.UPDATE)
+      ];
+    for (final listener in List.of(listeners)) {
+      listener.onSyncProgressEvent(progress);
+    }
+  }
 }
 
 /// A notification service an app supplies, recording each subscription.
@@ -96,8 +115,12 @@ void main() {
   /// What the atServer holds, by key name.
   late Map<String, String> records;
 
-  /// Answers scans and lookups from [records].
+  /// Answers scans, lookups and deletes from [records].
   String? serve(String command) {
+    if (command.startsWith('delete:')) {
+      records.remove(command.substring('delete:'.length).trim());
+      return 'data:1';
+    }
     if (command.startsWith('scan')) {
       final space = command.indexOf(' ');
       final regex =
@@ -170,6 +193,8 @@ void main() {
   /// A client on [server].
   Future<AtClientImpl> open(
           {String? enrollmentId,
+          AtClientPreference? using,
+          AtKeysIo? atKeysIo,
           AtClientStorage? storage,
           Future<SyncService> Function(AtClient)? syncBuilder,
           Future<NotificationService> Function(AtClient)?
@@ -177,10 +202,10 @@ void main() {
       await buildAtClient(
           atSign: _alice,
           namespace: _namespace,
-          preference: preference(),
+          preference: using ?? preference(),
           storage: storage ??
               InMemoryAtClientStorage(atSign: _alice, closedByClient: true),
-          atKeysIo: await keys(enrollmentId),
+          atKeysIo: atKeysIo ?? await keys(enrollmentId),
           lookUps: server.lookUps,
           secondaryAddressFinder: server.addressFinder,
           syncServiceBuilder: syncBuilder,
@@ -214,6 +239,42 @@ void main() {
         seed: seed);
     await sharing.register();
     return sharing;
+  }
+
+  /// Sends [payload] from [sender] to [to] and returns the name it is stored
+  /// under.
+  Future<String> send(AtClientSecretSharing sender, KeyPackage to,
+      Map<String, dynamic> payload) async {
+    final before = records.keys.toSet();
+    await sender.sendEnvelope(to, _namespace, payload);
+    return records.keys.toSet().difference(before).single;
+  }
+
+  /// Moves the record [name] off the atServer into [storage], as sync would
+  /// leave it.
+  Future<void> holdLocally(AtClientStorage storage, String name) async {
+    await storage.keyStore.put(
+        name,
+        AtData()
+          ..data = records.remove(name)!
+          ..metaData = (AtMetaData()..isEncrypted = false));
+  }
+
+  /// Keys for a client at a post-quantum posture, which authenticates with
+  /// ML-DSA-65.
+  Future<AtKeysIo> pqKeys() async {
+    final pair = await MlDsa65KeyPair.generate();
+    return keyfileHolding(_alice,
+        io: InMemoryAtKeysIo.holding(
+            _alice,
+            AtKeys(atsign: _alice.toAtsign())
+              ..fileApkamMaterial(
+                  enrollmentId: 'enroll-a',
+                  algorithm: CryptographicMaterialAlgorithm.mlDsa65,
+                  publicKey: pair.atPublicKey.publicKey,
+                  privateKey: pair.atPrivateKey.privateKey)),
+        encryptionKeyPair: pkamKeyPairFor(_alice, 'encryption'),
+        selfEncryptionKey: testSelfEncryptionKey);
   }
 
   /// Every command that reached the atServer.
@@ -510,6 +571,263 @@ void main() {
           await scanned.future.timeout(const Duration(seconds: 5),
               onTimeout: () => fail('the wake-up started no sweep')),
           contains(ofSecond.kpid));
+    });
+  });
+
+  group('the sweep', () {
+    test(
+        'Given an envelope on the atServer from another enrollment of the same '
+        'Atsign, when sweepOnce reads the atServer, then it returns 1 and a '
+        'delete for that record reaches the atServer', () async {
+      final client = await open();
+      final sharing = await holding(sharingOf(client));
+      final name =
+          await send(await peer(), sharing.myKeyPackage, {'hello': 'alice'});
+
+      expect(await sharing.sweepOnce(fromRemote: true), 1);
+
+      expect(sent('delete:'), ['delete:$name\n']);
+    });
+
+    test(
+        "Given an envelope in the client's local store only, when sweepOnce() "
+        'runs, then it returns 1, the local record is gone and the atServer is '
+        'not asked to scan or delete', () async {
+      final storage =
+          InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
+      final client = await open(storage: storage);
+      final sharing = await holding(sharingOf(client));
+      final name =
+          await send(await peer(), sharing.myKeyPackage, {'hello': 'alice'});
+      await holdLocally(storage, name);
+      expect(await storage.keyStore.exists(name), isTrue,
+          reason: 'the premise');
+
+      expect(await sharing.sweepOnce(), 1);
+
+      expect(await storage.keyStore.exists(name), isFalse);
+      expect(sent('scan'), isEmpty);
+      expect(sent('delete:'), isEmpty);
+    });
+
+    test(
+        "Given an envelope whose signature does not verify against its sender's "
+        '_apsk, when swept, then nothing is handed on, no delete is sent and a '
+        'warning names the envelope', () async {
+      final client = await open();
+      final sharing = await holding(sharingOf(client));
+      final sender = await peer();
+      final name = await send(sender, sharing.myKeyPackage, {'n': 1});
+      final other = await send(sender, sharing.myKeyPackage, {'n': 2});
+      SignedEnvelope parsed(String value) =>
+          SignedEnvelope.fromJson(jsonDecode(value) as Map);
+      final otherSignature = parsed(records.remove(other)!)
+          .signature
+          .toJson()['signature'] as String;
+      records[name] = jsonEncode(parsed(records[name]!)
+          .withEntryMember('signature', otherSignature)
+          .toJson());
+      final received = <ReceivedEnvelope>[];
+      sharing.receivedEnvelopes.listen(received.add);
+
+      expect(await sharing.sweepOnce(fromRemote: true), 0);
+      await pumpEventQueue();
+
+      expect(received, isEmpty);
+      expect(sent('delete:'), isEmpty);
+      expect(logs.at('WARNING').where((m) => m.contains(name)),
+          [contains('failed signature verification')]);
+    });
+
+    test(
+        'Given an envelope signed for wavi whose secret payload names the '
+        'namespace other, when swept, then secretStore holds the secret under '
+        'wavi and nothing under other', () async {
+      final client = await open();
+      final sharing = await holding(sharingOf(client));
+      await send(await peer(), sharing.myKeyPackage, {
+        'kind': PairwiseSecretSharing.secretPayloadKind,
+        'namespace': 'other',
+        'name': 'token',
+        'value': 'v',
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+      });
+
+      expect(await sharing.sweepOnce(fromRemote: true), 1);
+
+      expect(sharing.secretStore.getSecret(_namespace, 'token')?.value, 'v');
+      expect(sharing.secretStore.listSecrets(namespace: 'other'), isEmpty);
+    });
+
+    test(
+        'Given a client whose start-up started the envelope listener and no '
+        'call from the app, when a matching wake-up arrives, then the envelope '
+        'is read from the atServer, verified and handed on', () async {
+      const listenerOnly = PqStartupGates(
+          hydrateHeldSecrets: false,
+          mintInUseSigningKeys: false,
+          refreshOwnLinks: false,
+          reconcileKeyPackage: false,
+          seedNamespaceKeys: false,
+          requestRootPrivate: false,
+          requestMissingPrivates: false,
+          anchorOwnKeys: false,
+          sweepUnanchoredEnrollments: false,
+          reconcileEnrollmentSnapshot: false,
+          askOnReadMiss: false);
+      final client = await open(
+          atKeysIo: await pqKeys(),
+          using: AtClientPreference(
+              posture: PqPosture.pqReady, pqStartupGates: listenerOnly)
+            ..rootDomain = '127.0.0.1'
+            ..rootPort = 1
+            ..namespace = _namespace
+            ..monitorAutoStart = false
+            ..atClientParticulars.appName = 'secret_sharing_edge_test');
+      await client.pqBootstrap!.startupComplete;
+      final sharing = sharingOf(client);
+      final received = sharing.receivedEnvelopes.first;
+      final name =
+          await send(await peer(), sharing.myKeyPackage, {'hello': 'alice'});
+      expect(sent('llookup:all:$name'), isEmpty, reason: 'the premise');
+
+      await (client.notificationService as NotificationServiceImpl)
+          .handleNotificationReceipt(wakeUp(name));
+
+      final envelope = await received.timeout(const Duration(seconds: 5),
+          onTimeout: () => fail('the wake-up handed on no envelope'));
+      expect(envelope.payload, {'hello': 'alice'});
+      expect(envelope.fromEnrollmentId, 'enroll-b');
+      expect(sent('llookup:all:$name'), hasLength(1));
+      expect(sent('llookup:all:public:_apsk.enroll-b.'), isNotEmpty,
+          reason: "the sender's signature is checked against its _apsk");
+    });
+
+    test(
+        "Given a listening instance, when the app replaces the client's SDK "
+        'sync service, then a matching wake-up starts one remote sweep and an '
+        'envelope the new service reports starts a local one', () async {
+      final storage =
+          InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
+      final client = await open(storage: storage);
+      final sharing = await holding(sharingOf(client));
+      await sharing.startListening();
+      expect(client.syncService, isA<SyncServiceImpl>(), reason: 'the premise');
+      final sync = _AppSync();
+
+      client.syncService = sync;
+
+      final scanned = Completer<void>();
+      server.answerVerb = (command) {
+        if (command.startsWith('scan') && !scanned.isCompleted) {
+          scanned.complete();
+        }
+        return serve(command);
+      };
+      await (client.notificationService as NotificationServiceImpl)
+          .handleNotificationReceipt(wakeUp(envelopeFor(sharing, 'msg')));
+      await scanned.future.timeout(const Duration(seconds: 5),
+          onTimeout: () => fail('the wake-up started no sweep'));
+      await pumpEventQueue();
+      expect(sent('scan'), hasLength(1));
+
+      final name =
+          await send(await peer(), sharing.myKeyPackage, {'hello': 'alice'});
+      await holdLocally(storage, name);
+      final received = sharing.receivedEnvelopes.first;
+      sync.delivers(name);
+      await received.timeout(const Duration(seconds: 5),
+          onTimeout: () => fail("sync's report started no sweep"));
+      expect(sent('scan'), hasLength(1),
+          reason: 'the sweep for a sync report reads the local store');
+    });
+  });
+
+  group('what is sent', () {
+    /// The commands the one `batch:` sent carries, the record's first.
+    List<String> batched() => [
+          for (final entry in jsonDecode(
+              sent('batch:').single.substring('batch:'.length).trim()) as List)
+            (entry as Map)['command'] as String
+        ];
+
+    test(
+        'Given a registered instance on a real client, when it shares a secret '
+        "with another enrollment's key package, then the stored value is the "
+        'signed envelope, not encrypted again, and no command carries the '
+        'secret in clear', () async {
+      final client = await open();
+      final sharing = await holding(sharingOf(client));
+      await sharing.register();
+      final recipient = await peer();
+      const value = 'a-value-only-alice-holds';
+
+      await sharing.shareSecretWith(recipient.myKeyPackage,
+          Secret(namespace: _namespace, name: 'token', value: value),
+          inReplyTo: EnvelopeAddressing.unsolicited);
+
+      final update = batched().first;
+      expect(update, startsWith('update:'));
+      expect(update, contains(':isEncrypted:false:'));
+      final name = update.substring(0, update.indexOf(' ')).split(':').last;
+      final stored = update.substring(update.indexOf(' ') + 1).trim();
+      final envelope = SecretEnvelope.fromJson(
+          SignedEnvelope.fromJson(jsonDecode(stored) as Map).payload);
+      expect(envelope.toKpid, recipient.kpid);
+      expect(written(), everyElement(isNot(contains(value))));
+      records[name] = stored;
+      records[sharing.publicSigningKeyUri] =
+          await sharing.publicSigningKeyValue;
+      expect(await recipient.sweepOnce(), 1,
+          reason: 'the control: the sealed body carries the secret');
+      expect(
+          recipient.secretStore.getSecret(_namespace, 'token')?.value, value);
+    });
+
+    test(
+        'Given wake-ups on, when an envelope is sent, then the record and its '
+        'wake-up both last seven days, and the wake-up carries isEncrypted '
+        'false and no value', () async {
+      final client = await open();
+      final sharing = await holding(sharingOf(client));
+      expect(sharing.sendWakeUpNotification, isTrue, reason: 'the premise');
+
+      await sharing
+          .sendEnvelope((await peer()).myKeyPackage, _namespace, {'a': 1});
+
+      final [update, notify] = batched();
+      const sevenDays = 7 * 24 * 60 * 60 * 1000;
+      expect(update, contains(':ttl:$sevenDays:'));
+      final name = update.substring(0, update.indexOf(' ')).split(':').last;
+      expect(notify, startsWith('notify:'));
+      expect(notify, contains(':ttln:$sevenDays:'));
+      expect(notify, contains(':ttl:$sevenDays:'));
+      expect(notify, contains(':isEncrypted:false:'));
+      expect(notify, endsWith(':$_alice:$name'),
+          reason: 'the key name ends the command, so no value follows it');
+    });
+
+    test(
+        'Given two other enrollments listed for a namespace, when a secret is '
+        'pushed with one of them in excludeEnrollmentIds, then only the other '
+        'gets an envelope', () async {
+      final client = await open();
+      final sharing = await holding(sharingOf(client));
+      final kept = await peer();
+      final excluded = await peer(enrollmentId: 'enroll-c', seed: 3);
+      sharing.directory = FakeEnrollmentDirectory()
+        ..seed('enroll-b', kept.myKeyPackage)
+        ..seed('enroll-c', excluded.myKeyPackage)
+        ..authorize(_namespace, 'enroll-b')
+        ..authorize(_namespace, 'enroll-c');
+
+      final pushed = await sharing.pushSecretToNamespaceMembers(
+          Secret(namespace: _namespace, name: 'token', value: 'v'),
+          excludeEnrollmentIds: {'enroll-c'});
+
+      expect(pushed, 1);
+      expect(batched().first, contains('.${kept.kpid}.__ssenv.'));
+      expect(written(), everyElement(isNot(contains(excluded.kpid))));
     });
   });
 }

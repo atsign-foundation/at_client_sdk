@@ -11,9 +11,12 @@ Feature: Secret sharing on a client the SDK built
   deliver an envelope.
   DoS: none applies; these scenarios change no library code and add no work a
   sender could drive.
-  Forgery: none applies; no scenario here supplies an input another party could
-  make up.
-  Impersonation: one enrollment handed another's instance.
+  Forgery: an envelope whose signature does not verify against its sender's
+  _apsk, checked by a real client; the bad input comes from another enrollment
+  of the Atsign.
+  Impersonation: a payload naming a namespace its envelope was not signed for,
+  one enrollment handed another's instance, and an excluded enrollment sent a
+  secret.
 
   Scenario: Given a client the SDK built, when an app calls AtClientSecretSharing.forClient with its own persistence and null publicKeyCacheSettings, then it gets the instance the client already uses, with the five-minute cache and no persistence
     Given a client the SDK built
@@ -81,3 +84,58 @@ Feature: Secret sharing on a client the SDK built
     And one client is stopped
     Then each has its own instance and secret store
     And the other goes on listening
+
+  Scenario: Given an envelope on the atServer from another enrollment of the same Atsign, when sweepOnce reads the atServer, then it returns 1 and a delete for that record reaches the atServer
+    Given an envelope on the atServer from another enrollment of the same Atsign
+    When sweepOnce reads the atServer
+    Then it returns 1
+    And a delete for that record reaches the atServer
+
+  Scenario: Given an envelope in the client's local store only, when sweepOnce() runs, then it returns 1, the local record is gone and the atServer is not asked to scan or delete
+    Given an envelope in the client's local store only
+    When sweepOnce() runs
+    Then it returns 1
+    And the local record is gone
+    And the atServer is not asked to scan or delete
+
+  Scenario: Given an envelope whose signature does not verify against its sender's _apsk, when swept, then nothing is handed on, no delete is sent and a warning names the envelope
+    Given an envelope whose signature does not verify against its sender's _apsk
+    When swept
+    Then nothing is handed on
+    And no delete is sent
+    And a warning names the envelope
+
+  Scenario: Given an envelope signed for wavi whose secret payload names the namespace other, when swept, then secretStore holds the secret under wavi and nothing under other
+    Given an envelope signed for wavi whose secret payload names the namespace other
+    When swept
+    Then secretStore holds the secret under wavi
+    And nothing under other
+
+  Scenario: Given a client whose start-up started the envelope listener and no call from the app, when a matching wake-up arrives, then the envelope is read from the atServer, verified and handed on
+    Given a client whose start-up started the envelope listener and no call from the app
+    When a matching wake-up arrives
+    Then the envelope is read from the atServer
+    And verified and handed on
+
+  Scenario: Given a listening instance, when the app replaces the client's SDK sync service, then a matching wake-up starts one remote sweep and an envelope the new service reports starts a local one
+    Given a listening instance
+    When the app replaces the client's SDK sync service
+    Then a matching wake-up starts one remote sweep
+    And an envelope the new service reports starts a local one
+
+  Scenario: Given a registered instance on a real client, when it shares a secret with another enrollment's key package, then the stored value is the signed envelope, not encrypted again, and no command carries the secret in clear
+    Given a registered instance on a real client
+    When it shares a secret with another enrollment's key package
+    Then the stored value is the signed envelope, not encrypted again
+    And no command carries the secret in clear
+
+  Scenario: Given wake-ups on, when an envelope is sent, then the record and its wake-up both last seven days, and the wake-up carries isEncrypted false and no value
+    Given wake-ups on
+    When an envelope is sent
+    Then the record and its wake-up both last seven days
+    And the wake-up carries isEncrypted false and no value
+
+  Scenario: Given two other enrollments listed for a namespace, when a secret is pushed with one of them in excludeEnrollmentIds, then only the other gets an envelope
+    Given two other enrollments listed for a namespace
+    When a secret is pushed with one of them in excludeEnrollmentIds
+    Then only the other gets an envelope
