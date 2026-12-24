@@ -83,11 +83,10 @@ class KeystoreTimers {
     final gen = ++_expiryArmGen;
     _expiryTimer?.cancel();
     _expiryTimer = null;
-    final ls = _localSecondary;
     if (_isStopped()) return;
     final DateTime? when;
     try {
-      when = await ls.nextExpiryAt();
+      when = await _localSecondary.nextExpiryAt();
     } catch (_) {
       // NOTE: a stop landing during the await closes the store under it, and
       // there is nobody left to hand that failure to.
@@ -128,8 +127,8 @@ class KeystoreTimers {
       _logger.warning('Expiry sweep failed: $e\n$st');
     } finally {
       _expirySweepInFlight = false;
-      // NOTE: this re-arm also covers records written while the sweep ran,
-      // since the listener skips arming during a sweep.
+      // NOTE: a record is in the store before its data event is emitted, so
+      // this re-arm sees every write whose event arrived during the sweep.
       await armExpiryTimer(afterFruitlessSweep: removed == 0);
     }
   }
@@ -141,11 +140,10 @@ class KeystoreTimers {
     final gen = ++_availableArmGen;
     _availableTimer?.cancel();
     _availableTimer = null;
-    final ls = _localSecondary;
     if (_isStopped()) return;
     final DateTime? when;
     try {
-      when = await ls.nextAvailableAt();
+      when = await _localSecondary.nextAvailableAt();
     } catch (_) {
       if (_isStopped()) return;
       rethrow;
@@ -166,14 +164,14 @@ class KeystoreTimers {
   Future<void> onAvailableFire() async {
     _availableSweepInFlight = true;
     try {
-      final ls = _localSecondary;
       final now = DateTime.timestamp();
-      for (final keyStr in await ls.keysWithAvailableAtAtOrBefore(now)) {
+      for (final keyStr
+          in await _localSecondary.keysWithAvailableAtAtOrBefore(now)) {
         try {
           final atKey = AtKey.fromString(keyStr);
           AtMetaData? meta;
           try {
-            meta = await ls.keyStore!.getMeta(keyStr);
+            meta = await _localSecondary.keyStore!.getMeta(keyStr);
           } on StoppedException {
             rethrow;
           } on Exception {
@@ -181,7 +179,7 @@ class KeystoreTimers {
           }
           if (meta == null) continue;
           _emitDataEvent(DataUpdated(atKey, metadata: meta));
-          await ls.dropAvailabilityCacheEntry(keyStr);
+          await _localSecondary.dropAvailabilityCacheEntry(keyStr);
         } on StoppedException {
           rethrow;
         } on Exception catch (e) {
