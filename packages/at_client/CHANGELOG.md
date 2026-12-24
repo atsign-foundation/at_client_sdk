@@ -1,3 +1,8 @@
+## 4.7.3
+
+- fix: `getKeys` and `getAtKeys` with `sharedWith` list only the keys shared
+  with that Atsign, on the device and from the atServer.
+
 ## 4.7.2
 
 - fix: code outside a test directory that passes the test-only
