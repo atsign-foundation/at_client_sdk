@@ -135,6 +135,7 @@ class VerbSyntax {
       r'^notify:list(:(?<fromDate>\d{4}-[01]?\d?-[0123]?\d?))?(:(?<toDate>\d{4}-[01]?\d?-[0123]?\d?))?(:(?<regex>[^:]+))?';
   static const notifyStatus = r'^notify:status:(?<notificationId>\S+)$';
   static const notifyFetch = r'^notify:fetch:(?<notificationId>\S+)$';
+  @Deprecated('Superseded by a batch of notify commands; removed in 6.0.0')
   static const notifyAll = r'^notify:all:'
       r'((?<operation>update|delete):)?'
       r'(messageType:((?<messageType>key|text):))?'
