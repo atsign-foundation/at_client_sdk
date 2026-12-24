@@ -2793,6 +2793,25 @@ void main() {
           service.getLastNotificationTime(), throwsA(isA<StoppedException>()));
     });
 
+    test(
+        'Given a stored record whose read throws StoppedException, when the '
+        'replay start is resolved, then it reaches the caller and nothing is '
+        'written', () async {
+      when(() => mockAtClientImpl.getLocalSecondary()!.keyStore!.exists(any()))
+          .thenAnswer((_) async => true);
+      when(() => mockAtClientImpl.get(service.lastReceivedNotificationAtKey))
+          .thenThrow(StoppedException('the client has stopped'));
+
+      // NOTE: the mock client is shared across this file, so puts other tests
+      // made are still recorded on it.
+      clearInteractions(mockAtClientImpl);
+      await expectLater(
+          service.getLastNotificationTime(), throwsA(isA<StoppedException>()));
+
+      verifyNever(() => mockAtClientImpl.put(any(), any(),
+          putRequestOptions: any(named: 'putRequestOptions')));
+    });
+
     test('a record written by an older build still reads back', () async {
       final legacyShape = AtNotification(
           Uuid().v4(), 'k', '@bob', '@alice', 1234567890123, 'update', true,

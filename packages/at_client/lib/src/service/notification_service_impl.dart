@@ -579,24 +579,40 @@ class NotificationServiceImpl extends NotificationService {
         full: () async => 0,
       );
 
-  /// The stored watermark's epochMillis, or null when the store held none. In
-  /// that case the store is seeded with the creation time.
-  Future<int?> _storedOrSeededWatermark() async {
+  /// The stored watermark record, or null when the store holds none that can be
+  /// read and decoded.
+  Future<Map<String, dynamic>?> _readWatermark() async {
     final name = lastReceivedNotificationAtKey.toString();
-    AtValue? atValue;
-    if (await atClient.getLocalSecondary()!.keyStore!.exists(name)) {
-      try {
-        atValue = await atClient.get(lastReceivedNotificationAtKey);
-      } on StoppedException {
-        rethrow;
-      } on Exception catch (e) {
-        logger.warning('Could not read $name, so the monitor starts as if none '
-            'were stored, and the record is replaced: $e');
-      }
+    if (!await atClient.getLocalSecondary()!.keyStore!.exists(name)) {
+      return null;
     }
-    if (atValue?.value != null) {
-      logger.finer('json from hive: ${atValue?.value}');
-      final watermark = jsonDecode(atValue?.value);
+    Object problem;
+    try {
+      final value = (await atClient.get(lastReceivedNotificationAtKey)).value;
+      if (value == null) return null;
+      logger.finer('json from hive: $value');
+      final record = value is String ? jsonDecode(value) : null;
+      if (record is Map<String, dynamic> &&
+          record['epochMillis'] is int &&
+          record['key'] is String?) {
+        return record;
+      }
+      problem = 'it is not a notification record';
+    } on StoppedException {
+      rethrow;
+    } on Exception catch (e) {
+      problem = e;
+    }
+    logger.warning('Could not read $name, so the monitor starts as if none '
+        'were stored, and the record is replaced: $problem');
+    return null;
+  }
+
+  /// The stored watermark's epochMillis, or null when the store held none that
+  /// can be used. In that case the store is seeded with the creation time.
+  Future<int?> _storedOrSeededWatermark() async {
+    final watermark = await _readWatermark();
+    if (watermark != null) {
       // On the first read only, records every id delivered at the
       // watermark's millisecond as delivered, so their replay is dropped.
       // Later reads keep the in-memory ids, which include any write still
@@ -653,7 +669,7 @@ class NotificationServiceImpl extends NotificationService {
       return watermark['epochMillis'];
     }
 
-    // First-call branch: no last-received-notification record exists.
+    // First-call branch: no usable last-received-notification record exists.
     // Seeded with the creation time, so a restart or a reconnect before any
     // notification arrives resumes from the same point.
     final createdAtMillis = _createdAt.millisecondsSinceEpoch;

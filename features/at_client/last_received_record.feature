@@ -18,3 +18,17 @@ Feature: The notification service reads its last-received record under one name
     Then it resumes from its creation time
     And writes the creation time as the current record
     And leaves the older record as it was
+
+  Scenario: Given a store whose current record cannot be read, when the service resolves where to resume from, then it warns, resumes from its creation time, and the record holds the creation time
+    Given a store whose current record cannot be read
+    When the service resolves where to resume from
+    Then it warns
+    And resumes from its creation time
+    And the record holds the creation time
+
+  Scenario: Given a store whose current record is not JSON, when the service resolves where to resume from, then it warns, resumes from its creation time, and the record holds the creation time
+    Given a store whose current record is not JSON
+    When the service resolves where to resume from
+    Then it warns
+    And resumes from its creation time
+    And the record holds the creation time

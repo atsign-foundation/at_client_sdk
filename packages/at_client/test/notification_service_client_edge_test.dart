@@ -554,6 +554,70 @@ void main() {
       }
     });
 
+    /// Resolves the replay start over a store whose current record is
+    /// [record], and expects it to be warned about and replaced.
+    Future<void> expectReplaced(AtData record,
+        {required Future<void> Function(AtClient, NotificationServiceImpl)
+            premise}) async {
+      final storage =
+          InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
+      final (client, service, atCreation) = await resuming(storage);
+      await storage.keyStore.put(_watermark, record);
+      await premise(client, service);
+
+      final from = await service.getLastNotificationTime();
+
+      expect(logs.at('WARNING'),
+          contains(startsWith('Could not read $_watermark')));
+      expect(from, atCreation);
+      expect(await recordedMillis(client, service), from);
+    }
+
+    /// The premise that the current record reads back as [value].
+    Future<void> Function(AtClient, NotificationServiceImpl) readsAs(
+            String value) =>
+        (client, service) async => expect(
+            (await client.get(service.lastReceivedNotificationAtKey)).value,
+            value,
+            reason: 'the premise: the current record is read');
+
+    test(
+        'Given a store whose current record cannot be read, when the service '
+        'resolves where to resume from, then it warns, resumes from its '
+        'creation time, and the record holds the creation time', () async {
+      await expectReplaced(
+          AtData()
+            ..data = 'sealed'
+            ..metaData = (AtMetaData()
+              ..isEncrypted = true
+              ..appMetadata = AppMetadata(providerId: 'unregistered')),
+          premise: (client, service) => expectLater(
+              client.get(service.lastReceivedNotificationAtKey),
+              throwsA(isA<Exception>()),
+              reason: 'the premise: the current record cannot be read'));
+    });
+
+    test(
+        'Given a store whose current record is not JSON, when the service '
+        'resolves where to resume from, then it warns, resumes from its '
+        'creation time, and the record holds the creation time', () async {
+      await expectReplaced(plain('not json'), premise: readsAs('not json'));
+    });
+
+    for (final value in [
+      '[1]',
+      '{}',
+      '{"epochMillis":"soon"}',
+      '{"epochMillis":1,"key":2}',
+    ]) {
+      test(
+          'Given a current record holding $value, when the replay start is '
+          'resolved, then it warns, resumes from its creation time, and the '
+          'record holds the creation time', () async {
+        await expectReplaced(plain(value), premise: readsAs(value));
+      });
+    }
+
     test(
         'Given a notification with id -1, when it is received, then no '
         'watermark is written', () async {
