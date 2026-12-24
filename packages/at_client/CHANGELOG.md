@@ -1,3 +1,8 @@
+## 4.7.3
+
+- fix: a `subscribeFiltered` stream ends when the client stops or `stopAllSubscriptions` is called.
+- fix: `subscribeFiltered` matches its namespace literally, never as a regular expression.
+
 ## 4.7.2
 
 - fix: code outside a test directory that passes the test-only
