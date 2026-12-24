@@ -21,7 +21,7 @@ class KeystoreTimers {
         _emitDataEvent = emitDataEvent,
         _logger = logger;
 
-  final LocalSecondary? _localSecondary;
+  final LocalSecondary _localSecondary;
   final bool Function() _isStopped;
   final Stream<DataEvent> _dataEvents;
   final void Function(DataEvent) _emitDataEvent;
@@ -54,7 +54,7 @@ class KeystoreTimers {
 
     // NOTE: seeded before the availability timer is armed, so that a start does
     // not announce records that were already available.
-    await _localSecondary?.seedAvailabilityFiredAsOf(DateTime.timestamp());
+    await _localSecondary.seedAvailabilityFiredAsOf(DateTime.timestamp());
     _availableSub = _dataEvents.listen((_) {
       if (_availableSweepInFlight) return;
       unawaited(armAvailableTimer());
@@ -83,7 +83,7 @@ class KeystoreTimers {
     _expiryTimer?.cancel();
     _expiryTimer = null;
     final ls = _localSecondary;
-    if (ls == null || _isStopped()) return;
+    if (_isStopped()) return;
     final DateTime? when;
     try {
       when = await ls.nextExpiryAt();
@@ -120,7 +120,7 @@ class KeystoreTimers {
     // NOTE: stays 0 when the sweep throws, so that a failing sweep backs off.
     var removed = 0;
     try {
-      removed = await _localSecondary?.deleteExpiredKeys() ?? 0;
+      removed = await _localSecondary.deleteExpiredKeys();
     } on StoppedException {
       _logger.warning('Abandoned the expiry sweep: the client stopped');
     } catch (e, st) {
@@ -139,7 +139,7 @@ class KeystoreTimers {
     _availableTimer?.cancel();
     _availableTimer = null;
     final ls = _localSecondary;
-    if (ls == null || _isStopped()) return;
+    if (_isStopped()) return;
     final DateTime? when;
     try {
       when = await ls.nextAvailableAt();
@@ -164,7 +164,6 @@ class KeystoreTimers {
     _availableSweepInFlight = true;
     try {
       final ls = _localSecondary;
-      if (ls == null) return;
       final now = DateTime.timestamp();
       for (final keyStr in await ls.keysWithAvailableAtAtOrBefore(now)) {
         try {
