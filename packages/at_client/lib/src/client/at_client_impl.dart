@@ -1102,18 +1102,13 @@ class AtClientImpl implements AtClient {
         'for more information regarding migration');
   }
 
+  /// [KeystoreTimers.expiryTimerDelay], for tests.
   @visibleForTesting
   static Duration expiryTimerDelay(Duration untilNextExpiry,
           {required bool afterFruitlessSweep}) =>
       KeystoreTimers.expiryTimerDelay(untilNextExpiry,
           afterFruitlessSweep: afterFruitlessSweep);
 
-  /// Drives one expiry sweep and re-arms the timer for the next.
-  /// `_expirySweepInFlight` suppresses re-arms triggered by the
-  /// sweep's own `DataDeleted` events; the single re-arm in `finally`
-  /// picks up the post-sweep state, including any mid-sweep writes
-  /// (the keystore's in-memory cache is updated synchronously inside
-  /// each put before the corresponding [DataEvent] microtask runs).
   /// Runs [KeystoreTimers.armExpiryTimer], as a keystore mutation would.
   @visibleForTesting
   Future<void> armExpiryTimerForTest() => _keystoreTimers!.armExpiryTimer();
