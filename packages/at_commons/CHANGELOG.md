@@ -9,6 +9,13 @@
   failed.
 - feat: `InfoFeature.batchAbortOnFailure` (`batch.abortOnFailure`), which an
   atServer that honours the flag lists in its `info` features.
+- feat: `BatchVerbBuilder` builds a `batch` command from a list of verb
+  builders, with the `abortOnFailure` flag when asked. It is not a
+  `VerbBuilder`: send the command its `buildCommand()` returns.
+- feat: `BatchResponse.listFromReply` reads the reply to a `batch` into one
+  answer for each command sent, and throws `InvalidResponseException`, saying
+  the commands may have run, for a reply that is not one readable entry for
+  each command in order.
 - feat: `VerbUtil.parseUpdateExpect` reads an `update` command's `expect`
   token; `VerbSyntax.update` and `UpdateVerbBuilder.getBuilder` do not read a
   command that carries it.
@@ -18,8 +25,13 @@
 - feat: `UpdateExpectationNotMetException`, error code `AT0036`.
 - feat: `InfoFeature.updateExpect` (`update.expect`), which an atServer that
   honours `expect` lists in its `info` features.
+- fix: `UpdateVerbBuilder.buildCommand()` builds `update:meta:` for a
+  metadata-only update (`operation` set to `AtConstants.updateMeta`, `isJson`
+  false).
 - fix: `BatchResponse.fromJson` reads a decoded reply entry, and throws
-  `InvalidResponseException` for one that has no response and is not skipped.
+  `InvalidResponseException` for one it cannot read: not an object, an `id` or
+  a response field of the wrong type, or no response on an entry that is not
+  skipped.
 - fix: `Response.fromJson` sets `isError` when the reply has an `error_code`.
 - chore: `VerbSyntax.notifyAll` and `NotifyAllVerbBuilder` are deprecated:
   send a batch of `notify` commands instead. Both are removed in 6.0.0.
