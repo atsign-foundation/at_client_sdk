@@ -1,14 +1,17 @@
 import 'dart:async';
 
+import 'package:meta/meta.dart';
 import 'package:test/test.dart';
 
 final _clockKey = Object();
 
-/// A clock that moves only when a test moves it: every [Timer] made in the zone
-/// of [timed] waits on it instead of the wall clock.
+/// A clock that moves only when a test moves it: every one-shot [Timer] made in
+/// the zone of [timed] waits on it instead of the wall clock.
+///
+/// Periodic timers, [DateTime.now] and [Stopwatch] stay on the wall clock.
 //
-// NOTE: imports nothing beyond dart:async and package:test, so that it also runs
-// under dart2js.
+// NOTE: imports only dart:async, package:meta and package:test, so that it also
+// runs under dart2js.
 class VirtualTime {
   Duration now = Duration.zero;
   final _timers = <FakeTimer>[];
@@ -30,10 +33,8 @@ class VirtualTime {
   /// open begins and reads this virtual time.
   Duration Function() Function() get clock => slowClock(1 << 30);
 
-  // A timer can fire a millisecond before the stopwatch reaches the cap.
-  // This clock reads true for [exactReads] reads, so the wait is cut to the
-  // true remainder, then runs 5 ms behind, so that wait ends with budget
-  // apparently left.
+  /// A [clock] that reads true for [exactReads] reads and 5 ms behind after
+  /// them, as when the timer of a wait fires early.
   Duration Function() Function() slowClock(int exactReads) => () {
         final started = now;
         var reads = 0;
@@ -121,6 +122,7 @@ Future<void> pause(Duration duration) =>
     VirtualTime.current?.elapse(duration) ?? Future<void>.delayed(duration);
 
 /// A test whose timers run on a [VirtualTime].
+@isTest
 void timed(String name, Future<void> Function(VirtualTime time) body,
     {Timeout? timeout}) {
   test(name, () {
