@@ -38,8 +38,9 @@ class InfoFeature {
   /// has no record, and an `expect:<version>` update only when the record is at
   /// that version; a record whose expiry has passed counts as no record. No
   /// other write of the key comes between that check and the store. An update
-  /// whose expectation is not met is answered with error `AT0036` and changes
-  /// nothing. A client sends `expect` only to an atServer that lists it.
+  /// whose expectation is not met is answered with error `AT0036` and leaves
+  /// the record as it was. A client sends `expect` only to an atServer that
+  /// lists it.
   static const String updateExpect = 'update.expect';
 }
 

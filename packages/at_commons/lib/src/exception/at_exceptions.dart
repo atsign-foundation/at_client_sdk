@@ -112,7 +112,7 @@ class IllegalStateException extends AtException {
 }
 
 /// Exception thrown when an `update` carrying `expect` finds that the record is
-/// not as expected, so nothing is written.
+/// not as expected, so the record is left as it was.
 ///
 /// It is thrown too when the update was stored by an earlier attempt whose
 /// reply was not read, so a caller reads the record from the atServer before
