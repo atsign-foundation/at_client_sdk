@@ -73,6 +73,8 @@ class NskeyPrivateNotHeldException extends AtEncryptionException {
 /// destination advertises no key under an algorithm the provider or this client
 /// seals to, or none opening a seal construction the provider produces; or when
 /// the generation a sender's own record names is a key of another algorithm.
+/// Asking whether a destination is ready ([ReportsReadiness.isReadyFor]) can
+/// throw it too.
 class SealingSchemeMismatchException extends AtEncryptionException {
   SealingSchemeMismatchException(super.message);
 }
@@ -129,7 +131,9 @@ class CryptoConfig {
 
   /// Asked whether a namespace key this Atsign owns should be replaced.
   ///
-  /// Defaults to [rotateNskeyAfterOneYear].
+  /// After a replacement, a writer that would otherwise write under a content
+  /// key conveyed to the replaced namespace key cuts a fresh one at its first
+  /// write after it sees the new key. Defaults to [rotateNskeyAfterOneYear].
   final NskeyRotationPolicy nskeyRotationPolicy;
 
   const CryptoConfig({
@@ -143,6 +147,8 @@ class CryptoConfig {
 
   /// Only the built-in legacy provider: a client on this config reads no
   /// post-quantum data.
+  ///
+  /// It is the era default at `PqPosture.legacy`, the default posture.
   const CryptoConfig.legacy()
       : defaultProviderId = legacyCryptoProviderId,
         providers = const [],
@@ -178,7 +184,7 @@ class CryptoConfig {
           ckRotationPolicy, supersededCkGrace, nskeyRotationPolicy);
 
   /// As [CryptoConfig.nskey], except that [defaultProviderId] is
-  /// [legacyCryptoProviderId]: post-quantum records are read, and a write goes
+  /// [legacyCryptoProviderId]. Post-quantum records are read, and a write goes
   /// out legacy unless it names another provider or a `sealToNamespace`.
   factory CryptoConfig.readsNskeyWritesLegacy(
           {required NskeyKeyRing keyRing,
@@ -233,8 +239,8 @@ class CryptoConfig {
   /// where `configuresPqProviders` is false,
   /// [CryptoConfig.readsNskeyWritesLegacy] where `writesPqByDefault` is false,
   /// and [CryptoConfig.nskey] otherwise. With no named config, a null
-  /// [atClient], or one not yet given a default (as during construction), gets
-  /// [CryptoConfig.legacy].
+  /// [atClient], or one given no era default (as during construction, or when
+  /// its app named a config when it was built), gets [CryptoConfig.legacy].
   static CryptoConfig forClient(AtClient? atClient) {
     final named = namedFor(atClient);
     if (named != null) return named;
@@ -344,7 +350,8 @@ abstract class CryptoProvider {
   /// any value set here. Put what [decrypt] needs for this record (an IV, a key
   /// id, a format version) in [AppMetadata.additional] on
   /// `atKey.metadata.appMetadata`; it travels with the record unencrypted, so
-  /// the atServer can read it.
+  /// the atServer can read it. No entry there may be named `providerId`, the
+  /// key the SDK's routing id is written under.
   Future<String> encrypt(CryptoContext context, AtKey atKey, String plaintext);
 
   /// Decrypt wire [ciphertext] for [atKey], returning the plaintext.
@@ -411,6 +418,9 @@ abstract interface class ReportsReadiness {
   ///
   /// Throws rather than answering false when that cannot be established: an
   /// unreachable atServer is not a recipient who has not enabled the namespace.
+  /// The built-in `at/symmetric/AES/GCM` provider, where it has a [CkManager],
+  /// also throws [SealingSchemeMismatchException] when the namespace key it
+  /// finds for [atSign] offers no algorithm this client seals to.
   Future<bool> isReadyFor(
       CryptoContext context, String atSign, String namespace);
 }

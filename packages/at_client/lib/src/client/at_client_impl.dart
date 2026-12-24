@@ -1097,9 +1097,10 @@ class AtClientImpl implements AtClient {
     unawaited(_pqBootstrap!.startup());
   }
 
-  /// Gives this client the era's crypto default: normally the nskey providers
-  /// wired for reading, with writes still going out legacy — or, for a posture
-  /// that does not read post-quantum data, no post-quantum providers at all.
+  /// Gives this client the era's crypto default, chosen by its posture:
+  /// [CryptoConfig.legacy] where `configuresPqProviders` is false,
+  /// [CryptoConfig.readsNskeyWritesLegacy] where `writesPqByDefault` is false,
+  /// and [CryptoConfig.nskey] otherwise.
   ///
   /// An app that names its own `CryptoConfig` still wins — `adoptEraDefault`
   /// leaves it alone.

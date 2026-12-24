@@ -664,7 +664,8 @@ provider. Apps that need their own encryption configure
 provider. `appMetadata` is the wire field for this: the SDK owns `providerId`
 (routing) and `isEncrypted`; any entries a provider adds to
 `appMetadata.additional` are provider-owned, opaque to the SDK, and visible to
-the atServer as plaintext metadata.
+the atServer as plaintext metadata. No such entry may be named `providerId`,
+the key the routing id is written under.
 
 A `CryptoProvider` implements three members. Everything the one below needs
 arrives per call via `CryptoContext` (the client) and the `AtKey`; a provider
@@ -917,10 +918,12 @@ What each posture switches on:
   and `ensureReachable` answers `AtReachability.noKeyPackage`.
 - **Rotation.** A content key is replaced once it is a year old, and a
   namespace key once its generation is a year old; `CryptoConfig`'s
-  `ckRotationPolicy` and `nskeyRotationPolicy` change that. A revocation
-  rotates the namespace keys the revoked enrollment held, and a content key a
-  client shares is replaced by a fresh one on its first write after it holds
-  the new generation.
+  `ckRotationPolicy` and `nskeyRotationPolicy` change that.
+  `CryptoConfig.nskey` and `CryptoConfig.readsNskeyWritesLegacy` hand
+  `ckRotationPolicy` to their `CkManager`; on a hand-built config the SDK does
+  not read it. A revocation rotates the namespace keys the revoked enrollment
+  held, and a content key a client shares is replaced by a fresh one on its
+  first write after it holds the new generation.
 - **OpenSSL.** On macOS (Homebrew) and Linux, where OpenSSL 3's libcrypto is
   installed, wherever `AT_CHOPS_LIBCRYPTO_PATH` points, or on the platforms
   `openssl3` supports when the app depends on it (at_chops 3.11.0 or later), value
