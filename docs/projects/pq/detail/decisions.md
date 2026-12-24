@@ -13138,9 +13138,13 @@ fifteen was chosen rather than something tighter.
 **The better fix is a protocol one, not a constant.** A mint's publish would
 be exclusive if the write itself carried a condition that the atServer checks
 at the record: publish only if nothing is published yet, or only if what is
-published is still what this client read. No such condition exists yet for
-a record that stays mutable, and it is not designed. Until one ships, the ttl
-above is the trade.
+published is still what this client read. That condition is `update` with
+`expect` (D-77 in `docs/architecture/decisions.md`), which the mints do not
+use yet. Until they send it, to an atServer that lists `update.expect`, the
+ttl above is the trade.
+
+**Amended 2026-12-24:** this paragraph used to say that no such condition
+existed for a record that stays mutable, and that it was not designed.
 
 **Amended 2026-12-23:** this paragraph used to say that a sequential,
 abort-on-failure `batch` would collapse the mint's round trips into one and
