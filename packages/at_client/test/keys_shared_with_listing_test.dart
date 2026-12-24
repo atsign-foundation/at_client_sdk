@@ -28,6 +28,8 @@ const _everyKey = [_self, _public, _cached, _withBob, _withBobby];
 
 /// A listing with `sharedWith` holds the keys shared with that Atsign and no
 /// other's.
+///
+/// Catalogue: features/at_client/keys_shared_with_listing.feature
 void main() {
   final logs = RecordedLogs();
 

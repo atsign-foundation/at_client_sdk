@@ -14,10 +14,10 @@ import 'package:at_commons/src/verb/verb_util.dart';
 ///  var builder = ScanVerbBuilder()..auth=true;
 ///
 ///  // Scans keys shared by @alice to self in an authenticated way
-///  var builder = ScanVerbBuilder()..auth=true..forAtSign='alice';
+///  var builder = ScanVerbBuilder()..auth=true..sharedBy='alice';
 ///
 ///  // Scans keys shared with @alice by self in an authenticated way
-///  var builder = ScanVerbBuilder()..auth=true..regex='@alice';
+///  var builder = ScanVerbBuilder()..auth=true..regex='^@alice:';
 ///  ```
 class ScanVerbBuilder implements VerbBuilder {
   /// atSign of another secondary server on which scan is run.

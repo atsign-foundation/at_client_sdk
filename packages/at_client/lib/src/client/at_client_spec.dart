@@ -464,12 +464,13 @@ abstract class AtClient {
   /// Atsigns shared with this client are listed with [sharedBy], not
   /// [sharedWith]. When both are given and [sharedBy] names
   /// another Atsign, every key is listed if [sharedWith] is this client's
-  /// Atsign and none otherwise.
+  /// Atsign and none otherwise. A [sharedBy] that is empty or not an Atsign
+  /// is sent to the atServer as given, and [sharedWith] is then not applied.
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
   /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy],
   /// nothing is read from the device; a listing known to be empty makes no
-  /// scan.
+  /// scan and does not check [regex].
   /// ```
   /// e.g alice is the current atsign
   ///  scan
@@ -495,12 +496,13 @@ abstract class AtClient {
   /// Atsigns shared with this client are listed with [sharedBy], not
   /// [sharedWith]. When both are given and [sharedBy] names
   /// another Atsign, every key is listed if [sharedWith] is this client's
-  /// Atsign and none otherwise.
+  /// Atsign and none otherwise. A [sharedBy] that is empty or not an Atsign
+  /// is sent to the atServer as given, and [sharedWith] is then not applied.
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
   /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy],
   /// nothing is read from the device; a listing known to be empty makes no
-  /// scan.
+  /// scan and does not check [regex].
   /// ```
   /// e.g alice is the current atsign
   ///  scan

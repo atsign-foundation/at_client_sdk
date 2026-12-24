@@ -1763,9 +1763,8 @@ class AtClientImpl implements AtClient {
     bool? useRemoteAtServer,
   }) async {
     // NOTE: another Atsign's listing carries no recipient: every name in it is
-    // shared with this client. A sharedBy that is not an Atsign (a null sharer)
-    // gets neither rule below: the atServer answers for that text.
-    final sharer = sharedBy == null ? _atSign : _atsignOrNull(sharedBy);
+    // shared with this client.
+    final sharer = sharedBy == null ? _atSign : atsignOrNull(sharedBy);
     final isOwnListing = sharer == _atSign;
     if (sharer != null &&
         sharedWith != null &&
@@ -2594,14 +2593,6 @@ class AtClientImpl implements AtClient {
   @override
   AtClientPreference? getPreferences() {
     return _preference;
-  }
-}
-
-Atsign? _atsignOrNull(String text) {
-  try {
-    return text.toAtsign();
-  } on InvalidAtSignException {
-    return null;
   }
 }
 

@@ -3,15 +3,22 @@ import 'package:at_utils/at_utils.dart';
 
 final AtSignLogger _logger = AtSignLogger('keysSharedWith');
 
-/// [sharedWith] as an Atsign, or null, with a warning, when it is not one.
-Atsign? sharedWithAtsign(String sharedWith) {
+/// [text] as an Atsign, or null when it is not one.
+Atsign? atsignOrNull(String text) {
   try {
-    return sharedWith.toAtsign();
-  } on InvalidAtSignException catch (e) {
-    _logger.warning('Listing no keys: sharedWith is not an Atsign: '
-        '${e.message}');
+    return text.toAtsign();
+  } on InvalidAtSignException {
     return null;
   }
+}
+
+/// [sharedWith] as an Atsign, or null, with a warning, when it is not one.
+Atsign? sharedWithAtsign(String sharedWith) {
+  final atsign = atsignOrNull(sharedWith);
+  if (atsign == null) {
+    _logger.warning('Listing no keys: sharedWith is not an Atsign');
+  }
+  return atsign;
 }
 
 /// The names in [keys] of records shared with the Atsign [sharedWith].
