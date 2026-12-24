@@ -275,9 +275,12 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// Sends storing `value` under `key`, built as `put` with `options` builds
   /// it, and the notification `wakeUp` to the atServer as one request, the
   /// store first, whatever routing `options` names. Returns the atServer's
-  /// answer to each, the store's first. A wake-up that cannot be built is not
+  /// answer to each, the store's first; the answer to a wake-up the atServer
+  /// did not run is an error saying so. A wake-up that cannot be built is not
   /// sent, and its answer is an error saying why. Returns null, with nothing
-  /// stored, when the client cannot send the two together.
+  /// stored, when the client cannot send the two together. Throws when the
+  /// batch's reply does not arrive or cannot be read, in which case the
+  /// envelope may have been stored and its wake-up sent.
   ///
   /// Set by the client that owns this instance. While it is null, or when it
   /// returns null, [sendEnvelope] stores with `put` and sends the wake-up as a
@@ -346,7 +349,9 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// Throws [ArgumentError] for an empty [appNamespace] or a [sealInfoFor]
   /// component longer than 65535 bytes, [StateError] if [to] advertises no
   /// key with a mutually-supported algorithm, and the atServer's refusal to
-  /// store the envelope.
+  /// store the envelope. It also throws when the batch's reply does not arrive
+  /// or cannot be read, in which case the envelope may have been stored and
+  /// its wake-up sent.
   /// [inReplyTo] correlates this envelope with the request it answers, and is
   /// [EnvelopeAddressing.unsolicited] for a request or an unsolicited push.
   Future<void> sendEnvelope(
@@ -474,9 +479,11 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// Sends the envelope's store and its wake-up together through [together],
   /// and returns false, with nothing stored, when it cannot.
   ///
-  /// A refused store throws as a refused put does; a wake-up that is refused
-  /// or could not be built is logged once the store is answered, and the send
-  /// succeeds.
+  /// A refused store throws as a refused put does, whether or not the atServer
+  /// then ran the wake-up; a wake-up that is refused or could not be built is
+  /// logged once the store is answered, and the send succeeds. A batch reply
+  /// that does not arrive or cannot be read throws too, in which case the
+  /// envelope may have been stored and its wake-up sent.
   Future<bool> _storedWithWakeUp(
       Future<List<Response>?> Function(
               AtKey, String, PutRequestOptions, NotificationParams)
@@ -508,7 +515,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
 
   /// What the atServer refused a batch entry with.
   AtException _refusalOf(Response answer) => answer.errorCode == null
-      ? AtException(answer.errorMessage ?? 'the atServer refused this entry')
+      ? AtException('${answer.errorMessage}')
       : AtExceptionUtils.get(
           answer.errorCode!, answer.errorMessage ?? answer.errorCode!);
 

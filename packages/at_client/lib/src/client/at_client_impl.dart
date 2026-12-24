@@ -1946,7 +1946,7 @@ class AtClientImpl implements AtClient {
         ..isError = true
         ..errorMessage = '$e';
     }
-    final List<Response> answers;
+    final List<BatchResponse> answers;
     try {
       answers = await getRemoteSecondary()!
           .executeBatch([store, if (notify != null) notify]);
@@ -1955,7 +1955,12 @@ class AtClientImpl implements AtClient {
       // in it runs.
       return null;
     }
-    return [answers.first, unbuilt ?? answers.last];
+    Response answerOf(BatchResponse entry) =>
+        entry.response ??
+        (Response()
+          ..isError = true
+          ..errorMessage = 'the atServer did not run this entry');
+    return [answerOf(answers.first), unbuilt ?? answerOf(answers.last)];
   }
 
   /// Everything a put does before it sends: validation, the crypto provider's

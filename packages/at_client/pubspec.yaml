@@ -21,7 +21,9 @@ dependencies:
   crypto: ^3.0.5
   uuid: ^4.0.0
   at_base2e15: ^1.0.0
-  # UpdateVerbBuilder.expect, which LocalSecondary reads, needs 5.28.0.
+  # UpdateVerbBuilder.expect, which LocalSecondary reads, and BatchVerbBuilder
+  # and BatchResponse.listFromReply, which RemoteSecondary.executeBatch uses,
+  # need 5.28.0.
   at_commons: ^5.28.0
   at_utils: ^4.0.0
   at_chops: ^3.10.0

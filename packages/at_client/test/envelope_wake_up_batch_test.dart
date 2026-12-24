@@ -5,7 +5,8 @@ import 'package:at_client/at_client_mixins.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
-import 'package:at_commons/at_builders.dart' show VerbBuilder;
+import 'package:at_commons/at_builders.dart'
+    show LLookupVerbBuilder, UpdateVerbBuilder, VerbBuilder;
 import 'package:at_lookup/at_lookup.dart'
     show AtLookUpException, AtLookUpExceptionUtil;
 import 'package:mocktail/mocktail.dart';
@@ -592,11 +593,8 @@ void main() {
 
       await expectLater(
           rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1}),
-          throwsA(isA<AtException>().having(
-              (e) => e.message,
-              'message',
-              contains('no answer for this entry, so whether it ran is '
-                  'unknown'))));
+          throwsA(isA<AtException>().having((e) => e.message, 'message',
+              contains('batch reply cannot be read'))));
     });
   });
 
@@ -656,6 +654,83 @@ void main() {
       expect(rig.server.commands.single, startsWith('update:'));
       expect(rig.server.commands.single,
           contains('.${rig.recipient.kpid}.__ssenv.sshrvd@'));
+    });
+  });
+
+  group('Given RemoteSecondary.executeBatch', () {
+    late _AtServer server;
+    late RemoteSecondary remote;
+
+    setUp(() {
+      server = _AtServer();
+      remote = RemoteSecondary('@batcher', loopbackPreference(),
+          atLookUp: ScriptedAtLookUp(server.answer),
+          lookUps: loopbackLookUps());
+    });
+
+    LLookupVerbBuilder llookup(String name) =>
+        LLookupVerbBuilder()..atKey = AtKey.fromString('$name.wavi@batcher');
+
+    test(
+        'when an entry answers neither data nor an error, then its answer is '
+        'not an error', () async {
+      server.batchAnswer = (entries) => batchReply([
+            {'id': 1, 'response': <String, dynamic>{}}
+          ]);
+
+      final answers = await remote.executeBatch([llookup('phone')]);
+
+      expect(answers.single.response!.isError, isFalse);
+      expect(server.received.single, startsWith('batch:['),
+          reason: 'a caller that asks for no flag sends none');
+    });
+
+    test(
+        'when the reply leaves an entry out, then it throws because the batch\'s '
+        'reply cannot be read', () async {
+      server.batchAnswer = (entries) => batchReply([
+            {
+              'id': 1,
+              'response': {'data': '1'}
+            }
+          ]);
+
+      await expectLater(
+          remote.executeBatch([llookup('phone'), llookup('email')]),
+          throwsA(isA<InvalidResponseException>().having(
+              (e) => e.message,
+              'message',
+              startsWith('batch reply cannot be read'))));
+    });
+
+    test(
+        'when the lookup returns no reply, then it throws '
+        'InvalidResponseException', () async {
+      final unanswered = RemoteSecondary('@batcher', loopbackPreference(),
+          atLookUp: ScriptedAtLookUp((_) async => null),
+          lookUps: loopbackLookUps());
+
+      await expectLater(unanswered.executeBatch([llookup('phone')]),
+          throwsA(isA<InvalidResponseException>()));
+    });
+
+    test(
+        'when a command\'s value holds a line feed, then the command sent holds '
+        'no ~NL~', () async {
+      await remote.executeBatch([
+        UpdateVerbBuilder()
+          ..atKey = AtKey.fromString('phone.wavi@batcher')
+          ..value = 'one\ntwo'
+          ..omitMetadata = true
+      ]);
+
+      final sent = server.received.single;
+      expect(sent, isNot(contains('~NL~')));
+      expect(
+          sent,
+          'batch:'
+          r'[{"id":1,"command":"update:phone.wavi@batcher one\ntwo"}]'
+          '\n');
     });
   });
 }
