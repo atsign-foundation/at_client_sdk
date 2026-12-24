@@ -552,10 +552,9 @@ void main() {
         (time) async {
       // stopNotifications puts `_isNotifying` back to false and a following
       // startNotifications puts it back to true - so a reconnect loop still
-      // sleeping from before the stop wakes to a flag that says "carry on",
-      // and would act on the connection the RESTART established: a second
-      // `monitor:` on a live transport(), its heartbeat reset, and an `up` with no
-      // preceding down.
+      // sleeping from before the stop wakes to a flag that says "carry on". If
+      // its generation does not stop it there, it closes the connection the
+      // restart made and reports a `down`.
       final atLookup = authenticated();
       await atLookup.startNotifications();
 
