@@ -3,8 +3,7 @@ import 'dart:convert';
 
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/memory.dart';
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_commons/at_builders.dart';
 import 'package:at_demo_data/at_demo_data.dart' as demo;
 import 'package:mocktail/mocktail.dart';

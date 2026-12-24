@@ -5,8 +5,7 @@ import 'package:at_auth/at_auth.dart';
 import 'package:at_chops/at_chops.dart' show MlDsa65KeyPair, RsaKeyPair;
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/at_client_mixins.dart';
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/service/enrollment_service_impl.dart'
     show EnrollmentServiceImpl;
 import 'package:at_functional_test/src/at_keys_initializer.dart';

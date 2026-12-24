@@ -2,8 +2,7 @@
 library;
 
 import 'package:at_client/at_client.dart';
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:test/test.dart';
 
 void main() {

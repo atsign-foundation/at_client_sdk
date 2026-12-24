@@ -713,15 +713,13 @@ void main() {
 
     test('every gate on PqStartupGates is covered by the inert arm above', () {
       final source =
-          File('lib/src/client/pq_client_bootstrap.dart').readAsStringSync();
-      final classBody = source.substring(source.indexOf('class PqStartupGates'),
-          source.indexOf('class PqClientBootstrap'));
+          File('lib/src/client/pq_startup_gates.dart').readAsStringSync();
       // NOTE: the initialiser branch is not decoration — a gate declared
       // `final bool foo = false;` is one no constructor can set, so `inert()`
       // could not turn it off.
       final fields =
           RegExp(r'^  final bool (\w+)\s*(?:=[^;]*)?;', multiLine: true)
-              .allMatches(classBody)
+              .allMatches(source)
               .map((m) => m.group(1)!)
               .toList();
       expect(fields, isNotEmpty,

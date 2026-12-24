@@ -5,7 +5,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-const _filesInCyclesCeiling = 68;
+const _filesInCyclesCeiling = 65;
 
 /// The public barrels are export surface only: no file under `lib/src` may
 /// import them.

@@ -11,6 +11,7 @@ import 'package:at_chops/at_chops.dart'
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart' show AtClientSecretSharing;
 import 'package:at_client/src/client/pq_client_bootstrap.dart';
+import 'package:at_client/src/client/pq_startup_gates.dart';
 import 'package:at_client/src/client/remote_secondary.dart' show atExceptionOf;
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show pqSigningRootMintLockRecordName;

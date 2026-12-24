@@ -1,5 +1,8 @@
 ## 4.7.3
 
+- fix: `getKeys` and `getAtKeys` list only the keys shared with `sharedWith`, on
+  device and atServer; text that is not an Atsign lists nothing.
+- fix: with another Atsign's `sharedBy`, a `sharedWith` not yours lists nothing.
 - fix: a `subscribeFiltered` stream ends when the client stops or `stopAllSubscriptions` is called.
 - fix: `subscribeFiltered` matches its namespace literally, never as a regular expression.
 
