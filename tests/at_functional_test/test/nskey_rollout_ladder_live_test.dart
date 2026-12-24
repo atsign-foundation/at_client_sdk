@@ -5,8 +5,7 @@ import 'dart:async';
 
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/crypto/nskey/nskey_seeding.dart';
 import 'package:at_functional_test/src/config_util.dart';
 import 'package:at_functional_test/src/enrolled_client.dart';

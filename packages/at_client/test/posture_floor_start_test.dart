@@ -5,8 +5,7 @@ import 'package:at_auth/at_auth.dart' show CryptographicMaterialAlgorithm;
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/at_client_mixins.dart' show EnrollmentUpdater;
 import 'package:at_client/memory.dart';
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/signing/signing_key_minting.dart'
     show SigningKeyMinting;
 import 'package:at_commons/at_builders.dart';
