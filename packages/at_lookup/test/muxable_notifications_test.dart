@@ -584,8 +584,11 @@ void main() {
           hasLength(1),
           reason: 'the restart sent its own monitor:; a loop from the '
               'previous session must not send a second one on this transport()');
-      expect(states, isNot(contains(true)),
-          reason: 'and must not announce an `up` the restart already made');
+      expect(restarted.destroyed, isFalse,
+          reason: 'nor close the connection the restart made');
+      expect(states, isEmpty,
+          reason: 'and must report no connection state: no `down`, and no '
+              '`up` the restart already made');
 
       await atLookup.stopNotifications();
     });
