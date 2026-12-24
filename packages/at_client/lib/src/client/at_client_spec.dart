@@ -466,7 +466,7 @@ abstract class AtClient {
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
   /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy], the
-  /// listing always comes from an atServer.
+  /// scan always goes to an atServer.
   /// ```
   /// e.g alice is the current atsign
   ///  scan
@@ -494,7 +494,7 @@ abstract class AtClient {
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
   /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy], the
-  /// listing always comes from an atServer.
+  /// scan always goes to an atServer.
   /// ```
   /// e.g alice is the current atsign
   ///  scan
