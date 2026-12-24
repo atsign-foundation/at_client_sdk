@@ -1948,7 +1948,8 @@ interface class AtCollection<T> {
   /// `remoteLocalPref` reads from. A parent that cannot be checked counts
   /// as held, and a client that reads from the atServer can be notified of
   /// a delete before the atServer has removed the parent: in both cases
-  /// the items stay until [cleanupOrphans] runs or they expire.
+  /// the items can outlive the parent, until a later delete event for it,
+  /// [cleanupOrphans] or their own expiry removes them.
   AtCollection<U> subCollection<U>({
     required CItem<T> parent,
     required String subName,
