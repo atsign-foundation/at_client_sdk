@@ -195,11 +195,16 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// When [storeWithWakeUp] is set, which the client does for the instance
   /// `AtClientSecretSharing.forClient` returns, the envelope's store and the
   /// wake-up go to the atServer as one `batch:` request, the store first, so
-  /// the atServer has handled the store before it handles the wake-up. It
-  /// answers each entry on its own: a refused store fails the send, and a
-  /// wake-up it accepts after refusing the store still reaches recipients,
-  /// whose sweep then finds nothing; a refused wake-up, or one that cannot be
-  /// built and so is not sent, is logged as a warning and the send succeeds.
+  /// the atServer has handled the store before it handles the wake-up. An
+  /// atServer that lists `InfoFeature.batchAbortOnFailure` is sent the batch
+  /// with `abortOnFailure`, and does not run the wake-up after refusing the
+  /// store. Any other atServer answers each entry on its own, and a wake-up it
+  /// accepts after refusing the store still reaches recipients, whose sweep
+  /// then finds nothing. A refused store fails the send; a refused wake-up, or
+  /// one that cannot be built and so is not sent, is logged as a warning and
+  /// the send succeeds. The send also fails when the batch's reply does not
+  /// arrive or cannot be read, in which case the envelope may have been stored
+  /// and its wake-up sent.
   /// When the client cannot send the two together (its notification service
   /// is not the SDK's, or the batch is too long for the client's or the
   /// atServer's limit), or on any other instance, the store is sent, then the

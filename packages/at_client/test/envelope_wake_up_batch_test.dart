@@ -8,7 +8,7 @@ import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_commons/at_builders.dart'
     show LLookupVerbBuilder, UpdateVerbBuilder, VerbBuilder;
 import 'package:at_lookup/at_lookup.dart'
-    show AtLookUpException, AtLookUpExceptionUtil;
+    show AtLookUpException, AtLookUpExceptionUtil, OutboundConnection;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -48,11 +48,17 @@ class _Sharer
 
 class _OtherNotifications extends Mock implements NotificationService {}
 
+class _Identity extends Mock implements OutboundConnection {}
+
 /// A scripted connection that can be stopped, and that wraps a verb's failed
 /// send as `AtLookupImpl.executeVerb` does: a stop is rethrown, and any other
 /// failure becomes an [AtLookUpException] carrying its code and itself.
 class _Connection extends ScriptedAtLookUp {
   _Connection(super.respond);
+
+  /// The atServer's features are kept for as long as this stays the same.
+  @override
+  final OutboundConnection connection = _Identity();
 
   @override
   Future<String> executeVerb(VerbBuilder builder) async {
@@ -91,6 +97,9 @@ class _AtServer {
               }
           ]);
 
+  /// The features its `info` reply lists; while null the reply cannot be read.
+  List<String>? features;
+
   /// What a lookup of the published signing key is answered with while set.
   String? signingKeyAnswer;
 
@@ -102,12 +111,16 @@ class _AtServer {
 
   Future<String?> answer(String command) async {
     received.add(command);
+    if (command == 'info\n' && features != null) {
+      return 'data:${jsonEncode({
+            'features': [
+              for (final name in features!) {'name': name, 'status': 'GA'}
+            ]
+          })}';
+    }
     if (command.startsWith('batch:')) {
       if (batchFailure != null) throw batchFailure!;
-      final entries =
-          (jsonDecode(command.substring('batch:'.length).trim()) as List)
-              .cast<Map<String, dynamic>>();
-      return batchAnswer(entries);
+      return batchAnswer(entriesOf(command));
     }
     if (command.startsWith('update:')) {
       if (updateFailure != null) throw updateFailure!;
@@ -124,8 +137,8 @@ class _AtServer {
   }
 
   /// The commands sent to the atServer after the sender was set up, bar the
-  /// `info` probe of its features, which a connection with no identity of its
-  /// own asks again before every notify.
+  /// `info` request for its features, which is sent again whenever its reply
+  /// is not kept.
   List<String> get commands => received.where((c) => c != 'info\n').toList();
 
   /// The one `batch:` command sent, which the test requires to be one.
@@ -140,6 +153,12 @@ class _AtServer {
 
 String batchReply(List<Map<String, dynamic>> entries) =>
     'data:${jsonEncode(entries)}';
+
+/// The entries of a `batch:` command, whether or not it carries a flag.
+List<Map<String, dynamic>> entriesOf(String batchCommand) =>
+    (jsonDecode(batchCommand.substring(batchCommand.indexOf('[')).trim())
+            as List)
+        .cast<Map<String, dynamic>>();
 
 /// What the atServer answers a batch entry it refuses with `AT0009`: the
 /// code's fixed description, without the detail a standalone refusal carries.
@@ -157,6 +176,10 @@ class _Rig {
   final FakeEnrollmentDirectory directory;
 }
 
+/// A secret-sharing envelope's store and its wake-up go to the atServer as one
+/// `batch:` request.
+///
+/// Catalogue: features/at_client/envelope_store_with_wake_up.feature
 void main() {
   final logs = RecordedLogs();
   var counter = 0;
@@ -236,10 +259,6 @@ void main() {
       RegExp(r':([0-9a-f-]{36}\.[^ ]*\.__ssenv\.[^ @]*@[a-z0-9]+) ')
           .firstMatch(updateCommand)!
           .group(1)!;
-
-  List<Map<String, dynamic>> entriesOf(String batchCommand) =>
-      (jsonDecode(batchCommand.substring('batch:'.length).trim()) as List)
-          .cast<Map<String, dynamic>>();
 
   group('Given a sender whose client namespace is at_activate', () {
     test(
@@ -654,6 +673,203 @@ void main() {
       expect(rig.server.commands.single, startsWith('update:'));
       expect(rig.server.commands.single,
           contains('.${rig.recipient.kpid}.__ssenv.sshrvd@'));
+    });
+  });
+
+  test(
+      'A listing atServer is sent the store and the wake-up as one flagged '
+      'batch', () async {
+    final rig = await rigWith(clientNamespace: 'at_activate');
+    rig.server.features = ['batch.abortOnFailure'];
+
+    await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+
+    expect(rig.server.commands, hasLength(1),
+        reason: 'no separate update: or notify: is sent');
+    expect(rig.server.batch, startsWith('batch:abortOnFailure:['));
+    final entries = entriesOf(rig.server.batch);
+    expect(entries.map((e) => e['id']), [1, 2]);
+    expect(entries[0]['command'] as String, startsWith('update:'));
+    expect(entries[1]['command'] as String, startsWith('notify:'));
+  });
+
+  test(
+      'A store a listing atServer refuses fails the send, and its wake-up is '
+      'not run', () async {
+    final rig = await rigWith(clientNamespace: 'at_activate');
+    rig.server.features = ['batch.abortOnFailure'];
+
+    Object? standalone;
+    rig.server.updateAnswer = 'error:AT0009-$batchEntryRefusal : detail';
+    try {
+      await rig.sender.atClient.put(
+          AtKey()
+            ..key = 'probe.sshrvd'
+            ..sharedBy = rig.sender.atClient.getCurrentAtSign(),
+          'v',
+          putRequestOptions: PutRequestOptions()
+            ..shouldEncrypt = false
+            ..useRemoteAtServer = true);
+    } on Object catch (e) {
+      standalone = e;
+    }
+    expect(standalone, isNotNull, reason: 'the control put is refused');
+    rig.server
+      ..updateAnswer = 'data:7'
+      ..received.clear();
+    rig.server.batchAnswer = (entries) => batchReply([
+          {
+            'id': 1,
+            'response': {
+              'error_code': 'AT0009',
+              'error_message': batchEntryRefusal
+            }
+          },
+          {'id': 2, 'skipped': true}
+        ]);
+
+    Object? thrown;
+    try {
+      await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+    } on Object catch (e) {
+      thrown = e;
+    }
+
+    expect(thrown, isNotNull);
+    expect(thrown.runtimeType, standalone.runtimeType,
+        reason: 'the type a standalone refused put raises');
+    expect('$thrown', contains(batchEntryRefusal));
+    expect(rig.server.batch, startsWith('batch:abortOnFailure:['),
+        reason: 'only a flagged batch has a skipped entry');
+    expect(rig.server.commands, hasLength(1),
+        reason: 'no notify: follows the batch');
+    expect(logs.at('WARNING').where((m) => m.contains('Wake-up')), isEmpty);
+  });
+
+  test(
+      'An atServer that does not list the feature is sent the batch with no '
+      'flag', () async {
+    final rig = await rigWith(clientNamespace: 'at_activate');
+    rig.server.features = ['notify.eAtn'];
+
+    await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+
+    expect(rig.server.commands, hasLength(1),
+        reason: 'no separate update: or notify: is sent');
+    expect(rig.server.batch, startsWith('batch:['));
+    final entries = entriesOf(rig.server.batch);
+    expect(entries[0]['command'] as String, startsWith('update:'));
+    expect(entries[1]['command'] as String, contains(':eAtn:'),
+        reason: 'the control: the atServer\'s list of features was read');
+  });
+
+  test(
+      'A wake-up a listing atServer refuses is logged, and the send '
+      'succeeds', () async {
+    final rig = await rigWith(clientNamespace: 'at_activate');
+    rig.server.features = ['batch.abortOnFailure'];
+    rig.server.batchAnswer = (entries) => batchReply([
+          {
+            'id': 1,
+            'response': {'data': '11'}
+          },
+          {
+            'id': 2,
+            'response': {
+              'error_code': 'AT0009',
+              'error_message': batchEntryRefusal
+            }
+          }
+        ]);
+
+    await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+
+    expect(rig.server.batch, startsWith('batch:abortOnFailure:['));
+    final name =
+        storedName(entriesOf(rig.server.batch)[0]['command'] as String);
+    final warned = logs
+        .at('WARNING')
+        .where((m) => m.contains(name) && m.contains('Wake-up'))
+        .toList();
+    expect(warned, hasLength(1));
+    expect(warned.single, contains('AT0009 $batchEntryRefusal'));
+  });
+
+  group('Given an atServer that lists batch.abortOnFailure', () {
+    test('when two envelopes are sent, then info is asked once', () async {
+      final rig = await rigWith(clientNamespace: 'at_activate');
+      rig.server.features = ['batch.abortOnFailure'];
+
+      await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+      await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 2});
+
+      expect(
+          rig.server.commands
+              .where((c) => c.startsWith('batch:abortOnFailure:[')),
+          hasLength(2),
+          reason: 'the control: the list of features was read for both');
+      expect(rig.server.received.where((c) => c == 'info\n'), hasLength(1));
+    });
+
+    test(
+        'when its reply leaves the wake-up\'s entry out, then the send throws '
+        'because the batch\'s reply cannot be read', () async {
+      final rig = await rigWith(clientNamespace: 'at_activate');
+      rig.server.features = ['batch.abortOnFailure'];
+      rig.server.batchAnswer =
+          (entries) => r'data:[{"id":1,"response":{"data":"11"}}]';
+
+      await expectLater(
+          rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1}),
+          throwsA(isA<AtException>().having((e) => e.message, 'message',
+              contains('batch reply cannot be read'))));
+      expect(rig.server.batch, startsWith('batch:abortOnFailure:['));
+      expect(entriesOf(rig.server.batch), hasLength(2),
+          reason: 'the control: the wake-up went in the batch');
+    });
+
+    test(
+        'when it refuses the store and skips the wake-up, then the answer '
+        'given for the wake-up is an error saying it was not run', () async {
+      final rig = await rigWith(clientNamespace: 'at_activate');
+      rig.server.features = ['batch.abortOnFailure'];
+      rig.server.batchAnswer =
+          (entries) => 'data:[{"id":1,"response":{"error_code":"AT0009",'
+              '"error_message":"UnAuthorized client in request"}},'
+              '{"id":2,"skipped":true}]';
+      final me = rig.sender.atClient.getCurrentAtSign()!;
+      AtKey record() => AtKey()
+        ..key = 'probe.sshrvd'
+        ..sharedBy = me;
+
+      final answers = await rig.sender.storeWithWakeUp!(
+          record(),
+          'v',
+          PutRequestOptions()
+            ..shouldEncrypt = false
+            ..useRemoteAtServer = true,
+          NotificationParams.forUpdate(record()..sharedWith = me));
+
+      expect(rig.server.batch, startsWith('batch:abortOnFailure:['),
+          reason: 'only a flagged batch has a skipped entry');
+      expect(entriesOf(rig.server.batch), hasLength(2),
+          reason: 'the control: the wake-up went in the batch');
+      expect(answers, hasLength(2));
+      expect(answers!.last.isError, isTrue);
+      expect(answers.last.errorMessage, contains('did not run'));
+    });
+  });
+
+  group('Given an atServer that accepts both', () {
+    test('when an envelope is sent, then no wake-up failure is logged',
+        () async {
+      final rig = await rigWith(clientNamespace: 'at_activate');
+
+      await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
+
+      expect(entriesOf(rig.server.batch), hasLength(2),
+          reason: 'the control: the wake-up went in the batch');
+      expect(logs.at('WARNING').where((m) => m.contains('Wake-up')), isEmpty);
     });
   });
 
