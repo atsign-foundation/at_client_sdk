@@ -4,7 +4,7 @@ description: The at_client library is the non-platform specific Client SDK which
 ##
 ##
 ## NB: When incrementing the version, please also increment the version in AtClientConfig file
-version: 4.7.2
+version: 4.7.3
 ## NB: When incrementing the version, please also increment the version in AtClientConfig file
 ##
 
@@ -21,9 +21,8 @@ dependencies:
   crypto: ^3.0.5
   uuid: ^4.0.0
   at_base2e15: ^1.0.0
-  # AtException.originalError, which classifyConnectionFailure reads from a
-  # rethrown failure, needs 5.27.0.
-  at_commons: ^5.27.0
+  # UpdateVerbBuilder.expect, which LocalSecondary reads, needs 5.28.0.
+  at_commons: ^5.28.0
   at_utils: ^4.0.0
   at_chops: ^3.10.0
   # AtLookUpException.isErrorReply, which RemoteSecondary relies on to tell

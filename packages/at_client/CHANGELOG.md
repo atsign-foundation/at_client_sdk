@@ -1,3 +1,8 @@
+## 4.7.3
+
+- build: requires at_commons 5.28.0, and the local store refuses its
+  `UpdateVerbBuilder.expect` with an `ArgumentError`.
+
 ## 4.7.2
 
 - fix: code outside a test directory that passes the test-only

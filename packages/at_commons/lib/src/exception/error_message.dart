@@ -24,7 +24,8 @@ const Map error_codes = {
   'AtThrottleLimitExceeded': 'AT0028',
   'AtInvalidEnrollmentException': 'AT0029',
   'AtEnrollmentRevokeException': 'AT0031',
-  'IllegalStateException': 'AT0032'
+  'IllegalStateException': 'AT0032',
+  'UpdateExpectationNotMetException': 'AT0036'
 };
 
 // ignore: constant_identifier_names
@@ -58,4 +59,5 @@ const Map error_description = {
   'AT0030': 'Invalid Enrollment Status',
   'AT0031': 'Cannot revoke self enrollment',
   'AT0032': 'Illegal state exception',
+  'AT0036': 'Update expectation not met',
 };

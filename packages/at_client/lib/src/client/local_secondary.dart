@@ -339,9 +339,12 @@ class LocalSecondary implements Secondary {
   /// would send whatever local storage held by then. Such a change
   /// needs only read access to be stored, since the atServer sent or
   /// accepted it for this enrollment.
+  ///
+  /// Throws [ArgumentError] for an [UpdateVerbBuilder] whose `expect` is set.
   @override
   Future<String?> executeVerb(VerbBuilder builder,
       {bool cameFromServer = false}) async {
+    if (builder is UpdateVerbBuilder) _refuseExpect(builder);
     String? verbResult;
 
     try {
@@ -372,8 +375,11 @@ class LocalSecondary implements Secondary {
   /// The check and the write are one step against every other write this
   /// instance makes to the same name, so a copy landing in between — sync
   /// pulling a newer one, say — is never overwritten.
+  ///
+  /// Throws [ArgumentError] when [builder]'s `expect` is set.
   Future<bool> putIfAbsent(UpdateVerbBuilder builder,
       {bool cameFromServer = false}) async {
+    _refuseExpect(builder);
     final key = builder.buildKey();
     try {
       return await _inTurn(key, () async {
@@ -383,6 +389,13 @@ class LocalSecondary implements Secondary {
       });
     } on AtLookUpException catch (e) {
       throw (AtClientException(e.errorCode, e.errorMessage));
+    }
+  }
+
+  void _refuseExpect(UpdateVerbBuilder builder) {
+    if (builder.expect != null) {
+      throw ArgumentError.value(builder.expect, 'builder.expect',
+          'only an atServer checks an expectation');
     }
   }
 

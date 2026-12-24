@@ -6,6 +6,7 @@ import 'package:at_commons/at_builders.dart';
 import 'package:at_lookup/at_lookup.dart';
 import 'package:test/test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'test_utils/fake_at_server.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
 import 'test_utils/test_keypairs.dart';
@@ -128,6 +129,29 @@ void main() {
       String result = await remoteSecondary.executeAndParse(lookupVerbBuilder);
       expect(result, 'lookup data stub');
     });
+  });
+
+  test(
+      'Given a RemoteSecondary whose atServer refuses an update that expects, '
+      'when the builder is executed, then the command sent is '
+      'update:expect:3:... and the caller catches an '
+      'UpdateExpectationNotMetException', () async {
+    const atSign = '@alice';
+    final server = FakeAtServer(atSign: atSign)
+      ..answerVerb = (_) => 'error:AT0036-phone.wavi@alice is not at version 3';
+    final remote = RemoteSecondary(atSign, loopbackPreference(),
+        lookUps: server.lookUps, secondaryAddressFinder: server.addressFinder);
+    addTearDown(remote.closeConnection);
+    final update = UpdateVerbBuilder()
+      ..atKey = AtKey.fromString('phone.wavi@alice')
+      ..value = '123'
+      ..expect = UpdateExpect.version(3);
+
+    await expectLater(
+        remote.executeVerb(update),
+        throwsA(isA<UpdateExpectationNotMetException>().having((e) => e.message,
+            'message', 'phone.wavi@alice is not at version 3')));
+    expect(server.socket.written.single, startsWith('update:expect:3:'));
   });
 
   group('the installed authenticator announces this client', () {

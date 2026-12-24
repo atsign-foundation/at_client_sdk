@@ -91,7 +91,8 @@ All exceptions extend `AtException`. The main sub-hierarchies are:
   `AtThrottleLimitExceeded`)
 - Standalone: `InvalidAtKeyException`, `KeyNotFoundException`,
   `AtTimeoutException`, `InvalidAtSignException`, `AtSigningException`,
-  `AtIOException`, and others.
+  `AtIOException`, `UpdateExpectationNotMetException` (`AT0036`, an `update`
+  carrying `expect` found the record not as expected), and others.
 
 `clipForMessage(text)` fits text from outside the process into one line of an
 exception message or log: it escapes each backslash, each control, format,
@@ -119,6 +120,13 @@ tooling (see the test suite in [`test/`](test) for concrete usage).
 | `SyncVerbBuilder`    | `sync:`       |
 | `EnrollVerbBuilder`  | `enroll:`     |
 | `StatsVerbBuilder`   | `stats:`      |
+
+`UpdateVerbBuilder.expect` makes an `update` conditional:
+`UpdateExpect.none()` writes only when no record is stored under the key, and
+`UpdateExpect.version(n)` only over a record the atServer has at version `n`,
+as the atServer returned it (a copy held anywhere else counts its own writes).
+Send it only to an atServer that lists `update.expect` in its `info` features.
+After `AT0036`, read the record from the atServer before sending again.
 
 ## Other types
 

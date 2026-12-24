@@ -184,6 +184,10 @@ final exceptionInventory = <({Object error, String code})>[
   (error: InvalidSyntaxException(inventorySentinel), code: 'internal'),
   (error: InvalidRequestException(inventorySentinel), code: 'internal'),
   (error: IllegalStateException(inventorySentinel), code: 'internal'),
+  (
+    error: UpdateExpectationNotMetException(inventorySentinel),
+    code: 'internal'
+  ),
   (error: IllegalArgumentException(inventorySentinel), code: 'internal'),
   // Client-side protocol checks: nothing the bridge can name.
   (error: InvalidResponseException(inventorySentinel), code: 'internal'),
