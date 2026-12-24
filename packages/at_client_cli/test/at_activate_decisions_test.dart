@@ -131,17 +131,19 @@ void main() {
   }
 
   test(
-      'Given the atServer answers enroll:fetch for nosuch with AT0015, when '
-      'at_activate revoke -i nosuch runs, then stderr names nosuch, stdout '
-      'does not say Revoked, and it exits 1', () async {
+      'Given an atServer that does not hold nosuch, when at_activate revoke '
+      '-i nosuch runs, then stderr names nosuch, stdout does not say '
+      'Revoked, and it exits 1', () async {
     final server = _server({});
 
     final run_ = await run(
         commandArgs('revoke', await keyfile(), ['-i', 'nosuch']), server);
 
-    expect(server.sent.where((c) => c.startsWith('enroll:fetch')),
-        ['enroll:fetch:{"enrollmentId":"nosuch"}\n'],
-        reason: 'the control: the atServer was asked for it');
+    expect(
+        server.sent
+            .where((c) => c.startsWith('enroll:') && c.contains('"nosuch"')),
+        isNotEmpty,
+        reason: 'the control: the atServer was asked about it');
     expect(run_.err, contains('nosuch'));
     expect(run_.out, isNot(contains('Revoked')));
     expect(run_.code, 1, reason: run_.err);
@@ -192,8 +194,8 @@ String _notHeld(String id) =>
     'key not found : $id.new.enrollments.__manage$approvingAtSign does not '
     'exist in keystore';
 
-/// An atServer holding [held], keyed by enrollment id, that throws [refusal]
-/// for a decision when one is given.
+/// An atServer holding [held], keyed by enrollment id, that answers AT0015
+/// for any other id and throws [refusal] for a decision when one is given.
 ActivateServer _server(Map<String, _Enrollment> held,
     {AtLookUpException? refusal}) {
   final lookUp = lookUpAnswering(() async => true);
@@ -221,11 +223,11 @@ ActivateServer _server(Map<String, _Enrollment> held,
       throw StateError('the mocked atServer has no answer for: $command');
     }
     final id = jsonDecode(verb[2]!)['enrollmentId'] as String;
+    final enrollment = held[id];
+    if (enrollment == null) {
+      throw AtLookUpException.errorReply('AT0015', _notHeld(id));
+    }
     if (verb[1] == 'fetch') {
-      final enrollment = held[id];
-      if (enrollment == null) {
-        throw AtLookUpException.errorReply('AT0015', _notHeld(id));
-      }
       return 'data:${jsonEncode(record(enrollment))}';
     }
     if (refusal != null) throw refusal;

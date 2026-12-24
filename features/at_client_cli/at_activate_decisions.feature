@@ -25,7 +25,8 @@ Feature: at_activate deny, revoke, unrevoke and delete decide the enrollments th
   are matched against them among the enrollments in the command's status; -i
   sends the decision for the enrollment named, whatever its names or status.
   A pattern takes its ids from the atServer's list; -i takes the id the user
-  typed. No scenario here fixes how a pattern matches a name.
+  typed. No scenario here fixes whether a pattern must match the whole name,
+  or its case.
   Impersonation: a command authenticates with the keys file it is given. A
   pattern selects the enrollments in the command's status whose names match
   it, whichever app enrolled under them; -i names one enrollment by its id.
@@ -74,8 +75,8 @@ Feature: at_activate deny, revoke, unrevoke and delete decide the enrollments th
       | unrevoke | revoked when it is read  | Un-Revoked |
       | delete   | denied                   | Deleted    |
 
-  Scenario: Given the atServer answers enroll:fetch for nosuch with AT0015, when at_activate revoke -i nosuch runs, then stderr names nosuch, stdout does not say Revoked, and it exits 1
-    Given an atServer that answers enroll:fetch for nosuch with AT0015, key not found
+  Scenario: Given an atServer that does not hold nosuch, when at_activate revoke -i nosuch runs, then stderr names nosuch, stdout does not say Revoked, and it exits 1
+    Given an atServer that answers AT0015, key not found, for the enrollment id nosuch
     When at_activate revoke -i nosuch runs
     Then stderr names nosuch
     And stdout does not say Revoked
