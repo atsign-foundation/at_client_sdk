@@ -158,6 +158,12 @@ Changes the recipient set **without rewriting the self-key**. Delta-only: adds
 new recipients, removes dropped ones (when `unshareWithOthers: true`), leaves
 unchanged recipients untouched.
 
+Pass a new set:
+`await collection.updateSharedWith(item, {...item.sharedWith}..remove('@bob'.toAtsign()))`.
+The delta is taken against `item.sharedWith`, so removing from that set first
+and passing it leaves nothing to change, and the dropped recipient keeps
+their copy.
+
 Does NOT emit a local `CItemUpdated` on this collection (value unchanged).
 
 - Throws `ArgumentError` if `item.owner != self`
