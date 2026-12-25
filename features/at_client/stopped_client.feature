@@ -26,3 +26,8 @@ Feature: A stopped client refuses every later call that does work
     Given a client that has been stopped
     When its syncService, notificationService or enrollmentService is read
     Then each read throws StoppedException, and so do send, subscribe, sync, isInSync and enrollments.pending through them
+
+  Scenario: A stopped client refuses a listing it would answer without a scan
+    Given a client that has been stopped
+    When it lists keys with sharedBy another Atsign and sharedWith a third, or with sharedWith text that is not an Atsign
+    Then it throws StoppedException
