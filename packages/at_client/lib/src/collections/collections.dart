@@ -1276,11 +1276,13 @@ interface class AtCollection<T> {
   /// updated (handles the case where the caller passed a fresh `Set`
   /// instance).
   ///
-  /// Does NOT emit a local [CItemUpdated] / [CItemDeleted] on this
-  /// collection's events — the self-item's state hasn't changed from
-  /// this atSign's perspective. New recipients see their own
-  /// [CItemUpdated] via the round-trip notification path; removed
-  /// recipients see their own [CItemDeleted] the same way.
+  /// On an event source that reads data events ([EventSource.both], the
+  /// default, or [EventSource.data]), adding a recipient can raise a local
+  /// [CItemUpdated], and removing one can raise a local [CItemDeleted]
+  /// although the item still exists: check with [getOrNull] before treating
+  /// it as deleted. New recipients see their own [CItemUpdated] via the
+  /// round-trip notification path; removed recipients see their own
+  /// [CItemDeleted] the same way.
   ///
   /// Throws [ArgumentError] if `item.owner != self`. Throws
   /// [StateError] if the item's self-key doesn't exist (use [create]
@@ -1410,6 +1412,28 @@ interface class AtCollection<T> {
   /// recipient, so the owner reads its own copy instead.
   bool _isOutboundCopy(AtKey k) =>
       k.sharedWith != null && k.sharedBy?.toAtsign() == atSign;
+
+  /// Whether the record of the item [name] of [owner], available yet or not,
+  /// is held where this client's `remoteLocalPref` reads from, judged from its
+  /// metadata alone. A record that could not be checked counts as held, and is
+  /// logged at warning.
+  ///
+  /// A [StoppedException] from the lookup is rethrown.
+  Future<bool> _mayBeHeld(String name, Atsign owner) async {
+    final own = '$name.$namespace$owner';
+    final key = owner == atSign ? own : 'cached:$atSign:$own';
+    try {
+      await atClient.getMeta(AtKey.fromString(key));
+      return true;
+    } on AtKeyNotFoundException {
+      return false;
+    } catch (e) {
+      if (e is StoppedException) rethrow;
+      _logger.warning('Kept the sub-items of ${_forLog(name)} in $namespace: '
+          'the parent could not be checked: $e');
+      return true;
+    }
+  }
 
   /// Whether this atSign has sent [owner] a read receipt in this `__rr`
   /// sub-collection, judged by the key alone: the receipt is a copy shared
@@ -1919,8 +1943,13 @@ interface class AtCollection<T> {
   ///
   /// **Parent-delete behaviour.** When [parent] is deleted — locally,
   /// or via a remote-delete notification — the sub-collection
-  /// automatically deletes this atSign's own items scoped to it. See
-  /// [cleanupOrphans] for the cold-start / offline recovery equivalent.
+  /// automatically deletes this atSign's own items scoped to it, but only
+  /// when the parent's record is no longer held where the client's
+  /// `remoteLocalPref` reads from. A parent that cannot be checked counts
+  /// as held, and a client that reads from the atServer can be notified of
+  /// a delete before the atServer has removed the parent: in both cases
+  /// the items can outlive the parent, until a later delete event for it,
+  /// [cleanupOrphans] or their own expiry removes them.
   AtCollection<U> subCollection<U>({
     required CItem<T> parent,
     required String subName,
@@ -2227,6 +2256,12 @@ interface class AtCollection<T> {
 
   Future<void> _cascadeFromParentDelete() async {
     try {
+      // NOTE: a delete event also reaches here for a parent that is still
+      // held, such as one not yet available.
+      if (await _parentCollection!
+          ._mayBeHeld(_parentItem!.id, _parentItem!.owner)) {
+        return;
+      }
       // Deep scan — we must pick up not just direct sub-items
       // (`<id>.<ns>@<self>`) but also nested descendants
       // (`<subId>.<subName>.<id>.<ns>@<self>`, and deeper). Using
@@ -3146,7 +3181,10 @@ interface class AtCollection<T> {
       watch().where((e) => e is CItemUpdated).cast<CItemUpdated>();
 
   /// Fires when a direct item is deleted (by its owner or via
-  /// cascade-from-parent). Payload: see [CItemDeleted].
+  /// cascade-from-parent). On an event source that reads data events
+  /// ([EventSource.both], the default, or [EventSource.data]), it can also
+  /// fire for an item that is still stored, when a recipient is removed from
+  /// it or it becomes not yet available. Payload: see [CItemDeleted].
   Stream<CItemDeleted> get deletes =>
       watch().where((e) => e is CItemDeleted).cast<CItemDeleted>();
 
@@ -5720,7 +5758,8 @@ final class CItemDeleted extends CEvent {
   /// would only enqueue redundant client→server deletes. For
   /// user-initiated deletes (and remote-pulled deletes, where the
   /// SDK can't know whether the publisher's intent was deletion or
-  /// expiry) `wasExpired` is `false` and the cascade still fires.
+  /// expiry) `wasExpired` is `false`. A sub-collection's items are then
+  /// deleted only when the parent's record is no longer held.
   final bool wasExpired;
 
   CItemDeleted({
