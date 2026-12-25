@@ -97,10 +97,14 @@ abstract class NotificationService {
   ///
   /// [idAndNamespace] is the record's whole name below the owner: an id and
   /// the namespace it belongs to, joined by a dot. `'order42.orders.my_app'`
-  /// is the id `order42` in the namespace `orders.my_app`, and lands on the
+  /// is the id `order42.orders` in the namespace `my_app`, and lands on the
   /// wire as `@recipient:order42.orders.my_app@sender`. The split is at the
-  /// **first** dot, and the namespace is what scopes the encryption key, so at
-  /// least one dot is required — a value with none throws [ArgumentError].
+  /// **last** dot, as `AtKey.fromString` and the atServer read a key's name,
+  /// and the namespace is what scopes the encryption key, so at least one
+  /// interior dot is required — a value with none throws [ArgumentError].
+  ///
+  /// A send to this client's own atSign picks the namespace key a put of that
+  /// name would; [sealToNamespace] names a deeper one.
   ///
   /// Returns the id of the notification, which can then be used when calling
   /// the [getStatus] and [fetch] functions.
@@ -138,6 +142,11 @@ abstract class NotificationService {
   });
 
   /// calls [subscribe] with regex constructed from the [namespace]
+  ///
+  /// The regex matches names that are [namespace], or one dot-free segment
+  /// followed by `.` and [namespace]. So [namespace] is the name below its
+  /// first segment, not necessarily the record's namespace: `orders.my_app`
+  /// matches a send of `order42.orders.my_app`.
   ///
   /// If namespace is `foo.my_app` then the constructed regex will match
   /// `@alice:foo.my_app@bob` AND `@alice:12345.foo.my_app@bob`

@@ -10805,6 +10805,10 @@ genuinely is refused is a key-construction bug in `NotificationService.send()`
 `LegacyEncryptionRefusedException`, `send(namespace:"buzz.wavi")` seals but
 scopes to `wavi`.
 
+2026-12-15: `send()` now splits at the last dot, as `AtKey.fromString` does; a
+name with no interior dot is still refused at the call site (see
+`features/at_client/send_namespace_split.feature`).
+
 ## 108. The signing rollout swaps algorithms; it never overlaps them (2026-08-18)
 
 **The ruling.** `SigningRollout`'s three stages each default the in-use signing
