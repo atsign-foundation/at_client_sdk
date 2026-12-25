@@ -286,9 +286,9 @@ fetches the leaf item. Returns `null` if any ancestor is unavailable/expired.
 
 From at_client 4.7.3 both remove nothing and are not needed:
 `cleanupOrphans()` returns an empty list, and the `cleanupOrphansOnCreation`
-option of `atClient.collection()` is ignored. Sub-items are removed by
-`delete(item, cascade: true)`, by an open sub-collection when the parent is
-deleted, and by expiry.
+option of `atClient.collection()` is ignored. This Atsign's sub-items are
+removed by `delete(item, cascade: true)`, by an open sub-collection when the
+parent is deleted, and by expiry.
 
 ---
 

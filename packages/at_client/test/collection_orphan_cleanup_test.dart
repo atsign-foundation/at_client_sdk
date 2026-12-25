@@ -28,7 +28,7 @@ void main() {
   late AtCollection<String> notes;
 
   /// The commands the client has sent past authentication and stats since
-  /// [holdAnOrphan] returned.
+  /// [holdAnOrphan] returned or [restart] last ran.
   late List<String> asked;
 
   /// Builds [client] over [storage], with no collection open.
