@@ -25,5 +25,4 @@ Future<AtCollection<Todo>> openTodos(AtClient atClient) =>
       eventSource: EventSource.both,
       fromJson: Todo.fromJson,
       typeTag: todoTypeTag,
-      cleanupOrphansOnCreation: true,
     );

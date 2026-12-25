@@ -10,7 +10,6 @@ final collection = await atClient.collection<T>(
   defaultExpiration,               // Duration: default TTL for new items
   fromJson: T.fromJson,            // T Function(Map<String,dynamic>)? — auto-registers factory
   typeTag: 'T',                    // String? — required when fromJson is supplied
-  cleanupOrphansOnCreation: false, // bool: run orphan sweep at startup (default: false)
   eventSource: EventSource.both,   // EventSource: default EventSource.both
 );
 ```
@@ -283,13 +282,12 @@ fetches the leaf item. Returns `null` if any ancestor is unavailable/expired.
   happens on `CSubItemDeleted` events — cache the last `CSubItemUpdated`
   ancestry instead).
 
-### `Future<List<OpResult>> cleanupOrphans()`
+### `cleanupOrphans()` and `cleanupOrphansOnCreation` (deprecated)
 
-Sweeps the local keystore and removes sub-collection items whose parent chain
-is broken (parent has been deleted or expired). Returns a list of `OpResult`
-entries — inspect them to see which keys were removed and whether any
-deletions failed. Runs asynchronously in the background when
-`cleanupOrphansOnCreation: true` is passed to `atClient.collection()`.
+Both remove nothing and are not needed: `cleanupOrphans()` returns an empty
+list, and the `cleanupOrphansOnCreation` option of `atClient.collection()` is
+ignored. Sub-items are removed by `delete(item, cascade: true)`, by an open
+sub-collection when the parent is deleted, and by expiry.
 
 ---
 

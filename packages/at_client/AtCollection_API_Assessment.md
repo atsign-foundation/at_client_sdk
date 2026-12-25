@@ -46,10 +46,10 @@ against a collection. Principal types:
   point that mints a `Query<T>`; the reactive surface (`watch()`
   plus typed sub-streams); sub-collection construction
   (`subCollection<U>(...)`) plus `getDescendant<U>(...)` for a
-  one-call walk down a sub-item ancestry; two sharing-mutation
+  one-call walk down a sub-item ancestry; and two sharing-mutation
   paths (mutate `item.sharedWith` in place then call `update`,
-  or call `updateSharedWith` for delta-only recipient changes); and
-  orphan recovery (`cleanupOrphans()`). `upsert` is the
+  or call `updateSharedWith` for delta-only recipient changes).
+  `upsert` is the
   idempotent create-or-update verb (use it from any publisher
   that may restart within the collection's TTL); `getDescendant`
   takes a `CSubItemUpdated.ancestry` chain plus the leaf's
@@ -84,8 +84,7 @@ against a collection. Principal types:
 - Sub-collections come from `parent.subCollection<U>(...)`,
   which returns another `AtCollection<U>` whose lifetime is tied
   to a specific parent item. Cascade delete is opt-in on
-  `delete`; `cleanupOrphans()` recovers the offline-then-online
-  case.
+  `delete`.
 
 The full public API surface is tabulated in §4.
 
@@ -300,7 +299,7 @@ context.
 | Read many                | `getItems({id?, owner?})` (List, throws on decode error), `getItemsAsStream({id?, owner?})` (Stream, errors yielded in-band; items past `expiresAt` or with `availableAt` in the future are skipped silently — same lifecycle bucket: logically non-existent)                                                                                                                                                                                                                                                          |
 | Query builder            | `query()` → `Query<T>`; modifiers `.where(p)`, `.wherePath(predicate)`, `.orderBy(keyFn, {descending = false})`, `.thenBy(keyFn, {descending = false})`, `.limit(n)`, `.skip(n)`, `.distinct(keyFn)`; terminals `.get()`, `.watch()`, `.count()`, `.any([p])`, `.first()`, `.firstOrNull()`, `.groupBy<K>(keyFn)`, `.watchWithSub<U>(subName, subDefaultExpiration, {subFromJson, subTypeTag})` (live parent+children join), `.watchWithTree(List<SubSpec>)` (recursive multi-level join) |
 | Read receipts            | On `CItem`: `markReadByMe()`, `wasMarkedReadByMe()`, `readBy` (Future), `readBySnapshot` (sync), `receipts` (the `__rr` sub-collection). On `AtCollection`: `markReadByMe(item)` / `wasMarkedReadByMe(item)` shims, `readReceiptsFor(item)` → queryable receipts sub-collection.                                                                                                                                                                                                                                        |
-| Sub-collections          | `subCollection<U>({parent, subName, defaultExpiration, fromJson?, typeTag?})`; `getDescendant<U>({ancestry, id, owner, leafExpiration, intermediateExpiration?, leafFromJson?, leafTypeTag?})` (one-call walk that's the receiver-side dual of `subCollection` for sub-item events); `cleanupOrphans()` (works on root and sub)                                                                                                                                                                                          |
+| Sub-collections          | `subCollection<U>({parent, subName, defaultExpiration, fromJson?, typeTag?})`; `getDescendant<U>({ancestry, id, owner, leafExpiration, intermediateExpiration?, leafFromJson?, leafTypeTag?})` (one-call walk that's the receiver-side dual of `subCollection` for sub-item events)                                                                                                                                                                                          |
 | Events                   | `watch()` → `Stream<CEvent>`; typed getters `updates` / `deletes` / `readReceipts` / `subUpdates` / `subDeletes` / `availableEvents`; method `expiringSoonEvents({required leadTime})` for time-before-expiry alerts                                                                                                                                                                                                                                                                                                    |
 | Exceptions               | `CollectionOpException` (write failures, with `.results` / `.failures` / `.firstFailure`); `StateError` (create-collides / update-missing / cascade-needed); `ArgumentError` (invalid input); `AtKeyNotFoundException` (get of absent); `FormatException` (per-key decode error — yielded as `Stream.error` from `getItemsAsStream`, thrown synchronously from `getItems`)                                                                                                                                                                                               |
 
@@ -339,21 +338,13 @@ choices that make the library pleasant to use.
    implement receipts because none of them have the
    per-recipient-copy model to hang receipts on.
 
-4. **Sub-collections with parent-scoped lifetime, including
-   offline recovery.** Firestore has sub-collections; they are
-   independent of the parent doc for lifecycle (well-known
-   footgun). AtCollection binds the sub-collection's namespace
-   to the parent's id, with both a live listener (cascade-fires
-   on parent-delete notification) and a `cleanupOrphans()`
-   offline-recovery hatch so descendants don't stay orphaned.
-   The orphan sweep chain-walks every ancestor in the
-   descendant's `parents` envelope; if any level between root
-   and direct parent is locally absent, the descendant is
-   reaped. This handles the hardest distributed-deletes case:
-   app A is offline while the parent gets deleted by app B,
-   then A comes online, and the sweep cleans up. No Dart
-   competitor addresses this scenario, they assume a central
-   store.
+4. **Sub-collections with parent-scoped lifetime.** Firestore has
+   sub-collections; they are independent of the parent doc for
+   lifecycle (well-known footgun). AtCollection binds the
+   sub-collection's namespace to the parent's id, with a live
+   listener (cascade-fires on parent-delete notification), so an
+   open sub-collection removes this atSign's items when the parent
+   is deleted.
 
 5. **Typed generics that actually carry weight.**
    `AtCollection<Todo>` means `getItems()` returns

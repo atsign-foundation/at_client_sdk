@@ -2,6 +2,9 @@
 
 ## 1.4.0
 
+- `cleanupOrphans()` and `cleanupOrphansOnCreation` (at_client 4.7.3) are
+  deprecated and remove nothing (`SKILL.md`,
+  `references/02-atcollection-api.md`).
 - `AtEnrollmentApprovalTimeoutException` (at_client 4.5.0): a wait for an
   approval given `approvalTimeout` gave up, and can wait again
   (`references/15`).

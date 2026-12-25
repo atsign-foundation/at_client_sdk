@@ -676,7 +676,7 @@ In the alpha, a rejection is a plain object `{code, message}`; a collection fail
 not the alpha.
 
 **Collections introduce a second result shape upstream, and it folds into this one.**
-`AtCollection`'s batch write paths (`delete(cascade: true)`, sub-collection sweeps) can
+`AtCollection`'s batch write paths (such as `delete(cascade: true)`) can
 partially fail, and upstream represents that as `CollectionOpException` carrying a
 `List<OpResult>` of `OpSuccess`/`OpFailure` values (`collections.dart:5010-5052`) rather
 than throwing a single exception. **This must not become a second error-handling model on
