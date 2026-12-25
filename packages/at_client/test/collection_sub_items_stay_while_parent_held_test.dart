@@ -500,7 +500,8 @@ void main() {
     await handled();
 
     expect(await held(note), isFalse, reason: "alice's note is deleted");
-    expect(await held(theirs), isTrue, reason: "@alice2's note is still stored");
+    expect(await held(theirs), isTrue,
+        reason: "@alice2's note is still stored");
   });
 
   /// alice holds her own `t1` and bob's `t1`, with a note of her own under
