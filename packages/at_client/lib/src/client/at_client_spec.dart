@@ -636,12 +636,8 @@ abstract class AtClient {
   /// [eventSource] is a separate collection with its own. Implementers should
   /// refuse the same way.
   ///
-  /// When [cleanupOrphansOnCreation] is true, the returned collection runs
-  /// a one-shot `cleanupOrphans()` sweep before the `Future` completes.
-  /// Idempotent: the sweep runs at most once per collection instance
-  /// regardless of how many times [collection] is invoked with the flag.
-  /// Useful at app-startup to reclaim descendants whose parent was
-  /// deleted on another atSign while this app was offline.
+  /// [cleanupOrphansOnCreation] is ignored: sub-items are removed when their
+  /// parent is deleted, as [AtCollection.subCollection] describes, or expire.
   ///
   /// [eventSource] selects which underlying source(s) feed the
   /// collection's update / delete event streams. Defaults to
@@ -666,6 +662,7 @@ abstract class AtClient {
     T Function(Map<String, dynamic>)? fromJson,
     String? typeTag,
     String? writeTypeTag,
+    @Deprecated('Ignored: opening a collection removes nothing')
     bool cleanupOrphansOnCreation = false,
   });
 }

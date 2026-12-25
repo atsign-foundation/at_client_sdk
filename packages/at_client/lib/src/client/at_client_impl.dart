@@ -645,8 +645,6 @@ class AtClientImpl implements AtClient {
   // buffer, so sharing one cache slot would conflate their event
   // streams. The namespace is lower-cased, as atProtocol keys are.
   final Map<(String, EventSource), AtCollection> _collections = {};
-  final Set<(String, EventSource)> _collectionsSwept =
-      <(String, EventSource)>{};
 
   @override
   Future<AtCollection<T>> collection<T>(
@@ -656,6 +654,7 @@ class AtClientImpl implements AtClient {
     T Function(Map<String, dynamic>)? fromJson,
     String? typeTag,
     String? writeTypeTag,
+    @Deprecated('Ignored: opening a collection removes nothing')
     bool cleanupOrphansOnCreation = false,
   }) async {
     _refuseIfStopped('hand out the collection $namespace');
@@ -686,7 +685,7 @@ class AtClientImpl implements AtClient {
     if (open != null) {
       _refuseCollectionExpirationChange(open, defaultExpiration);
     }
-    final c = _collections.putIfAbsent(
+    return _collections.putIfAbsent(
       cacheKey,
       () => AtCollection<T>(
         this,
@@ -698,16 +697,6 @@ class AtClientImpl implements AtClient {
         writeTypeTag: writeTypeTag,
       ),
     ) as AtCollection<T>;
-    if (cleanupOrphansOnCreation && !_collectionsSwept.contains(cacheKey)) {
-      _collectionsSwept.add(cacheKey);
-      try {
-        await c.cleanupOrphans();
-      } catch (e, st) {
-        if (e is StoppedException) rethrow;
-        _logger.warning('cleanupOrphans on $namespace failed: $e\n$st');
-      }
-    }
-    return c;
   }
 
   /// Returns the client for `(currentAtSign, enrollmentId)`, building one only
