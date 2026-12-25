@@ -1,3 +1,13 @@
+## 4.7.3
+
+- fix: removing a recipient from a collection item, or scheduling an item for
+  later, no longer makes an open sub-collection delete the sub-items under it.
+  Sub-items also stay when the client cannot confirm that their parent is
+  gone, for example because the atServer did not answer.
+- fix: `cleanupOrphans()` and the `cleanupOrphansOnCreation` option now remove
+  nothing, and both are deprecated. Sub-items left after their parent is gone
+  stay until they expire.
+
 ## 4.7.2
 
 - fix: code outside a test directory that passes the test-only
