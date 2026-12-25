@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
 import 'package:at_client_cli/src/commands/auth_cli.dart'
-    show EnrollerSettings, enrollerSettingsFrom, wrappedMain;
+    show EnrollerSettings, enrollerSettingsFrom;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart'
     show ProgramDefaults;
 import 'package:at_commons/at_builders.dart';
@@ -20,15 +20,11 @@ import 'package:at_lookup/at_lookup.dart'
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'at_activate_rig.dart';
 import 'fake_terminal.dart';
 import 'from_recorder.dart';
 import 'keyfile_helpers.dart';
 import 'lifecycle_rig.dart';
-
-class _FakeVerbBuilder extends Fake implements VerbBuilder {}
-
-/// What a run of at_activate did: its exit code and what it printed.
-typedef _Run = ({int code, String out, String err});
 
 /// A program runs at_activate as its own, with its own defaults, commands
 /// and version, and at_activate given none of these behaves as before.
@@ -43,52 +39,13 @@ typedef _Run = ({int code, String out, String err});
 /// where it lands: on the enrollment request sent, or on the preferences of
 /// the client the run opened.
 void main() {
-  AtSignLogger.root_level = 'SHOUT';
-  late Directory dir;
+  final dir = ActivateDirectory('host_program_');
+  final keyfile = dir.keyfile;
+  final run = runAtActivate;
   final atClientCliVersion = pubspecVersion();
 
-  setUpAll(() => registerFallbackValue(_FakeVerbBuilder()));
-
-  setUp(() => dir = Directory.systemTemp.createTempSync('host_program_'));
-
-  tearDown(() async {
-    for (final client
-        in List<AtClient>.from(AtClientImpl.atClientInstanceMap.values)) {
-      await client.stop();
-    }
-    AtClientImpl.atClientInstanceMap.clear();
-    AtClientManager.getInstance().reset();
-    AtSignLogger.root_level = 'SHOUT';
-    dir.deleteSync(recursive: true);
-  });
-
-  /// at_activate run with [args] through `wrappedMain` as [program], with
-  /// [defaults] and [commands], over [atLookUp], with [stdin] as its
-  /// standard input.
-  Future<_Run> run(List<String> args,
-      {ProgramDefaults defaults = ProgramDefaults.none,
-      List<AtActivateCommand> commands = const [],
-      String program = 'at_activate',
-      String? programVersion,
-      MockAtLookupImpl? atLookUp,
-      FakeStdin? stdin}) async {
-    final out = CapturedOutput();
-    final err = CapturedOutput();
-    final code = await IOOverrides.runZoned(
-        () => wrappedMain(args,
-            program: program,
-            programVersion: programVersion,
-            defaults: defaults,
-            commands: commands,
-            atLookUp: atLookUp),
-        stdin: () => stdin ?? FakeStdin(),
-        stdout: () => out,
-        stderr: () => err);
-    return (code: code, out: out.text, err: err.text);
-  }
-
   /// `AtActivate.main` run with [args] and what it is given.
-  Future<_Run> runMain(List<String> args,
+  Future<ActivateRun> runMain(List<String> args,
       {String program = 'at_activate',
       String? programVersion,
       PqPosture? defaultPosture,
@@ -113,15 +70,6 @@ void main() {
     return (code: code, out: out.text, err: err.text);
   }
 
-  /// A keyfile of [approvingAtSign]'s at a path under the test's directory,
-  /// holding the live keys of no enrollment.
-  Future<String> keyfile({String name = 'key'}) async {
-    final path = '${dir.path}/$name.atKeys';
-    await FileAtKeysIo(filePath: (_) => path)
-        .write(approvingAtSign, randomLegacyKeys());
-    return path;
-  }
-
   /// The enroll command line for [approvingAtSign] on a new keyfile, with
   /// [extra].
   List<String> enrollArgs([List<String> extra = const []]) => [
@@ -136,16 +84,6 @@ void main() {
   List<String> onboardArgs() => [
         'onboard', '-a', '@newborn', '-k', '${dir.path}/new.atKeys', //
         '-r', '127.0.0.1:1', '-c', 'the-one-time-secret', '-y',
-      ];
-
-  /// A command line naming [command] on [keys] for [approvingAtSign], with
-  /// [extra].
-  List<String> commandArgs(String command, String keys,
-          [List<String> extra = const []]) =>
-      [
-        command, '-a', approvingAtSign, '-k', keys, //
-        '-r', '127.0.0.1:1', '--mca', '1',
-        ...extra,
       ];
 
   group("a host's default posture applies when --posture is unset", () {
@@ -1328,7 +1266,7 @@ void main() {
     });
 
     group('interactive', () {
-      Future<_Run> interactiveRun(String input) async =>
+      Future<ActivateRun> interactiveRun(String input) async =>
           run(commandArgs('interactive', await keyfile()),
               stdin: FakeStdin(hasTerminal: true, input: input),
               commands: [_conveyor((args, open) async => 0)],

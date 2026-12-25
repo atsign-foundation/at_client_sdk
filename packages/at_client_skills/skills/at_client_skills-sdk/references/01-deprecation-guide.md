@@ -27,18 +27,18 @@ with `AtCollection<T>`, and move old code with the table below.
 
 ## Migration Table: Old → New
 
-| Old API                                                  | New API                                                                          |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `class MyModel extends AtCollectionModel<MyModel>`       | Implement `toJson`/`fromJson` + register factory                                 |
-| `AtCollectionModel.registerFactories([...])`             | `AtCollection.registerFactory<T>(T.fromJson, typeTag: 'T')`                      |
-| `await model.save()`                                     | `await collection.create(obj: model)` or `collection.upsert(id: id, obj: model)` |
-| `await model.share(sharedWith: ['@bob'])`                | `sharedWith` param on `create`/`upsert`, or `updateSharedWith`                   |
-| `await model.unshare(sharedWith: ['@bob'])`              | `updateSharedWith(item, item.sharedWith..remove('@bob'.toAtsign()))`             |
-| `await model.delete()`                                   | `await collection.delete(item)`                                                  |
-| `await MyModel.getModel(id, namespace, sharedBy)`        | `await collection.get(id, owner)`                                                |
-| `await MyModel.getModelsByCollectionName(ns)`            | `await collection.getItems()`                                                    |
-| `await MyModel.getModelsSharedWith(atSign)`              | `await collection.getItems().then(l => l.where(...).toList())`                   |
-| `model.streams.save()` → `Stream<AtOperationItemStatus>` | `collection.create(...)` then listen to `collection.updates`                     |
+| Old API                                                  | New API                                                                                    |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `class MyModel extends AtCollectionModel<MyModel>`       | Implement `toJson`/`fromJson` + register factory                                           |
+| `AtCollectionModel.registerFactories([...])`             | `AtCollection.registerFactory<T>(T.fromJson, typeTag: 'T')`                                |
+| `await model.save()`                                     | `await collection.create(obj: model)` or `collection.upsert(id: id, obj: model)`           |
+| `await model.share(sharedWith: ['@bob'])`                | `sharedWith` param on `create`/`upsert`, or `updateSharedWith`                             |
+| `await model.unshare(sharedWith: ['@bob'])`              | `await collection.updateSharedWith(item, {...item.sharedWith}..remove('@bob'.toAtsign()))` |
+| `await model.delete()`                                   | `await collection.delete(item)`                                                            |
+| `await MyModel.getModel(id, namespace, sharedBy)`        | `await collection.get(id, owner)`                                                          |
+| `await MyModel.getModelsByCollectionName(ns)`            | `await collection.getItems()`                                                              |
+| `await MyModel.getModelsSharedWith(atSign)`              | `await collection.getItems().then(l => l.where(...).toList())`                             |
+| `model.streams.save()` → `Stream<AtOperationItemStatus>` | `collection.create(...)` then listen to `collection.updates`                               |
 
 ### Before (removed in at_client 4.0)
 
