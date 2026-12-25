@@ -42,7 +42,7 @@ void main() {
     // ids, so nothing is held unless a test overrides this.
     when(() => atClient.getMeta(any(),
             getRequestOptions: any(named: 'getRequestOptions')))
-        .thenThrow(KeyNotFoundException('no such key'));
+        .thenThrow(AtKeyNotFoundException('no such key'));
     final parent = collectionWithInjectedNotifications<String>(
       atClient,
       parentNs,
