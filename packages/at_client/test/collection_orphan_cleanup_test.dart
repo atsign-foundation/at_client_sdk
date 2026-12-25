@@ -31,21 +31,8 @@ void main() {
   /// [holdAnOrphan] returned.
   late List<String> asked;
 
-  /// A client whose store holds the note `n1` under an item `t1` it no longer
-  /// holds, and which reads from [routing] from then on. Its atServer holds
-  /// nothing.
-  Future<void> holdAnOrphan(RemoteLocalPref routing) async {
-    asked = [];
-    server = FakeAtServer(atSign: alice, runsClientAuthenticator: true)
-      ..answerVerb = (command) {
-        asked.add(command.trim());
-        if (command.startsWith('scan')) return 'data:[]';
-        if (command.startsWith('llookup:')) {
-          return 'error:AT0015-key not found : ${command.trim()}';
-        }
-        return null;
-      };
-    storage = InMemoryAtClientStorage(atSign: alice, closedByClient: true);
+  /// Builds [client] over [storage], with no collection open.
+  Future<void> buildClient() async {
     client = await buildAtClient(
         atSign: alice,
         namespace: 'app',
@@ -60,6 +47,24 @@ void main() {
         lookUps: server.lookUps,
         syncServiceBuilder: (_) => NoOpSyncService(),
         storage: storage);
+  }
+
+  /// A client whose store holds the note `n1` under an item `t1` it no longer
+  /// holds, and which reads from [routing] from then on. Its atServer holds
+  /// nothing.
+  Future<void> holdAnOrphan(RemoteLocalPref routing) async {
+    asked = [];
+    server = FakeAtServer(atSign: alice, runsClientAuthenticator: true)
+      ..answerVerb = (command) {
+        asked.add(command.trim());
+        if (command.startsWith('scan')) return 'data:[]';
+        if (command.startsWith('llookup:')) {
+          return 'error:AT0015-key not found : ${command.trim()}';
+        }
+        return null;
+      };
+    storage = InMemoryAtClientStorage(atSign: alice);
+    await buildClient();
     todos = await client.collection<String>(namespace, const Duration(days: 7));
     final todo = await todos.create(obj: 'todo', id: 't1');
     notes = todos.subCollection<String>(
@@ -76,9 +81,21 @@ void main() {
     asked.clear();
   }
 
+  /// Stops [client] and builds another over the same store, as an app restart
+  /// does, so no collection is open on it.
+  Future<void> restart() async {
+    final routing = client.getPreferences()!.remoteLocalPref;
+    await client.stop();
+    await buildClient();
+    client.getPreferences()!.remoteLocalPref = routing;
+    await pumpEventQueue();
+    asked.clear();
+  }
+
   tearDown(() async {
     clearFactoriesForTest();
     await client.stop();
+    await storage.close();
   });
 
   Future<bool> noteIsHeld() => storage.keyStore.exists(noteKey);
@@ -113,6 +130,7 @@ void main() {
           'Opening a collection with cleanupOrphansOnCreation removes nothing '
           'and does not wait on the atServer', () async {
         await holdAnOrphan(routing);
+        await restart();
         const unreachable = 1000000;
         server.refuseConnects = unreachable;
         await server.drop();
@@ -122,6 +140,8 @@ void main() {
             cleanupOrphansOnCreation: true);
         await pumpEventQueue();
 
+        expect(opened, isNot(same(todos)),
+            reason: 'this is the first open on this client');
         expect(opened.namespace, namespace);
         expect(await noteIsHeld(), isTrue);
         expect(asked, isEmpty);

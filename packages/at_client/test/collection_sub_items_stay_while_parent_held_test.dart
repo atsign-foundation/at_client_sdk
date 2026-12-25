@@ -264,11 +264,12 @@ void main() {
   Future<void> pulledDelete(String key) =>
       pulled(DeleteVerbBuilder()..atKey = AtKey.fromString(key));
 
-  /// alice's `t1` arriving on bob's device.
-  Future<void> pulledTodo({Duration? availableIn}) {
+  /// Another atSign's record arriving on this device.
+  Future<void> pulledRecord(String key, Map<String, Object?> envelope,
+      {Duration? availableIn}) {
     final builder = UpdateVerbBuilder()
-      ..atKey = AtKey.fromString('cached:$bob:t1.$namespace$alice')
-      ..value = jsonEncode({'type': 'n/a', 'obj': 'todo'})
+      ..atKey = AtKey.fromString(key)
+      ..value = jsonEncode(envelope)
       ..operation = AtConstants.updateAll;
     SyncServiceImpl.setMetadataFromCommitEntry(builder.atKey.metadata, {
       'metadata': {
@@ -278,6 +279,14 @@ void main() {
     });
     return pulled(builder);
   }
+
+  /// [owner]'s `t1` arriving on [holder]'s device: alice's on bob's unless
+  /// named otherwise.
+  Future<void> pulledTodo(
+          {Atsign? owner, Atsign? holder, Duration? availableIn}) =>
+      pulledRecord('cached:${holder ?? bob}:t1.$namespace${owner ?? alice}',
+          {'type': 'n/a', 'obj': 'todo'},
+          availableIn: availableIn);
 
   Future<CItem<String>> bobHoldsAlicesItem() async {
     await openAs(bob);
@@ -467,6 +476,82 @@ void main() {
 
     expect(deletes, contains('$alice:t1'));
     expect(await held(note), isFalse, reason: 'the note is deleted');
+  });
+
+  test(
+      "Given a note under alice's t1 from an atSign whose name starts with "
+      "alice's, When alice deletes t1 with cascade, Then that note is kept",
+      () async {
+    final todo = await aliceHasAnItem();
+    await notesOf(todo).create(obj: 'mine', id: 'n1');
+    final note = 'n1.notes.t1.$namespace$alice';
+    final theirs = 'cached:$alice:n9.notes.t1.$namespace@alice2';
+    await pulledRecord(theirs, {
+      'type': 'n/a',
+      'obj': 'theirs',
+      'parents': [
+        {'owner': '$alice'}
+      ],
+    });
+    await handled();
+    expect(await held(theirs), isTrue, reason: "@alice2's note is stored");
+
+    await todos.delete(todo, cascade: true);
+    await handled();
+
+    expect(await held(note), isFalse, reason: "alice's note is deleted");
+    expect(await held(theirs), isTrue, reason: "@alice2's note is still stored");
+  });
+
+  /// alice holds her own `t1` and bob's `t1`, with a note of her own under
+  /// each.
+  Future<({CItem<String> todo, String underHers, String underBobs})>
+      aliceHasNotesUnderBothT1s() async {
+    final todo = await aliceHasAnItem();
+    await pulledTodo(owner: bob, holder: alice);
+    await notesOf(todo).create(obj: "under alice's", id: 'n1');
+    await notesOf(await todos.get('t1', bob))
+        .create(obj: "under bob's", id: 'n2');
+    await handled();
+    return (
+      todo: todo,
+      underHers: 'n1.notes.t1.$namespace$alice',
+      underBobs: 'n2.notes.t1.$namespace$alice',
+    );
+  }
+
+  test(
+      "Given alice's notes under her t1 and under bob's t1, When alice deletes "
+      "her t1 with cascade, Then the note under bob's t1 is kept", () async {
+    final (:todo, :underHers, :underBobs) = await aliceHasNotesUnderBothT1s();
+
+    await todos.delete(todo, cascade: true);
+    await handled();
+
+    expect(await held(underHers), isFalse,
+        reason: 'the note under her t1 is deleted');
+    expect(await held(underBobs), isTrue,
+        reason: "the note under bob's t1 is still stored");
+    expect(queued(underBobs), SyncQueueOp.updateAll,
+        reason: 'no delete of it is queued');
+  });
+
+  test(
+      "Given alice's notes under her t1 and under bob's t1, When bob's delete "
+      "of t1 reaches alice's device, Then the note under her t1 is kept",
+      () async {
+    final (todo: _, :underHers, :underBobs) = await aliceHasNotesUnderBothT1s();
+
+    await pulledDelete('cached:$alice:t1.$namespace$bob');
+    await handled();
+
+    expect(deletes, contains('$bob:t1'));
+    expect(await held(underBobs), isFalse,
+        reason: "the note under bob's t1 is deleted");
+    expect(await held(underHers), isTrue,
+        reason: 'the note under her t1 is still stored');
+    expect(queued(underHers), SyncQueueOp.updateAll,
+        reason: 'no delete of it is queued');
   });
 
   Future<_KeepingAtServer> openReadingFromAtServer(Atsign atSign) async {
