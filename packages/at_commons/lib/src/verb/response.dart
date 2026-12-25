@@ -14,9 +14,12 @@ class Response {
 
   Response.factory(this.data, this.errorCode, this.errorMessage);
 
+  /// Reads a reply from its decoded [json], an error when it has an
+  /// `error_code`.
   factory Response.fromJson(dynamic json) {
     return Response.factory(json['data'] as String?,
-        json['error_code'] as String?, json['error_message'] as String?);
+        json['error_code'] as String?, json['error_message'] as String?)
+      ..isError = json['error_code'] != null;
   }
 
   Map toJson() {

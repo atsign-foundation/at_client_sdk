@@ -5524,16 +5524,20 @@ The `__ck` conveyance pair is deliberately **not** here yet: its builder and
 parser meet in a known defect (the eviction scope), so it moves under its own
 flagged entry rather than inside a pure-motion commit.
 
-### 57.2 The provider ids join the registry; `legacy` stays with CryptoConfig
+### 57.2 The provider ids join the registry; `legacy` stays out of it
 
 The three `at/*` provider ids — `at/nskey/XWING`,
 `at/nskey/MLKEM1024`, `at/symmetric/AES/GCM` — and the `at/nskey`
 family prefix move from the two provider files into `nskey_records.dart`,
 each keeping its rationale dartdoc. They are `appMetadata.providerId` wire
 vocabulary: a stored record cites its id forever, which is the same freeze
-the record names carry. `legacyCryptoProviderId` deliberately does not move —
-it names the pre-pluggable default scheme, not nskey vocabulary, and lives
-beside `CryptoConfig`, its consumer. `nskeyProviderIdFor` also stays put: it
+the record names carry. `legacyCryptoProviderId` deliberately does not join
+them: it names the pre-pluggable default scheme, not nskey vocabulary. It has
+a file of its own, `legacy_crypto_provider_id.dart`, which imports nothing,
+so that a file needing only the id does not import `crypto.dart` for it;
+`crypto.dart` re-exports it beside `CryptoConfig`, its consumer (this read
+"lives beside `CryptoConfig`" while `crypto.dart` declared it).
+`nskeyProviderIdFor` stays where it is: it
 is keyAlgo→provider *routing*, not a name, and belongs with the provider it
 routes to. Both ids and the barrel surface are unchanged; the ids are now
 exported from the registry file instead of the provider files.
@@ -13131,12 +13135,21 @@ which needs a mint to outlive its lease — a broken link rather than a slow one
 And the 25ms is CPU only; the round trips it does not include are the reason
 fifteen was chosen rather than something tighter.
 
-**The better fix is a protocol one, not a constant.** A sequential,
-abort-on-failure `batch` collapses the mint's round trips into one, which would
-leave the floor dominated by the measured 25ms — and *take the lock, publish
-only if that succeeded* becomes one atomic step rather than two round trips
-bridged by a client-side lease check. That bridge is exactly where a dying
-process leaves the lock held and nothing published.
+**The better fix is a protocol one, not a constant.** A mint's publish would
+be exclusive if the write itself carried a condition that the atServer checks
+at the record: publish only if nothing is published yet, or only if what is
+published is still what this client read. No such condition exists yet for
+a record that stays mutable, and it is not designed. Until one ships, the ttl
+above is the trade.
+
+**Amended 2026-12-23:** this paragraph used to say that a sequential,
+abort-on-failure `batch` would collapse the mint's round trips into one and
+make *take the lock, publish only if that succeeded* one atomic step. It
+would not. Between taking the lock and publishing, a mint reads what is
+published and stores its new private, and the namespace-key mint also
+conveys, so one request cannot hold both the take and the publish. Asked
+which way the mints should go, the flag or a condition on the write, Gary
+chose the condition (gkc: "A: conditional update").
 
 **Not taken:** opting the root path into `ownLockIsNotContention`, which would
 need `_mintUnderLock` to re-read inside the lock the way `_mintUnlessPublished`

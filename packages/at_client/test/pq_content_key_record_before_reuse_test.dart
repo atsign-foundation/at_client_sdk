@@ -4,8 +4,7 @@ import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/local_secondary.dart';
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/crypto/encrypted_send_metadata.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show currentCkPointerRecordName;

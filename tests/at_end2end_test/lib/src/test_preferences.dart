@@ -1,8 +1,7 @@
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/hive.dart';
 // ignore: implementation_imports
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_end2end_test/config/config_util.dart';
 import 'package:at_end2end_test/utils/test_constants.dart';
 

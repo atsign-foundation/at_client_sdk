@@ -135,6 +135,7 @@ class VerbSyntax {
       r'^notify:list(:(?<fromDate>\d{4}-[01]?\d?-[0123]?\d?))?(:(?<toDate>\d{4}-[01]?\d?-[0123]?\d?))?(:(?<regex>[^:]+))?';
   static const notifyStatus = r'^notify:status:(?<notificationId>\S+)$';
   static const notifyFetch = r'^notify:fetch:(?<notificationId>\S+)$';
+  @Deprecated('Superseded by a batch of notify commands; removed in 6.0.0')
   static const notifyAll = r'^notify:all:'
       r'((?<operation>update|delete):)?'
       r'(messageType:((?<messageType>key|text):))?'
@@ -151,6 +152,12 @@ class VerbSyntax {
   static const _notificationExpiryAndPersistence =
       r'(:eAtn:(?<notificationExpiresAt>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z))?'
       r'(:(?<ephemeral>eph))?';
+
+  /// Matches a `batch` command, with `json` everything after `batch:`, the
+  /// `abortOnFailure` flag included. It does not match a command with
+  /// nothing after `batch:`, one that ends in a newline, or one whose list
+  /// holds a line separator: read a command with `VerbUtil.parseBatch`,
+  /// which reads those too and separates the flag from the list.
   static const batch = r'^batch:(?<json>.+)$';
   static const info = r'^info(:(brief|mtls|mtlsbrief))?$';
   static const noOp = r'^noop:(?<delayMillis>\d+)$';

@@ -11,8 +11,7 @@ import 'package:at_auth/at_auth.dart'
         InMemoryAtKeysIo;
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/preference/posture_floor.dart';
 import 'package:test/test.dart';
 
