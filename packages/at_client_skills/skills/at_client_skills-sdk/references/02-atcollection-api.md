@@ -160,7 +160,8 @@ unchanged recipients untouched.
 
 Pass a new set. The delta is taken against `item.sharedWith`, so removing
 from that set first and passing it leaves nothing to change, and the dropped
-recipient keeps their copy: `updateSharedWith(item, {...item.sharedWith}..remove(bob))`.
+recipient keeps their copy:
+`await collection.updateSharedWith(item, {...item.sharedWith}..remove('@bob'.toAtsign()))`.
 
 Does NOT emit a local `CItemUpdated` on this collection (value unchanged).
 

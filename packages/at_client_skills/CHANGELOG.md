@@ -2,9 +2,12 @@
 
 ## 1.4.0
 
-- To unshare, pass `updateSharedWith` a new set; the guide's earlier line
-  left the recipient's copy in place (`references/01-deprecation-guide.md`,
+- To unshare, pass `updateSharedWith` a new set. The deprecation guide
+  showed `item.sharedWith..remove(...)`, which leaves the recipient's copy
+  in place (`references/01-deprecation-guide.md`; why, in
   `references/02-atcollection-api.md`).
+- The `shareWith` example in `references/07-common-pitfalls.md` now adds a
+  recipient without removing the others.
 - `AtEnrollmentApprovalTimeoutException` (at_client 4.5.0): a wait for an
   approval given `approvalTimeout` gave up, and can wait again
   (`references/15`).
