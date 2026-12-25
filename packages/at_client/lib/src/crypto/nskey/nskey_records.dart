@@ -400,7 +400,7 @@ const String symmetricAesGcmCryptoProviderId = 'at/symmetric/AES/GCM';
 /// to stand in for a pre-post-quantum build exactly the provider it is meant
 /// not to have.
 ///
-/// [legacyCryptoProviderId] is deliberately absent — it is the built-in
+/// `legacyCryptoProviderId` is deliberately absent — it is the built-in
 /// fallback every client resolves, whatever its posture.
 const Set<String> pqCryptoProviderIds = {
   nskeyCryptoProviderId,
