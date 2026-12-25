@@ -2,6 +2,9 @@
 
 ## 1.4.0
 
+- `cleanupOrphans()` and `cleanupOrphansOnCreation` (at_client 4.7.3) are
+  deprecated and remove nothing (`SKILL.md`,
+  `references/02-atcollection-api.md`).
 - To unshare, pass `updateSharedWith` a new set. The deprecation guide
   showed `item.sharedWith..remove(...)`, which leaves the recipient's copy
   in place (`references/01-deprecation-guide.md`; why, in

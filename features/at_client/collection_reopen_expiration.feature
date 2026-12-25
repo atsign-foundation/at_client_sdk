@@ -19,8 +19,8 @@ Feature: A collection is not reopened with another default expiration
     first caller's expiration is the one that holds.
   Replay: no wire message or nonce is added; the expiration only feeds the
     expiresAt of the items this client writes, as it did before.
-  DoS: one Duration comparison per open; a refused open allocates nothing,
-    registers no factory and runs no orphan sweep.
+  DoS: one Duration comparison per open; a refused open allocates nothing
+    and registers no factory.
   Forgery and impersonation: the expiration only sets the expiresAt of the
     caller's own writes. Signatures and ownership checks are unchanged, and
     a peer cannot change an item's stored expiresAt through this argument.
