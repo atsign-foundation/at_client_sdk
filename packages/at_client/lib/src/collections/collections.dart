@@ -1379,9 +1379,8 @@ interface class AtCollection<T> {
 
   /// Internal regex-keyed scan used by every higher-level read in
   /// the SDK (the [getItemsAsStream] decode loop, the recipient diff
-  /// in [_put], the self-and-recipients sweep in [_delete]). Composes
-  /// a regex from
-  /// optional [id] / [owner] filters, calls [AtClient.getAtKeys],
+  /// in [_put], the self-and-recipients sweep in [_delete]). Composes a
+  /// regex from optional [id] / [owner] filters, calls [AtClient.getAtKeys],
   /// and returns the matching keys sorted by `fullKeyAndOwner` so
   /// per-(owner, id) copies (self + recipients) are contiguous in
   /// the output.
@@ -1442,7 +1441,7 @@ interface class AtCollection<T> {
           .any((k) => k.sharedWith?.toAtsign() == owner);
 
   // ───────────────────────────────────────────────────────────────────────
-  // Regex builders. Three shapes cover every AtKey scan this class
+  // Regex builders. Two shapes cover every AtKey scan this class
   // emits; they share the [_atKeyScanPrefix] + [_escapedNamespace]
   // pieces so the "reject `local:` and public keys, escape the namespace"
   // contract lives in one place.
@@ -2306,8 +2305,9 @@ interface class AtCollection<T> {
   /// Removes nothing and returns an empty list.
   /// Sub-items are removed by [delete] of their parent with `cascade: true`,
   /// by an open sub-collection when the parent is deleted, or by expiry.
-  @Deprecated('Does nothing. An open sub-collection, or '
-      'delete(item, cascade: true), removes sub-items, and they expire.')
+  @Deprecated('Does nothing. delete(item, cascade: true), or an open '
+      'sub-collection when its parent is deleted, removes sub-items; '
+      'otherwise they expire.')
   Future<List<OpResult>> cleanupOrphans() async => const <OpResult>[];
 
   // ---------------------------------------------------------------------------

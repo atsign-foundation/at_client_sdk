@@ -636,8 +636,9 @@ abstract class AtClient {
   /// [eventSource] is a separate collection with its own. Implementers should
   /// refuse the same way.
   ///
-  /// [cleanupOrphansOnCreation] is ignored: sub-items are removed when their
-  /// parent is deleted, as [AtCollection.subCollection] describes, or expire.
+  /// [cleanupOrphansOnCreation] is ignored. Sub-items left after their parent is
+  /// gone stay until they expire; [AtCollection.subCollection] says when an open
+  /// sub-collection removes them.
   ///
   /// [eventSource] selects which underlying source(s) feed the
   /// collection's update / delete event streams. Defaults to
