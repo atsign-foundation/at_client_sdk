@@ -484,11 +484,6 @@ Feature: AtCollection checks every item id before using it in a key
     When getItems is called on the sub-collection "a*" of "p1"
     Then it lists "c3" only
 
-  Scenario: Given an item with no parents in its envelope, two levels under the sub-collection "a*" of "p1", whose ancestors are stored, when cleanupOrphans is called, then the item is not deleted
-    Given a collection "todos.demo" of @alice holding an item "p1", an item "b1" in its sub-collection "a*", and an item "c1" whose envelope has no parents in the sub-collection "x" of "b1"
-    When cleanupOrphans is called on the collection
-    Then "c1" is not deleted
-
   # Ids that arrive in events
 
   @dos

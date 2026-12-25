@@ -1095,10 +1095,7 @@ void main() {
       var atKey = (AtKey.shared('phone', namespace: 'wavi', sharedBy: '@bob')
             ..sharedWith('@alice'))
           .build();
-      var value = '+91-9856745453';
 
-      NotificationParams notificationParams =
-          NotificationParams.forUpdate(atKey, value: value);
       NotifyVerbBuilder notifyVerbBuilder = NotifyVerbBuilder()
         ..useAtKeyToString = true
         ..atKey = atKey
@@ -1106,8 +1103,8 @@ void main() {
         ..value = 'demo-value';
 
       expect(
-          () => notificationServiceImpl.notificationValueValidation(
-              notificationParams, notifyVerbBuilder),
+          () => notificationServiceImpl
+              .notificationValueValidation(notifyVerbBuilder),
           throwsA(predicate((dynamic e) => e is NotifyValueTooLargeException)));
     });
 
@@ -1129,13 +1126,11 @@ void main() {
         ..atKey = atKey
         ..value = value;
 
-      notificationServiceImpl.notificationValueValidation(
-          NotificationParams.forUpdate(atKey, value: '0123456789'),
-          builderCarrying('0123456789'));
+      notificationServiceImpl
+          .notificationValueValidation(builderCarrying('0123456789'));
       expect(
-          () => notificationServiceImpl.notificationValueValidation(
-              NotificationParams.forUpdate(atKey, value: '0123456789a'),
-              builderCarrying('0123456789a')),
+          () => notificationServiceImpl
+              .notificationValueValidation(builderCarrying('0123456789a')),
           throwsA(isA<NotifyValueTooLargeException>()));
     });
 
