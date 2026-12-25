@@ -678,7 +678,7 @@ not the alpha.
 **Collections introduce a second result shape upstream, and it folds into this one.**
 `AtCollection`'s batch write paths (such as `delete(cascade: true)`) can
 partially fail, and upstream represents that as `CollectionOpException` carrying a
-`List<OpResult>` of `OpSuccess`/`OpFailure` values (`collections.dart:5010-5052`) rather
+`List<OpResult>` of `OpSuccess`/`OpFailure` values (`collections.dart`) rather
 than throwing a single exception. **This must not become a second error-handling model on
 the boundary.** The facade catches `CollectionOpException`, and rethrows a single
 `AtError` whose `code` identifies it as a partial-failure case and whose `cause` (or an

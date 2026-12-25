@@ -288,7 +288,9 @@ From at_client 4.7.3 both remove nothing and are not needed:
 `cleanupOrphans()` returns an empty list, and the `cleanupOrphansOnCreation`
 option of `atClient.collection()` is ignored. This Atsign's sub-items are
 removed by `delete(item, cascade: true)`, by an open sub-collection when the
-parent is deleted, and by expiry.
+parent is deleted, and by expiry. A sub-item left behind is listed again under
+a new item created with the same id by the same owner, so do not reuse the id
+of a deleted item that had sub-items.
 
 ---
 

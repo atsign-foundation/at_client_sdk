@@ -2,7 +2,7 @@ Feature: Orphan clean-up does nothing
 
   cleanupOrphans() and the cleanupOrphansOnCreation option remove nothing and
   ask the atServer nothing. Deleting an item with cascade removes the deleter's
-  own sub-items under it, and an open sub-collection removes its atSign's own
+  own sub-items under it, and an open sub-collection removes its Atsign's own
   sub-items when its parent's delete arrives. Sub-items left after their parent
   is gone stay until they expire.
 

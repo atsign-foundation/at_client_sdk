@@ -343,7 +343,7 @@ choices that make the library pleasant to use.
    lifecycle (well-known footgun). AtCollection binds the
    sub-collection's namespace to the parent's id, with a live
    listener (cascade-fires on parent-delete notification), so an
-   open sub-collection removes this atSign's items when the parent
+   open sub-collection removes this Atsign's items when the parent
    is deleted.
 
 5. **Typed generics that actually carry weight.**
