@@ -264,7 +264,7 @@ void main() {
   Future<void> pulledDelete(String key) =>
       pulled(DeleteVerbBuilder()..atKey = AtKey.fromString(key));
 
-  /// Another atSign's record arriving on this device.
+  /// Another Atsign's record arriving on this device.
   Future<void> pulledRecord(String key, Map<String, Object?> envelope,
       {Duration? availableIn}) {
     final builder = UpdateVerbBuilder()
@@ -479,7 +479,7 @@ void main() {
   });
 
   test(
-      "Given a note under alice's t1 from an atSign whose name starts with "
+      "Given a note under alice's t1 from an Atsign whose name starts with "
       "alice's, When alice deletes t1 with cascade, Then that note is kept",
       () async {
     final todo = await aliceHasAnItem();
