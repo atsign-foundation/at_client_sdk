@@ -2303,8 +2303,9 @@ interface class AtCollection<T> {
   }
 
   /// Removes nothing and returns an empty list.
-  /// Sub-items are removed by [delete] of their parent with `cascade: true`,
-  /// by an open sub-collection when the parent is deleted, or by expiry.
+  /// This Atsign's sub-items are removed by [delete] of their parent with
+  /// `cascade: true`, by an open sub-collection when its parent is deleted, or
+  /// by expiry.
   @Deprecated('Does nothing. delete(item, cascade: true), or an open '
       'sub-collection when its parent is deleted, removes sub-items; '
       'otherwise they expire.')
