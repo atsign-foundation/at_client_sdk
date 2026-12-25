@@ -241,7 +241,7 @@ import 'package:at_client_cli/at_client_cli.dart'; // or at_client_flutter; both
 
 // ✓ In your own APIs — use Atsign, not String
 Future<void> shareWith(Atsign recipient) async {
-  await collection.updateSharedWith(item, {recipient});
+  await collection.updateSharedWith(item, {...item.sharedWith, recipient});
 }
 
 // ✓ Converting user input or an external string
