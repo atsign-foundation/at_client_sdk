@@ -60,8 +60,7 @@ void main() {
         lookUps: server.lookUps,
         syncServiceBuilder: (_) => NoOpSyncService(),
         storage: storage);
-    todos =
-        await client.collection<String>(namespace, const Duration(days: 7));
+    todos = await client.collection<String>(namespace, const Duration(days: 7));
     final todo = await todos.create(obj: 'todo', id: 't1');
     notes = todos.subCollection<String>(
         parent: todo,
@@ -94,8 +93,7 @@ void main() {
 
         expect(results, isEmpty);
         expect(await noteIsHeld(), isTrue);
-        expect(
-            storage.syncQueue.readEntry(noteKey)?.op, SyncQueueOp.updateAll,
+        expect(storage.syncQueue.readEntry(noteKey)?.op, SyncQueueOp.updateAll,
             reason: 'no delete of n1 is queued');
         expect(asked, isEmpty);
       });
