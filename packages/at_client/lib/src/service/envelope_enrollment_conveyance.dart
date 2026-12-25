@@ -2,7 +2,10 @@ import 'dart:convert';
 import 'package:meta/meta.dart';
 
 import 'package:at_client/src/client/at_client_spec.dart';
-import 'package:at_client/src/crypto/crypto.dart';
+import 'package:at_client/src/crypto/nskey/nskey_private_filing.dart';
+import 'package:at_client/src/crypto/nskey/pq_signing_chain.dart';
+import 'package:at_client/src/crypto/nskey/pq_signing_root.dart';
+import 'package:at_client/src/crypto/nskey/published_nskey_key_ring.dart';
 import 'package:at_client/src/crypto/nskey/nskey_seeding.dart'
     show NskeySeeding;
 import 'package:at_client/src/enroll/at_sign_credential.dart';

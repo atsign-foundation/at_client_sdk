@@ -50,9 +50,8 @@ class TodosService {
     colors = AtsignColors(atClient.atSign);
   }
 
-  /// Must be called before [init]. Creates the todos collection with
-  /// orphan sweep. Notes live as per-todo sub-collections, built
-  /// lazily by [_notesSubFor].
+  /// Must be called before [init]. Creates the todos collection. Notes
+  /// live as per-todo sub-collections, built lazily by [_notesSubFor].
   Future<void> setUpCollections() async {
     final ns = atClient.getPreferences()!.namespace!;
     collection = await atClient.collection<Todo>(
@@ -61,7 +60,6 @@ class TodosService {
       eventSource: EventSource.both,
       fromJson: Todo.fromJson,
       typeTag: 'Todo',
-      cleanupOrphansOnCreation: true,
     );
     // Legacy notes probe — pre-subcollection versions of this app
     // stored notes under a sibling `notes.$ns` namespace. Report any
