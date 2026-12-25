@@ -164,9 +164,7 @@ Future<void> receiver(ExampleContext c, AtCollection<BlogPost> posts) async {
 
   // When the sender cascades a parent delete, our sub-collection's
   // parent-delete listener automatically cleans up our self-owned
-  // sub-items. For cold starts (app wasn't running when the parent was
-  // deleted), the app would call `subCollection.cleanupOrphans()` at
-  // startup for each known parent.
+  // sub-items.
 
   progress.add('Lingering for 30s');
   await Future.delayed(const Duration(seconds: 30));

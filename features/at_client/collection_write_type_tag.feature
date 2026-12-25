@@ -21,8 +21,7 @@ Feature: A collection stamps new items with its writeTypeTag
   Replay: none new; no wire message or nonce is added, and the tag is part of
   the existing record format.
   DoS: one optional string per collection, validated non-blank and within the
-  tag bound at construction; a refused reopen allocates nothing and runs no
-  orphan sweep.
+  tag bound at construction; a refused reopen allocates nothing.
   Forgery and impersonation: the type tag only labels the payload; signatures
   and ownership checks are unchanged, and a peer can already write any tag on
   its own items.
@@ -125,11 +124,6 @@ Feature: A collection stamps new items with its writeTypeTag
   Scenario: Given a collection open with x, when another eventSource of the namespace is opened with y, then ArgumentError is thrown
     Given a collection open with x
     When another eventSource of the namespace is opened with y
-    Then ArgumentError is thrown
-
-  Scenario: Given a collection open with x, when it is reopened with y and an orphan sweep, then ArgumentError is thrown
-    Given a collection open with x
-    When it is reopened with y and an orphan sweep
     Then ArgumentError is thrown
 
   Scenario: Given a collection open with x, when it is reopened with none, then ArgumentError is thrown

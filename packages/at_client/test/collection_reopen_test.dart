@@ -34,8 +34,8 @@ void main() {
   });
 
   /// Opens the collection described by [spec]: the writeTypeTag ('-' for
-  /// none) followed by '+'-separated flags `data`, `sweep`, `upper` (spell
-  /// the namespace in mixed case) and `typeTag:<t>`.
+  /// none) followed by '+'-separated flags `data`, `upper` (spell the
+  /// namespace in mixed case) and `typeTag:<t>`.
   Future<AtCollection<_Todo>> open(String spec) {
     final tag = spec.split('+').first;
     final typeTag = RegExp(r'typeTag:(\w+)').firstMatch(spec)?.group(1);
@@ -45,8 +45,7 @@ void main() {
             spec.contains('+data') ? EventSource.data : EventSource.both,
         fromJson: typeTag == null ? null : (m) => _Todo(),
         typeTag: typeTag,
-        writeTypeTag: tag == '-' ? null : tag,
-        cleanupOrphansOnCreation: spec.contains('+sweep'));
+        writeTypeTag: tag == '-' ? null : tag);
   }
 
   Matcher refused(String held, String asked) => isA<ArgumentError>()
@@ -70,7 +69,6 @@ void main() {
     ('-', 'x', 'a refusal', (_) => refused('n/a', 'x')),
     ('x', '-', 'a refusal', (_) => refused('x', 'n/a')),
     ('x', 'y', 'a refusal naming both', (_) => refused('x', 'y')),
-    ('x', 'y+sweep', 'a refusal', (_) => refused('x', 'y')),
     ('x', 'y+data', 'a refusal', (_) => refused('x', 'y')),
     ('x', 'y+upper', 'a refusal', (_) => refused('x', 'y')),
     ('x', 'x+data', 'a separate instance', (a) => isNot(same(a))),
