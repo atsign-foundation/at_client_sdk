@@ -111,6 +111,17 @@ class IllegalStateException extends AtException {
   IllegalStateException(String message) : super(message);
 }
 
+/// Exception thrown when an `update` carrying `expect` finds that the record is
+/// not as expected, so the record is left as it was.
+///
+/// It is thrown too when the update was stored by an earlier attempt whose
+/// reply was not read, so a caller reads the record from the atServer before
+/// it sends again.
+class UpdateExpectationNotMetException extends AtException {
+  /// An exception whose [message] says how the expectation was not met.
+  UpdateExpectationNotMetException(String message) : super(message);
+}
+
 /// Exception thrown when an atsign name provided is invalid.
 class InvalidAtSignException extends AtException {
   InvalidAtSignException(String message) : super(message);

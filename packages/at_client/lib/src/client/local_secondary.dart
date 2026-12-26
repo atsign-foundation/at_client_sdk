@@ -45,17 +45,16 @@ class LocalSecondary implements Secondary {
 
   void _emit(DataEvent e) => _onEvent?.call(e);
 
-  /// Tracks the `availableAt` timestamp [_onAvailableFire] last
-  /// emitted `DataUpdated` for, per key. Lets the available-timer
+  /// Tracks the `availableAt` timestamp `KeystoreTimers.onAvailableFire`
+  /// last emitted `DataUpdated` for, per key. Lets the available-timer
   /// sweep skip keys we've already fired for (the underlying record's
   /// `availableAt` is now in the past but unchanged). A subsequent
   /// `_update` that rewrites the record with a new future
   /// `availableAt` causes the cache's value to differ from this map's
   /// — the sweep then refires.
   ///
-  /// In-memory only — does NOT survive process restart. Restart-side
-  /// re-fire is acceptable: subscribers come up fresh and a single
-  /// `DataUpdated` per restart is the consistent answer.
+  /// In memory only: [seedAvailabilityFiredAsOf] seeds it at start, so a start
+  /// announces nothing that was already available.
   ///
   /// **Why a per-key fired map rather than a single `(since, asOf]`
   /// watermark** (the alternative the keystore's
@@ -343,9 +342,12 @@ class LocalSecondary implements Secondary {
   /// would send whatever local storage held by then. Such a change
   /// needs only read access to be stored, since the atServer sent or
   /// accepted it for this enrollment.
+  ///
+  /// Throws [ArgumentError] for an [UpdateVerbBuilder] whose `expect` is set.
   @override
   Future<String?> executeVerb(VerbBuilder builder,
       {bool cameFromServer = false}) async {
+    if (builder is UpdateVerbBuilder) _refuseExpect(builder);
     String? verbResult;
 
     try {
@@ -376,8 +378,11 @@ class LocalSecondary implements Secondary {
   /// The check and the write are one step against every other write this
   /// instance makes to the same name, so a copy landing in between — sync
   /// pulling a newer one, say — is never overwritten.
+  ///
+  /// Throws [ArgumentError] when [builder]'s `expect` is set.
   Future<bool> putIfAbsent(UpdateVerbBuilder builder,
       {bool cameFromServer = false}) async {
+    _refuseExpect(builder);
     final key = builder.buildKey();
     try {
       return await _inTurn(key, () async {
@@ -387,6 +392,13 @@ class LocalSecondary implements Secondary {
       });
     } on AtLookUpException catch (e) {
       throw (AtClientException(e.errorCode, e.errorMessage));
+    }
+  }
+
+  void _refuseExpect(UpdateVerbBuilder builder) {
+    if (builder.expect != null) {
+      throw ArgumentError.value(builder.expect, 'builder.expect',
+          'only an atServer checks an expectation');
     }
   }
 
@@ -655,8 +667,8 @@ class LocalSecondary implements Secondary {
   /// Callers arming a timer via [AtClient.dataEvents] should suppress
   /// re-arms while a sweep is in flight (the events fired during this
   /// method would otherwise cause N redundant re-arms).
-  /// `AtClientImpl._onExpiryFire` does this via a `_sweepInFlight`
-  /// flag.
+  /// `KeystoreTimers.onExpiryFire` does this via its
+  /// `_expirySweepInFlight` flag.
   ///
   /// Returns 0 (no-op) when there is no local keystore.
   Future<int> deleteExpiredKeys() async {
@@ -799,7 +811,7 @@ class LocalSecondary implements Secondary {
 
   /// Keys whose `availableAt` is at-or-before [cutoff] and that
   /// haven't already been fired for the same crossing
-  /// ([_firedAvailableAt]). Drives `AtClientImpl._onAvailableFire`'s
+  /// ([_firedAvailableAt]). Drives `KeystoreTimers.onAvailableFire`'s
   /// visibility-onset sweep.
   ///
   /// Sources the born-key set from [AtKeyValueStore.peekNewlyAvailable]
@@ -837,7 +849,7 @@ class LocalSecondary implements Secondary {
 
   /// Pre-marks every key whose `availableAt` is at or before [now] as
   /// "already fired" in the in-memory [_firedAvailableAt] map. The
-  /// availability sweep (`AtClientImpl._onAvailableFire`) checks this
+  /// availability sweep (`KeystoreTimers.onAvailableFire`) checks this
   /// map and skips matching entries, so this prevents the sweep from
   /// replaying historical `availableAt` crossings on every process
   /// start.

@@ -1,5 +1,5 @@
 import 'dart:async' show Completer, StreamSubscription, unawaited;
-import 'dart:convert' show jsonDecode, jsonEncode;
+import 'dart:convert' show jsonDecode;
 import 'dart:typed_data' show Uint8List;
 
 import 'package:at_auth/at_auth.dart'
@@ -1165,73 +1165,49 @@ class PublishedNskeyKeyRing
       return failingAll(
           SecondaryConnectException('this client has no atServer connection'));
     }
-    final requests = [
-      for (var i = 0; i < namespaces.length; i++)
-        BatchRequest(
-            i,
-            (PLookupVerbBuilder()
-                  ..atKey = (AtKey()
-                    ..key = '$nskeyAdvertisementRecordName.${namespaces[i]}'
-                    ..sharedBy = owner)
-                  ..operation = 'all'
-                  ..bypassCache = true)
-                .buildCommand()
-                .trim())
+    final lookups = [
+      for (final namespace in namespaces)
+        PLookupVerbBuilder()
+          ..atKey = (AtKey()
+            ..key = '$nskeyAdvertisementRecordName.$namespace'
+            ..sharedBy = owner)
+          ..operation = 'all'
+          ..bypassCache = true
     ];
-    final Object? entries;
+    final List<BatchResponse> answers;
     try {
-      final answer = await remote
-          .executeCommand('batch:${jsonEncode(requests)}\n', auth: true);
-      entries = jsonDecode((answer ?? '').replaceFirst(RegExp('^data:'), ''));
+      answers = await remote.executeBatch(lookups);
     } on StoppedException {
       rethrow;
     } on Exception catch (e, stack) {
       return failingAll(e, stack);
     }
-    if (entries is! List) {
-      return failingAll(AtException('the batch of lookups of $owner\'s '
-          'namespace keys was answered with something other than a list'));
-    }
     final published =
         <String, ({String? payload, Object? failure, StackTrace? stack})>{};
-    for (final entry in entries) {
-      final id = entry is Map ? entry['id'] : null;
-      final response = entry is Map ? entry['response'] : null;
-      if (id is! int || id < 0 || id >= namespaces.length || response is! Map) {
-        continue;
-      }
-      final data = response['data'];
-      final code = response['error_code'];
+    for (final (i, namespace) in namespaces.indexed) {
+      final response = answers[i].response;
+      final data = response?.data;
+      final code = response?.errorCode;
+      final message = response?.errorMessage;
       Object? record;
       try {
-        record = data is String ? jsonDecode(data) : null;
+        record = data == null ? null : jsonDecode(data);
       } on FormatException {
         record = null;
       }
       final value = record is Map ? record['data'] : null;
-      published[namespaces[id]] = value is String
+      published[namespace] = value is String
           ? (payload: value, failure: null, stack: null)
           : code == 'AT0015'
               ? (payload: null, failure: null, stack: null)
               : (
                   payload: null,
-                  failure: code is String
-                      ? AtExceptionUtils.get(
-                          code, '${response['error_message'] ?? code}')
+                  failure: code != null
+                      ? AtExceptionUtils.get(code, message ?? code)
                       : AtException('the lookup of $owner\'s namespace key '
-                          'at ${namespaces[id]} was answered with no data'),
+                          'at $namespace was answered with no data'),
                   stack: null
                 );
-    }
-    for (final namespace in namespaces) {
-      published.putIfAbsent(
-          namespace,
-          () => (
-                payload: null,
-                failure: AtException('the batch gave no answer for the '
-                    'lookup of $owner\'s namespace key at $namespace'),
-                stack: null
-              ));
     }
     return published;
   }
