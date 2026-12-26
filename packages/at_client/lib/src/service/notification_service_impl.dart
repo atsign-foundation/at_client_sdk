@@ -23,6 +23,7 @@ import 'package:at_client/src/preference/client_config.dart';
 import 'package:at_client/src/preference/notification_replay.dart';
 import 'package:at_client/src/response/at_notification.dart';
 import 'package:at_client/src/secret_sharing/envelope_addressing.dart';
+import 'package:at_client/src/service/last_received_notification_key_name.dart';
 import 'package:at_client/src/service/notification_service.dart';
 import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/util/at_client_util.dart';
@@ -54,11 +55,14 @@ class NotificationServiceImpl extends NotificationService {
   final Map<StreamController<AtNotification>, NotificationConfig>
       _subscriptions = {};
   final emptyRegex = '';
-  static const notificationIdKey = '_latestNotificationIdv2';
 
-  /// [lastReceivedNotificationKey] has been converted to lowercase
-  /// from at_client v3.0.59
-  static const lastReceivedNotificationKey = 'lastreceivednotification';
+  /// The original name of the last-received-notification record, which a
+  /// monitor resumes from. Read only to migrate it.
+  static const notificationIdKey = AtConstants.statsNotificationId;
+
+  /// The name of the last-received-notification record, which a monitor
+  /// resumes from.
+  static const lastReceivedNotificationKey = lastReceivedNotificationKeyName;
 
   final AtClient atClient;
   late final Monitor monitor;

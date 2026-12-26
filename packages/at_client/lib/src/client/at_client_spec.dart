@@ -98,7 +98,7 @@ abstract class AtClient {
 
   /// The client's key source (`package:at_auth`), given at construction
   /// through `AtClientImpl.create(atKeysIo:)`, which requires one.
-  /// `CryptoRuntime` threads it to providers as `CryptoContext.io`.
+  /// `CryptoRuntime` threads it to providers as `CryptoContext.atKeysIo`.
   AtKeysIo? get atKeysIo;
 
   /// Enrollment id for apkam enrolled clients
