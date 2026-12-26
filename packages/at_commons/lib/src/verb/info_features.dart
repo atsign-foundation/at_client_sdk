@@ -30,6 +30,18 @@ class InfoFeature {
   /// an entry in the reply. A client sends the flag only to an atServer that
   /// lists it.
   static const String batchAbortOnFailure = 'batch.abortOnFailure';
+
+  /// `expect` on update: the update is stored only when the record is as its
+  /// sender expects it.
+  ///
+  /// An atServer that lists it stores an `expect:none` update only when the key
+  /// has no record, and an `expect:<version>` update only when the record is at
+  /// that version; a record whose expiry has passed counts as no record. No
+  /// other write of the key comes between that check and the store. An update
+  /// whose expectation is not met is answered with error `AT0036` and leaves
+  /// the record as it was. A client sends `expect` only to an atServer that
+  /// lists it.
+  static const String updateExpect = 'update.expect';
 }
 
 /// The statuses an atServer gives a feature in its `info` `features`, spelt

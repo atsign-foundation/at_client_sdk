@@ -10,6 +10,8 @@
 - fix: `getKeys` and `getAtKeys` list only the keys shared with `sharedWith`, on
   device and atServer; text that is not an Atsign lists nothing.
 - fix: with another Atsign's `sharedBy`, a `sharedWith` not yours lists nothing.
+- build: requires at_commons 5.28.0, and the local store refuses its
+  `UpdateVerbBuilder.expect` with an `ArgumentError`.
 
 ## 4.7.2
 

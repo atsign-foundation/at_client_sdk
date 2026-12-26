@@ -147,4 +147,272 @@ void main() {
       }
     });
   });
+
+  group('Given VerbUtil.parseUpdateExpect', () {
+    test(
+        'when the command is update:expect:none:phone.wavi@alice 123, then it expects none and the command is update:phone.wavi@alice 123',
+        () {
+      var parsed = VerbUtil.parseUpdateExpect(
+          r'update:expect:none:phone.wavi@alice 123');
+      expect(parsed.expect, const UpdateExpect.none());
+      expect(parsed.command, r'update:phone.wavi@alice 123');
+    });
+
+    test(
+        'when the command is update:expect:3:public:__nskey.wavi@alice abc, then it expects version 3 and the command is update:public:__nskey.wavi@alice abc',
+        () {
+      var parsed = VerbUtil.parseUpdateExpect(
+          r'update:expect:3:public:__nskey.wavi@alice abc');
+      expect(parsed.expect, UpdateExpect.version(3));
+      expect(parsed.command, r'update:public:__nskey.wavi@alice abc');
+    });
+
+    test(
+        'when the command is update:nc:expect:3:ttl:1000:phone.wavi@alice v, then it expects version 3 and the command is update:nc:ttl:1000:phone.wavi@alice v',
+        () {
+      var parsed = VerbUtil.parseUpdateExpect(
+          r'update:nc:expect:3:ttl:1000:phone.wavi@alice v');
+      expect(parsed.expect, UpdateExpect.version(3));
+      expect(parsed.command, r'update:nc:ttl:1000:phone.wavi@alice v');
+    });
+
+    test(
+        'when the command carries no expect, then the expectation is null and the command is as sent',
+        () {
+      for (var command in [
+        r'update:phone.wavi@alice 123',
+        r'update:nc:ttl:1000:phone.wavi@alice v'
+      ]) {
+        var parsed = VerbUtil.parseUpdateExpect(command);
+        expect(parsed.expect, isNull, reason: command);
+        expect(parsed.command, command);
+      }
+    });
+
+    for (var word in [r'EXPECT:NONE', r'Expect:None']) {
+      test(
+          'when expect and none are written in another letter case ($word), then it expects none',
+          () {
+        var parsed = VerbUtil.parseUpdateExpect(
+            'update:$word:phone.wavi@alice 123');
+        expect(parsed.expect, const UpdateExpect.none());
+        expect(parsed.command, r'update:phone.wavi@alice 123');
+      });
+    }
+
+    for (var (digits, version) in [
+      (r'0', 0),
+      (r'999999999999999', 999999999999999)
+    ]) {
+      test(
+          'when the expected version is $digits, then it expects that version',
+          () {
+        var parsed = VerbUtil.parseUpdateExpect(
+            'update:expect:$digits:phone.wavi@alice 123');
+        expect(parsed.expect, UpdateExpect.version(version));
+        expect(parsed.command, r'update:phone.wavi@alice 123');
+      });
+    }
+
+    for (var (command, kind) in [
+      (r'update:expect:latest:phone.wavi@alice 123', 'latest'),
+      (r'update:expect::phone.wavi@alice 123', 'empty'),
+      (r'update:expect:-1:phone.wavi@alice 123', '-1'),
+      (r'update:expect:1.5:phone.wavi@alice 123', '1.5'),
+      (r'update:expect:01:phone.wavi@alice 123', '01'),
+      (
+        r'update:expect:1234567890123456:phone.wavi@alice 123',
+        '1234567890123456'
+      ),
+      (r'update:expect:none phone.wavi@alice 123', 'none with no colon'),
+      (r'update:expect: 3:k@alice 1', 'a space before the digits'),
+      (
+        'update:expect:non\u0435:phone.wavi@alice 123',
+        'none with a Cyrillic letter'
+      ),
+    ]) {
+      test(
+          'when the token is not none or a version ($kind), then it throws InvalidSyntaxException',
+          () {
+        expect(() => VerbUtil.parseUpdateExpect(command),
+            throwsA(isA<InvalidSyntaxException>()));
+      });
+    }
+
+    test(
+        'when expect is followed by json, then it throws InvalidSyntaxException',
+        () {
+      expect(
+          () => VerbUtil.parseUpdateExpect(
+              r'update:expect:none:json:{"key":"phone.wavi"}'),
+          throwsA(isA<InvalidSyntaxException>()));
+    });
+
+    test(
+        'when expect comes after a metadata token, then the expectation is null and the command is as sent',
+        () {
+      const command = r'update:ttl:1000:expect:none:phone.wavi@alice 123';
+      var parsed = VerbUtil.parseUpdateExpect(command);
+      expect(parsed.expect, isNull);
+      expect(parsed.command, command);
+    });
+
+    for (var command in [
+      r'update:phone.wavi@alice a:expect:3:b',
+      r'update:expect@alice 123'
+    ]) {
+      test(
+          'when the key or the value holds :expect: ($command), then the expectation is null and the command is as sent',
+          () {
+        var parsed = VerbUtil.parseUpdateExpect(command);
+        expect(parsed.expect, isNull);
+        expect(parsed.command, command);
+      });
+    }
+
+    test(
+        'when the command is update:meta:phone.wavi@alice:ttr:10, then the expectation is null and the command is as sent',
+        () {
+      var parsed = VerbUtil.parseUpdateExpect(
+          r'update:meta:phone.wavi@alice:ttr:10');
+      expect(parsed.expect, isNull);
+      expect(parsed.command, r'update:meta:phone.wavi@alice:ttr:10');
+    });
+
+    test(
+        'when the command does not start with update:, then it throws InvalidSyntaxException',
+        () {
+      for (var command in [
+        r'xupdate:expect:none:phone.wavi@alice 123',
+        r'UPDATE:expect:none:phone.wavi@alice 123',
+        r'delete:phone.wavi@alice',
+        r''
+      ]) {
+        expect(() => VerbUtil.parseUpdateExpect(command),
+            throwsA(isA<InvalidSyntaxException>()),
+            reason: command);
+      }
+    });
+
+    test(
+        'when the value is 5,000,000 characters long, then it returns the expectation and the whole command',
+        () {
+      var parsed = VerbUtil.parseUpdateExpect(
+          'update:expect:3:phone.wavi@alice ${'x' * 5000000}');
+      expect(parsed.expect, UpdateExpect.version(3));
+      expect(parsed.command, hasLength(5000024));
+      expect(parsed.command, startsWith(r'update:phone.wavi@alice x'));
+      expect(parsed.command, endsWith(r'xx'));
+    });
+
+    for (var command in [
+      r'update:expect:3:JSON:{"key":"phone.wavi"}',
+      r'update:expect:none:Json:{"key":"phone.wavi"}'
+    ]) {
+      test(
+          'when expect is followed by json in another letter case ($command), then it throws InvalidSyntaxException',
+          () {
+        expect(() => VerbUtil.parseUpdateExpect(command),
+            throwsA(isA<InvalidSyntaxException>()));
+      });
+    }
+
+    for (var command in [
+      r'update:expect:3:meta:phone.wavi@alice:ttr:10',
+      r'update:expect:3:META:phone.wavi@alice:ttr:10'
+    ]) {
+      test(
+          'when expect is followed by meta ($command), then it throws InvalidSyntaxException',
+          () {
+        expect(() => VerbUtil.parseUpdateExpect(command),
+            throwsA(isA<InvalidSyntaxException>()));
+      });
+    }
+
+    for (var command in [
+      r'update:expect:3:nc:phone.wavi@alice 123',
+      r'update:expect:3:NC:phone.wavi@alice 123'
+    ]) {
+      test(
+          'when expect is followed by nc ($command), then it throws InvalidSyntaxException',
+          () {
+        expect(() => VerbUtil.parseUpdateExpect(command),
+            throwsA(isA<InvalidSyntaxException>()));
+      });
+    }
+
+    test(
+        'when nc is written in another letter case before expect, then it expects the version and the command keeps nc as sent',
+        () {
+      var parsed = VerbUtil.parseUpdateExpect(
+          r'update:NC:expect:3:phone.wavi@alice v');
+      expect(parsed.expect, UpdateExpect.version(3));
+      expect(parsed.command, r'update:NC:phone.wavi@alice v');
+    });
+
+    for (var (command, rest) in [
+      (r'update:expect:3:json@alice 1', r'update:json@alice 1'),
+      (r'update:expect:3:meta@alice 1', r'update:meta@alice 1'),
+      (r'update:expect:3:nc@alice 1', r'update:nc@alice 1')
+    ]) {
+      test(
+          'when the key after expect is named json, meta or nc ($command), then it expects the version and the command is as sent without the token',
+          () {
+        var parsed = VerbUtil.parseUpdateExpect(command);
+        expect(parsed.expect, UpdateExpect.version(3));
+        expect(parsed.command, rest);
+      });
+    }
+
+    for (var command in [
+      r'update:expect:3:expect:none:k@alice v',
+      r'update:expect:3:EXPECT:4:k@alice v'
+    ]) {
+      test(
+          'when expect is followed by expect ($command), then it throws InvalidSyntaxException',
+          () {
+        expect(() => VerbUtil.parseUpdateExpect(command),
+            throwsA(isA<InvalidSyntaxException>()));
+      });
+    }
+
+    test(
+        'when the key after expect is named expect, then it expects the version and the command is as sent without the token',
+        () {
+      var parsed =
+          VerbUtil.parseUpdateExpect(r'update:expect:3:expect@alice 1');
+      expect(parsed.expect, UpdateExpect.version(3));
+      expect(parsed.command, r'update:expect@alice 1');
+    });
+
+    for (var command in [
+      r'update:expect:nonexyz:k@alice 1',
+      r'update:expect:none1:k@alice 1'
+    ]) {
+      test(
+          'when the token starts with none and is longer ($command), then it throws InvalidSyntaxException',
+          () {
+        expect(() => VerbUtil.parseUpdateExpect(command),
+            throwsA(isA<InvalidSyntaxException>()));
+      });
+    }
+
+    test(
+        'when nc and expect are followed by json, then it throws InvalidSyntaxException',
+        () {
+      expect(
+          () => VerbUtil.parseUpdateExpect(
+              r'update:nc:expect:3:json:{"key":"phone.wavi"}'),
+          throwsA(isA<InvalidSyntaxException>()));
+    });
+
+    test(
+        'when nothing follows the token, then it expects the version and the command is update: alone',
+        () {
+      var parsed = VerbUtil.parseUpdateExpect(r'update:expect:3:');
+      expect(parsed.expect, UpdateExpect.version(3));
+      expect(parsed.command, r'update:');
+      expect(VerbUtil.getVerbParam(VerbSyntax.update, parsed.command), isNull);
+    });
+  });
 }
