@@ -864,7 +864,9 @@ What each posture switches on:
   or `sealToNamespace` on a notification, requires one namespace instead,
   and `CryptoRuntime(atClient).canSealTo(recipient, namespace)` says whether
   the recipient advertises a key there, answering false with a warning when
-  it cannot tell. When nothing fits, the share throws
+  it cannot tell. To tell a recipient with no key there from one that could
+  not be asked about, `advertisesKeyAt` answers false for the first and
+  throws for the second. When nothing fits, the share throws
   `NamespaceKeyUnavailableException`, or uses legacy encryption where
   `allowLegacyCryptoFallback` allows; it is never sealed to a broader key
   than a required namespace. A program serving a mixed fleet, such as

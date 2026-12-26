@@ -539,6 +539,8 @@ recipient has never used or authorised the namespace.
   answers true only when the recipient advertises a verified key at exactly that namespace; it
   never throws, answering false with a warning when it cannot tell
   ([ruling 161](detail/decisions.md#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02)).
+  `CryptoRuntime.advertisesKeyAt(atSign, namespace)` answers false only where no key is
+  published there, and throws when it cannot tell.
 - **The one escape is opt-in.** `AtClientPreference.allowLegacyCryptoFallback` is off by
   default, because a silent downgrade to RSA is what this design exists to stop. It applies
   per write, so it is forward-only. Once the recipient publishes, shares are post-quantum again:
