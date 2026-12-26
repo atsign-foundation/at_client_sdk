@@ -1,9 +1,7 @@
-import 'package:at_client/src/crypto/crypto.dart'
-    show
-        ContentKeyFilingRefusedException,
-        LegacyEncryptionRefusedException,
-        NamespaceKeyUnavailableException,
-        SealingSchemeMismatchException;
+import 'package:at_client/src/crypto/crypto_seam.dart'
+    show LegacyEncryptionRefusedException, SealingSchemeMismatchException;
+import 'package:at_client/src/crypto/nskey/nskey_provider.dart'
+    show ContentKeyFilingRefusedException, NamespaceKeyUnavailableException;
 import 'package:at_client/src/service/notification_service.dart';
 import 'package:at_commons/at_commons.dart';
 
