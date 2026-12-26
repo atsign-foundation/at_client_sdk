@@ -1,6 +1,9 @@
 import 'package:at_chops/at_chops.dart';
 import 'package:meta/meta.dart' show internal, visibleForTesting;
-import 'package:at_client/src/crypto/crypto.dart';
+import 'package:at_client/src/crypto/crypto_seam.dart';
+import 'package:at_client/src/crypto/nskey/nskey_provider.dart'
+    show NamespaceKeyUnavailableException;
+import 'package:at_client/src/crypto/nskey/nskey_records.dart';
 import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/preference/posture_floor.dart'
     show raisedDataSigning, strongerOf;
