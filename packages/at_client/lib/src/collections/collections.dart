@@ -79,7 +79,6 @@ enum EventSource { data, notifs, both }
 ///   'todos.my_app',
 ///   const Duration(days: 7),
 ///   fromJson: Todo.fromJson,
-///   cleanupOrphansOnCreation: true,  // optional startup sweep
 /// );
 /// ```
 ///
@@ -1276,11 +1275,13 @@ interface class AtCollection<T> {
   /// updated (handles the case where the caller passed a fresh `Set`
   /// instance).
   ///
-  /// Does NOT emit a local [CItemUpdated] / [CItemDeleted] on this
-  /// collection's events — the self-item's state hasn't changed from
-  /// this atSign's perspective. New recipients see their own
-  /// [CItemUpdated] via the round-trip notification path; removed
-  /// recipients see their own [CItemDeleted] the same way.
+  /// On an event source that reads data events ([EventSource.both], the
+  /// default, or [EventSource.data]), adding a recipient can raise a local
+  /// [CItemUpdated], and removing one can raise a local [CItemDeleted]
+  /// although the item still exists: check with [getOrNull] before treating
+  /// it as deleted. New recipients see their own [CItemUpdated] via the
+  /// round-trip notification path; removed recipients see their own
+  /// [CItemDeleted] the same way.
   ///
   /// Throws [ArgumentError] if `item.owner != self`. Throws
   /// [StateError] if the item's self-key doesn't exist (use [create]
@@ -1377,10 +1378,9 @@ interface class AtCollection<T> {
   // Reads
 
   /// Internal regex-keyed scan used by every higher-level read in
-  /// the SDK (the [getItemsAsStream] decode loop, the
-  /// cleanup-orphans root scan, the recipient diff in [_put], the
-  /// self-and-recipients sweep in [_delete]). Composes a regex from
-  /// optional [id] / [owner] filters, calls [AtClient.getAtKeys],
+  /// the SDK (the [getItemsAsStream] decode loop, the recipient diff
+  /// in [_put], the self-and-recipients sweep in [_delete]). Composes a
+  /// regex from optional [id] / [owner] filters, calls [AtClient.getAtKeys],
   /// and returns the matching keys sorted by `fullKeyAndOwner` so
   /// per-(owner, id) copies (self + recipients) are contiguous in
   /// the output.
@@ -1411,6 +1411,28 @@ interface class AtCollection<T> {
   bool _isOutboundCopy(AtKey k) =>
       k.sharedWith != null && k.sharedBy?.toAtsign() == atSign;
 
+  /// Whether the record of the item [name] of [owner], available yet or not,
+  /// is held where this client's `remoteLocalPref` reads from, judged from its
+  /// metadata alone. A record that could not be checked counts as held, and is
+  /// logged at warning.
+  ///
+  /// A [StoppedException] from the lookup is rethrown.
+  Future<bool> _mayBeHeld(String name, Atsign owner) async {
+    final own = '$name.$namespace$owner';
+    final key = owner == atSign ? own : 'cached:$atSign:$own';
+    try {
+      await atClient.getMeta(AtKey.fromString(key));
+      return true;
+    } on AtKeyNotFoundException {
+      return false;
+    } catch (e) {
+      if (e is StoppedException) rethrow;
+      _logger.warning('Kept the sub-items of ${_forLog(name)} in $namespace: '
+          'the parent could not be checked: $e');
+      return true;
+    }
+  }
+
   /// Whether this atSign has sent [owner] a read receipt in this `__rr`
   /// sub-collection, judged by the key alone: the receipt is a copy shared
   /// out, which the read loop never opens.
@@ -1419,7 +1441,7 @@ interface class AtCollection<T> {
           .any((k) => k.sharedWith?.toAtsign() == owner);
 
   // ───────────────────────────────────────────────────────────────────────
-  // Regex builders. Three shapes cover every AtKey scan this class
+  // Regex builders. Two shapes cover every AtKey scan this class
   // emits; they share the [_atKeyScanPrefix] + [_escapedNamespace]
   // pieces so the "reject `local:` and public keys, escape the namespace"
   // contract lives in one place.
@@ -1460,14 +1482,6 @@ interface class AtCollection<T> {
   String _descendantKeyRegex({String? parentId, required String ownerSuffix}) {
     final mid = parentId != null ? '.+\\.${RegExp.escape(parentId)}' : '.+';
     return '$_atKeyScanPrefix$mid\\.$_escapedNamespace${_ownerAnchor(ownerSuffix)}';
-  }
-
-  /// Regex matching direct items at an **arbitrary pre-composed
-  /// namespace** (not this collection's). Used by the orphan-sweep
-  /// chain-walker which probes alive-at-mid-namespace levels above
-  /// the collection's own namespace.
-  String _directKeyRegexForComposed(String composedNs) {
-    return '$_atKeyScanPrefix[^.]+\\.${RegExp.escape(composedNs)}@';
   }
 
   /// True iff an item with the given [id] owned by [owner] exists in
@@ -1919,8 +1933,13 @@ interface class AtCollection<T> {
   ///
   /// **Parent-delete behaviour.** When [parent] is deleted — locally,
   /// or via a remote-delete notification — the sub-collection
-  /// automatically deletes this atSign's own items scoped to it. See
-  /// [cleanupOrphans] for the cold-start / offline recovery equivalent.
+  /// automatically deletes this atSign's own items scoped to it, but only
+  /// when the parent's record is no longer held where the client's
+  /// `remoteLocalPref` reads from. A parent that cannot be checked counts
+  /// as held, and a client that reads from the atServer can be notified of
+  /// a delete before the atServer has removed the parent: in both cases
+  /// the items can outlive the parent, until a later delete event for it
+  /// or their own expiry removes them.
   AtCollection<U> subCollection<U>({
     required CItem<T> parent,
     required String subName,
@@ -2227,6 +2246,12 @@ interface class AtCollection<T> {
 
   Future<void> _cascadeFromParentDelete() async {
     try {
+      // NOTE: a delete event also reaches here for a parent that is still
+      // held, such as one not yet available.
+      if (await _parentCollection!
+          ._mayBeHeld(_parentItem!.id, _parentItem!.owner)) {
+        return;
+      }
       // Deep scan — we must pick up not just direct sub-items
       // (`<id>.<ns>@<self>`) but also nested descendants
       // (`<subId>.<subName>.<id>.<ns>@<self>`, and deeper). Using
@@ -2277,252 +2302,15 @@ interface class AtCollection<T> {
     }
   }
 
-  /// Removes self-owned items whose parent chain has been broken.
-  /// Call this at startup to reclaim storage from orphaned sub-items
-  /// after an offline period during which a parent may have been
-  /// deleted on another atSign.
-  ///
-  /// Every read and delete it makes is routed by the client's preference:
-  /// local storage by default, the atServer under
-  /// [RemoteLocalPref.remoteOnly].
-  ///
-  /// Behaviour depends on the collection instance:
-  ///
-  /// - **Sub-collection** (instance returned by [subCollection]): if
-  ///   its bound parent no longer exists, delete every
-  ///   self-owned item that matches this sub-collection's ancestor-
-  ///   owner chain. Cross-owner same-id chains are spared.
-  ///
-  /// - **Root / standalone collection**: scan every self-owned
-  ///   descendant (any sub-collection, any depth) under this
-  ///   collection's namespace; for each, walk the full ancestor chain
-  ///   (ids from the key + owners from the envelope `parents` field)
-  ///   and delete if any level is missing. Legacy items with
-  ///   no `parents` envelope fall back to a root-ancestor-only check.
-  ///
-  /// The cleanest place to invoke this is implicitly via
-  /// [AtClient.collection]'s `cleanupOrphansOnCreation: true` flag —
-  /// the library then runs one sweep before the returned Future
-  /// completes. Direct invocation is also supported for apps that
-  /// want to sweep at other moments.
-  ///
-  /// Returns per-key [OpResult]s for every deletion attempted; on a
-  /// sub-collection whose parent still exists, returns an empty list
-  /// (no-op).
-  Future<List<OpResult>> cleanupOrphans() async {
-    return isSubCollection
-        ? _cleanupOrphansFromSub()
-        : _cleanupOrphansFromRoot();
-  }
-
-  Future<List<OpResult>> _cleanupOrphansFromSub() async {
-    final parent = _parentItem!;
-    final parentColl = _parentCollection!;
-    final stillAlive = await parentColl.getOrNull(parent.id, parent.owner);
-    if (stillAlive != null) return const <OpResult>[];
-    // Parent is gone — delete every self-owned item in this sub-
-    // collection AND its nested descendants, but only those whose
-    // persisted `parents` chain starts with this sub-collection's
-    // expected ancestor chain (ancestry filter).
-    final expectedPrefix = _expectedAncestorOwners();
-    final results = <OpResult>[];
-    final deep = await atClient.getAtKeys(
-      regex: _descendantKeyRegex(ownerSuffix: atSign.toString()),
-    );
-    for (final k in deep) {
-      try {
-        final v = await atClient.get(k);
-        final decoded = _decodeEnvelope(v.value!, k);
-        final persisted = _decodeParentOwners(decoded);
-        if (persisted != null && !_startsWith(persisted, expectedPrefix)) {
-          continue; // different-owner chain; leave alone
-        }
-        await atClient.delete(k);
-        results.add(OpSuccess(k, CollectionOp.delete));
-      } catch (e) {
-        if (e is StoppedException) rethrow;
-        results.add(OpFailure(k, CollectionOp.delete, e));
-      }
-    }
-    return results;
-  }
-
-  Future<List<OpResult>> _cleanupOrphansFromRoot() async {
-    // Chain-walking orphan sweep. For each self-owned descendant in
-    // this collection's subtree:
-    //   1. Parse its ancestor ids and subNames from the key.
-    //   2. Read its envelope's `parents` for ancestor owners.
-    //   3. For each ancestor level (root-first), construct
-    //      `<id_i>.<composedNs_i>@<owner_i>` and check local presence.
-    //   4. If any ancestor is absent → orphaned → delete.
-    //
-    // Legacy items (no `parents`) cannot have their ancestor-owner
-    // chain verified, so a lenient fallback is used: check only the
-    // ROOT ancestor's id against direct items locally (any owner).
-    final nsSegments = namespace.split('.').length;
-
-    // Legacy-fallback: set of root-ancestor ids that exist locally as
-    // direct items (any owner).
-    final aliveRootIds = <String>{};
-    for (final k in await _getKeysInternal()) {
-      final parts = k.key.split('.');
-      if (parts.length == nsSegments) {
-        aliveRootIds.add(parts.first);
-      }
-    }
-
-    // Per-sweep cache of alive ids at non-root composed namespaces,
-    // populated lazily by the legacy-fallback chain-walker. Keyed by
-    // composed namespace string. One getAtKeys probe per distinct
-    // level encountered across all legacy descendants in this sweep.
-    final legacyAliveCache = <String, Set<String>>{};
-
-    final descendantKeys = await atClient.getAtKeys(
-      regex: _descendantKeyRegex(ownerSuffix: atSign.toString()),
-    );
-    final results = <OpResult>[];
-    for (final k in descendantKeys) {
-      final parts = k.key.split('.');
-      if (parts.length <= nsSegments) continue; // direct items are alive
-      // Parse ancestor ids and subNames from the key.
-      //
-      // k.key layout for a depth-D descendant (D >= 1):
-      //   [itemId, subName_D, id_D, subName_{D-1}, id_{D-1}, ...,
-      //    subName_1, id_1, ns_seg_0, ns_seg_1, ..., ns_seg_{nsSegments-2}]
-      //
-      // The last `nsSegments - 1` parts are the root namespace tail
-      // (AtKey.namespace captures the final namespace segment, not
-      // the whole thing). The root ancestor's id lives at index
-      // `parts.length - nsSegments` (= `rootIndex`). Iterating down
-      // by 2 from there walks root → direct parent.
-      final rootIndex = parts.length - nsSegments;
-      final ancestorIds = <String>[];
-      final ancestorSubNames = <String>[];
-      for (int i = rootIndex; i >= 2; i -= 2) {
-        ancestorIds.add(parts[i]); // root first, then deeper
-        ancestorSubNames.add(parts[i - 1]);
-      }
-
-      // Determine ancestor owners — from envelope if present, legacy
-      // fallback otherwise.
-      List<Atsign>? ancestorOwners;
-      try {
-        final v = await atClient.get(k);
-        final decoded = _decodeEnvelope(v.value!, k);
-        ancestorOwners = _decodeParentOwners(decoded);
-      } catch (e) {
-        if (e is StoppedException) rethrow;
-        // Unreadable envelope — fall through to legacy path.
-      }
-
-      if (ancestorOwners == null) {
-        // Legacy fallback (no envelope `parents`). We can't recover
-        // ancestor owners from the key alone, so verify each level
-        // by id-presence regardless of owner — chain-walk against
-        // the local store. Depth-1 legacy items round-trip cleanly
-        // against [aliveRootIds]; depth-2+ items use lazily-cached
-        // per-composed-namespace alive sets via [_aliveIdsAt]. Since
-        // the local store may legitimately hold a same-id item under
-        // a different owner without it being our parent, this path
-        // is intentionally lenient — false negatives (preserving
-        // an item that's actually orphaned) are preferable to false
-        // positives (deleting a live one) under uncertainty.
-        bool orphaned = false;
-        String composed = namespace;
-        for (int i = 0; i < ancestorIds.length; i++) {
-          final aliveAtLevel = composed == namespace
-              ? aliveRootIds
-              : await _aliveIdsAt(composed, legacyAliveCache);
-          if (!aliveAtLevel.contains(ancestorIds[i])) {
-            orphaned = true;
-            break;
-          }
-          // Descend to the next-level namespace for the next iteration.
-          composed = '${ancestorSubNames[i]}.${ancestorIds[i]}.$composed';
-        }
-        if (!orphaned) continue;
-        try {
-          await atClient.delete(k);
-          results.add(OpSuccess(k, CollectionOp.delete));
-        } catch (e) {
-          if (e is StoppedException) rethrow;
-          results.add(OpFailure(k, CollectionOp.delete, e));
-        }
-        continue;
-      }
-
-      // Chain-walk: for each ancestor level, build the composed
-      // namespace at that level and look up `<id_i>.<ns_i>@<owner_i>`.
-      bool orphaned = false;
-      String composed = namespace;
-      for (int i = 0; i < ancestorIds.length; i++) {
-        final ancId = ancestorIds[i];
-        final ancOwner = i < ancestorOwners.length
-            ? ancestorOwners[i]
-            : self; // lenient: short chain ⇒ treat missing as self
-        // A received ancestor lives locally as `cached:<self>:<id>.<ns>@<owner>`;
-        // without the `cached:` prefix the key is other-owner and non-cached,
-        // which routes to a REMOTE lookup — so an offline/unreachable probe
-        // would throw and wrongly mark a live descendant orphaned, deleting it.
-        final ancKey = ancOwner == self
-            ? AtKey.fromString('$ancId.$composed$ancOwner')
-            : AtKey.fromString('cached:$self:$ancId.$composed$ancOwner');
-        try {
-          await atClient.get(ancKey);
-        } catch (e) {
-          if (e is StoppedException) rethrow;
-          orphaned = true;
-          break;
-        }
-        // Descend composed namespace for the next level.
-        composed = '${ancestorSubNames[i]}.$ancId.$composed';
-      }
-
-      if (!orphaned) continue;
-      try {
-        await atClient.delete(k);
-        results.add(OpSuccess(k, CollectionOp.delete));
-      } catch (e) {
-        if (e is StoppedException) rethrow;
-        results.add(OpFailure(k, CollectionOp.delete, e));
-      }
-    }
-    return results;
-  }
-
-  /// Returns the set of ids that exist as direct items at the given
-  /// [composedNs], where the client's preference routes a scan, across any
-  /// owner. Used by the legacy
-  /// (`parents`-less) chain-walker in [_cleanupOrphansFromRoot] to
-  /// verify each ancestor level on items that pre-date the
-  /// envelope-`parents` convention. Cached in [cache] so repeated
-  /// probes against the same composed namespace cost one round-trip
-  /// per sweep regardless of how many descendants fan out from it.
-  Future<Set<String>> _aliveIdsAt(
-    String composedNs,
-    Map<String, Set<String>> cache,
-  ) async {
-    final cached = cache[composedNs];
-    if (cached != null) return cached;
-    final keys = await atClient.getAtKeys(
-      regex: _directKeyRegexForComposed(composedNs),
-    );
-    final levelSegments = composedNs.split('.').length;
-    final alive = <String>{};
-    for (final key in keys) {
-      final parts = key.key.split('.');
-      // AtKey strips the last namespace segment into AtKey.namespace,
-      // so a direct item at this composed level has exactly
-      // levelSegments dot-separated parts in `key.key` (1 id + the
-      // stripped-namespace tail = levelSegments). Deeper descendants
-      // have more.
-      if (parts.length == levelSegments) {
-        alive.add(parts.first);
-      }
-    }
-    cache[composedNs] = alive;
-    return alive;
-  }
+  /// Removes nothing and returns an empty list.
+  /// This Atsign's sub-items are removed by [delete] of their parent with
+  /// `cascade: true`, by an open sub-collection when its parent is deleted, or
+  /// by expiry. One left behind is listed again under a new item created with
+  /// the same id by the same owner.
+  @Deprecated('Does nothing. delete(item, cascade: true), or an open '
+      'sub-collection when its parent is deleted, removes sub-items; '
+      'otherwise they expire.')
+  Future<List<OpResult>> cleanupOrphans() async => const <OpResult>[];
 
   // ---------------------------------------------------------------------------
   // Notification dispatch
@@ -3146,7 +2934,10 @@ interface class AtCollection<T> {
       watch().where((e) => e is CItemUpdated).cast<CItemUpdated>();
 
   /// Fires when a direct item is deleted (by its owner or via
-  /// cascade-from-parent). Payload: see [CItemDeleted].
+  /// cascade-from-parent). On an event source that reads data events
+  /// ([EventSource.both], the default, or [EventSource.data]), it can also
+  /// fire for an item that is still stored, when a recipient is removed from
+  /// it or it becomes not yet available. Payload: see [CItemDeleted].
   Stream<CItemDeleted> get deletes =>
       watch().where((e) => e is CItemDeleted).cast<CItemDeleted>();
 
@@ -5720,7 +5511,8 @@ final class CItemDeleted extends CEvent {
   /// would only enqueue redundant client→server deletes. For
   /// user-initiated deletes (and remote-pulled deletes, where the
   /// SDK can't know whether the publisher's intent was deletion or
-  /// expiry) `wasExpired` is `false` and the cascade still fires.
+  /// expiry) `wasExpired` is `false`. A sub-collection's items are then
+  /// deleted only when the parent's record is no longer held.
   final bool wasExpired;
 
   CItemDeleted({

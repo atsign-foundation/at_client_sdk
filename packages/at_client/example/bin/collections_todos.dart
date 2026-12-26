@@ -712,7 +712,6 @@ class _TodosAppState extends State<TodosApp> {
       invoke: () => _cmdSetPreset('overdue'),
     ),
     (label: 'Reverse sort direction', hint: 'r', invoke: _cmdToggleReverse),
-    (label: 'Cleanup orphans', hint: '', invoke: _cmdCleanup),
     (label: 'Stats', hint: '', invoke: _cmdStats),
     (
       label: 'Find (live-narrow list by title)',
@@ -882,21 +881,6 @@ class _TodosAppState extends State<TodosApp> {
       await refreshTodos();
     } catch (e) {
       log('toggle done: $e', error: true);
-    }
-  }
-
-  Future<void> _cmdCleanup() async {
-    try {
-      final results = await collection.cleanupOrphans();
-      if (results.isEmpty) {
-        log('cleanupOrphans: nothing to sweep.');
-        return;
-      }
-      final ok = results.whereType<OpSuccess>().length;
-      final fail = results.whereType<OpFailure>().length;
-      log('cleanupOrphans: $ok reclaimed, $fail failed.');
-    } catch (e) {
-      log('cleanup: $e', error: true);
     }
   }
 

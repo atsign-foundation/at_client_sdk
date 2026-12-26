@@ -406,7 +406,6 @@ void main() {
               fromJson: null,
               typeTag: null,
               writeTypeTag: 'Todo',
-              cleanupOrphansOnCreation: false,
             )).called(1);
       }
       verify(() => alice.mock.collection<Map<String, dynamic>>(
@@ -416,7 +415,6 @@ void main() {
             fromJson: null,
             typeTag: null,
             writeTypeTag: 'Note',
-            cleanupOrphansOnCreation: false,
           )).called(1);
     });
 
@@ -450,7 +448,6 @@ void main() {
             fromJson: any(named: 'fromJson'),
             typeTag: any(named: 'typeTag'),
             writeTypeTag: any(named: 'writeTypeTag'),
-            cleanupOrphansOnCreation: any(named: 'cleanupOrphansOnCreation'),
           ));
     });
 
@@ -517,7 +514,6 @@ void main() {
             fromJson: any(named: 'fromJson'),
             typeTag: any(named: 'typeTag'),
             writeTypeTag: any(named: 'writeTypeTag'),
-            cleanupOrphansOnCreation: any(named: 'cleanupOrphansOnCreation'),
           ));
     });
 
@@ -563,7 +559,6 @@ void main() {
             fromJson: any(named: 'fromJson'),
             typeTag: any(named: 'typeTag'),
             writeTypeTag: any(named: 'writeTypeTag'),
-            cleanupOrphansOnCreation: any(named: 'cleanupOrphansOnCreation'),
           ));
     });
 
