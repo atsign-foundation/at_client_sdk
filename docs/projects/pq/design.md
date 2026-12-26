@@ -1947,7 +1947,8 @@ abstract class CryptoProvider {
 }
 ```
 
-These live in `lib/src/crypto/crypto.dart`.
+These live in `lib/src/crypto/crypto_seam.dart`, which
+`lib/src/crypto/crypto.dart` exports.
 
 - **Providers are stateless.** `CryptoContext` carries the `atClient` and the
   client's `atKeysIo`.
@@ -2114,8 +2115,10 @@ dart2wasm build reaches:
 
 Within `packages/at_client/lib/src/`:
 
-- `crypto/crypto.dart`: the seam (`CryptoProvider`, `CryptoConfig`,
+- `crypto/crypto_seam.dart`: the seam (`CryptoProvider`, `CryptoConfig`,
   `CryptoContext`).
+- `crypto/crypto.dart`: the export list the barrel takes, the seam's types
+  among them.
 - `crypto/crypto_runtime.dart`: routing.
 - `crypto/legacy/`: the legacy provider.
 - `crypto/nskey/`: the nskey data path (providers, key ring, CK manager, signing

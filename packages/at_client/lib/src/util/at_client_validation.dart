@@ -118,7 +118,6 @@ class AtClientValidation {
   Future<void> validateNotificationRequest(
       SecondaryAddressFinder secondaryAddressFinder,
       NotificationParams notificationParams,
-      AtClientPreference atClientPreference,
       String currentAtSign) async {
     // validate the notification request
     if (notificationParams.atKey.sharedWith.isNull) {
