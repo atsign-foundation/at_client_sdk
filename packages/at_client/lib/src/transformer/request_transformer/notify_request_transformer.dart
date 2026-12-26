@@ -20,7 +20,6 @@ final AtSignLogger _logger = AtSignLogger('NotificationRequestTransformer');
 /// Class is responsible for taking the [NotificationParams] and converting into [NotifyVerbBuilder]
 class NotificationRequestTransformer
     implements Transformer<NotificationParams, VerbBuilder> {
-  String get currentAtSign => _atClient.getCurrentAtSign()!;
   AtClientPreference get atClientPreference => _atClient.getPreferences()!;
   final AtClient _atClient;
 
@@ -69,8 +68,8 @@ class NotificationRequestTransformer
           AppMetadata(providerId: providerId);
     }
     // prepares notification builder
-    NotifyVerbBuilder builder = await _prepareNotificationBuilder(
-        notificationParams, atClientPreference);
+    NotifyVerbBuilder builder =
+        await _prepareNotificationBuilder(notificationParams);
     // If notification value is set and metadata.isEncrypted is true, encrypt
     // the value.
     if (notificationParams.value.isNotNull &&
@@ -88,9 +87,7 @@ class NotificationRequestTransformer
   }
 
   Future<NotifyVerbBuilder> _prepareNotificationBuilder(
-    NotificationParams notificationParams,
-    AtClientPreference atClientPreference,
-  ) async {
+      NotificationParams notificationParams) async {
     AtKey ak = notificationParams.atKey;
 
     if (_isNamespaceAware(notificationParams)) {

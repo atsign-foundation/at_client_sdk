@@ -459,9 +459,18 @@ abstract class AtClient {
   /// Get all the keys stored in user's secondary in [AtKey] format. If [regex] is specified only matching keys are returned.
   /// If [sharedBy] is specified, then gets the keys from [sharedBy] user shared with current atClient user.
   /// If [sharedWith] is specified, then gets the keys shared to [sharedWith] user from the current atClient user.
+  /// [sharedWith] is an exact match on the recipient, read as an Atsign (`bob`
+  /// is `@bob`); non-empty text that is not one lists nothing. Keys other
+  /// Atsigns shared with this client are listed with [sharedBy], not
+  /// [sharedWith]. When both are given and [sharedBy] names
+  /// another Atsign, every key is listed if [sharedWith] is this client's
+  /// Atsign and none otherwise. A [sharedBy] that is empty or not an Atsign
+  /// is sent to the atServer as given, and [sharedWith] is then not applied.
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
-  /// and follows [AtClientPreference.remoteLocalPref].
+  /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy],
+  /// nothing is read from the device; a listing known to be empty makes no
+  /// scan and does not check [regex].
   /// ```
   /// e.g alice is the current atsign
   ///  scan
@@ -482,9 +491,18 @@ abstract class AtClient {
   /// Get all the keys stored in user's secondary in string format. If [regex] is specified only matching keys are returned.
   /// If [sharedBy] is specified, then gets the keys from [sharedBy] user shared with current atClient user.
   /// If [sharedWith] is specified, then gets the keys shared to [sharedWith] user from the current atClient user.
+  /// [sharedWith] is an exact match on the recipient, read as an Atsign (`bob`
+  /// is `@bob`); non-empty text that is not one lists nothing. Keys other
+  /// Atsigns shared with this client are listed with [sharedBy], not
+  /// [sharedWith]. When both are given and [sharedBy] names
+  /// another Atsign, every key is listed if [sharedWith] is this client's
+  /// Atsign and none otherwise. A [sharedBy] that is empty or not an Atsign
+  /// is sent to the atServer as given, and [sharedWith] is then not applied.
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
-  /// and follows [AtClientPreference.remoteLocalPref].
+  /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy],
+  /// nothing is read from the device; a listing known to be empty makes no
+  /// scan and does not check [regex].
   /// ```
   /// e.g alice is the current atsign
   ///  scan
@@ -636,12 +654,9 @@ abstract class AtClient {
   /// [eventSource] is a separate collection with its own. Implementers should
   /// refuse the same way.
   ///
-  /// When [cleanupOrphansOnCreation] is true, the returned collection runs
-  /// a one-shot `cleanupOrphans()` sweep before the `Future` completes.
-  /// Idempotent: the sweep runs at most once per collection instance
-  /// regardless of how many times [collection] is invoked with the flag.
-  /// Useful at app-startup to reclaim descendants whose parent was
-  /// deleted on another atSign while this app was offline.
+  /// [cleanupOrphansOnCreation] is ignored. Sub-items left after their parent is
+  /// gone stay until they expire; [AtCollection.subCollection] says when an open
+  /// sub-collection removes them.
   ///
   /// [eventSource] selects which underlying source(s) feed the
   /// collection's update / delete event streams. Defaults to
@@ -666,6 +681,7 @@ abstract class AtClient {
     T Function(Map<String, dynamic>)? fromJson,
     String? typeTag,
     String? writeTypeTag,
+    @Deprecated('Ignored: opening a collection removes nothing')
     bool cleanupOrphansOnCreation = false,
   });
 }

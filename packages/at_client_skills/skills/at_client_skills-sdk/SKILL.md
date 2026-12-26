@@ -117,7 +117,6 @@ final todos = await atClient.collection<Todo>(
   const Duration(days: 7),           // defaultExpiration for new items
   fromJson: Todo.fromJson,           // auto-registers factory; typeTag required with this
   typeTag: 'Todo',                   // pin as a string literal — NOT T.toString()
-  cleanupOrphansOnCreation: true,    // recommended when using sub-collections
   eventSource: EventSource.both,     // default (see below)
 );
 ```
@@ -144,8 +143,7 @@ final todos = await atClient.collection<Todo>(
 | `EventSource.both`   | Both sources; same change may fire twice (no dedup); default  |
 
 Read [references/02-atcollection-api.md](references/02-atcollection-api.md) for
-the complete API surface including `getDescendant`, `cleanupOrphans`, and
-`registerFactory`.
+the complete API surface including `getDescendant` and `registerFactory`.
 
 ---
 

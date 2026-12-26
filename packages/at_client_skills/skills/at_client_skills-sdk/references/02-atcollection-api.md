@@ -10,7 +10,6 @@ final collection = await atClient.collection<T>(
   defaultExpiration,               // Duration: default TTL for new items
   fromJson: T.fromJson,            // T Function(Map<String,dynamic>)? — auto-registers factory
   typeTag: 'T',                    // String? — required when fromJson is supplied
-  cleanupOrphansOnCreation: false, // bool: run orphan sweep at startup (default: false)
   eventSource: EventSource.both,   // EventSource: default EventSource.both
 );
 ```
@@ -158,6 +157,12 @@ Changes the recipient set **without rewriting the self-key**. Delta-only: adds
 new recipients, removes dropped ones (when `unshareWithOthers: true`), leaves
 unchanged recipients untouched.
 
+Pass a new set:
+`await collection.updateSharedWith(item, {...item.sharedWith}..remove('@bob'.toAtsign()))`.
+The delta is taken against `item.sharedWith`, so removing from that set first
+and passing it leaves nothing to change, and the dropped recipient keeps
+their copy.
+
 Does NOT emit a local `CItemUpdated` on this collection (value unchanged).
 
 - Throws `ArgumentError` if `item.owner != self`
@@ -283,13 +288,15 @@ fetches the leaf item. Returns `null` if any ancestor is unavailable/expired.
   happens on `CSubItemDeleted` events — cache the last `CSubItemUpdated`
   ancestry instead).
 
-### `Future<List<OpResult>> cleanupOrphans()`
+### `cleanupOrphans()` and `cleanupOrphansOnCreation` (deprecated)
 
-Sweeps the local keystore and removes sub-collection items whose parent chain
-is broken (parent has been deleted or expired). Returns a list of `OpResult`
-entries — inspect them to see which keys were removed and whether any
-deletions failed. Runs asynchronously in the background when
-`cleanupOrphansOnCreation: true` is passed to `atClient.collection()`.
+From at_client 4.7.3 both remove nothing and are not needed:
+`cleanupOrphans()` returns an empty list, and the `cleanupOrphansOnCreation`
+option of `atClient.collection()` is ignored. This Atsign's sub-items are
+removed by `delete(item, cascade: true)`, by an open sub-collection when the
+parent is deleted, and by expiry. A sub-item left behind is listed again under
+a new item created with the same id by the same owner, so do not reuse the id
+of a deleted or expired item that had sub-items.
 
 ---
 

@@ -30,6 +30,7 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show parseCkConveyanceKey, verifiedAdvertisementRecordName;
 import 'package:at_client/src/crypto/nskey/nskey_seeding.dart'
     show NskeySeedOutcome, NskeySeeding;
+import 'package:at_client/src/crypto/read_as_shared.dart' show isSameAtsign;
 import 'package:at_client/src/manager/at_client_manager.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_client/src/preference/client_config.dart';
@@ -40,6 +41,7 @@ import 'package:at_client/src/service/notification_service.dart';
 import 'package:at_client/src/service/sync_service.dart';
 import 'package:at_client/src/util/at_client_util.dart';
 import 'package:at_client/src/util/close_without_waiting.dart';
+import 'package:at_client/src/util/keys_shared_with.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/collections/collections.dart';
 import 'package:at_client/src/client/secondary.dart';
@@ -649,8 +651,6 @@ class AtClientImpl implements AtClient {
   // buffer, so sharing one cache slot would conflate their event
   // streams. The namespace is lower-cased, as atProtocol keys are.
   final Map<(String, EventSource), AtCollection> _collections = {};
-  final Set<(String, EventSource)> _collectionsSwept =
-      <(String, EventSource)>{};
 
   @override
   Future<AtCollection<T>> collection<T>(
@@ -660,6 +660,7 @@ class AtClientImpl implements AtClient {
     T Function(Map<String, dynamic>)? fromJson,
     String? typeTag,
     String? writeTypeTag,
+    @Deprecated('Ignored: opening a collection removes nothing')
     bool cleanupOrphansOnCreation = false,
   }) async {
     _refuseIfStopped('hand out the collection $namespace');
@@ -690,7 +691,7 @@ class AtClientImpl implements AtClient {
     if (open != null) {
       _refuseCollectionExpirationChange(open, defaultExpiration);
     }
-    final c = _collections.putIfAbsent(
+    return _collections.putIfAbsent(
       cacheKey,
       () => AtCollection<T>(
         this,
@@ -702,16 +703,6 @@ class AtClientImpl implements AtClient {
         writeTypeTag: writeTypeTag,
       ),
     ) as AtCollection<T>;
-    if (cleanupOrphansOnCreation && !_collectionsSwept.contains(cacheKey)) {
-      _collectionsSwept.add(cacheKey);
-      try {
-        await c.cleanupOrphans();
-      } catch (e, st) {
-        if (e is StoppedException) rethrow;
-        _logger.warning('cleanupOrphans on $namespace failed: $e\n$st');
-      }
-    }
-    return c;
   }
 
   /// Returns the client for `(currentAtSign, enrollmentId)`, building one only
@@ -1766,6 +1757,18 @@ class AtClientImpl implements AtClient {
     bool showHiddenKeys = false,
     bool? useRemoteAtServer,
   }) async {
+    // NOTE: another Atsign's listing carries no recipient: every name in it is
+    // shared with this client.
+    final sharer = sharedBy == null ? _atSign : atsignOrNull(sharedBy);
+    final isOwnListing = sharer == _atSign;
+    if (sharer != null &&
+        sharedWith != null &&
+        sharedWith.isNotEmpty &&
+        (sharedWithAtsign(sharedWith) == null ||
+            !(isOwnListing || isSameAtsign(sharedWith, _atSign)))) {
+      _refuseIfStopped('list keys');
+      return [];
+    }
     var scanBuilder = ScanVerbBuilder()
       ..sharedWith = sharedWith
       ..sharedBy = sharedBy
@@ -1791,6 +1794,9 @@ class AtClientImpl implements AtClient {
     var result = <String>[];
     if (scanResult.isNotEmpty) {
       result = List<String>.from(jsonDecode(scanResult));
+    }
+    if (isOwnListing) {
+      result = keysSharedWith(result, sharedWith);
     }
     // NOTE: a content key's conveyance and a verified-advertisement record are
     // the SDK's own records, kept from an application like the other reserved
