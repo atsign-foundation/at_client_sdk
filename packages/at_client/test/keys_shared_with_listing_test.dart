@@ -24,6 +24,9 @@ const _public = 'public:phone.wavi@alice';
 const _cached = 'cached:@alice:phone.wavi@bob';
 const _withBob = '@bob:phone.wavi@alice';
 const _withBobby = '@bobby:phone.wavi@alice';
+// The atServer may answer with the recipient in other letters; the device
+// holds one key for both spellings, so only an atServer answer carries it.
+const _withBobCapitals = '@Bob:phone.wavi@alice';
 const _everyKey = [_self, _public, _cached, _withBob, _withBobby];
 
 /// A listing with `sharedWith` holds the keys shared with that Atsign and no
@@ -42,7 +45,7 @@ void main() {
   });
 
   /// A client of [atSign] holding [onDevice], whose atServer answers every
-  /// scan with [atServer].
+  /// scan with [atServer] and throws on anything that is not a scan.
   Future<AtClient> clientFor(
     String atSign, {
     List<String> onDevice = const [],
@@ -52,13 +55,20 @@ void main() {
     final answer = 'data:${jsonEncode(atServer)}';
     when(() => remote.executeVerb(any())).thenAnswer((invocation) async {
       final verb = invocation.positionalArguments.first;
-      if (verb is ScanVerbBuilder) scans.add(verb);
+      if (verb is! ScanVerbBuilder) {
+        throw StateError(
+            'the atServer was sent ${verb.runtimeType}, not a scan');
+      }
+      scans.add(verb);
       return answer;
     });
     when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
         .thenAnswer((invocation) async {
       final command = invocation.positionalArguments.first as String;
-      if (command.startsWith('scan')) scans.add(command);
+      if (!command.startsWith('scan')) {
+        throw StateError('the atServer was sent a command that is not a scan');
+      }
+      scans.add(command);
       return answer;
     });
     final client = await AtClientImpl.create(
@@ -178,6 +188,17 @@ void main() {
 
     expect(await client.getKeys(sharedWith: _bob, useRemoteAtServer: true),
         [_withBob]);
+  });
+
+  test(
+      'Given the atServer answers a scan with a key shared with @Bob and one '
+      'shared with @bobby, when she lists the keys shared with @bob from the '
+      'atServer, then only the @Bob key is listed', () async {
+    final client =
+        await clientFor(_alice, atServer: [_withBobCapitals, _withBobby]);
+
+    expect(await client.getKeys(sharedWith: _bob, useRemoteAtServer: true),
+        [_withBobCapitals]);
   });
 
   test(

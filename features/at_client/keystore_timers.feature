@@ -43,6 +43,15 @@ Feature: A client sweeps its store as records expire and become available
     Then the record is still in the store
     And the sweep arms a timer lasting 30 seconds
 
+  Scenario: Given two expired records and a store that refuses to remove one, when a sweep removes the other, then it arms a timer lasting no time at all
+    # packages/at_client/test/keystore_timers_client_edge_test.dart
+    #   test 'Given two expired records and a store that refuses to remove one, when a sweep removes the other, then it arms a timer lasting no time at all'
+    Given two expired records
+    And a store that refuses to remove one of them
+    When a sweep removes the other
+    Then the record that remains is still in the store
+    And the sweep arms a timer lasting no time at all
+
   Scenario: Given a store that fails to list its expired records and holds an expiry already past, when the client sweeps, then it arms a timer lasting 30 seconds
     # packages/at_client/test/keystore_timers_client_edge_test.dart
     #   test 'Given a store that fails to list its expired records and holds an expiry already past, when the client sweeps, then it arms a timer lasting 30 seconds'

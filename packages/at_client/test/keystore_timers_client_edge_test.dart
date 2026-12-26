@@ -144,9 +144,7 @@ void main() {
       'timer is armed for its expiry and stopping the client cancels it',
       () async {
     const ttl = Duration(minutes: 41);
-    final clock = VirtualTimers(
-        holds: (duration) =>
-            duration > const Duration(minutes: 40) && duration <= ttl);
+    final clock = VirtualTimers();
     final storage = InMemoryAtClientStorage(atSign: '@timerwrite');
     final client = await clock.run(() => _clientOn(storage));
     expect(clock.held, isEmpty);
@@ -159,6 +157,8 @@ void main() {
     final armed = clock.held.where((timer) => timer.isActive).toList();
     expect(armed, hasLength(1),
         reason: 'the write arms one timer, lasting until the record expires');
+    expect(armed.single.duration, greaterThan(const Duration(minutes: 40)));
+    expect(armed.single.duration, lessThanOrEqualTo(ttl));
 
     await client.stop();
 
@@ -222,6 +222,33 @@ void main() {
     expect(clock.held.map((timer) => timer.duration),
         [const Duration(seconds: 30)]);
     expect(clock.held.single.isActive, isTrue);
+  });
+
+  test(
+      'Given two expired records and a store that refuses to remove one, when '
+      'a sweep removes the other, then it arms a timer lasting no time at all',
+      () async {
+    final storage = InMemoryAtClientStorage(atSign: '@timerpartly');
+    final client = await _clientOn(storage);
+    final stuck = _localKey('stuck', '@timerpartly');
+    final gone = _localKey('gone', '@timerpartly');
+    storage.keyStore.preRemoveHooks.add((key, {required skipCommit}) async {
+      if (key == stuck.toString()) {
+        throw DataStoreException('the remove is refused');
+      }
+    });
+    await _plant(storage.keyStore, stuck, expiresAt: _anHourAgo());
+    await _plant(storage.keyStore, gone, expiresAt: _anHourAgo());
+    final clock = VirtualTimers(holds: (_) => true);
+
+    await clock.run(client.expirySweepForTest);
+
+    expect(await storage.keyStore.exists(gone.toString()), isFalse);
+    expect(await storage.keyStore.exists(stuck.toString()), isTrue);
+    expect(clock.held.map((timer) => timer.duration), [Duration.zero],
+        reason: 'a sweep that removed something is followed at once by one '
+            'for the record that remains; the 30 seconds is for a sweep that '
+            'removed nothing');
   });
 
   test(
@@ -368,10 +395,7 @@ void main() {
       'Given a store holding a record whose availableAt is still to come, when a '
       'client starts over it, then its availability timer is armed for that '
       'time', () async {
-    final clock = VirtualTimers(
-        holds: (duration) =>
-            duration > const Duration(minutes: 40) &&
-            duration <= _untilAvailable);
+    final clock = VirtualTimers();
     final storage = _SeededStorage(
         atSign: '@timerlater',
         seed: (store) => _plant(store, _localKey('due', '@timerlater'),
@@ -383,5 +407,7 @@ void main() {
     expect(armed, hasLength(1),
         reason: 'the start arms one timer, lasting until the record becomes '
             'available');
+    expect(armed.single.duration, greaterThan(const Duration(minutes: 40)));
+    expect(armed.single.duration, lessThanOrEqualTo(_untilAvailable));
   });
 }
