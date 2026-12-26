@@ -3,6 +3,7 @@ import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/crypto/crypto_seam.dart';
 import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart';
+import 'package:at_client/src/crypto/nskey/published_nskey_key_ring.dart';
 import 'package:at_client/src/crypto/legacy/legacy_crypto_provider.dart';
 import 'package:at_client/src/crypto/read_as_shared.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';
@@ -115,7 +116,8 @@ class CryptoRuntime {
   /// client configured with no namespace-key provider, for an advertisement
   /// that does not verify as [atSign]'s, and when the asking fails, such as
   /// when [atSign]'s atServer cannot be reached; those last two log a warning
-  /// naming the cause.
+  /// naming the cause. To tell "none" from "could not ask", use
+  /// [advertisesKeyAt].
   Future<bool> canSealTo(String atSign, String namespace) async {
     final ckManager = CryptoConfig.forClient(_atClient).ckManager;
     if (ckManager == null) return false;
@@ -129,6 +131,24 @@ class CryptoRuntime {
           'because asking for its key there failed: $e');
     }
     return false;
+  }
+
+  /// Whether [atSign] has published a namespace key at exactly [namespace],
+  /// asked of the atServer now. False means the atServer says there is none.
+  /// Throws when the answer could not be established.
+  ///
+  /// Each call is a round trip to the atServer; before a share, [canSealTo] is
+  /// the cheaper check, answering from a key found within the key ring's
+  /// cache. It throws too for another atSign's advertisement that does not
+  /// verify, and for one naming no key this build can encapsulate to. For this
+  /// client's own atSign, an advertisement that does not verify answers false.
+  Future<bool> advertisesKeyAt(String atSign, String namespace) async {
+    final held =
+        CryptoConfig.forClient(_atClient).ckManager?.resolver.keyRing;
+    final ring = held is PublishedNskeyKeyRing
+        ? held
+        : PublishedNskeyKeyRing(_atClient);
+    return await ring.publishedAdvertisement(atSign, namespace) != null;
   }
 
   /// Whether a write to [atSign] in [namespace] can go out under [providerId],
