@@ -40,6 +40,7 @@ class ScriptedAtLookUp implements AtLookupMuxable {
       NotifyVerbBuilder() ||
       NotifyStatusVerbBuilder() ||
       NotifyListVerbBuilder() ||
+      // ignore: deprecated_member_use
       NotifyAllVerbBuilder() ||
       SyncVerbBuilder() ||
       NotifyRemoveVerbBuilder() ||

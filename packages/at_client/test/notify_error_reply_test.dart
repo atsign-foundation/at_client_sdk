@@ -16,6 +16,7 @@ import 'test_utils/fake_at_server.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/test_crypto_provider.dart';
 import 'test_utils/transport.dart';
+import 'test_utils/virtual_timers.dart';
 
 /// A client of [AtClientBindings], to drive its `notify`.
 class _Bound with AtClientBindings {
@@ -474,6 +475,36 @@ void main() {
     return asked;
   }
 
+  /// What the notify [send] makes on [clock] ends with, once its poll has
+  /// paused, asked, and left nothing that could ask again.
+  Future<NotificationResult> polledOnce(
+      VirtualTimers clock, Future<NotificationResult> Function() send) async {
+    final sent = clock.run(send)..ignore();
+    final pause = await clock.next().timeout(const Duration(seconds: 10),
+        onTimeout: () => fail('no timer was made, so nothing was asked'));
+    expect(pause.duration, const Duration(milliseconds: 500),
+        reason: 'the poll pauses for half a second before it asks');
+    pause.fire();
+    await pumpEventQueue();
+    expect(clock.held.where((timer) => timer.isActive), isEmpty,
+        reason: 'nothing is left that could ask again');
+    // NOTE: awaited last, as a poll still pausing would never complete it.
+    return sent;
+  }
+
+  /// What the notify [send] makes returns, having begun no poll.
+  Future<NotificationResult> neverPolled(
+      Future<NotificationResult> Function() send) async {
+    final clock = VirtualTimers();
+    final result = await clock.run(send).timeout(const Duration(seconds: 10),
+        onTimeout: () => fail('notify has not returned, and has made '
+            '${clock.held.length} timers'));
+    await pumpEventQueue();
+    expect(clock.held, isEmpty,
+        reason: 'no pause was begun, so nothing is left that could ask');
+    return result;
+  }
+
   group(x1, () {
     for (final code in ['AT0009', 'AT0003', 'AT0401']) {
       for (final wait in [true, false]) {
@@ -482,14 +513,13 @@ void main() {
               throw AtClientException.message('the status call failed'));
           final errors = <NotificationResult>[];
 
-          final result = await notifyResult(
+          final result = await neverPolled(() => notifyResult(
               scripted((command) async => command.startsWith('notify:')
                   ? 'error:$code-$refusal'
                   : 'data:ok'),
               poll: true,
               wait: wait,
-              onError: errors.add);
-          await Future.delayed(const Duration(milliseconds: 800));
+              onError: errors.add));
 
           expect(asked, isEmpty,
               reason: 'a notify the atServer answered with $code is not '
@@ -507,8 +537,10 @@ void main() {
     test('the control: a notify the atServer takes is asked about', () async {
       final asked = statusAnswers(() async => 'data:delivered');
 
-      final result = await notifyResult(scripted((command) async => 'data:ok'),
-          poll: true);
+      final result = await polledOnce(
+          VirtualTimers(),
+          () =>
+              notifyResult(scripted((command) async => 'data:ok'), poll: true));
 
       expect(asked, hasLength(1), reason: 'a sent notify is still polled');
       expect(result.notificationStatusEnum, NotificationStatusEnum.delivered);
@@ -521,11 +553,13 @@ void main() {
           () async => throw SecondaryConnectException('unreachable'));
 
       await expectLater(
-          notifyResult(
-              scripted((command) async =>
-                  throw SecondaryConnectException('unreachable')),
-              provider: _LookingUpProvider(),
-              poll: true),
+          polledOnce(
+              VirtualTimers(),
+              () => notifyResult(
+                  scripted((command) async =>
+                      throw SecondaryConnectException('unreachable')),
+                  provider: _LookingUpProvider(),
+                  poll: true)),
           throwsA(isA<SecondaryConnectException>()),
           reason: 'a failure that is not the reply to the notify still '
               'reaches the caller through the poll');
@@ -538,14 +572,16 @@ void main() {
       for (final wait in [true, false]) {
         test('$code, waitForFinalDeliveryStatus $wait', () async {
           final asked = statusAnswers(() async => 'data:null');
+          final clock = VirtualTimers();
 
-          final result = await notifyResult(
-              scripted((command) async => command.startsWith('notify:')
-                  ? 'error:$code-some text'
-                  : 'data:ok'),
-              poll: true,
-              wait: wait);
-          await Future.delayed(const Duration(milliseconds: 800));
+          final result = await polledOnce(
+              clock,
+              () => notifyResult(
+                  scripted((command) async => command.startsWith('notify:')
+                      ? 'error:$code-some text'
+                      : 'data:ok'),
+                  poll: true,
+                  wait: wait));
 
           expect(asked, hasLength(1),
               reason: 'a notify answered with $code is asked about, as in '
@@ -569,15 +605,16 @@ void main() {
         final commands = <String>[];
         final errors = <NotificationResult>[];
 
-        final result = await notifyResult(scripted((command) async {
+        final remote = scripted((command) async {
           commands.add(command);
           return 'data:ok';
-        }),
+        });
+
+        final result = await neverPolled(() => notifyResult(remote,
             atKey: phone(sharedBy: '@carol'),
             poll: true,
             wait: wait,
-            onError: errors.add);
-        await Future.delayed(const Duration(milliseconds: 800));
+            onError: errors.add));
 
         expect(commands, isNot(contains(startsWith('notify:'))),
             reason: 'the control: the notify was never sent');
@@ -631,11 +668,13 @@ void main() {
         final errors = <NotificationResult>[];
 
         await expectLater(
-            notifyResult(
-                scripted((command) async =>
-                    throw SecondaryConnectException('unreachable')),
-                poll: true,
-                onError: errors.add),
+            polledOnce(
+                VirtualTimers(),
+                () => notifyResult(
+                    scripted((command) async =>
+                        throw SecondaryConnectException('unreachable')),
+                    poll: true,
+                    onError: errors.add)),
             throwsA(isA<SecondaryConnectException>()),
             reason: 'the poll runs and its connection failure is thrown, as '
                 'in 4.1.0');
@@ -658,18 +697,17 @@ void main() {
           final commands = <String>[];
           final errors = <NotificationResult>[];
 
-          final result = await notifyResult(scripted((command) async {
+          final remote = scripted((command) async {
             commands.add(command);
             throw SecondaryConnectException('unreachable');
-          }),
-              atKey:
-                  (AtKey.shared('phone', namespace: 'wavi', sharedBy: '@alice')
-                        ..sharedWith(recipient))
-                      .build(),
-              poll: true,
-              wait: wait,
-              onError: errors.add);
-          await Future.delayed(const Duration(milliseconds: 800));
+          });
+          final atKey =
+              (AtKey.shared('phone', namespace: 'wavi', sharedBy: '@alice')
+                    ..sharedWith(recipient))
+                  .build();
+
+          final result = await neverPolled(() => notifyResult(remote,
+              atKey: atKey, poll: true, wait: wait, onError: errors.add));
 
           expect(commands, isNot(contains(startsWith('notify:'))),
               reason: 'the control: the notify was never sent');
@@ -703,12 +741,12 @@ void main() {
           final commands = <String>[];
           final errors = <NotificationResult>[];
 
-          final result = await notifyResult(recording(commands),
+          final result = await neverPolled(() => notifyResult(
+              recording(commands),
               provider: _RefusingProvider(makeRefusal),
               poll: true,
               wait: wait,
-              onError: errors.add);
-          await Future.delayed(const Duration(milliseconds: 800));
+              onError: errors.add));
 
           expect(commands, isNot(contains(startsWith('notify:'))),
               reason: 'the control: the notify was never sent');
@@ -781,8 +819,8 @@ void main() {
           final commands = <String>[];
           final errors = <NotificationResult>[];
 
-          final result = await send(unreachable(commands), wait, errors.add);
-          await Future.delayed(const Duration(milliseconds: 800));
+          final result = await neverPolled(
+              () => send(unreachable(commands), wait, errors.add));
 
           expect(commands, isNot(contains(startsWith('notify:'))),
               reason: 'the control: the notify was never sent');
@@ -819,12 +857,16 @@ void main() {
         final asked = statusAnswers(
             () async => throw SecondaryConnectException('unreachable'));
         final commands = <String>[];
+        final remote = scripted((command) async {
+          commands.add(command);
+          throw SecondaryConnectException('unreachable');
+        });
 
         await expectLater(
-            notifyResult(scripted((command) async {
-              commands.add(command);
-              throw SecondaryConnectException('unreachable');
-            }), provider: _RefusingProvider(failure), poll: true),
+            polledOnce(
+                VirtualTimers(),
+                () => notifyResult(remote,
+                    provider: _RefusingProvider(failure), poll: true)),
             throwsA(isA<SecondaryConnectException>()),
             reason: 'notify throws the connection failure, as before');
         expect(commands, isNot(contains(startsWith('notify:'))),
@@ -842,13 +884,12 @@ void main() {
         final commands = <String>[];
         final errors = <NotificationResult>[];
 
-        final result = await notifyResult(recording(commands),
+        final result = await neverPolled(() => notifyResult(recording(commands),
             value: 'a value of more than four',
             maxDataSize: 4,
             poll: true,
             wait: wait,
-            onError: errors.add);
-        await Future.delayed(const Duration(milliseconds: 800));
+            onError: errors.add));
 
         expect(commands, isNot(contains(startsWith('notify:'))),
             reason: 'the control: the notify was never sent');
@@ -866,8 +907,10 @@ void main() {
       final asked = statusAnswers(() async => 'data:delivered');
       final commands = <String>[];
 
-      final result = await notifyResult(recording(commands),
-          value: 'four', maxDataSize: 400, poll: true);
+      final result = await polledOnce(
+          VirtualTimers(),
+          () => notifyResult(recording(commands),
+              value: 'four', maxDataSize: 400, poll: true));
 
       expect(commands, contains(startsWith('notify:')));
       expect(asked, hasLength(1));
@@ -889,7 +932,8 @@ void main() {
       final asked = statusAnswers(() async => 'data:delivered');
       final notifies = <String>[];
 
-      final result = await notifyResult(replyLost(notifies), poll: true);
+      final result = await polledOnce(
+          VirtualTimers(), () => notifyResult(replyLost(notifies), poll: true));
 
       expect(notifies, hasLength(1),
           reason: 'the control: the notify was sent');
@@ -903,7 +947,8 @@ void main() {
         () async {
       statusAnswers(() async => 'data:null');
 
-      final result = await notifyResult(replyLost([]), poll: true);
+      final result = await polledOnce(
+          VirtualTimers(), () => notifyResult(replyLost([]), poll: true));
 
       expect(result.notificationStatusEnum, NotificationStatusEnum.undelivered);
       expect(result.atClientException?.message, 'Request timed out',
