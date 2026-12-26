@@ -5,6 +5,8 @@ import 'package:at_lookup/src/util/abandonment.dart';
 import 'package:at_lookup/src/web/web_socket_open.dart';
 import 'package:test/test.dart';
 
+import 'virtual_time.dart';
+
 class _OpeningSocket implements OpeningWebSocket {
   final open = StreamController<void>.broadcast(sync: true);
   final error = StreamController<void>.broadcast(sync: true);
@@ -22,124 +24,6 @@ class _OpeningSocket implements OpeningWebSocket {
 
   @override
   void close() => closes++;
-}
-
-/// A clock that moves only when a test moves it.
-///
-/// Every [Timer] made in the zone of [_timed] waits on this clock instead of
-/// the wall clock, so an attempt bound, a pause or a pre-flight wait takes no
-/// real time and a measured interval is exact on a loaded host. It is plain
-/// `dart:async`, so it runs under dart2js as it does in the VM.
-class _VirtualTime {
-  Duration now = Duration.zero;
-  final _timers = <_FakeTimer>[];
-  var _created = 0;
-
-  /// The zone that makes every timer a virtual one.
-  late final spec =
-      ZoneSpecification(createTimer: (self, parent, zone, duration, callback) {
-    final timer = _FakeTimer(now + duration, _created++,
-        zone.bindCallbackGuarded(callback), _timers.remove);
-    _timers.add(timer);
-    return timer;
-  });
-
-  /// For `openWithRetry`'s `startClock`: a clock that starts at zero when the
-  /// open begins and reads this virtual time.
-  Duration Function() Function() get clock => slowClock(1 << 30);
-
-  // A timer can fire a millisecond before the stopwatch reaches the cap.
-  // This clock reads true for [exactReads] reads, so the wait is cut to the
-  // true remainder, then runs 5 ms behind, so that wait ends with budget
-  // apparently left.
-  Duration Function() Function() slowClock(int exactReads) => () {
-        final started = now;
-        var reads = 0;
-        return () => ++reads <= exactReads
-            ? now - started
-            : now - started - const Duration(milliseconds: 5);
-      };
-
-  /// Lets every microtask run, which needs a real turn of the event loop and
-  /// no real time.
-  Future<void> settle() =>
-      Zone.root.run(() => Future<void>.delayed(Duration.zero));
-
-  Future<void> _fireNext(Duration? limit) async {
-    final due = _timers
-        .where((t) => limit == null || t.due <= limit)
-        .fold<_FakeTimer?>(
-            null,
-            (first, t) => first == null ||
-                    t.due < first.due ||
-                    (t.due == first.due && t.order < first.order)
-                ? t
-                : first);
-    if (due == null) return;
-    _timers.remove(due);
-    if (due.due > now) now = due.due;
-    due.fire();
-    await settle();
-  }
-
-  /// Moves the clock on by [by], firing each timer that falls due, in order.
-  Future<void> elapse(Duration by) async {
-    final target = now + by;
-    await settle();
-    while (_timers.any((t) => t.due <= target)) {
-      await _fireNext(target);
-    }
-    now = target;
-  }
-
-  /// Moves the clock on, timer by timer, until [done] has completed with a
-  /// value or an error. Throws when it never would.
-  Future<void> elapseUntil(Future<Object?> done) async {
-    var complete = false;
-    unawaited(
-        done.then((_) => complete = true, onError: (_) => complete = true));
-    await settle();
-    while (!complete) {
-      if (_timers.isEmpty) throw StateError('nothing left to wait for');
-      await _fireNext(null);
-    }
-  }
-}
-
-class _FakeTimer implements Timer {
-  _FakeTimer(this.due, this.order, this._callback, this._forget);
-
-  final Duration due;
-  final int order;
-  final void Function() _callback;
-  final void Function(_FakeTimer) _forget;
-  var _active = true;
-
-  void fire() {
-    _active = false;
-    _callback();
-  }
-
-  @override
-  void cancel() {
-    _active = false;
-    _forget(this);
-  }
-
-  @override
-  bool get isActive => _active;
-
-  @override
-  int get tick => 0;
-}
-
-/// A test whose timers run on a [_VirtualTime].
-void _timed(String name, Future<void> Function(_VirtualTime time) body,
-    {Timeout? timeout}) {
-  test(name, () {
-    final time = _VirtualTime();
-    return runZoned(() => body(time), zoneSpecification: time.spec);
-  }, timeout: timeout);
 }
 
 /// How a browser WebSocket's opening is waited for, which the browser glue
@@ -169,7 +53,7 @@ void main() {
     expect(socket.closes, 0);
   });
 
-  _timed('a socket that never opens is given up on after attemptTimeout',
+  timed('a socket that never opens is given up on after attemptTimeout',
       (time) async {
     final opening = attempt(attemptTimeout: const Duration(milliseconds: 20));
     await time.elapseUntil(opening);
@@ -238,7 +122,7 @@ void main() {
       expect(sockets[2].closes, 0);
     });
 
-    _timed('an open waits half a second then one second between attempts',
+    timed('an open waits half a second then one second between attempts',
         (time) async {
       expect(webSocketOpenAttempts, 3);
       expect(webSocketAttemptTimeout, const Duration(seconds: 3));
@@ -272,7 +156,7 @@ void main() {
           reason: 'three bounded attempts and both pauses');
     });
 
-    _timed(
+    timed(
         'an open with the shipped defaults starts attempts at 0, 3.5 and 7.5 s',
         (time) async {
       Future<List<Duration>> deadServer(
@@ -359,7 +243,7 @@ void main() {
       expect(sockets.map((s) => s.closes), [1, 1, 1]);
     });
 
-    _timed('an open abandoned during a backoff opens no further socket',
+    timed('an open abandoned during a backoff opens no further socket',
         (time) async {
       final sockets = <_OpeningSocket>[];
       final abandonment = Abandonment();
@@ -383,7 +267,7 @@ void main() {
       expect(sockets.single.closes, 1);
     });
 
-    _timed('an open abandoned while connecting is not retried', (time) async {
+    timed('an open abandoned while connecting is not retried', (time) async {
       final sockets = <_OpeningSocket>[];
       final abandonment = Abandonment();
       final opening = abandonment.run(() => openWithRetry(
@@ -400,7 +284,7 @@ void main() {
       expect(sockets.single.closes, 1);
     });
 
-    _timed('a caller timeout caps the whole retry ladder', (time) async {
+    timed('a caller timeout caps the whole retry ladder', (time) async {
       const timeout = Duration(milliseconds: 130);
       final sockets = <_OpeningSocket>[];
       final opening = openWithRetry(
@@ -421,7 +305,7 @@ void main() {
       expect(sockets.map((s) => s.closes), [1, 1]);
     });
 
-    _timed('a cap that ends an attempt as it ends opens no further socket',
+    timed('a cap that ends an attempt as it ends opens no further socket',
         (time) async {
       const timeout = Duration(milliseconds: 100);
       final sockets = <_OpeningSocket>[];
@@ -441,7 +325,7 @@ void main() {
       expect(sockets.every((s) => s.closes == 1), isTrue);
     });
 
-    _timed('an attempt cut to the cap that times out has spent the budget',
+    timed('an attempt cut to the cap that times out has spent the budget',
         (time) async {
       const timeout = Duration(milliseconds: 80);
       final sockets = <_OpeningSocket>[];
@@ -458,7 +342,7 @@ void main() {
       expect(sockets.map((s) => s.closes), [1, 1]);
     });
 
-    _timed('a pause cut to the cap that ends has spent the budget',
+    timed('a pause cut to the cap that ends has spent the budget',
         (time) async {
       const timeout = Duration(milliseconds: 80);
       final sockets = <_OpeningSocket>[];
@@ -474,7 +358,7 @@ void main() {
       expect(sockets, hasLength(1));
     });
 
-    _timed('a cap that ends a pause opens no further socket', (time) async {
+    timed('a cap that ends a pause opens no further socket', (time) async {
       const timeout = Duration(milliseconds: 80);
       final sockets = <_OpeningSocket>[];
       final opening = openWithRetry(
@@ -523,7 +407,7 @@ void main() {
     // before its first socket, waiting no longer than `preflightWait` (capped
     // by half of what a caller timeout leaves) for it to answer.
 
-    _timed('a connect prepares once, before its first socket', (time) async {
+    timed('a connect prepares once, before its first socket', (time) async {
       expect(webSocketPreflightWait, const Duration(seconds: 2),
           reason: 'the pre-flight wait a caller gets without saying otherwise');
       final events = <String>[];
@@ -594,7 +478,7 @@ void main() {
       expect(await opening, same(sockets.single));
     });
 
-    _timed(
+    timed(
         'a prepare that never answers is waited on for at most the '
         'pre-flight wait', (time) async {
       final starts = <Duration>[];
@@ -632,7 +516,7 @@ void main() {
       expect(await opening, same(sockets.single));
     }, timeout: const Timeout(Duration(seconds: 5)));
 
-    _timed(
+    timed(
         'a prepare that fails after the ladder stopped waiting raises no '
         'uncaught error', (time) async {
       final uncaught = <Object>[];
@@ -668,7 +552,7 @@ void main() {
           reason: 'the ladder opens as it would with no pre-flight at all');
     }, timeout: const Timeout(Duration(seconds: 10)));
 
-    _timed('a prepare that settles during the backoff is not awaited again',
+    timed('a prepare that settles during the backoff is not awaited again',
         (time) async {
       const pause = Duration(milliseconds: 200);
       final starts = <Duration>[];
@@ -711,7 +595,7 @@ void main() {
       expect(prepares, 1, reason: 'the pre-flight is not awaited again');
     });
 
-    _timed('an abandonment during prepare opens no socket', (time) async {
+    timed('an abandonment during prepare opens no socket', (time) async {
       var opens = 0;
       final preflight = Completer<void>();
       final abandonment = Abandonment();
@@ -733,7 +617,7 @@ void main() {
       expect(opens, 0, reason: 'no socket is opened after the abandonment');
     }, timeout: const Timeout(Duration(seconds: 5)));
 
-    _timed('prepare time counts against the ladder budget', (time) async {
+    timed('prepare time counts against the ladder budget', (time) async {
       const timeout = Duration(milliseconds: 400);
       final starts = <Duration>[];
       final preflight = Completer<void>();
@@ -761,7 +645,7 @@ void main() {
       expect(preflight.isCompleted, isFalse);
     }, timeout: const Timeout(Duration(seconds: 10)));
 
-    _timed('a budget too small to wait on the pre-flight opens without waiting',
+    timed('a budget too small to wait on the pre-flight opens without waiting',
         (time) async {
       const timeout = Duration(milliseconds: 4);
       final sockets = <_OpeningSocket>[];

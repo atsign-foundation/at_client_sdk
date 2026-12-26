@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 
 import 'at_lookup_test_utils.dart';
 import 'fake_at_server_transport.dart';
+import 'virtual_time.dart';
 
 class _RecordedLogs implements LoggingHandler {
   final List<({String level, String message})> records = [];
@@ -59,7 +60,7 @@ void main() {
   /// Sends [command] and answers it the way the atServer would.
   Future<String?> answered(AtLookupMuxable atLookup, String command) async {
     final response = atLookup.executeCommand(command);
-    await Future.delayed(const Duration(milliseconds: 50));
+    await pause(const Duration(milliseconds: 50));
     await sockets().last.serverSends('data:ok\n@alice@');
     return response;
   }
@@ -196,15 +197,15 @@ void main() {
           reason: 'a stop after the first has finished is the same stop');
     });
 
-    test('ends a reconnect loop sleeping on its backoff', () async {
+    timed('ends a reconnect loop sleeping on its backoff', (time) async {
       final atLookup = build()..heartbeatInterval = const Duration(hours: 1);
       await atLookup.startNotifications();
       await sockets().single.serverCloses();
-      await Future.delayed(const Duration(milliseconds: 50));
+      await time.elapse(const Duration(milliseconds: 50));
       expect(atLookup.isReconnectingNotifications, isTrue);
 
       await atLookup.stop();
-      await Future.delayed(const Duration(milliseconds: 1400));
+      await time.elapse(const Duration(milliseconds: 1400));
 
       expect(sockets(), hasLength(1),
           reason: 'a reconnect after stop() reopens what its owner stopped');
@@ -299,12 +300,12 @@ void main() {
       await atLookup.stop();
     });
 
-    test('while notifying, reconnects', () async {
+    timed('while notifying, reconnects', (time) async {
       final atLookup = build()..heartbeatInterval = const Duration(hours: 1);
       await atLookup.startNotifications();
 
       await atLookup.dropConnection();
-      await Future.delayed(const Duration(milliseconds: 1400));
+      await time.elapse(const Duration(milliseconds: 1400));
 
       expect(sockets(), hasLength(2));
       expect(sockets().last.written.single, startsWith('monitor:'));

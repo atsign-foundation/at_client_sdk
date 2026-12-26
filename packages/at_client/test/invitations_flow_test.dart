@@ -100,6 +100,7 @@ class _Client extends Fake implements AtClient {
     T Function(Map<String, dynamic>)? fromJson,
     String? typeTag,
     String? writeTypeTag,
+    @Deprecated('Ignored: opening a collection removes nothing')
     bool cleanupOrphansOnCreation = false,
   }) async =>
       _collections.putIfAbsent(

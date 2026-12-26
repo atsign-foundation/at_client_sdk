@@ -36,7 +36,7 @@ Upgrading from 3.x: see
 The `AtClient` interface ([`lib/src/client/at_client_spec.dart`](lib/src/client/at_client_spec.dart))
 is the main entry point once authentication is complete.
 
-- `collection<T>(namespace, defaultExpiration, {fromJson, typeTag, writeTypeTag, eventSource, cleanupOrphansOnCreation})` —
+- `collection<T>(namespace, defaultExpiration, {fromJson, typeTag, writeTypeTag, eventSource})` —
   returns a `Future<AtCollection<T>>`. `fromJson` and `typeTag` travel
   together; pass either both or neither. `writeTypeTag` can be passed
   without a factory to stamp the items an untyped collection writes; it must

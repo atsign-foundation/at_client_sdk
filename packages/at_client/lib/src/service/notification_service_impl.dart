@@ -6,7 +6,7 @@ import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/at_server_features.dart'
     show notificationLifetimeFor;
 import 'package:at_client/src/client/request_options.dart';
-import 'package:at_client/src/crypto/crypto.dart'
+import 'package:at_client/src/crypto/crypto_seam.dart'
     show
         CryptoConfig,
         FiledNskeyPrivate,
@@ -462,7 +462,6 @@ class NotificationServiceImpl extends NotificationService {
                 AtRootDomain(preference.rootDomain, preference.rootPort),
             authenticator: clientAuthenticator(atSign,
                 atKeysIo: atClient.atKeysIo,
-                cramSecret: preference.cramSecret,
                 enrollmentId: atClient.enrollmentId,
                 clientConfig: clientConfigOf(preference.atClientParticulars)),
             secondaryAddressFinder: secondaryAddressFinder,
@@ -1169,18 +1168,15 @@ class NotificationServiceImpl extends NotificationService {
     // Prepend '@' if not already set.
     notificationParams.atKey.sharedBy =
         AtUtils.fixAtSign(notificationParams.atKey.sharedBy!);
-    await atClientValidation.validateNotificationRequest(
-        secondaryAddressFinder,
-        notificationParams,
-        atClient.getPreferences()!,
-        atClient.getCurrentAtSign()!);
+    await atClientValidation.validateNotificationRequest(secondaryAddressFinder,
+        notificationParams, atClient.getCurrentAtSign()!);
   }
 
   Future<NotifyVerbBuilder> _buildNotify(
       NotificationParams notificationParams) async {
     final builder = await NotificationRequestTransformer(atClient)
         .transform(notificationParams);
-    notificationValueValidation(notificationParams, builder);
+    notificationValueValidation(builder);
     return builder;
   }
 
@@ -1188,8 +1184,7 @@ class NotificationServiceImpl extends NotificationService {
   /// [NotifyValueTooLargeException] is thrown.
   ///
   @visibleForTesting
-  void notificationValueValidation(
-      NotificationParams notificationParams, NotifyVerbBuilder builder) {
+  void notificationValueValidation(NotifyVerbBuilder builder) {
     if (builder.value != null &&
         builder.value.length > atClient.getPreferences()!.maxDataSize) {
       throw NotifyValueTooLargeException(
