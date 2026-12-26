@@ -1,5 +1,15 @@
 ## 4.7.3
 
+- fix: removing a recipient from a collection item, or scheduling an item for
+  later, no longer makes an open sub-collection delete the sub-items under it.
+  Sub-items also stay when the client cannot confirm that their parent is
+  gone, for example because the atServer did not answer.
+- fix: `cleanupOrphans()` and the `cleanupOrphansOnCreation` option now remove
+  nothing, and both are deprecated. Sub-items left after their parent is gone
+  stay until they expire.
+- fix: `getKeys` and `getAtKeys` list only the keys shared with `sharedWith`, on
+  device and atServer; text that is not an Atsign lists nothing.
+- fix: with another Atsign's `sharedBy`, a `sharedWith` not yours lists nothing.
 - build: requires at_commons 5.28.0, and the local store refuses its
   `UpdateVerbBuilder.expect` with an `ArgumentError`.
 - fix: an envelope's store and wake-up are sent with `abortOnFailure` to an

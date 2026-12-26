@@ -1949,17 +1949,23 @@ abstract class CryptoProvider {
 }
 ```
 
-These live in `lib/src/crypto/crypto.dart`.
+These live in `lib/src/crypto/crypto_seam.dart`, which
+`lib/src/crypto/crypto.dart` exports.
 
-- **Providers are stateless.** `CryptoContext` carries the `atClient` and the
-  client's `atKeysIo`.
+- **What a provider is given.** `CryptoContext` carries the `atClient` and the
+  client's `atKeysIo`. One provider instance serves every client whose config
+  holds it. The built-in `NskeyProvider` and `SymmetricAesGcmProvider` hold a
+  `ContentKeyCache`, which is per-client state, so each client needs a set of
+  its own.
 - **Routing.** `CryptoRuntime` routes each put, get, notify and sync to the
   provider named by the key's `appMetadata.providerId`, looked up in the client's
   `CryptoConfig` (`CryptoConfig.forClient`). That config is the one the app set
   on `AtClientPreference.crypto`. When the app left the default,
   `CryptoConfig.eraDefault()`, it is the era default the client adopted from its
   `PqPosture`: `CryptoConfig.legacy`, `CryptoConfig.readsNskeyWritesLegacy` or
-  `CryptoConfig.nskey`.
+  `CryptoConfig.nskey`. On a write the id is the one the SDK has stamped from
+  the request's options or the config's `defaultProviderId`; on a read it is
+  the one the record carries.
 - **The legacy fallback.** A record with no provider id routes to the built-in
   `LegacyCryptoProvider`, which no config needs to list.
 - **`CryptoConfig`** holds `defaultProviderId`, `providers`, `keyRing`,
@@ -2116,8 +2122,10 @@ dart2wasm build reaches:
 
 Within `packages/at_client/lib/src/`:
 
-- `crypto/crypto.dart`: the seam (`CryptoProvider`, `CryptoConfig`,
+- `crypto/crypto_seam.dart`: the seam (`CryptoProvider`, `CryptoConfig`,
   `CryptoContext`).
+- `crypto/crypto.dart`: the export list the barrel takes, the seam's types
+  among them.
 - `crypto/crypto_runtime.dart`: routing.
 - `crypto/legacy/`: the legacy provider.
 - `crypto/nskey/`: the nskey data path (providers, key ring, CK manager, signing

@@ -1,5 +1,5 @@
 import 'package:at_client/src/crypto/nskey/nskey_key_ring.dart';
-import 'package:at_client/src/crypto/crypto.dart'
+import 'package:at_client/src/crypto/crypto_seam.dart'
     show SealingSchemeMismatchException;
 import 'package:at_client/src/secret_sharing/algo_ids.dart';
 import 'package:at_commons/at_commons.dart' show AtKey, EnrollmentConstants;

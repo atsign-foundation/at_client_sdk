@@ -1,6 +1,9 @@
 import 'package:at_chops/at_chops.dart';
 import 'package:meta/meta.dart' show internal, visibleForTesting;
-import 'package:at_client/src/crypto/crypto.dart';
+import 'package:at_client/src/crypto/crypto_seam.dart';
+import 'package:at_client/src/crypto/nskey/nskey_provider.dart'
+    show NamespaceKeyUnavailableException;
+import 'package:at_client/src/crypto/nskey/nskey_records.dart';
 import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/preference/posture_floor.dart'
     show raisedDataSigning, strongerOf;
@@ -429,9 +432,10 @@ class AtClientPreference {
 
   /// Configures the crypto providers used for encrypted puts and reads.
   ///
-  /// The default, [CryptoConfig.eraDefault], is whatever this SDK release
-  /// encrypts with; assign one only to register a custom provider or to hold a
-  /// named scheme deliberately.
+  /// The default, [CryptoConfig.eraDefault], resolves to the client's era
+  /// default, chosen by its [PqPosture], as [CryptoConfig.forClient] describes.
+  /// Assign a config only to register a custom provider or to hold a named
+  /// config deliberately.
   ///
   /// ⚠️ Assigning a config that registers a [pqCryptoProviderIds] provider is
   /// refused when [posture] configures none, and the check runs at assignment

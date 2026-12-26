@@ -123,8 +123,8 @@ void main() {
         CryptoConfig.forClient(client).lookup(symmetricAesGcmCryptoProviderId),
         isNot(same(CryptoConfig.forClient(other)
             .lookup(symmetricAesGcmCryptoProviderId))),
-        reason: 'these providers hold per-atSign state — one shared instance '
-            'would let two atSigns read each other\'s cached content keys');
+        reason: 'these providers hold per-client state — one shared instance '
+            'would let two clients read each other\'s cached content keys');
   });
 
   test('adopting twice keeps the first set', () {
