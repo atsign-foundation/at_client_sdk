@@ -326,9 +326,9 @@ class RemoteSecondary implements Secondary {
 }
 
 /// The authenticator a client's connections share, built from the first of
-/// its credentials it holds: a keystore [atKeysIo], a bare PKAM [privateKey],
-/// a CRAM [cramSecret]. Null when it holds none, which is a real mode: an
-/// OTP enrollment's submit runs unauthenticated.
+/// the credentials the caller passes: a keystore [atKeysIo], a bare PKAM
+/// [privateKey], a CRAM [cramSecret]. Null when none is passed, which is a
+/// real mode: an OTP enrollment's submit runs unauthenticated.
 ///
 /// Its `from:` carries [clientConfig], as at_auth completes it.
 AtAuthenticator? clientAuthenticator(

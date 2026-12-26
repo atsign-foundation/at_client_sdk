@@ -4,8 +4,9 @@ import 'dart:convert';
 
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/server_mutex.dart';
-import 'package:at_client/src/crypto/crypto.dart'
-    show CryptoConfig, legacyCryptoProviderId;
+import 'package:at_client/src/crypto/crypto_seam.dart' show CryptoConfig;
+import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart'
+    show legacyCryptoProviderId;
 import 'package:at_client/src/crypto/crypto_runtime.dart' show CryptoRuntime;
 import 'package:at_client/src/response/at_notification.dart';
 import 'package:at_client/src/rpc/at_rpc_types.dart';
