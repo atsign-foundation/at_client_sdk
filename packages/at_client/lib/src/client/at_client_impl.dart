@@ -1033,9 +1033,10 @@ class AtClientImpl implements AtClient {
     unawaited(_pqBootstrap!.startup());
   }
 
-  /// Gives this client the era's crypto default: normally the nskey providers
-  /// wired for reading, with writes still going out legacy — or, for a posture
-  /// that does not read post-quantum data, no post-quantum providers at all.
+  /// Gives this client the era's crypto default, chosen by its posture:
+  /// [CryptoConfig.legacy] where `configuresPqProviders` is false,
+  /// [CryptoConfig.readsNskeyWritesLegacy] where `writesPqByDefault` is false,
+  /// and [CryptoConfig.nskey] otherwise.
   ///
   /// An app that names its own `CryptoConfig` still wins — `adoptEraDefault`
   /// leaves it alone.
@@ -1045,8 +1046,8 @@ class AtClientImpl implements AtClient {
   /// Without that the ring sees only what this process minted itself, so every
   /// restart would read as "this atSign cannot open its own namespace".
   ///
-  /// Built once per client because these providers hold per-atSign state; a
-  /// shared instance would let two atSigns see each other's cached content
+  /// Built once per client because these providers hold per-client state; a
+  /// shared instance would let two clients see each other's cached content
   /// keys. The ring is the bootstrap's, so a private the seeding step just
   /// minted is visible to the very next read.
   void _adoptEraCryptoDefault() {
