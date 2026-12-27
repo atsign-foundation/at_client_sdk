@@ -1,5 +1,11 @@
 ## 5.29.0
 
+- feat: `Metadata.expireAt` sets when a record expires,
+  `Metadata.availableFrom` when it becomes available, and
+  `Metadata.neverExpire` removes the expiry; each keeps `ttl` or `ttb`
+  matching. Making an already-waiting record available on the atServer with
+  `availableFrom` needs at_client 4.8 or later.
+
 ## 5.28.0
 
 - feat: `VerbUtil.parseBatch` reads a `batch` command: whether it carries the

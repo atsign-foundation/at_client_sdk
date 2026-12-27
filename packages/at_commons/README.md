@@ -66,6 +66,9 @@ touches:
 | `expiresAt`      | `DateTime?` | When the key expires; wins over `ttl`                                      |
 | `availableAt`    | `DateTime?` | When the key becomes available; wins over `ttb`                            |
 
+To state a time, call `expireAt(when)`, `availableFrom(when)` or
+`neverExpire()`: each keeps `ttl` or `ttb` matching.
+
 ## Atsign / AtRootDomain
 
 ```dart

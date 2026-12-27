@@ -545,6 +545,51 @@ class Metadata {
   /// providers must not store record plaintext or other sensitive values here.
   AppMetadata? appMetadata;
 
+  /// Sets the record to expire at [when], keeping [ttl] matching.
+  ///
+  /// [expiresAt] is held in UTC. Throws [ArgumentError], changing nothing, when
+  /// [when] is less than a millisecond after the later of now and
+  /// [availableAt].
+  void expireAt(DateTime when) {
+    final lifetime = _lifetime(until: when, start: availableAt);
+    expiresAt = when.toUtc();
+    ttl = lifetime;
+  }
+
+  /// Sets the record to become available at [when], keeping [ttb] matching, and
+  /// [ttl] too where there is an [expiresAt].
+  ///
+  /// [availableAt] is held in UTC. Throws [ArgumentError], changing nothing,
+  /// when [expiresAt] leaves less than a millisecond after the later of now and
+  /// [when]. Making an already-waiting record available on the atServer needs
+  /// at_client 4.8 or later.
+  void availableFrom(DateTime when) {
+    final expiry = expiresAt;
+    final lifetime =
+        expiry == null ? ttl : _lifetime(until: expiry, start: when);
+    final delay = when.difference(DateTime.now()).inMilliseconds;
+    availableAt = when.toUtc();
+    ttb = delay > 0 ? delay : 0;
+    ttl = lifetime;
+  }
+
+  /// Removes the record's expiry.
+  void neverExpire() {
+    ttl = 0;
+    expiresAt = null;
+  }
+
+  /// The milliseconds from the later of now and [start] to [until].
+  static int _lifetime({required DateTime until, DateTime? start}) {
+    final now = DateTime.now();
+    final from = start != null && start.isAfter(now) ? start : now;
+    final millis = until.difference(from).inMilliseconds;
+    if (millis <= 0) {
+      throw ArgumentError('An expiry of $until leaves no lifetime after $from');
+    }
+    return millis;
+  }
+
   @override
   String toString() {
     return 'Metadata{${jsonEncode(toJson())}}';
