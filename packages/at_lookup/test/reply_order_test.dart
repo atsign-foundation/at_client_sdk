@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 
 import 'at_lookup_test_utils.dart';
 import 'fake_at_server_transport.dart';
+import 'virtual_time.dart';
 
 class _RecordedLogs implements LoggingHandler {
   final List<dynamic> records = [];
@@ -151,7 +152,7 @@ void main() {
       await atLookup.stop();
     });
 
-    _timed('the heartbeat', (time) async {
+    timed('the heartbeat', (time) async {
       final atLookup = build()
         ..heartbeatInterval = const Duration(milliseconds: 100);
       await atLookup.startNotifications();
@@ -373,100 +374,4 @@ class _Transport extends FakeAtServerTransport {
     super.destroy();
     if (!_closed.isCompleted) _closed.complete();
   }
-
-  /// The event loop turns that let the lookup's handlers run, on the real
-  /// event loop even in a test whose timers are virtual.
-  @override
-  Future<void> settle() => Zone.root.run(() async {
-        for (var i = 0; i < 3; i++) {
-          await Future<void>.delayed(Duration.zero);
-        }
-      });
-}
-
-/// A clock that moves only when a test moves it.
-///
-/// Every [Timer] made in the zone of [_timed] waits on this clock instead of
-/// the wall clock, so the heartbeat interval takes no real time and the
-/// moment it fires is exact on a loaded host.
-class _VirtualTime {
-  Duration now = Duration.zero;
-  final _timers = <_FakeTimer>[];
-  var _created = 0;
-
-  /// The zone that makes every timer a virtual one.
-  late final spec =
-      ZoneSpecification(createTimer: (self, parent, zone, duration, callback) {
-    final timer = _FakeTimer(now + duration, _created++,
-        zone.bindCallbackGuarded(callback), _timers.remove);
-    _timers.add(timer);
-    return timer;
-  });
-
-  /// Lets every microtask run, which needs a real turn of the event loop and
-  /// no real time.
-  Future<void> settle() =>
-      Zone.root.run(() => Future<void>.delayed(Duration.zero));
-
-  Future<void> _fireNext(Duration? limit) async {
-    final due = _timers
-        .where((t) => limit == null || t.due <= limit)
-        .fold<_FakeTimer?>(
-            null,
-            (first, t) => first == null ||
-                    t.due < first.due ||
-                    (t.due == first.due && t.order < first.order)
-                ? t
-                : first);
-    if (due == null) return;
-    _timers.remove(due);
-    if (due.due > now) now = due.due;
-    due.fire();
-    await settle();
-  }
-
-  /// Moves the clock on by [by], firing each timer that falls due, in order.
-  Future<void> elapse(Duration by) async {
-    final target = now + by;
-    await settle();
-    while (_timers.any((t) => t.due <= target)) {
-      await _fireNext(target);
-    }
-    now = target;
-  }
-}
-
-class _FakeTimer implements Timer {
-  _FakeTimer(this.due, this.order, this._callback, this._forget);
-
-  final Duration due;
-  final int order;
-  final void Function() _callback;
-  final void Function(_FakeTimer) _forget;
-  var _active = true;
-
-  void fire() {
-    _active = false;
-    _callback();
-  }
-
-  @override
-  void cancel() {
-    _active = false;
-    _forget(this);
-  }
-
-  @override
-  bool get isActive => _active;
-
-  @override
-  int get tick => 0;
-}
-
-/// A test whose timers run on a [_VirtualTime].
-void _timed(String name, Future<void> Function(_VirtualTime time) body) {
-  test(name, () {
-    final time = _VirtualTime();
-    return runZoned(() => body(time), zoneSpecification: time.spec);
-  });
 }

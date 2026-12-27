@@ -36,4 +36,22 @@ void main() {
       expect(client.originalError, isNull);
     });
   });
+
+  test(
+      'Given an error reply with code AT0036, when it is turned into an exception, then it is an UpdateExpectationNotMetException with that message',
+      () {
+    final exception = AtExceptionUtils.get(
+        r'AT0036', r'phone.wavi@alice is not at version 0');
+
+    expect(exception, isA<UpdateExpectationNotMetException>());
+    expect(exception.message, r'phone.wavi@alice is not at version 0');
+  });
+
+  test(
+      'Given an UpdateExpectationNotMetException, when its code is looked up by its runtime type name in error_codes, then it is AT0036',
+      () {
+    final exception = UpdateExpectationNotMetException('not met');
+
+    expect(error_codes[exception.runtimeType.toString()], r'AT0036');
+  });
 }

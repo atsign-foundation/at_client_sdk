@@ -466,7 +466,6 @@ class NotificationServiceImpl extends NotificationService {
                 AtRootDomain(preference.rootDomain, preference.rootPort),
             authenticator: clientAuthenticator(atSign,
                 atKeysIo: atClient.atKeysIo,
-                cramSecret: preference.cramSecret,
                 enrollmentId: atClient.enrollmentId,
                 clientConfig: clientConfigOf(preference.atClientParticulars)),
             secondaryAddressFinder: secondaryAddressFinder,
@@ -1063,7 +1062,7 @@ class NotificationServiceImpl extends NotificationService {
     required String namespace,
   }) {
     _throwIfStopped();
-    String r = '^$atSign:([^.]+\\.)?$namespace@';
+    String r = '^$atSign:([^.]+\\.)?${RegExp.escape(namespace)}@';
     // NOTE: a downstream pause buffers in this single-subscription
     // controller while the upstream subscription keeps delivering.
     StreamController<AtNotification> sc = StreamController<AtNotification>();
@@ -1080,12 +1079,13 @@ class NotificationServiceImpl extends NotificationService {
         shouldDecrypt: true,
       );
       notifStreamSubscription = notifStream.listen((AtNotification n) async {
-        if (acceptedSenders == null || acceptedSenders.contains(n.from)) {
+        if (acceptedSenders == null ||
+            acceptedSenders.contains(n.from.toAtsign())) {
           sc.add(n);
         } else {
           logger.warning('Ignored notification ${n.key}');
         }
-      });
+      }, onDone: () => unawaited(sc.close()));
     };
     sc.onCancel = () {
       notifStreamSubscription?.cancel();
@@ -1173,18 +1173,15 @@ class NotificationServiceImpl extends NotificationService {
     // Prepend '@' if not already set.
     notificationParams.atKey.sharedBy =
         AtUtils.fixAtSign(notificationParams.atKey.sharedBy!);
-    await atClientValidation.validateNotificationRequest(
-        secondaryAddressFinder,
-        notificationParams,
-        atClient.getPreferences()!,
-        atClient.getCurrentAtSign()!);
+    await atClientValidation.validateNotificationRequest(secondaryAddressFinder,
+        notificationParams, atClient.getCurrentAtSign()!);
   }
 
   Future<NotifyVerbBuilder> _buildNotify(
       NotificationParams notificationParams) async {
     final builder = await NotificationRequestTransformer(atClient)
         .transform(notificationParams);
-    notificationValueValidation(notificationParams, builder);
+    notificationValueValidation(builder);
     return builder;
   }
 
@@ -1192,8 +1189,7 @@ class NotificationServiceImpl extends NotificationService {
   /// [NotifyValueTooLargeException] is thrown.
   ///
   @visibleForTesting
-  void notificationValueValidation(
-      NotificationParams notificationParams, NotifyVerbBuilder builder) {
+  void notificationValueValidation(NotifyVerbBuilder builder) {
     if (builder.value != null &&
         builder.value.length > atClient.getPreferences()!.maxDataSize) {
       throw NotifyValueTooLargeException(
@@ -1305,6 +1301,16 @@ class NotificationServiceImpl extends NotificationService {
   @visibleForTesting
   Duration finalStatusWaitLimit = const Duration(minutes: 5);
 
+  /// Starts the clock a poll measures [finalStatusWaitLimit] on, and returns
+  /// what reads the time since.
+  @visibleForTesting
+  Duration Function() Function() startClock = _stopwatchClock;
+
+  static Duration Function() _stopwatchClock() {
+    final stopwatch = Stopwatch()..start();
+    return () => stopwatch.elapsed;
+  }
+
   /// The pauses between asks after the first, in seconds; the last repeats.
   static const List<int> _statusPauses = [2, 3, 5, 8, 13, 20, 30];
 
@@ -1327,7 +1333,7 @@ class NotificationServiceImpl extends NotificationService {
     String status = '';
     var asks = 0;
     var last = false;
-    final waited = Stopwatch()..start();
+    final waited = startClock();
     while (status.isEmpty || status == 'data:queued') {
       if (isStopped) {
         throw AtClientException(
@@ -1335,7 +1341,7 @@ class NotificationServiceImpl extends NotificationService {
             'Stopped before notification $notificationId reached a final '
             'status');
       }
-      final left = finalStatusWaitLimit - waited.elapsed;
+      final left = finalStatusWaitLimit - waited();
       // NOTE: the stop is tested before the pause is worked out, so a pause
       // shortened to the time left is never followed by another ask.
       if (last || left <= Duration.zero) {
