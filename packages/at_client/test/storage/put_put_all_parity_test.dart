@@ -4,9 +4,14 @@ import 'package:at_client/at_client.dart';
 import 'package:at_client/hive.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_client/sqlite.dart';
+import 'package:at_client/src/client/local_secondary.dart';
+import 'package:at_commons/at_builders.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import '../test_utils/mocks.dart' show MockAtClient;
+import '../test_utils/no_op_services.dart' show NoOpSyncService;
 import 'storage_contract.dart' show FakeClient;
 
 typedef _Store = AtKeyValueStore<String, AtData, AtMetaData?>;
@@ -220,6 +225,35 @@ void main() {
           'KeyUpdated $_putKey',
           'KeyUpdated $_putAllKey',
         ]);
+      });
+
+      test(
+          'A local write of a new key over the maximum length is refused on '
+          'every store', () async {
+        final client = MockAtClient();
+        when(() => client.getCurrentAtSign()).thenReturn(_atSign);
+        when(() => client.enrollmentId).thenReturn(null);
+        when(() => client.syncService).thenReturn(NoOpSyncService());
+        final local = LocalSecondary(client,
+            syncQueue: storage.syncQueue, keyStore: store);
+        const suffix = '.wavi$_atSign';
+        String keyOfLength(int length) =>
+            '${'k' * (length - suffix.length)}$suffix';
+        Future<String?> write(String key) =>
+            local.executeVerb(UpdateVerbBuilder()
+              ..atKey = AtKey.fromString(key)
+              ..value = 'v');
+        const max = KeyLengthValidation.maxKeyLengthWithoutCached;
+
+        final tooLong = keyOfLength(max + 1);
+        await expectLater(write(tooLong), throwsA(isA<DataStoreException>()));
+        expect(await store.exists(tooLong), isFalse);
+        expect(storage.syncQueue.size, 0);
+
+        // The control: one character shorter, the same write is taken.
+        await write(keyOfLength(max));
+        expect(await store.exists(keyOfLength(max)), isTrue);
+        expect(storage.syncQueue.size, 1);
       });
     });
   }
