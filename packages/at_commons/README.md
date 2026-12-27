@@ -63,11 +63,15 @@ touches:
 | `isBinary`       | `bool?`     | Value is binary data                                                       |
 | `namespaceAware` | `bool`      | Whether the namespace is appended to the key on the wire                   |
 | `immutable`      | `bool?`     | Key may not be updated once set                                            |
-| `expiresAt`      | `DateTime?` | When the key expires; wins over `ttl`                                      |
-| `availableAt`    | `DateTime?` | When the key becomes available; wins over `ttb`                            |
+| `expiresAt`      | `DateTime?` | When the key expires; an atServer given `ttl` too takes this               |
+| `availableAt`    | `DateTime?` | When the key becomes available; an atServer given `ttb` too takes this     |
 
 To state a time, call `expireAt(when)`, `availableFrom(when)` or
-`neverExpire()`: each keeps `ttl` or `ttb` matching.
+`neverExpire()`; after either of the first two, `ttl`, `ttb`, `expiresAt` and
+`availableAt` agree. Released at_client versions before 4.8 read `ttl` and
+`ttb`: some of their routes drop a time assigned directly to `expiresAt` or
+`availableAt`, and an expiry stated while offline slips by the time the write
+waits to be pushed.
 
 ## Atsign / AtRootDomain
 

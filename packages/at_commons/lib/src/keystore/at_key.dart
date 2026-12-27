@@ -389,13 +389,13 @@ class Metadata {
   /// The record's lifetime in milliseconds, counted from the write, or from
   /// the start time when there is one; `0` means no expiry.
   ///
-  /// [expiresAt] wins when both are present.
+  /// An atServer given [expiresAt] too takes [expiresAt].
   int? ttl;
 
   /// The delay in milliseconds, counted from the write, before the record
   /// becomes available.
   ///
-  /// [availableAt] wins when both are present.
+  /// An atServer given [availableAt] too takes [availableAt].
   int? ttb;
 
   /// Time in **seconds** another atServer may serve its cached copy of this
@@ -409,14 +409,18 @@ class Metadata {
   /// When set to false, the cached key remains even after the original key is deleted.
   bool? ccd;
 
-  /// The record's start: when it becomes available.
+  /// The record's start: an atServer given this and [ttb] takes this one, and
+  /// at_client 4.8 or later sends it on every route.
   ///
-  /// Wins over [ttb] when both are present.
+  /// Set it with [availableFrom]: released at_client versions before 4.8 read
+  /// [ttb], and some of their routes drop a time assigned here.
   DateTime? availableAt;
 
-  /// The record's expiry: when it expires.
+  /// The record's expiry: an atServer given this and [ttl] takes this one, and
+  /// at_client 4.8 or later sends it on every route.
   ///
-  /// Wins over [ttl] when both are present.
+  /// Set it with [expireAt]: released at_client versions before 4.8 read
+  /// [ttl], and some of their routes drop a time assigned here.
   DateTime? expiresAt;
 
   /// This is a derived field representing [ttr] in [DateTime] format
