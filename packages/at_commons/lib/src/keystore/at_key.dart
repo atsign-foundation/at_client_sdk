@@ -545,33 +545,31 @@ class Metadata {
   /// providers must not store record plaintext or other sensitive values here.
   AppMetadata? appMetadata;
 
-  /// Sets the record to expire at [when], keeping [ttl] matching.
+  /// Sets the record to expire at [when], leaving [ttl], [ttb], [expiresAt] and
+  /// [availableAt] agreeing: a positive [ttb] with no [availableAt] becomes one.
   ///
-  /// [expiresAt] is held in UTC. Throws [ArgumentError], changing nothing, when
-  /// [when] is less than a millisecond after the later of now and
-  /// [availableAt].
-  void expireAt(DateTime when) {
-    final lifetime = _lifetime(until: when, start: availableAt);
-    expiresAt = when.toUtc();
-    ttl = lifetime;
-  }
+  /// Times are held in UTC. Throws [ArgumentError], changing nothing, when
+  /// [when] is less than a millisecond after the later of now and the start. To
+  /// move both times later, call [expireAt] first; to move both earlier,
+  /// [availableFrom] first.
+  ///
+  /// Released at_client versions before 4.8 read [ttl] and [ttb], so with them
+  /// an expiry stated while offline slips by the time the write waits to be
+  /// pushed.
+  void expireAt(DateTime when) => _setTimes(expiry: when);
 
-  /// Sets the record to become available at [when], keeping [ttb] matching, and
-  /// [ttl] too where there is an [expiresAt].
+  /// Sets the record to become available at [when], leaving [ttl], [ttb],
+  /// [expiresAt] and [availableAt] agreeing: a positive [ttl] with no
+  /// [expiresAt] becomes one, counted from the later of now and [when].
   ///
-  /// [availableAt] is held in UTC. Throws [ArgumentError], changing nothing,
-  /// when [expiresAt] leaves less than a millisecond after the later of now and
-  /// [when]. Making an already-waiting record available on the atServer needs
-  /// at_client 4.8 or later.
-  void availableFrom(DateTime when) {
-    final expiry = expiresAt;
-    final lifetime =
-        expiry == null ? ttl : _lifetime(until: expiry, start: when);
-    final delay = when.difference(DateTime.now()).inMilliseconds;
-    availableAt = when.toUtc();
-    ttb = delay > 0 ? delay : 0;
-    ttl = lifetime;
-  }
+  /// Times are held in UTC. Throws [ArgumentError], changing nothing, when
+  /// [expiresAt] is less than a millisecond after the later of now and [when].
+  /// To move both times later, call [expireAt] first; to move both earlier,
+  /// [availableFrom] first.
+  ///
+  /// Making an already-waiting record available on the atServer needs at_client
+  /// 4.8 or later.
+  void availableFrom(DateTime when) => _setTimes(start: when);
 
   /// Removes the record's expiry.
   void neverExpire() {
@@ -579,16 +577,34 @@ class Metadata {
     expiresAt = null;
   }
 
-  /// The milliseconds from the later of now and [start] to [until].
-  static int _lifetime({required DateTime until, DateTime? start}) {
-    final now = DateTime.now();
-    final from = start != null && start.isAfter(now) ? start : now;
-    final millis = until.difference(from).inMilliseconds;
-    if (millis <= 0) {
-      throw ArgumentError('An expiry of $until leaves no lifetime after $from');
+  /// Sets the four time fields from one reading of the clock.
+  ///
+  /// A [start] or [expiry] not given is the one already held, else the one a
+  /// positive [ttb] or [ttl] comes to now.
+  // NOTE: assign nothing above the throw, so a refusal changes nothing.
+  void _setTimes({DateTime? start, DateTime? expiry}) {
+    final now = DateTime.now().toUtc();
+    final startsAt = (start ?? availableAt ?? _after(now, ttb))?.toUtc();
+    final from = startsAt != null && startsAt.isAfter(now) ? startsAt : now;
+    final expiresOn = (expiry ?? expiresAt ?? _after(from, ttl))?.toUtc();
+    final lifetime = expiresOn?.difference(from).inMilliseconds;
+    if (lifetime != null && lifetime <= 0) {
+      throw ArgumentError(
+          'An expiry of $expiresOn leaves no lifetime after $from');
     }
-    return millis;
+    if (startsAt != null) {
+      final delay = startsAt.difference(now).inMilliseconds;
+      ttb = delay > 0 ? delay : 0;
+    }
+    availableAt = startsAt;
+    expiresAt = expiresOn;
+    ttl = lifetime ?? ttl;
   }
+
+  static DateTime? _after(DateTime time, int? millis) =>
+      millis != null && millis > 0
+          ? time.add(Duration(milliseconds: millis))
+          : null;
 
   @override
   String toString() {

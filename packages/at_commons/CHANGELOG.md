@@ -2,9 +2,11 @@
 
 - feat: `Metadata.expireAt` sets when a record expires,
   `Metadata.availableFrom` when it becomes available, and
-  `Metadata.neverExpire` removes the expiry; each keeps `ttl` or `ttb`
-  matching. Making an already-waiting record available on the atServer with
-  `availableFrom` needs at_client 4.8 or later.
+  `Metadata.neverExpire` removes the expiry. The first two leave `ttl`, `ttb`,
+  `expiresAt` and `availableAt` agreeing. Released at_client versions before
+  4.8 read `ttl` and `ttb`, so with them an expiry stated while offline slips
+  by the time the write waits to be pushed. Making an already-waiting record
+  available on the atServer with `availableFrom` needs at_client 4.8 or later.
 
 ## 5.28.0
 
