@@ -12,6 +12,9 @@
 - fix: with another Atsign's `sharedBy`, a `sharedWith` not yours lists nothing.
 - build: requires at_commons 5.28.0, and the local store refuses its
   `UpdateVerbBuilder.expect` with an `ArgumentError`.
+- fix: an envelope's store and wake-up are sent with `abortOnFailure` to an
+  atServer that lists `batch.abortOnFailure`, so that atServer runs no wake-up
+  after refusing the store.
 
 ## 4.7.2
 

@@ -44,6 +44,9 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
   /// must be converted to unicode string before storing.
   dynamic value;
 
+  /// [AtConstants.updateMeta] makes this a metadata-only update, which
+  /// [buildCommand] writes as [buildCommandForMeta] does, unless [isJson] is
+  /// true: it then builds the JSON update, value included.
   String? operation;
 
   bool isJson = false;
@@ -65,12 +68,16 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
   /// Only an atServer checks it, and only one whose `info` features list
   /// [InfoFeature.updateExpect]: send it to no other.
   ///
-  /// When it is set, [buildCommand] with [isJson] and [buildCommandForMeta]
-  /// throw [StateError]: neither form takes it.
+  /// When it is set, [buildCommand] with [isJson] or for a metadata-only
+  /// update, and [buildCommandForMeta], throw [StateError]: neither form takes
+  /// it.
   UpdateExpect? expect;
 
   @override
   String buildCommand() {
+    if (operation == AtConstants.updateMeta && !isJson) {
+      return buildCommandForMeta();
+    }
     String atKeyName = buildKey();
     var noCommitFragment = noCommit ? ':nc' : '';
     var expectFragment =
