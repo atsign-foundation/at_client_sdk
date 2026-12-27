@@ -1062,7 +1062,7 @@ class NotificationServiceImpl extends NotificationService {
     required String namespace,
   }) {
     _throwIfStopped();
-    String r = '^$atSign:([^.]+\\.)?$namespace@';
+    String r = '^$atSign:([^.]+\\.)?${RegExp.escape(namespace)}@';
     // NOTE: a downstream pause buffers in this single-subscription
     // controller while the upstream subscription keeps delivering.
     StreamController<AtNotification> sc = StreamController<AtNotification>();
@@ -1079,12 +1079,13 @@ class NotificationServiceImpl extends NotificationService {
         shouldDecrypt: true,
       );
       notifStreamSubscription = notifStream.listen((AtNotification n) async {
-        if (acceptedSenders == null || acceptedSenders.contains(n.from)) {
+        if (acceptedSenders == null ||
+            acceptedSenders.contains(n.from.toAtsign())) {
           sc.add(n);
         } else {
           logger.warning('Ignored notification ${n.key}');
         }
-      });
+      }, onDone: () => unawaited(sc.close()));
     };
     sc.onCancel = () {
       notifStreamSubscription?.cancel();

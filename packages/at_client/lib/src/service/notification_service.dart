@@ -137,11 +137,14 @@ abstract class NotificationService {
     bool ephemeral = false,
   });
 
-  /// calls [subscribe] with regex constructed from the [namespace]
+  /// Notifications for a key named exactly [namespace], or with one segment,
+  /// such as an id, before it: for `foo.my_app`, both `@alice:foo.my_app@bob`
+  /// and `@alice:12345.foo.my_app@bob`, but not a key with two or more segments
+  /// before it. [namespace] is matched literally.
   ///
-  /// If namespace is `foo.my_app` then the constructed regex will match
-  /// `@alice:foo.my_app@bob` AND `@alice:12345.foo.my_app@bob`
-  /// but not `@alice:ffoo.my_appp@bob` or `@alice:bar.foo.my_app@bob`
+  /// The stream ends when the client stops, or when [stopAllSubscriptions] is
+  /// called. After either, a stream first listened to gives a
+  /// [StoppedException] and then ends, and calling this method throws one.
   ///
   /// [namespace] could be, for example 'foo.bar.my_application'
   /// We are setting shouldDecrypt to [true] when subscribing, so that the
