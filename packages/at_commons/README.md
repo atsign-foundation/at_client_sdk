@@ -54,7 +54,7 @@ touches:
 
 | Field            | Type        | Description                                                                |
 |------------------|-------------|----------------------------------------------------------------------------|
-| `ttl`            | `int?`      | Lifetime in ms from the write, or from the start time; `0` means no expiry |
+| `ttl`            | `int?`      | Lifetime in ms from the write, or after `ttb`; `0` means no expiry         |
 | `ttb`            | `int?`      | Delay in ms from the write before the key becomes available                |
 | `ttr`            | `int?`      | Recipient cache refresh interval in seconds; `-1` means cache indefinitely |
 | `ccd`            | `bool?`     | Cascade-delete cached copies when the original is deleted                  |
@@ -68,10 +68,10 @@ touches:
 
 To state a time, call `expireAt(when)`, `availableFrom(when)` or
 `neverExpire()`; after either of the first two, `ttl`, `ttb`, `expiresAt` and
-`availableAt` agree. Released at_client versions before 4.8 read `ttl` and
-`ttb`: some of their routes drop a time assigned directly to `expiresAt` or
-`availableAt`, and an expiry stated while offline slips by the time the write
-waits to be pushed.
+`availableAt` agree. An atServer given `availableAt` and no `expiresAt` counts
+`ttl` from the write, so state a window with those two methods. For what
+released at_client versions send, see "Absolute times and released clients" in
+the `Metadata` API documentation.
 
 ## Atsign / AtRootDomain
 

@@ -17,7 +17,10 @@ abstract class KeyBuilder {
   void namespace(String namespace);
 
   /// Sets the key's lifetime in milliseconds, counted from the write, or from
-  /// the start time when there is one; `0` means no expiry.
+  /// the end of a [timeToBirth] delay; `0` means no expiry.
+  ///
+  /// To state a window as absolute times, use [Metadata.expireAt] and
+  /// [Metadata.availableFrom].
   void timeToLive(int ttl);
 
   /// Sets the delay in milliseconds, counted from the write, before the key

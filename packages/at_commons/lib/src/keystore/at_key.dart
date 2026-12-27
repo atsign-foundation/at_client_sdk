@@ -385,11 +385,22 @@ class LocalKey extends AtKey {
   }
 }
 
+/// The settings of an [AtKey]'s record.
+///
+/// **Absolute times and released clients.** Released at_client versions read
+/// [ttl] and [ttb] and on some routes do not send [expiresAt] or
+/// [availableAt]. On those routes a time stated only as an absolute is not
+/// honoured, and a start or an expiry stated while offline slips by the time
+/// the write waits to be pushed. A later at_client release will send the
+/// absolute times on every route.
 class Metadata {
   /// The record's lifetime in milliseconds, counted from the write, or from
-  /// the start time when there is one; `0` means no expiry.
+  /// the end of the [ttb] delay when the start is given that way; `0` means no
+  /// expiry.
   ///
-  /// An atServer given [expiresAt] too takes [expiresAt].
+  /// An atServer given [availableAt] and no [expiresAt] counts it from the
+  /// write, so state a window with [expireAt] and [availableFrom]. One given
+  /// [expiresAt] too takes [expiresAt].
   int? ttl;
 
   /// The delay in milliseconds, counted from the write, before the record
@@ -409,18 +420,15 @@ class Metadata {
   /// When set to false, the cached key remains even after the original key is deleted.
   bool? ccd;
 
-  /// The record's start: an atServer given this and [ttb] takes this one, and
-  /// at_client 4.8 or later sends it on every route.
+  /// The record's start: an atServer given this and [ttb] takes this one.
   ///
-  /// Set it with [availableFrom]: released at_client versions before 4.8 read
-  /// [ttb], and some of their routes drop a time assigned here.
+  /// Set it with [availableFrom]; see [Metadata] on released at_client
+  /// versions.
   DateTime? availableAt;
 
-  /// The record's expiry: an atServer given this and [ttl] takes this one, and
-  /// at_client 4.8 or later sends it on every route.
+  /// The record's expiry: an atServer given this and [ttl] takes this one.
   ///
-  /// Set it with [expireAt]: released at_client versions before 4.8 read
-  /// [ttl], and some of their routes drop a time assigned here.
+  /// Set it with [expireAt]; see [Metadata] on released at_client versions.
   DateTime? expiresAt;
 
   /// This is a derived field representing [ttr] in [DateTime] format
@@ -557,9 +565,9 @@ class Metadata {
   /// move both times later, call [expireAt] first; to move both earlier,
   /// [availableFrom] first.
   ///
-  /// Released at_client versions before 4.8 read [ttl] and [ttb], so with them
-  /// an expiry stated while offline slips by the time the write waits to be
-  /// pushed.
+  /// A held [availableAt] is read as the start, so a [ttb] assigned beside it
+  /// is replaced; to remove an expiry call [neverExpire]. See [Metadata] on
+  /// released at_client versions.
   void expireAt(DateTime when) => _setTimes(expiry: when);
 
   /// Sets the record to become available at [when], leaving [ttl], [ttb],
@@ -571,8 +579,9 @@ class Metadata {
   /// To move both times later, call [expireAt] first; to move both earlier,
   /// [availableFrom] first.
   ///
-  /// Making an already-waiting record available on the atServer needs at_client
-  /// 4.8 or later.
+  /// A held [expiresAt] is read as the expiry, so a [ttl] assigned beside it
+  /// is replaced; to remove an expiry call [neverExpire]. See [Metadata] on
+  /// released at_client versions.
   void availableFrom(DateTime when) => _setTimes(start: when);
 
   /// Removes the record's expiry.

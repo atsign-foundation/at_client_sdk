@@ -1,10 +1,8 @@
 Feature: an app states a record's expiry or start as an absolute time
   Metadata.expireAt and availableFrom set an absolute time and leave ttl, ttb,
   expiresAt and availableAt agreeing at the call, turning a ttl or ttb held
-  alone into its absolute time; neverExpire removes the expiry. Released
-  at_client versions before 4.8 read ttl and ttb, which count from the write,
-  so with them an expiry stated while offline slips by the time the write
-  waits to be pushed.
+  alone into its absolute time; neverExpire removes the expiry. The Metadata
+  class dartdoc says what released at_client versions send.
 
   Races, replay, DoS, forgery and impersonation: none: these change fields on
   an object the app already owns; nothing comes from another party.
