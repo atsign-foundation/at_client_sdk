@@ -1,0 +1,51 @@
+Feature: an app states a record's expiry or start as an absolute time
+  Metadata.expireAt, availableFrom and neverExpire set the absolute time and
+  keep the relative ttl and ttb matching it, so that a reader of only the
+  relative value behaves the same.
+
+  Races, replay, DoS, forgery and impersonation: none: these change fields on
+  an object the app already owns; nothing comes from another party.
+
+  Scenario: `expireAt` states the expiry.
+    Given a `Metadata`
+    When the app calls `expireAt(t)` with a time an hour ahead in any time zone
+    Then `expiresAt` is `t` in UTC and `ttl` is the milliseconds from now to `t`
+
+  Scenario: `expireAt` on a key that was read.
+    Given a `Metadata` holding `ttl` 7 days and an `expiresAt` 3 days ahead
+    When the app calls `expireAt` with a time 1 day ahead
+    Then both fields say 1 day
+
+  Scenario: `expireAt` counts `ttl` from the start time.
+    Given `availableAt` 1 hour ahead
+    When the app calls `expireAt` with a time 3 hours ahead
+    Then `ttl` is 2 hours
+
+  Scenario: `expireAt` refuses an empty lifetime.
+    Given any `Metadata`
+    When the app calls `expireAt` with a time less than a millisecond after the later of now and `availableAt`
+    Then an `ArgumentError` is thrown and no field changes
+
+  Scenario: `availableFrom` states the start.
+    Given a `Metadata`
+    When the app calls `availableFrom(t)` with a time an hour ahead
+    Then `availableAt` is `t` in UTC and `ttb` is the milliseconds from now to `t`
+
+  Scenario: `availableFrom` with a time not ahead means now.
+    When the app calls `availableFrom` with now or a past time
+    Then `availableAt` is that time and `ttb` is 0
+
+  Scenario: `availableFrom` keeps `ttl` matching a stated expiry.
+    Given `expireAt` was called with a time 3 hours ahead
+    When the app calls `availableFrom` with a time 1 hour ahead
+    Then `ttl` is 2 hours and `expiresAt` is unchanged
+
+  Scenario: `availableFrom` refuses a start that leaves no lifetime.
+    Given `expiresAt` 1 hour ahead
+    When the app calls `availableFrom` with that time or a later one
+    Then an `ArgumentError` is thrown and no field changes
+
+  Scenario: `neverExpire` removes the expiry.
+    Given a `Metadata` holding `ttl` and `expiresAt`
+    When the app calls `neverExpire()`
+    Then `ttl` is 0 and `expiresAt` is null
