@@ -54,8 +54,8 @@ touches:
 
 | Field            | Type        | Description                                                                |
 |------------------|-------------|----------------------------------------------------------------------------|
-| `ttl`            | `int?`      | Time-to-live in ms (key self-expires)                                      |
-| `ttb`            | `int?`      | Time-to-birth in ms (key becomes visible after this delay)                 |
+| `ttl`            | `int?`      | Lifetime in ms from the write, or from the start time; `0` means no expiry |
+| `ttb`            | `int?`      | Delay in ms from the write before the key becomes available                |
 | `ttr`            | `int?`      | Recipient cache refresh interval in seconds; `-1` means cache indefinitely |
 | `ccd`            | `bool?`     | Cascade-delete cached copies when the original is deleted                  |
 | `isPublic`       | `bool?`     | Key is publicly readable                                                   |
@@ -63,8 +63,8 @@ touches:
 | `isBinary`       | `bool?`     | Value is binary data                                                       |
 | `namespaceAware` | `bool`      | Whether the namespace is appended to the key on the wire                   |
 | `immutable`      | `bool?`     | Key may not be updated once set                                            |
-| `expiresAt`      | `DateTime?` | Derived expiry timestamp (from `ttl`)                                      |
-| `availableAt`    | `DateTime?` | Derived availability timestamp (from `ttb`)                                |
+| `expiresAt`      | `DateTime?` | When the key expires; wins over `ttl`                                      |
+| `availableAt`    | `DateTime?` | When the key becomes available; wins over `ttb`                            |
 
 ## Atsign / AtRootDomain
 

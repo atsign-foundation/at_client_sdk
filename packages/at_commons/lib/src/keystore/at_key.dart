@@ -386,10 +386,16 @@ class LocalKey extends AtKey {
 }
 
 class Metadata {
-  /// Time in milliseconds after which the [AtKey] expires.
+  /// The record's lifetime in milliseconds, counted from the write, or from
+  /// the start time when there is one; `0` means no expiry.
+  ///
+  /// [expiresAt] wins when both are present.
   int? ttl;
 
-  /// Time in milliseconds after which the [AtKey] becomes active.
+  /// The delay in milliseconds, counted from the write, before the record
+  /// becomes available.
+  ///
+  /// [availableAt] wins when both are present.
   int? ttb;
 
   /// Time in **seconds** another atServer may serve its cached copy of this
@@ -403,10 +409,14 @@ class Metadata {
   /// When set to false, the cached key remains even after the original key is deleted.
   bool? ccd;
 
-  /// This is a derived field representing [ttb] in [DateTime] format
+  /// The record's start: when it becomes available.
+  ///
+  /// Wins over [ttb] when both are present.
   DateTime? availableAt;
 
-  /// This is a derived field representing [ttl] in [DateTime] format
+  /// The record's expiry: when it expires.
+  ///
+  /// Wins over [ttl] when both are present.
   DateTime? expiresAt;
 
   /// This is a derived field representing [ttr] in [DateTime] format
