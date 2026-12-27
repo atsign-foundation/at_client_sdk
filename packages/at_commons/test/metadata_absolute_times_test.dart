@@ -138,4 +138,122 @@ void main() {
     expect(metadata.ttl, 0);
     expect(metadata.expiresAt, isNull);
   });
+
+  test('`availableFrom` keeps a lifetime given as `ttl`.', () {
+    const twoHours = Duration(hours: 2);
+    final metadata = Metadata()..ttl = twoHours.inMilliseconds;
+    final t = DateTime.now().toUtc().add(const Duration(hours: 3));
+
+    final before = DateTime.now();
+    metadata.availableFrom(t);
+    final after = DateTime.now();
+
+    expect(metadata.expiresAt, t.add(twoHours));
+    expect(metadata.ttl, twoHours.inMilliseconds);
+    expect(metadata.availableAt, t);
+    expect(metadata.ttb, millisUntil(t, before, after));
+  });
+
+  test('`expireAt` honours a start given as `ttb`.', () {
+    const twoHours = Duration(hours: 2);
+    final metadata = Metadata()..ttb = twoHours.inMilliseconds;
+    final t = DateTime.now().toUtc().add(const Duration(hours: 3));
+
+    final before = DateTime.now().toUtc();
+    metadata.expireAt(t);
+    final after = DateTime.now().toUtc();
+
+    final earliest = before.add(twoHours);
+    final latest = after.add(twoHours);
+    expect(metadata.availableAt?.isBefore(earliest), isFalse);
+    expect(metadata.availableAt?.isAfter(latest), isFalse);
+    expect(metadata.ttb, twoHours.inMilliseconds);
+    expect(metadata.ttl, millisUntil(t, earliest, latest));
+    expect(metadata.expiresAt, t);
+
+    final refused = Metadata()..ttb = twoHours.inMilliseconds;
+    final unchanged = refused.copy();
+    expect(() => refused.expireAt(DateTime.now().add(const Duration(hours: 1))),
+        throwsArgumentError);
+    expect(refused, unchanged);
+  });
+
+  test('`expireAt` brings a stale `ttb` into line.', () {
+    final now = DateTime.now().toUtc();
+    final start = now.add(const Duration(hours: 1));
+    final metadata = Metadata()
+      ..availableAt = start
+      ..ttb = const Duration(hours: 24).inMilliseconds;
+
+    final before = DateTime.now();
+    metadata.expireAt(now.add(const Duration(hours: 3)));
+    final after = DateTime.now();
+
+    expect(metadata.ttb, millisUntil(start, before, after));
+    expect(metadata.ttl, const Duration(hours: 2).inMilliseconds);
+    expect(metadata.availableAt, start);
+  });
+
+  group('edges', () {
+    test('`ttl` 0 with no `expiresAt` stays no expiry.', () {
+      final metadata = Metadata()..ttl = 0;
+
+      metadata.availableFrom(DateTime.now().add(const Duration(hours: 3)));
+
+      expect(metadata.ttl, 0);
+      expect(metadata.expiresAt, isNull);
+    });
+
+    test('no positive `ttb` and no `availableAt` states no start.', () {
+      for (final ttb in [null, 0]) {
+        final metadata = Metadata()..ttb = ttb;
+
+        metadata.expireAt(DateTime.now().add(const Duration(hours: 1)));
+
+        expect(metadata.ttb, ttb);
+        expect(metadata.availableAt, isNull);
+      }
+    });
+
+    test('a past `availableAt` gives `ttb` 0.', () {
+      final start = DateTime.now().toUtc().subtract(const Duration(hours: 1));
+      final t = DateTime.now().toUtc().add(const Duration(hours: 3));
+      final metadata = Metadata()
+        ..availableAt = start
+        ..ttb = const Duration(hours: 24).inMilliseconds;
+
+      final before = DateTime.now();
+      metadata.expireAt(t);
+      final after = DateTime.now();
+
+      expect(metadata.ttb, 0);
+      expect(metadata.availableAt, start);
+      expect(metadata.ttl, millisUntil(t, before, after));
+    });
+
+    test('a lone `ttl` counts from now when the start is not ahead.', () {
+      const twoHours = Duration(hours: 2);
+      final metadata = Metadata()..ttl = twoHours.inMilliseconds;
+
+      final before = DateTime.now().toUtc();
+      metadata.availableFrom(DateTime.now().subtract(const Duration(hours: 1)));
+      final after = DateTime.now().toUtc();
+
+      expect(metadata.expiresAt?.isBefore(before.add(twoHours)), isFalse);
+      expect(metadata.expiresAt?.isAfter(after.add(twoHours)), isFalse);
+      expect(metadata.ttl, twoHours.inMilliseconds);
+    });
+
+    test('a refusal names both times in UTC.', () {
+      final metadata = Metadata()
+        ..expiresAt = DateTime.now().add(const Duration(hours: 1));
+      const utcTime = r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+Z';
+
+      expect(
+          () => metadata
+              .availableFrom(DateTime.now().add(const Duration(hours: 2))),
+          throwsA(isA<ArgumentError>().having(
+              (e) => e.message, 'message', matches('$utcTime .* $utcTime\$'))));
+    });
+  });
 }

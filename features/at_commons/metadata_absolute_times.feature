@@ -49,3 +49,19 @@ Feature: an app states a record's expiry or start as an absolute time
     Given a `Metadata` holding `ttl` and `expiresAt`
     When the app calls `neverExpire()`
     Then `ttl` is 0 and `expiresAt` is null
+
+  Scenario: `availableFrom` keeps a lifetime given as `ttl`.
+    Given a `Metadata` with `ttl` 2 hours and no `expiresAt`
+    When the app calls `availableFrom` with a time 3 hours ahead
+    Then `expiresAt` is 5 hours ahead and `ttl` is 2 hours
+
+  Scenario: `expireAt` honours a start given as `ttb`.
+    Given a `Metadata` with `ttb` 2 hours and no `availableAt`
+    When the app calls `expireAt` with a time 3 hours ahead
+    Then `availableAt` is 2 hours ahead and `ttl` is 1 hour
+    And `expireAt` with a time 1 hour ahead is refused with an `ArgumentError`, changing nothing
+
+  Scenario: `expireAt` brings a stale `ttb` into line.
+    Given `availableAt` 1 hour ahead and `ttb` 24 hours
+    When the app calls `expireAt` with a time 3 hours ahead
+    Then `ttb` is 1 hour and `ttl` is 2 hours
