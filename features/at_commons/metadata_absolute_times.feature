@@ -68,3 +68,8 @@ Feature: an app states a record's expiry or start as an absolute time
     Given `availableAt` 1 hour ahead and `ttb` 24 hours
     When the app calls `expireAt` with a time 3 hours ahead
     Then `ttb` is 1 hour and `ttl` is 2 hours
+
+  Scenario: `availableFrom` refuses a `Metadata` whose expiry has passed
+    Given a `Metadata` whose `expiresAt` has passed
+    When the app calls `availableFrom` with now or a past time
+    Then an `ArgumentError` is thrown and no field changes

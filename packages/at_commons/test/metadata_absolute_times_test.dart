@@ -194,7 +194,57 @@ void main() {
     expect(metadata.availableAt, start);
   });
 
+  test('`availableFrom` refuses a `Metadata` whose expiry has passed', () {
+    final metadata = Metadata()
+      ..ttl = 5000
+      ..expiresAt = DateTime.now().toUtc().subtract(const Duration(hours: 1));
+    final unchanged = metadata.copy();
+
+    for (final ago in const [Duration.zero, Duration(hours: 2)]) {
+      final start = DateTime.now().subtract(ago);
+      expect(() => metadata.availableFrom(start), throwsArgumentError,
+          reason: 'availableFrom($start) on $unchanged');
+      expect(metadata, unchanged);
+    }
+  });
+
   group('edges', () {
+    test('`availableFrom` moves a start already set.', () {
+      final now = DateTime.now().toUtc();
+      final metadata = Metadata()
+        ..availableAt = now.add(const Duration(hours: 3))
+        ..ttb = const Duration(hours: 3).inMilliseconds;
+      final t = now.add(const Duration(hours: 1));
+
+      final before = DateTime.now();
+      metadata.availableFrom(t);
+      final after = DateTime.now();
+
+      expect(metadata.availableAt, t);
+      expect(metadata.ttb, millisUntil(t, before, after));
+    });
+
+    test('a lifetime of one millisecond is accepted.', () {
+      final start = DateTime.now().toUtc().add(const Duration(hours: 1));
+      final metadata = Metadata()..availableAt = start;
+
+      metadata.expireAt(start.add(const Duration(milliseconds: 1)));
+
+      expect(metadata.ttl, 1);
+    });
+
+    test('`neverExpire` leaves the start as it is.', () {
+      final start = DateTime.now().toUtc().add(const Duration(hours: 1));
+      final metadata = Metadata()
+        ..availableAt = start
+        ..ttb = 5000;
+
+      metadata.neverExpire();
+
+      expect(metadata.availableAt, start);
+      expect(metadata.ttb, 5000);
+    });
+
     test('`ttl` 0 with no `expiresAt` stays no expiry.', () {
       final metadata = Metadata()..ttl = 0;
 
@@ -254,6 +304,14 @@ void main() {
               .availableFrom(DateTime.now().add(const Duration(hours: 2))),
           throwsA(isA<ArgumentError>().having(
               (e) => e.message, 'message', matches('$utcTime .* $utcTime\$'))));
+
+      metadata.expiresAt = DateTime.now().subtract(const Duration(hours: 1));
+      expect(
+          () => metadata
+              .availableFrom(DateTime.now().subtract(const Duration(hours: 2))),
+          throwsA(isA<ArgumentError>().having(
+              (e) => e.message, 'message', matches('$utcTime .* $utcTime\$'))),
+          reason: 'the start is now');
     });
   });
 }
