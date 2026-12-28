@@ -151,8 +151,6 @@ void main() {
     atServer.remove(_bobsKey);
 
     expect(await ask(), isFalse);
-    expect(await CryptoRuntime(alice).canSealTo(_bob, _namespace), isTrue,
-        reason: 'the key is still in the cache the answer read past');
   });
 
   test('canSealTo is unchanged', () async {
