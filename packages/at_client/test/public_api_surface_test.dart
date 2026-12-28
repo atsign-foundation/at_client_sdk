@@ -74,8 +74,8 @@ void main() {
           reason: 'put and notify hand a failure on through createException, '
               'which wraps any type that is not an AtClientException');
       expect(e, isNot(isA<AtEncryptionException>()),
-          reason: 'AtRpc answers under legacy encryption on an '
-              'AtEncryptionException when the fallback is allowed');
+          reason: 'a refusal by grant is not an encryption failure, so a '
+              'handler for AtEncryptionException does not take it');
       expect(e, isNot(isA<NamespaceKeyUnavailableException>()),
           reason: 'the legacy fallback catches that type');
     });
