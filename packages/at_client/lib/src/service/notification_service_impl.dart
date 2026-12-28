@@ -1035,15 +1035,12 @@ class NotificationServiceImpl extends NotificationService {
     // The field-by-field form writes only the key, and the name here is split
     // across `key` and `namespace`, so the namespace would never reach the
     // wire.
-    final lifetime =
-        notificationLifetimeFor(expiration: expiration, ephemeral: ephemeral);
     final builder = NotifyVerbBuilder()
       ..atKey = atKey
-      ..ttln = lifetime.ttln
-      ..notificationExpiresAt = lifetime.expiresAt
-      ..ephemeral = lifetime.ephemeral
       ..value = notifPayload.isEmpty ? null : notifPayload
       ..useAtKeyToString = true;
+    setNotificationLifetime(builder,
+        expiration: expiration, ephemeral: ephemeral);
 
     logger.info('SENDING: $key');
 

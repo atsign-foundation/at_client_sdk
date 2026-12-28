@@ -20,32 +20,26 @@ final AtSignLogger _logger = AtSignLogger('NotificationRequestTransformer');
 /// its lifetime is sent as a relative `ttln`, which the atServer times.
 const Duration ephemeralNotificationMaxLifetime = Duration(minutes: 2);
 
-/// What a `notify:` carries for its lifetime: a relative `ttln` and `eph` for
-/// an ephemeral notification, [expiration] held between one millisecond and
+/// Sets [builder]'s lifetime: a relative `ttln` and `eph` for an ephemeral
+/// notification, [expiration] held between one millisecond and
 /// [ephemeralNotificationMaxLifetime], and otherwise an absolute `eAtn`,
 /// [expiration] from now.
 ///
 /// An ordinary notification's expiry is this device's clock plus [expiration],
 /// so the atServer drops it if that clock is slow by more than [expiration].
-({int? ttln, DateTime? expiresAt, bool ephemeral}) notificationLifetimeFor(
-    {required Duration expiration, bool ephemeral = false}) {
+void setNotificationLifetime(NotifyVerbBuilder builder,
+    {required Duration expiration, required bool ephemeral}) {
+  builder.ephemeral = ephemeral;
   if (!ephemeral) {
-    return (
-      ttln: null,
-      expiresAt: DateTime.now().toUtc().add(expiration),
-      ephemeral: false
-    );
+    builder.notificationExpiresAt = DateTime.now().toUtc().add(expiration);
+    return;
   }
   final lifetime = expiration > ephemeralNotificationMaxLifetime
       ? ephemeralNotificationMaxLifetime
       : expiration;
   // NOTE: the atServer reads ttln:0 as its default lifetime and refuses a
   // negative one.
-  return (
-    ttln: max(lifetime.inMilliseconds, 1),
-    expiresAt: null,
-    ephemeral: true
-  );
+  builder.ttln = max(lifetime.inMilliseconds, 1);
 }
 
 /// Class is responsible for taking the [NotificationParams] and converting into [NotifyVerbBuilder]
@@ -130,10 +124,7 @@ class NotificationRequestTransformer
       throw ArgumentError('An ephemeral notification cannot carry a ttr or '
           'ccd: either would persist a cached copy at the recipient');
     }
-    final lifetime = notificationLifetimeFor(
-        expiration: notificationParams.notificationExpiry,
-        ephemeral: notificationParams.ephemeral);
-    return NotifyVerbBuilder()
+    final builder = NotifyVerbBuilder()
       ..useAtKeyToString = true
       ..id = notificationParams.id
       ..atKey = ak
@@ -142,10 +133,11 @@ class NotificationRequestTransformer
       ..priority = notificationParams.priority
       ..strategy = notificationParams.strategy
       ..latestN = notificationParams.latestN
-      ..notifier = notificationParams.notifier
-      ..ttln = lifetime.ttln
-      ..notificationExpiresAt = lifetime.expiresAt
-      ..ephemeral = lifetime.ephemeral;
+      ..notifier = notificationParams.notifier;
+    setNotificationLifetime(builder,
+        expiration: notificationParams.notificationExpiry,
+        ephemeral: notificationParams.ephemeral);
+    return builder;
   }
 
   bool _isNamespaceAware(NotificationParams notificationParams) =>
