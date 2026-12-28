@@ -1608,6 +1608,64 @@ void main() {
       expect((await shareRequiringTodos(alice, 'y'))?.ckNs, 'todos.demos');
     });
 
+    test(
+        'A namespace key its owner has withdrawn is dropped when the atServer '
+        'no longer has it', () async {
+      final alice = aliceOver();
+      final nskey = NskeyProvider(
+          keyRing: alice.ring,
+          cache: alice.manager.cache,
+          keyAlgo: SecretSharingAlgos.mlKem1024);
+      final sealedTo = <String>[];
+      when(() => alice.client.put(any(), any(),
+              putRequestOptions: any(named: 'putRequestOptions')))
+          .thenAnswer((inv) async {
+        final key = inv.positionalArguments[0] as AtKey;
+        await nskey.encrypt(CryptoContext(atClient: alice.client), key,
+            inv.positionalArguments[1] as String);
+        sealedTo
+            .add(key.metadata.appMetadata!.additional!['nskeyKid'] as String);
+        return true;
+      });
+      await shareBy(alice, AtKey.fromString('$_bob:x.todos.demos$_alice'));
+      final withdrawn = sealedTo.single;
+      net.records.remove('public:__nskey.todos.demos$_bob');
+
+      expect(
+          await CryptoRuntime(alice.client)
+              .advertisesKeyAt(_bob, 'todos.demos'),
+          isFalse);
+
+      net.reachable = false;
+      await expectLater(alice.ring.currentPublic(_bob, 'todos.demos'),
+          throwsA(isA<SecondaryConnectException>()),
+          reason: 'nothing is cached, so the ring has to ask the atServer');
+      net.reachable = true;
+      sealedTo.clear();
+
+      final chosen =
+          await shareBy(alice, AtKey.fromString('$_bob:y.todos.demos$_alice'));
+
+      expect(chosen?.ckNs, 'demos');
+      expect(sealedTo.single, isNot(withdrawn));
+    });
+
+    test('An advertisement that could not be read leaves the cache as it was',
+        () async {
+      final alice = aliceOver();
+      await shareBy(alice, AtKey.fromString('$_bob:x.todos.demos$_alice'));
+      final held =
+          (await alice.ring.currentPublic(_bob, 'todos.demos'))!.nskeyKid;
+      net.reachable = false;
+
+      await expectLater(
+          CryptoRuntime(alice.client).advertisesKeyAt(_bob, 'todos.demos'),
+          throwsA(isA<SecondaryConnectException>()));
+
+      expect((await alice.ring.currentPublic(_bob, 'todos.demos'))?.nskeyKid,
+          held);
+    });
+
     test('A found advertisement is served from the cache for 15 minutes',
         () async {
       final alice = aliceOver();

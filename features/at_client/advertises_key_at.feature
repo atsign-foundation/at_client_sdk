@@ -51,3 +51,15 @@ Feature: asking whether an Atsign has published a namespace key at exactly one n
     And @bob has since published one
     When the app asks advertisesKeyAt and is answered true
     Then @alice's next share requiring todos.demos is sealed to that key
+
+  Scenario: A namespace key its owner has withdrawn is dropped when the atServer no longer has it
+    Given this client has cached the advertisement of @bob's key at a namespace
+    And @bob has since removed that advertisement
+    When advertisesKeyAt for @bob and that namespace answers false
+    Then the cached advertisement is dropped
+    And the next share to @bob at that namespace does not seal to the withdrawn key
+
+  Scenario: An advertisement that could not be read leaves the cache as it was
+    Given this client has cached the advertisement of @bob's key at a namespace
+    When advertisesKeyAt for @bob and that namespace throws because the atServer could not be reached
+    Then the cached advertisement is still held
