@@ -134,14 +134,18 @@ class CryptoRuntime {
   }
 
   /// Whether [atSign] has published a namespace key at exactly [namespace],
-  /// asked of the atServer now. False means the atServer says there is none.
-  /// Throws when the answer could not be established.
+  /// asked of the atServer now.
   ///
-  /// Each call is a round trip to the atServer; before a share, [canSealTo] is
-  /// the cheaper check, answering from a key found within the key ring's
-  /// cache. It throws too for another atSign's advertisement that does not
-  /// verify, and for one naming no key this build can encapsulate to. For this
-  /// client's own atSign, an advertisement that does not verify answers false.
+  /// True means one is there and verifies as [atSign]'s. False means the
+  /// atServer says there is no key at exactly that namespace; for this client's
+  /// own Atsign, false also where its advertisement there does not verify.
+  ///
+  /// Throws an [AtException] when it cannot tell (the atServer could not be
+  /// asked; another Atsign's advertisement does not verify, including
+  /// [AtKeyNotFoundException] when the signer's public key is absent; or the
+  /// advertisement names no key this build can encapsulate to), or
+  /// [StoppedException] once the client is stopped. Each call is a round trip
+  /// to the atServer.
   Future<bool> advertisesKeyAt(String atSign, String namespace) async {
     final owner = atSign.toAtsign();
     final level = namespace.toLowerCase();
