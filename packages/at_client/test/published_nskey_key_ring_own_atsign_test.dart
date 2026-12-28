@@ -57,6 +57,26 @@ void main() {
         getRequestOptions: any(named: 'getRequestOptions')));
   });
 
+  group('Given this client\'s own advertisement is cached', () {
+    test(
+        'when the atServer reads as having none, then the cached advertisement '
+        'is left as it was', () async {
+      final g = await generation();
+      final ring = PublishedNskeyKeyRing(atClient)
+        ..rememberOwn(
+            alice,
+            namespace,
+            NskeyAdvertisement(
+                v: nskeyAdvertisementVersion,
+                createdAt: DateTime.utc(2026),
+                keys: [g.key]));
+
+      expect(await ring.publishedAdvertisement('@ALICE', namespace), isNull);
+
+      expect((await ring.currentPublic(alice, namespace))?.nskeyKid, g.kid);
+    });
+  });
+
   test('a private filed for the own atSign is held under another spelling',
       () async {
     final g = await generation();

@@ -1382,8 +1382,9 @@ class PublishedNskeyKeyRing
   /// local storage and this ring's own caches, and the atServer's own stamp on
   /// that record.
   ///
-  /// Null means the atServer says there is none; any other failure throws,
-  /// since a mint must not read an unreachable atServer as a cold start.
+  /// Null means the atServer says there is none, which also drops another
+  /// atSign's cached advertisement; any other failure throws, since a mint must
+  /// not read an unreachable atServer as a cold start.
   ///
   /// ⚠️ **At this atSign's own address an advertisement that does not verify
   /// also reads as none**, so a corrupt or hostile write can be minted over;
@@ -1398,18 +1399,21 @@ class PublishedNskeyKeyRing
   /// none: the error it failed verification with.
   Future<({_PublishedRecord? record, Object? unverified})> _readPublished(
       String owner, String namespace) async {
-    final AtValue value;
+    AtValue? value;
     try {
       value = await _atClient.get(
         nskeyAdvertisementKey(owner, namespace),
         getRequestOptions: GetRequestOptions()..useRemoteAtServer = true,
       );
     } on KeyNotFoundException {
-      return (record: null, unverified: null);
+      value = null;
     } on AtKeyNotFoundException {
+      value = null;
+    }
+    if (value == null || value.value == null) {
+      if (!_isOwn(owner)) _remote.remove(_scope(owner, namespace));
       return (record: null, unverified: null);
     }
-    if (value.value == null) return (record: null, unverified: null);
 
     final NskeyAdvertisement advertisement;
     try {
