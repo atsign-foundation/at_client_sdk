@@ -20,9 +20,6 @@
 - fix: an envelope's store and wake-up are sent with `abortOnFailure` to an
   atServer that lists `batch.abortOnFailure`, so that atServer runs no wake-up
   after refusing the store.
-- chore: `LocalSecondary`'s constructor takes named parameters for the things
-  it uses, not an `AtClient`. Only code that constructs or extends it, through
-  a `src/` import, has to change.
 
 ## 4.7.2
 

@@ -96,8 +96,8 @@ class ContentKeyCache {
   /// generation, the current CK is stale too.
   /// [cutAt] is when the CK came into being, which a rotation policy judges it
   /// against: the caller that cut it passes nothing and gets this device's
-  /// clock, while one that read it back passes the conveyance record's
-  /// `createdAt`, the only date two devices can agree on.
+  /// clock, while one that read it back passes the `cutAt` its conveyance
+  /// states.
   void putAsCurrent(
       String owner, String namespace, ContentKey ck, String nskeyKid,
       {String? ownNskeyKid, DateTime? cutAt, String? sealedAt}) {

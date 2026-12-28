@@ -5,11 +5,16 @@ import 'dart:typed_data' show Uint8List;
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
+import 'package:at_client/memory.dart' show InMemoryAtClientStorage;
 import 'package:at_client/src/crypto/nskey/current_ck_pointer.dart';
+import 'package:at_client/src/service/sync_service_impl.dart';
 import 'package:at_client/src/transformer/request_transformer/put_request_transformer.dart';
+import 'package:at_commons/at_builders.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'test_utils/local_secondary_over.dart';
+import 'test_utils/memory_sync_queue.dart';
 import 'test_utils/mocks.dart';
 
 /// A [CurrentCkPointer] backed by a plain map, standing in for the records
@@ -176,7 +181,6 @@ void main() {
     List<bool?> routings,
     InMemoryCkPointer pointer,
     Map<String, String> conveyed,
-    DateTime conveyanceCreatedAt,
     CkManager Function(ContentKeyCache,
         {CkRotationPolicy ckRotationPolicy}) coldManager,
     void Function() failNextWrite,
@@ -191,9 +195,6 @@ void main() {
       CkRotationPolicy ckRotationPolicy = rotateCkAfterOneWeek}) {
     var writesLeftToFail = failWrites;
     var deletesLeft = deletesBeforeFailing;
-    // NOTE: a fixed date — an assertion that matched `now` would pass whether
-    // the age came from the record or from this device's clock.
-    final conveyanceCreatedAt = DateTime.utc(2026, 3, 4, 5, 6, 7);
     final cache = ContentKeyCache();
     final ring = keyRing ?? InMemoryNskeyKeyRing();
     final nskey =
@@ -225,6 +226,9 @@ void main() {
 
     final mockAtClient = MockAtClient();
     when(() => mockAtClient.getCurrentAtSign()).thenReturn(owner);
+    // NOTE: only an enrollment's conveyance states a cut time, which a resume
+    // needs.
+    when(() => mockAtClient.enrollmentId).thenReturn('enr-1');
     final context = CryptoContext(atClient: mockAtClient);
     // NOTE: the manager seals a sibling copy through the runtime, which finds
     // the provider in the client's config, so the rig's has to be registered.
@@ -288,11 +292,12 @@ void main() {
       return activeNskey
           .decrypt(CryptoContext(atClient: mockAtClient),
               conveyedKeys[key.toString()]!, ciphertext)
-          // The record's own createdAt: a resumed CK takes its cut-time from
-          // the atServer's date, the only one two devices can agree on.
           .then((plain) => AtValue()
             ..value = plain
-            ..metadata = (Metadata()..createdAt = conveyanceCreatedAt));
+            ..metadata = (Metadata()
+              ..createdAt = DateTime.now().toUtc()
+              ..appMetadata =
+                  conveyedKeys[key.toString()]!.metadata.appMetadata));
     }
 
     Future<AtValue> serveFrom(AtKey key, GetRequestOptions? options) =>
@@ -316,7 +321,6 @@ void main() {
       cache: cache,
       pointer: pointer,
       conveyed: conveyed,
-      conveyanceCreatedAt: conveyanceCreatedAt,
       coldManager: (ContentKeyCache c,
           {CkRotationPolicy ckRotationPolicy = rotateCkAfterOneWeek}) {
         activeNskey =
@@ -2090,6 +2094,11 @@ void main() {
           publicKey: aliceNskey.publicKeyBytes,
           privateKey: aliceNskey.privateKeyBytes);
       await c.manager.ensureCurrent(c.context, selfValue('treaty'));
+      // NOTE: a fixed date — this device's clock, and the record's createdAt,
+      // cannot match it.
+      final cutAt = DateTime.utc(2026, 3, 4, 5, 6, 7);
+      c.written.single.metadata.appMetadata!.additional!['cutAt'] =
+          cutAt.toIso8601String();
 
       // A restart: a fresh cache and manager, with only the pointer surviving.
       final asked = <CkRotationContext>[];
@@ -2103,8 +2112,8 @@ void main() {
 
       await cold.ensureCurrent(c.context, selfValue('other'));
 
-      expect(asked.single.cutAt, c.conveyanceCreatedAt,
-          reason: 'the atServer\'s date for the record that carries the key. '
+      expect(asked.single.cutAt, cutAt,
+          reason: 'the cut time the record that carries the key states. '
               'Taking this process\'s clock instead would report a key cut '
               'weeks ago as brand new, and a policy measured in days would '
               'never fire on any client that restarts');
@@ -2118,6 +2127,160 @@ void main() {
           throwsA(isA<NamespaceKeyUnavailableException>()),
           reason: 'there is nothing to seal the successor to, and unlike a '
               'write there is no legacy path to reroute a rotation onto');
+    });
+  });
+
+  // Catalogue: features/at_client/content_key_age_from_cut.feature
+  group('the age of a resumed content key', () {
+    DateTime ago(Duration d) => DateTime.now().toUtc().subtract(d);
+
+    /// [conveyance]'s metadata as a store holds it once a sync pull has just
+    /// written it.
+    Future<Metadata> pulled(AtKey conveyance) async {
+      final storage = InMemoryAtClientStorage(atSign: owner);
+      await storage.openBackend();
+      addTearDown(storage.closeBackend);
+      final local = localSecondaryAlone(owner,
+          syncQueue: memorySyncQueue(owner), keyStore: storage.keyStore);
+      final update = UpdateVerbBuilder()
+        ..atKey = AtKey.fromString('$conveyance')
+        ..value = 'sealed'
+        ..operation = AtConstants.updateAll;
+      SyncServiceImpl.setMetadataFromCommitEntry(update.atKey.metadata, {
+        'metadata': {
+          'appMetadata':
+              Metadata.encodeAppMetadata(conveyance.metadata.appMetadata!),
+        }
+      });
+      await local.executeVerb(update, cameFromServer: true);
+      final stored = (await storage.keyStore.getMeta('$conveyance'))!;
+      return Metadata()
+        ..createdAt = stored.createdAt
+        ..appMetadata = stored.appMetadata;
+    }
+
+    /// Cuts an enrollment's content key, dates the cut [cutAt], restarts and
+    /// writes twice, with the default rotation policy.
+    ///
+    /// [answer] gives the metadata a read of the conveyance returns by each
+    /// route, or null when that route does not find it.
+    Future<({List<DateTime> handed, bool replaced})> writesTwiceAfterRestart(
+        DateTime cutAt,
+        Future<Metadata?> Function(AtKey conveyance, {required bool remote})
+            answer) async {
+      final c = client();
+      final atClient = c.context.atClient;
+      c.ring.seedKeypair(owner, namespace,
+          publicKey: aliceNskey.publicKeyBytes,
+          privateKey: aliceNskey.privateKeyBytes);
+      await c.manager.ensureCurrent(c.context, selfValue('treaty'));
+      final conveyance = c.written.single;
+      conveyance.metadata.appMetadata!.additional!['cutAt'] =
+          cutAt.toIso8601String();
+      when(() => atClient.get(any(),
+              getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((inv) async {
+        final key = inv.positionalArguments[0] as AtKey;
+        final options =
+            inv.namedArguments[#getRequestOptions] as GetRequestOptions?;
+        final metadata = await answer(conveyance,
+            remote: options?.useRemoteAtServer == true);
+        if (metadata == null) throw AtKeyNotFoundException('$key not found');
+        return (await c.serve(key))..metadata = metadata;
+      });
+
+      final handed = <DateTime>[];
+      final cold = c.coldManager(ContentKeyCache(), ckRotationPolicy: (ck) {
+        handed.add(ck.cutAt);
+        return rotateCkAfterOneYear(ck);
+      });
+      await cold.ensureCurrent(c.context, selfValue('treaty'));
+      expect(c.written, hasLength(1),
+          reason: 'the first write resumes the key rather than cutting one');
+      await cold.ensureCurrent(c.context, selfValue('other'));
+      return (handed: handed, replaced: c.written.length == 2);
+    }
+
+    test('A pulled key keeps its age', () async {
+      final cutAt = ago(const Duration(days: 400));
+
+      final seen = await writesTwiceAfterRestart(cutAt, (conveyance,
+          {required remote}) async {
+        final stored = await pulled(conveyance);
+        expect(stored.createdAt!.isAfter(ago(const Duration(days: 1))), isTrue,
+            reason: 'the store dates the record from the pull');
+        return stored;
+      });
+
+      expect(seen.handed, [cutAt]);
+      expect(seen.replaced, isTrue);
+    });
+
+    test('Local and remote reads agree', () async {
+      final cutAt = ago(const Duration(days: 40));
+      final localCreatedAt = ago(const Duration(days: 1));
+      final remoteCreatedAt = ago(const Duration(days: 20));
+
+      for (final onlyOnTheAtServer in [false, true]) {
+        final seen = await writesTwiceAfterRestart(cutAt, (conveyance,
+            {required remote}) async {
+          if (!remote && onlyOnTheAtServer) return null;
+          return Metadata()
+            ..createdAt = remote ? remoteCreatedAt : localCreatedAt
+            ..appMetadata = conveyance.metadata.appMetadata;
+        });
+
+        expect(seen.handed, [cutAt],
+            reason: 'resumed from '
+                '${onlyOnTheAtServer ? 'the atServer' : 'local storage'}');
+      }
+    });
+
+    test('Control', () async {
+      final cutAt = ago(const Duration(hours: 1));
+
+      final seen = await writesTwiceAfterRestart(
+          cutAt,
+          (conveyance, {required remote}) async => Metadata()
+            ..createdAt = cutAt
+            ..appMetadata = conveyance.metadata.appMetadata);
+
+      expect(seen.handed, [cutAt]);
+      expect(seen.replaced, isFalse);
+    });
+
+    test('A current key with no recorded cut time is replaced', () async {
+      final c = client(ckRotationPolicy: rotateCkAfterOneYear);
+      c.ring.seedKeypair(owner, namespace,
+          publicKey: aliceNskey.publicKeyBytes,
+          privateKey: aliceNskey.privateKeyBytes);
+      await c.manager.ensureCurrent(c.context, selfValue('treaty'));
+      final undated = c.written.single;
+      undated.metadata.appMetadata!.additional!.remove('cutAt');
+      final old = c.cache.current(owner, namespace)!.ckKid;
+
+      Future<String> writtenUnderAfterRestart() async {
+        final cache = ContentKeyCache();
+        await c
+            .coldManager(cache, ckRotationPolicy: rotateCkAfterOneYear)
+            .ensureCurrent(c.context, selfValue('treaty'));
+        return cache.current(owner, namespace)!.ckKid;
+      }
+
+      final fresh = await writtenUnderAfterRestart();
+
+      expect(c.written, hasLength(2), reason: 'a fresh key is cut');
+      expect(fresh, isNot(old), reason: 'and used');
+      expect(c.deleted, isEmpty);
+      expect(c.conveyed.keys, contains('$undated'));
+      expect(
+          (await c.pointer.read(c.context.atClient, owner, namespace,
+                  sealNs: namespace))!
+              .ckKid,
+          fresh);
+      expect(await writtenUnderAfterRestart(), fresh,
+          reason: 'the next restart resumes the fresh key');
+      expect(c.written, hasLength(2));
     });
   });
 

@@ -29,12 +29,14 @@ class _ParkingKeyStore extends Mock
   Future<AtMetaData?> getMeta(String key) async => data[key]?.metaData;
 
   @override
-  Future<int?> putAll(String key, AtData value, AtMetaData? metadata) async {
+  Future<int?> put(String key, AtData value,
+      {bool skipCommit = false,
+      AtAssertedTimestamps? assertedTimestamps}) async {
     if (value.data == parkedValue) {
       parked.complete();
       await release.future;
     }
-    data[key] = value..metaData = metadata;
+    data[key] = value;
     return null;
   }
 }
