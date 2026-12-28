@@ -306,7 +306,11 @@ void main() {
         expect(metadata, unchanged, reason: '${entry.key} changes nothing');
       }
 
-      expect((Metadata()..expiresAt = held.value..expireAt(ahead)).expiresAt,
+      expect(
+          (Metadata()
+                ..expiresAt = held.value
+                ..expireAt(ahead))
+              .expiresAt,
           ahead,
           reason: 'expireAt replaces an expiresAt ${held.key}');
     }
