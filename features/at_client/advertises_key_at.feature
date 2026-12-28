@@ -45,3 +45,9 @@ Feature: asking whether an Atsign has published a namespace key at exactly one n
     Given the lookup of @bob's key at fleet.atsc fails
     When @alice asks canSealTo for @bob at fleet.atsc
     Then the answer is false, as before
+
+  Scenario: A share requiring a namespace advertisesKeyAt has since found is sealed there
+    Given @alice's client found no key for todos.demos at @bob less than 30 seconds ago
+    And @bob has since published one
+    When the app asks advertisesKeyAt and is answered true
+    Then @alice's next share requiring todos.demos is sealed to that key
