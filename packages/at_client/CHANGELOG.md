@@ -1,5 +1,7 @@
 ## 4.7.3
 
+- fix: an old content key whose record arrived by sync no longer looks newly
+  cut, which put off its rotation.
 - fix: removing a recipient from a collection item, or scheduling an item for
   later, no longer makes an open sub-collection delete the sub-items under it.
   Sub-items also stay when the client cannot confirm that their parent is
