@@ -158,6 +158,11 @@ class NskeyResolver {
     return _usable(owner, level, hit);
   }
 
+  /// Ends what a share remembers missing at [owner]'s [level], folded.
+  @internal
+  void forgetShareMiss(String owner, String level) =>
+      _shareMissedAt.remove(_scope(owner, level));
+
   Future<ResolvedNskey?> _forShare(String owner, List<String> levels) async {
     final now = DateTime.now();
     _shareMissedAt

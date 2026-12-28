@@ -143,10 +143,15 @@ class CryptoRuntime {
   /// verify, and for one naming no key this build can encapsulate to. For this
   /// client's own atSign, an advertisement that does not verify answers false.
   Future<bool> advertisesKeyAt(String atSign, String namespace) async {
-    final held = CryptoConfig.forClient(_atClient).ckManager?.resolver.keyRing;
+    final owner = atSign.toAtsign();
+    final level = namespace.toLowerCase();
+    final resolver = CryptoConfig.forClient(_atClient).ckManager?.resolver;
+    final held = resolver?.keyRing;
     final ring =
         held is PublishedNskeyKeyRing ? held : PublishedNskeyKeyRing(_atClient);
-    return await ring.publishedAdvertisement(atSign, namespace) != null;
+    if (await ring.publishedAdvertisement(owner, level) == null) return false;
+    resolver?.forgetShareMiss(owner, level);
+    return true;
   }
 
   /// Whether a write to [atSign] in [namespace] can go out under [providerId],
