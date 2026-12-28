@@ -432,9 +432,10 @@ class AtClientPreference {
 
   /// Configures the crypto providers used for encrypted puts and reads.
   ///
-  /// The default, [CryptoConfig.eraDefault], is whatever this SDK release
-  /// encrypts with; assign one only to register a custom provider or to hold a
-  /// named scheme deliberately.
+  /// The default, [CryptoConfig.eraDefault], resolves to the client's era
+  /// default, chosen by its [PqPosture], as [CryptoConfig.forClient] describes.
+  /// Assign a config only to register a custom provider or to hold a named
+  /// config deliberately.
   ///
   /// ⚠️ Assigning a config that registers a [pqCryptoProviderIds] provider is
   /// refused when [posture] configures none, and the check runs at assignment

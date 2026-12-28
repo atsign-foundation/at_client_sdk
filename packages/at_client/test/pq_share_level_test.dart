@@ -155,7 +155,7 @@ String _apskKey(String atSign, String enrollmentId) =>
     'public:_apsk.$enrollmentId.a.__e$atSign';
 
 /// A client of [atSign] on [enrollmentId] whose public records and lookups go
-/// to [net], answering a `batch:` of `plookup`s as the atServer does.
+/// to [net], answering `executeBatch` of `plookup`s as the atServer does.
 _PeerClient _peer(String atSign, String enrollmentId, _Network net) {
   final c = _PeerClient();
   final apkam = pkamKeyPairFor(atSign, enrollmentId);
@@ -194,18 +194,20 @@ _PeerClient _peer(String atSign, String enrollmentId, _Network net) {
   });
   when(() => remote.executeCommand(any(that: startsWith('enroll:listns')),
       auth: any(named: 'auth'))).thenAnswer((_) async => 'data:[]');
-  when(() => remote.executeCommand(any(that: startsWith('batch:')),
-      auth: any(named: 'auth'))).thenAnswer((inv) async {
-    final entries = jsonDecode((inv.positionalArguments.first as String)
-        .trim()
-        .substring('batch:'.length)) as List;
-    net.batches.add([for (final e in entries) e['command'] as String]);
+  when(() => remote.executeBatch(any())).thenAnswer((inv) async {
+    final commands = [
+      for (final builder in inv.positionalArguments.first as List<VerbBuilder>)
+        builder.buildCommand().trim()
+    ];
+    net.batches.add(commands);
     net.requireReachable();
     await Future<void>.delayed(net.batchDelay);
-    return 'data:${jsonEncode([
-          for (final e in entries)
-            {'id': e['id'], 'response': _plookup(net, e['command'] as String)}
-        ])}';
+    return BatchResponse.listFromReply(
+        'data:${jsonEncode([
+              for (final (i, command) in commands.indexed)
+                {'id': i + 1, 'response': _plookup(net, command)}
+            ])}',
+        sent: commands.length);
   });
   when(() => remote.executeVerb(any())).thenAnswer((inv) async {
     final builder = inv.positionalArguments.first;
@@ -286,6 +288,7 @@ void main() {
     registerFallbackValue(PutRequestOptions());
     registerFallbackValue(GetRequestOptions());
     registerFallbackValue(UpdateVerbBuilder());
+    registerFallbackValue(<VerbBuilder>[]);
     registerFallbackValue(NotificationParams());
   });
 

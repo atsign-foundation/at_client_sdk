@@ -219,7 +219,8 @@ void main() {
       expect(identical(legacyProvider.lastContext!.atKeysIo, keysIo), true);
     });
 
-    test('context.io is null when the client has no key source', () async {
+    test('context.atKeysIo is null when the client has no key source',
+        () async {
       // atKeysIo is left unstubbed; mocktail returns null for an unstubbed
       // nullable getter.
       final atKey = AtKey()..metadata = Metadata();
