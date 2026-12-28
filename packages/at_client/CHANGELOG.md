@@ -20,8 +20,6 @@
 - fix: an envelope's store and wake-up are sent with `abortOnFailure` to an
   atServer that lists `batch.abortOnFailure`, so that atServer runs no wake-up
   after refusing the store.
-- feat: `CryptoRuntime.advertisesKeyAt` says whether an Atsign has published a
-  namespace key at exactly one namespace, and throws when it cannot tell.
 
 ## 4.7.2
 

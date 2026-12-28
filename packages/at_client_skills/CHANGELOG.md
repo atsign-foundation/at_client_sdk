@@ -2,9 +2,6 @@
 
 ## 1.4.0
 
-- `CryptoRuntime.advertisesKeyAt` (at_client 4.7.3) says whether an Atsign has
-  published a namespace key at exactly one namespace, and throws when it
-  cannot tell (`SKILL.md`).
 - `cleanupOrphans()` and `cleanupOrphansOnCreation` (at_client 4.7.3) are
   deprecated and remove nothing (`SKILL.md`,
   `references/02-atcollection-api.md`).
