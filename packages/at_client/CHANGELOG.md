@@ -17,6 +17,9 @@
 - fix: an envelope's store and wake-up are sent with `abortOnFailure` to an
   atServer that lists `batch.abortOnFailure`, so that atServer runs no wake-up
   after refusing the store.
+- fix: a local write of a new key longer than the maximum key length is refused
+  with a `DataStoreException` on the in-memory and SQLite stores, as it already
+  was on Hive.
 
 ## 4.7.2
 
