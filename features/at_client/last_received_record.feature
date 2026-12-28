@@ -48,8 +48,8 @@ Feature: The notification service reads its last-received record under one name
     Then the refusal reaches the caller
     And nothing is written
 
-  Scenario: Given a store that holds a record under the older name, when a collection in the client's namespace lists its items, then the older record is not among them and the listing does not fail
-    Given a store that holds a record under the older name
+  Scenario: Given a store that holds a record under the older name that starts with an underscore, when a collection in the client's namespace lists its items, then the older record is not among them and the listing does not fail
+    Given a store that holds a record under the older name that starts with an underscore
     When a collection in the client's namespace lists its items
     Then the older record is not among them
     And the listing does not fail

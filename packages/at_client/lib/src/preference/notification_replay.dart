@@ -21,7 +21,7 @@ sealed class NotificationReplay {
   /// Replays from the last notification the store holds. A store holding none
   /// starts from the service's creation time, seeded into the store. A stored
   /// record that cannot be read or decoded counts as none: the service warns
-  /// and replaces it.
+  /// and tries to replace it.
   const factory NotificationReplay.resume() = _Resume;
 
   /// Replays from the later of the last notification the store holds and

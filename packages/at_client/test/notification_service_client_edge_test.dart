@@ -544,7 +544,8 @@ void main() {
     });
 
     test(
-        'Given a store that holds a record under the older name, when a '
+        'Given a store that holds a record under the older name that starts '
+        'with an underscore, when a '
         "collection in the client's namespace lists its items, then the older "
         'record is not among them and the listing does not fail', () async {
       const namespace = 'notes.$_namespace';
