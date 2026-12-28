@@ -36,6 +36,8 @@ void main() {
   const t4 = 'An ordinary notification states an absolute expiry';
   const t5 = 'A notification is sent without asking the atServer what it '
       'supports';
+  const t6 = 'An ephemeral notification whose expiration is zero or negative '
+      'lives one millisecond';
 
   const allFeatures = 'data:{"version":"3.17.0","features":['
       '{"name":"notify.eAtn","status":"GA","description":"x"},'
@@ -141,6 +143,18 @@ void main() {
         await sendBoth(
             expiration: const Duration(minutes: 15), ephemeral: true),
         '120000');
+  });
+
+  test(t6, () async {
+    for (final expiration in const [
+      Duration.zero,
+      Duration(microseconds: 500),
+      Duration(seconds: -5),
+    ]) {
+      // The atServer's grammar holds ttln ahead of eph.
+      expectRelative(
+          await sendBoth(expiration: expiration, ephemeral: true), '1');
+    }
   });
 
   // NOTE: nothing here can set the device's clock. A command holding no

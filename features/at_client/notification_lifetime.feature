@@ -20,6 +20,11 @@ Feature: How a notification states its lifetime
     When the app sends an ephemeral notification with an expiration of fifteen minutes
     Then the notify command carries ttln:120000 and eph, and no eAtn
 
+  Scenario: An ephemeral notification whose expiration is zero or negative lives one millisecond
+    Given an app sends an ephemeral notification with an expiration of zero, or of a negative duration
+    When the client builds the notify
+    Then it says ttln:1 before eph, and no eAtn
+
   Scenario: An ephemeral notification from a device with a slow clock is the same command
     Given a device whose clock is ten minutes slow
     When the app sends an ephemeral notification with an expiration of one minute
