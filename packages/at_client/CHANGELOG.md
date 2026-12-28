@@ -1,5 +1,7 @@
 ## 4.7.3
 
+- fix: an old content key whose record arrived by sync no longer looks newly
+  cut, which put off its rotation.
 - fix: removing a recipient from a collection item, or scheduling an item for
   later, no longer makes an open sub-collection delete the sub-items under it.
   Sub-items also stay when the client cannot confirm that their parent is
@@ -20,6 +22,20 @@
 - fix: an envelope's store and wake-up are sent with `abortOnFailure` to an
   atServer that lists `batch.abortOnFailure`, so that atServer runs no wake-up
   after refusing the store.
+- chore: `LocalSecondary`'s constructor takes named parameters for the things
+  it uses, not an `AtClient`. Only code that constructs or extends it, through
+  a `src/` import, has to change.
+- fix: a write through `LocalSecondary`, or a record pulled by sync, with a new
+  key longer than the maximum key length is refused with a `DataStoreException`
+  on the in-memory and SQLite stores, as it already was on Hive. `AtClient.put`
+  already refuses such a key with an `AtKeyException`.
+- fix: on Hive, a put that fails writing to disk throws a `DataStoreException`
+  where it threw a `FileSystemException`.
+- deprecated: `AtClient.putMeta`; use `put`. A key you built yourself, written
+  with `putMeta` over an encrypted record, leaves its value unreadable.
+- fix: every attempt to send an `AtRpc` response asks for the crypto provider
+  chosen before the first. A response that provider cannot seal is not sent,
+  unless `notify`'s own legacy fallback applies.
 
 ## 4.7.2
 
