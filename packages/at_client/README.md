@@ -866,18 +866,22 @@ What each posture switches on:
   not asked about again for 30 seconds. `PutRequestOptions.sealToNamespace`,
   or `sealToNamespace` on a notification, requires one namespace instead,
   and `CryptoRuntime(atClient).canSealTo(recipient, namespace)` says whether
-  the recipient advertises a key there, answering false with a warning when
-  it cannot tell. To tell a recipient with no key there from one that could
-  not be asked about, `advertisesKeyAt` answers false for the first and
-  throws for the second. When nothing fits, the share throws
-  `NamespaceKeyUnavailableException`, or uses legacy encryption where
-  `allowLegacyCryptoFallback` allows; it is never sealed to a broader key
-  than a required namespace. A program serving a mixed fleet, such as
-  daemons only some of which advertise `<device>.sshnp`, runs
+  a share can be sealed to the recipient's key there, answering false with a
+  warning when it cannot tell. To ask whether an Atsign advertises a key at a
+  namespace, application code calls
+  `CryptoRuntime(atClient).advertisesKeyAt(atSign, namespace)`, which asks
+  the atServer each time, answers false where no key is published there, and
+  throws when it cannot tell. `PublishedNskeyKeyRing` is deprecated for
+  application use, and at_client 5.0.0 no longer exports it. When nothing
+  fits, the share throws `NamespaceKeyUnavailableException`, or uses legacy
+  encryption where `allowLegacyCryptoFallback` allows; it is never sealed to
+  a broader key than a required namespace. A program serving a mixed fleet,
+  such as daemons only some of which advertise `<device>.sshnp`, runs
   `PqPosture.pqActive.copyWith(disallowLegacyEncryption: false)` with
   `allowLegacyCryptoFallback` and requires each daemon's namespace. It can
-  instead run `pqReady` with `allowLegacyCryptoFallback`, ask `canSealTo`,
-  and send with `sealToNamespace` where the answer is true. A share with
+  instead run `pqReady` with `allowLegacyCryptoFallback`, ask
+  `advertisesKeyAt`, and send with `sealToNamespace` where the answer is
+  true; where the call throws, it holds the send. A share with
   `sealToNamespace` and no `cryptoProviderId` is sealed with the
   namespace-key provider, `symmetricAesGcmCryptoProviderId`, wherever the
   client's config registers it, as `pqReady` and above do, and is refused,
