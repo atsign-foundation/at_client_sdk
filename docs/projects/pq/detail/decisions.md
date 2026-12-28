@@ -13034,24 +13034,24 @@ class CkRotationContext {
   days is also a period this design already thinks in: it is the envelope ttl.
 - **It is consulted in `ensureCurrent`, immediately before the already-current
   return**, and a `true` falls through to the existing `_cutAndConvey` — a fresh
-  CK, conveyed, superseded record retained. Nothing new writes or deletes.
+  CK, conveyed, superseded record retained. Nothing new writes or deletes. The
+  write that resumes a CK after a restart returns it before this point, so the
+  policy is asked from the next write under it, and a process that writes to a
+  destination once per run never has that CK replaced by the policy.
 
-**Where `cutAt` comes from, and it needed no new stored field.** ⚠️ **A first
-reading of this said "nothing records when a CK was cut" and that the client's
-`get` never populates record timestamps. Both were wrong**, and the second was a
-grep over `at_client_impl.dart` and the response classes rather than over the
-capability: `AtClientUtil.prepareMetadata` populates `createdAt` and `updatedAt`
-from the record's metadata map, and `GetResponseTransformer` sets them on the
-`AtValue`. Every keystore record carries its own `createdAt` (gkc, 2026-08-28).
+**Where `cutAt` comes from.** The record that conveys a CK states it, as `cutAt`
+in its `appMetadata`, and the cache carries the answer: `ContentKeyCache` holds a
+`cutAt` beside each CK, set at the only two points one arrives — `now` when it is
+cut, and the stated `cutAt` when `_resumeCurrent` reads the record. A key whose
+record states none is not resumed, so a fresh one is cut. **Nothing new is read
+on the hot path.** `cutAt` is the cutting device's clock, so two devices can
+disagree by their clock skew about when a rotation is due — noise against a
+multi-day policy.
 
-So the record is the authority and the cache carries the answer:
-`ContentKeyCache` holds a `cutAt` beside each CK, set at the only two points one
-arrives — `now` when it is cut, and the `__ck` conveyance record's own
-`createdAt` when `_resumeCurrent` reads it, which that path already does. **No
-stored shape changes and nothing new is read on the hot path.** One wrinkle
-accepted rather than solved: a process that cuts stamps its own clock while one
-that resumes stamps the atServer's, so two devices can disagree by their clock
-skew about when a rotation is due — noise against a multi-day policy.
+⚠️ **AMENDED 2026-12-27 by gkc:** this said no new stored field was needed, and
+took a resumed key's age from the conveyance record's own `createdAt`. A store
+dates a record it received by sync from its arrival, so an old key that arrived
+that way looked new.
 
 **Out of scope and not re-opened:** what each lever *means*. The CK lever is what
 governs access to a namespace's past, which is why a late joiner is handed every
@@ -14737,7 +14737,8 @@ the moment a start or a replacement asks.
 keeps a notification. The grace counts from the cut of the key that replaced it,
 or from the key's own cut when nothing replaced it, as each conveyance records it
 in `cutAt` beside `cutBy`, so a record that reached a client by sync still counts
-from the cut. gkc: "This is not just a
+from the cut. A conveyance with `cutBy` and no `cutAt` is never collected (amended
+2026-12-27; until then it counted from the record's `createdAt`). gkc: "This is not just a
 notifications issue, it's a general issue re overly eager CK cleanup." Until
 then a key went at the first pass after nothing cited it, which is in practice
 its rotation. A live probe on 2026-10-04 sent a notification to an offline

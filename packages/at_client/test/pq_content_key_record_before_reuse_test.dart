@@ -319,7 +319,9 @@ void main() {
               ..metadata.appMetadata = held.metadata.appMetadata,
             held.value);
       }
-      return AtValue()..value = held.value;
+      return AtValue()
+        ..value = held.value
+        ..metadata = held.metadata;
     }
 
     when(() => client.get(any())).thenAnswer(serve);

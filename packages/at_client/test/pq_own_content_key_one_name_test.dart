@@ -130,7 +130,9 @@ void main() {
           ..metadata.appMetadata = held.key.metadata.appMetadata;
         await nskey.decrypt(context, asRead, held.value);
       }
-      return AtValue()..value = held.value;
+      return AtValue()
+        ..value = held.value
+        ..metadata = held.key.metadata;
     }
 
     when(() => client.get(any())).thenAnswer(serve);
