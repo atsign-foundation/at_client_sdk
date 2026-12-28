@@ -15,6 +15,9 @@ mixin AtClientBindings {
     String value, {
     required bool checkForFinalDeliveryStatus,
     required bool waitForFinalDeliveryStatus,
+
+    /// How long the notification lives, as
+    /// `NotificationParams.notificationExpiry`.
     required Duration ttln,
 
     /// The most times the notification is sent while each try fails, a non-zero

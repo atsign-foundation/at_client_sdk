@@ -26,7 +26,8 @@ const Duration ephemeralNotificationMaxLifetime = Duration(minutes: 2);
 /// [expiration] from now.
 ///
 /// An ordinary notification's expiry is this device's clock plus [expiration],
-/// so the atServer drops it if that clock is slow by more than [expiration].
+/// so the atServer drops it if that clock is slow by more than [expiration],
+/// while still accepting the send and returning an id.
 void setNotificationLifetime(NotifyVerbBuilder builder,
     {required Duration expiration, required bool ephemeral}) {
   builder.ephemeral = ephemeral;

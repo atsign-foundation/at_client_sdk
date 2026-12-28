@@ -109,6 +109,8 @@ abstract class NotificationService {
   /// are intended for inter-process communication and generally have a useful
   /// lifetime of seconds or minutes.
   ///
+  /// Needs an atServer from p3.17.0; an older one refuses every notification.
+  ///
   /// [body] is most usually some json encoded as a String.
   ///
   /// An [ephemeral] notification is persisted by no atServer and lives at most
@@ -118,7 +120,8 @@ abstract class NotificationService {
   ///
   /// Any other notification's expiry is sent as an absolute `eAtn`, this
   /// device's clock plus [expiration], so the atServer drops it if that clock
-  /// is slow by more than [expiration].
+  /// is slow by more than [expiration]. The send still reports success: the
+  /// atServer accepts it, returns an id and discards it.
   ///
   /// [sealToNamespace] is the namespace of [to]'s namespace key the body is
   /// sealed to, as `PutRequestOptions.sealToNamespace` has it, [to] being
@@ -164,6 +167,8 @@ abstract class NotificationService {
   });
 
   /// Sends notification to [notificationParams.atKey.sharedWith] atSign.
+  ///
+  /// Needs an atServer from p3.17.0; an older one refuses every notification.
   ///
   /// See [send] for the more recent, simpler way to do this.
   ///
@@ -394,7 +399,9 @@ class NotificationParams {
   /// available in the KeyStore. Beyond which the notification is removed from the KeyStore.
   /// It is sent as an absolute `eAtn`, this device's clock plus this duration,
   /// so the atServer drops the notification if that clock is slow by more than
-  /// this duration.
+  /// this duration. The send itself still succeeds: the atServer accepts it,
+  /// returns an id and discards it, so no
+  /// [NotificationResult.atClientException] says it was dropped.
   ///
   /// * ephemeral: no atServer persists the notification, and it lives at most
   /// two minutes whatever [notificationExpiry] says, sent as a relative `ttln`
