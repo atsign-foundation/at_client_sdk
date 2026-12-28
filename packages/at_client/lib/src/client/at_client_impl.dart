@@ -1922,6 +1922,8 @@ class AtClientImpl implements AtClient {
   }
 
   @override
+  @Deprecated('Use put, which writes a value and its metadata together. '
+      'Removed in at_client 5.0.0.')
   Future<bool> putMeta(
     AtKey atKey, {
     PutRequestOptions? putRequestOptions,
