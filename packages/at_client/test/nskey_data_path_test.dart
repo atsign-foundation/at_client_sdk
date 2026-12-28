@@ -9,6 +9,10 @@ import 'package:at_client/at_client.dart' show GetRequestOptions;
 import 'package:at_client/src/crypto/crypto.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show ckSiblingCopyKey;
+import 'package:at_client/src/secret_sharing/algo_ids.dart'
+    show SecretSharingAlgos;
+import 'package:at_client/src/secret_sharing/pq_envelope.dart'
+    show pqSealToBase64;
 import 'package:at_commons/at_commons.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -659,6 +663,60 @@ void main() {
       }
     });
 
+    test(
+        'A content key record whose key is not 32 bytes is refused as a '
+        'decryption failure', () async {
+      const sharer = '@bob';
+      final suite =
+          SecretSharingAlgos.suiteForKeyAlgo(SecretSharingAlgos.xWing)!;
+
+      /// A client holding the namespace key, and a record from [sharer] whose
+      /// envelope is sealed correctly to it and carries [length] bytes.
+      Future<({Future<String> Function() open, _RecordingCache cache})>
+          received(int length) async {
+        final cache = _RecordingCache();
+        final ring = InMemoryNskeyKeyRing();
+        final kid = ring.seedKeypair(owner, namespace,
+            publicKey: nskeyPair.publicKeyBytes,
+            privateKey: nskeyPair.privateKeyBytes);
+        final envelope = await pqSealToBase64(
+          SecretSharingAlgos.kemFor(SecretSharingAlgos.xWing)!,
+          nskeyPair.publicKeyBytes,
+          Uint8List(length),
+          info: Uint8List.fromList(utf8.encode('at/nskey:$sharer:$namespace')),
+          version: SecretSharingAlgos.sealVersionFor(suite)!,
+        );
+        final record = ckConveyanceKey('deadbeefdeadbeef')
+          ..sharedBy = sharer
+          ..sharedWith = owner;
+        record.metadata.appMetadata = AppMetadata(
+          providerId: nskeyCryptoProviderId,
+          additional: {'nskeyKid': kid, 'ns': namespace},
+        );
+        final reader = NskeyProvider(keyRing: ring, cache: cache);
+        return (
+          open: () => reader.decrypt(context, record, envelope),
+          cache: cache,
+        );
+      }
+
+      // NOTE: positive control. At 32 bytes the same record opens and is
+      // cached, so only the length is wrong below.
+      final control = await received(32);
+      expect(await control.open(), base64Encode(Uint8List(32)));
+      expect(control.cache.cached, hasLength(1));
+
+      for (final length in [16, 33]) {
+        final refused = await received(length);
+        await expectLater(
+          refused.open(),
+          throwsA(isA<AtDecryptionException>()
+              .having((e) => e.message, 'message', contains('$length bytes'))),
+        );
+        expect(refused.cache.cached, isEmpty);
+      }
+    });
+
     /// A content key covers every record in its `(owner, namespace)` scope, so
     /// without the record address bound as AAD a valid ciphertext could be
     /// moved between records in that scope and still authenticate.
@@ -906,6 +964,16 @@ class _CountingCache extends ContentKeyCache {
   ContentKey? get(String owner, String namespace, String ckKid) {
     lookups++;
     return super.get(owner, namespace, ckKid);
+  }
+}
+
+class _RecordingCache extends ContentKeyCache {
+  final cached = <ContentKey>[];
+
+  @override
+  void put(String owner, String namespace, ContentKey ck) {
+    cached.add(ck);
+    super.put(owner, namespace, ck);
   }
 }
 
