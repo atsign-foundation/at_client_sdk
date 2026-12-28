@@ -21,6 +21,7 @@ import 'package:at_persistence_secondary_server/at_persistence_secondary_server.
 import 'package:at_utils/at_utils.dart';
 import 'package:meta/meta.dart';
 import 'package:at_client/src/util/swallowed_error.dart';
+import 'package:at_client/src/util/keys_shared_with.dart';
 
 /// Contains methods to execute verb on local secondary storage using [executeVerb]
 /// Delete and Update commands will be synced to the server
@@ -48,17 +49,16 @@ class LocalSecondary implements Secondary {
 
   void _emit(DataEvent e) => _onEvent?.call(e);
 
-  /// Tracks the `availableAt` timestamp [_onAvailableFire] last
-  /// emitted `DataUpdated` for, per key. Lets the available-timer
+  /// Tracks the `availableAt` timestamp `KeystoreTimers.onAvailableFire`
+  /// last emitted `DataUpdated` for, per key. Lets the available-timer
   /// sweep skip keys we've already fired for (the underlying record's
   /// `availableAt` is now in the past but unchanged). A subsequent
   /// `_update` that rewrites the record with a new future
   /// `availableAt` causes the cache's value to differ from this map's
   /// — the sweep then refires.
   ///
-  /// In-memory only — does NOT survive process restart. Restart-side
-  /// re-fire is acceptable: subscribers come up fresh and a single
-  /// `DataUpdated` per restart is the consistent answer.
+  /// In memory only: [seedAvailabilityFiredAsOf] seeds it at start, so a start
+  /// announces nothing that was already available.
   ///
   /// **Why a per-key fired map rather than a single `(since, asOf]`
   /// watermark** (the alternative the keystore's
@@ -348,6 +348,9 @@ class LocalSecondary implements Secondary {
 
   /// Executes a verb builder on the local secondary.
   ///
+  /// A scan with a `sharedBy` goes to the atServer and its answer is returned
+  /// as received, without `sharedWith` applied.
+  ///
   /// Updates and deletes of one record name run one at a time, in the order
   /// they were started.
   ///
@@ -364,9 +367,12 @@ class LocalSecondary implements Secondary {
   /// would send whatever local storage held by then. Such a change
   /// needs only read access to be stored, since the atServer sent or
   /// accepted it for this enrollment.
+  ///
+  /// Throws [ArgumentError] for an [UpdateVerbBuilder] whose `expect` is set.
   @override
   Future<String?> executeVerb(VerbBuilder builder,
       {bool cameFromServer = false}) async {
+    if (builder is UpdateVerbBuilder) _refuseExpect(builder);
     String? verbResult;
 
     try {
@@ -397,8 +403,11 @@ class LocalSecondary implements Secondary {
   /// The check and the write are one step against every other write this
   /// instance makes to the same name, so a copy landing in between — sync
   /// pulling a newer one, say — is never overwritten.
+  ///
+  /// Throws [ArgumentError] when [builder]'s `expect` is set.
   Future<bool> putIfAbsent(UpdateVerbBuilder builder,
       {bool cameFromServer = false}) async {
+    _refuseExpect(builder);
     final key = builder.buildKey();
     try {
       return await _inTurn(key, () async {
@@ -408,6 +417,13 @@ class LocalSecondary implements Secondary {
       });
     } on AtLookUpException catch (e) {
       throw (AtClientException(e.errorCode, e.errorMessage));
+    }
+  }
+
+  void _refuseExpect(UpdateVerbBuilder builder) {
+    if (builder.expect != null) {
+      throw ArgumentError.value(builder.expect, 'builder.expect',
+          'only an atServer checks an expectation');
     }
   }
 
@@ -676,8 +692,8 @@ class LocalSecondary implements Secondary {
   /// Callers arming a timer via the client's `dataEvents` should suppress
   /// re-arms while a sweep is in flight (the events fired during this
   /// method would otherwise cause N redundant re-arms).
-  /// `AtClientImpl._onExpiryFire` does this via a `_sweepInFlight`
-  /// flag.
+  /// `KeystoreTimers.onExpiryFire` does this via its
+  /// `_expirySweepInFlight` flag.
   ///
   /// Returns 0 (no-op) when there is no local keystore.
   Future<int> deleteExpiredKeys() async {
@@ -720,24 +736,11 @@ class LocalSecondary implements Secondary {
         var command = builder.buildCommand();
         return await _remoteSecondary()!.executeCommand(command, auth: true);
       }
-      List<String?> keys =
-          await (await keyStore!.getKeys(regex: builder.regex)).toList();
-      // Gets keys shared to sharedWith atSign.
-      if (builder.sharedWith != null) {
-        keys.retainWhere(
-            (element) => element!.startsWith(builder.sharedWith!) == true);
-      }
-      keys.removeWhere((key) => _shouldHideKeys(key!, builder.showHiddenKeys));
-      final keysToRemove = <String>[];
-      await Future.forEach(keys, (key) async {
-        // NOTE: a public key is listed whatever the grant.
-        if (!key!.startsWith('public:') &&
-            !(await isEnrollmentAuthorizedForOperation(
-                key.toString(), builder))) {
-          keysToRemove.add(key.toString());
-        }
-      });
-      keys.removeWhere((key) => keysToRemove.contains(key));
+      final keys = await _shownInListing(
+          keysSharedWith(
+              await (await keyStore!.getKeys(regex: builder.regex)).toList(),
+              builder.sharedWith),
+          builder);
       var keyString = keys.toString();
       // Apply regex on keyString to remove unnecessary characters and spaces
       keyString = keyString.replaceFirst(RegExp(r'^\['), '');
@@ -749,6 +752,20 @@ class LocalSecondary implements Secondary {
       _logger.severe('exception in scan:${e.toString()}');
       rethrow;
     }
+  }
+
+  Future<List<String>> _shownInListing(
+      List<String> keys, ScanVerbBuilder builder) async {
+    final shown = <String>[];
+    for (final key in keys) {
+      if (_shouldHideKeys(key, builder.showHiddenKeys)) continue;
+      // NOTE: a public key is listed whatever the grant.
+      if (key.startsWith('public:') ||
+          await isEnrollmentAuthorizedForOperation(key, builder)) {
+        shown.add(key);
+      }
+    }
+    return shown;
   }
 
   bool _shouldHideKeys(String key, bool showHiddenKeys) {
@@ -805,6 +822,11 @@ class LocalSecondary implements Secondary {
   static final DateTime _epoch =
       DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
+  /// The latest instant a [DateTime] holds: the upper bound that takes in
+  /// every `availableAt` still to come.
+  static final DateTime _endOfTime =
+      DateTime.fromMillisecondsSinceEpoch(8640000000000000, isUtc: true);
+
   /// Earliest pending `expiresAt` across keys with TTL, or `null` if
   /// none. Delegates to [KeyValueStore.nextExpiresAt], answered from
   /// the backend's expiry index (not a full-store scan).
@@ -820,9 +842,31 @@ class LocalSecondary implements Secondary {
   Future<DateTime?> nextAvailableAt() async =>
       await keyStore?.nextAvailableAt();
 
+  /// The keys in local storage that match [regex] and are not yet available.
+  ///
+  /// Hidden keys and keys the enrollment may not list are left out, as from a
+  /// local listing.
+  @internal
+  Future<List<AtKey>> keysNotYetAvailable(String regex) async {
+    final matching = RegExp(regex);
+    final waiting = await (await keyStore!
+            .peekNewlyAvailable(since: DateTime.timestamp(), asOf: _endOfTime))
+        .where(matching.hasMatch)
+        .toList();
+    final result = <AtKey>[];
+    for (final key in await _shownInListing(waiting, ScanVerbBuilder())) {
+      try {
+        result.add(AtKey.fromString(key));
+      } on Exception catch (e) {
+        _logger.severe('Unable to form key $key: $e');
+      }
+    }
+    return result;
+  }
+
   /// Keys whose `availableAt` is at-or-before [cutoff] and that
   /// haven't already been fired for the same crossing
-  /// ([_firedAvailableAt]). Drives `AtClientImpl._onAvailableFire`'s
+  /// ([_firedAvailableAt]). Drives `KeystoreTimers.onAvailableFire`'s
   /// visibility-onset sweep.
   ///
   /// Sources the born-key set from [AtKeyValueStore.peekNewlyAvailable]
@@ -860,7 +904,7 @@ class LocalSecondary implements Secondary {
 
   /// Pre-marks every key whose `availableAt` is at or before [now] as
   /// "already fired" in the in-memory [_firedAvailableAt] map. The
-  /// availability sweep (`AtClientImpl._onAvailableFire`) checks this
+  /// availability sweep (`KeystoreTimers.onAvailableFire`) checks this
   /// map and skips matching entries, so this prevents the sweep from
   /// replaying historical `availableAt` crossings on every process
   /// start.

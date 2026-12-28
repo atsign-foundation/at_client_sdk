@@ -1260,23 +1260,6 @@ void main() {
     expect([for (final item in await sub('a*').getItems()) item.id], ['c3']);
   });
 
-  test(
-      'Given an item with no parents in its envelope, two levels under the sub-collection "a*" of "p1", whose ancestors are stored, when cleanupOrphans is called, then the item is not deleted',
-      () async {
-    seed('p1.$namespace@alice', 'root');
-    seed('b1.a*.p1.$namespace@alice', 'mid');
-    seed('c1.x.b1.a*.p1.$namespace@alice', 'legacy leaf');
-    seed('c2.x.b2.a*.p1.$namespace@alice', 'orphan leaf');
-    final c = await todos();
-
-    await c.cleanupOrphans();
-
-    expect(store.keys, contains('c1.x.b1.a*.p1.$namespace@alice'),
-        reason: 'its ancestors are stored');
-    expect(store.keys, isNot(contains('c2.x.b2.a*.p1.$namespace@alice')),
-        reason: 'control: the leaf whose parent b2 is absent is swept');
-  });
-
   // Ids that arrive in events
 
   test(

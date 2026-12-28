@@ -53,7 +53,6 @@ file is annotated to act as a guided tour. Highlights:
 | Feature                                    | Where                                                           |
 |--------------------------------------------|-----------------------------------------------------------------|
 | Typed `AtCollection<T>` + `fromJson` / `typeTag` | `setUpCollections()` — `atClient.collection<Todo>(...)`     |
-| `cleanupOrphansOnCreation: true`           | same                                                            |
 | Sub-collections (notes per todo)           | `_notesSubFor(todo)` → `collection.subCollection<TodoNote>(...)` |
 | `Query<T>` builder + presets               | [`lib/services/todo_presets.dart`](lib/services/todo_presets.dart) — `where` / `orderBy` chains |
 | `Query.watch()` (live reactive)            | `watchTodosWithNotes(q)` and `watchCount(q)`                    |

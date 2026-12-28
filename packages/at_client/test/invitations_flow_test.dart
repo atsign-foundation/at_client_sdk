@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
+import 'package:at_client/src/client/local_secondary.dart';
 import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:test/test.dart';
 
@@ -93,6 +94,9 @@ class _Client extends Fake implements AtClient {
   AtClientPreference? getPreferences() => null;
 
   @override
+  LocalSecondary? getLocalSecondary() => null;
+
+  @override
   Future<AtCollection<T>> collection<T>(
     String namespace,
     Duration defaultExpiration, {
@@ -100,6 +104,7 @@ class _Client extends Fake implements AtClient {
     T Function(Map<String, dynamic>)? fromJson,
     String? typeTag,
     String? writeTypeTag,
+    @Deprecated('Ignored: opening a collection removes nothing')
     bool cleanupOrphansOnCreation = false,
   }) async =>
       _collections.putIfAbsent(
