@@ -98,7 +98,7 @@ abstract class AtClient {
 
   /// The client's key source (`package:at_auth`), given at construction
   /// through `AtClientImpl.create(atKeysIo:)`, which requires one.
-  /// `CryptoRuntime` threads it to providers as `CryptoContext.io`.
+  /// Providers are handed it as `CryptoContext.atKeysIo`.
   AtKeysIo? get atKeysIo;
 
   /// Enrollment id for apkam enrolled clients
@@ -271,24 +271,30 @@ abstract class AtClient {
   Future<AtResponse> putBinary(AtKey atKey, List<int> value,
       {PutRequestOptions? putRequestOptions});
 
-  /// Updates the metadata of [AtKey.key] if it is already present. Otherwise creates a new key without a value.
-  /// By default namespace that is used to create the [AtClient] instance will be appended to the key. phone@alice will be saved as
-  /// phone.persona@alice where 'persona' is the namespace. If you want to save by ignoring the namespace set [AtKey.metadata.namespaceAware]
-  /// to false.
+  /// Writes [key]'s metadata without its value, creating a key with no value
+  /// when there is none. Unlike [put], it fills in neither [AtKey.sharedBy]
+  /// nor the namespace.
+  ///
+  /// **[key] must be the one [get] or [put] filled in for this record.** Its
+  /// metadata replaces the stored metadata, including the fields that say how
+  /// the value is encrypted, so an [AtKey] built afresh and written over an
+  /// encrypted record leaves its value unreadable. [get] fills nothing in for
+  /// a record that is not yet available, or has expired.
+  ///
+  /// ```dart
+  /// final key = AtKey()
+  ///   ..key = 'phone'
+  ///   ..namespace = 'wavi'
+  ///   ..sharedBy = '@alice';
+  /// await atClient.get(key); // fills in key.metadata
+  /// key.metadata.ttl = 60000;
+  /// await atClient.putMeta(key);
   /// ```
-  /// update:meta:phone@alice:ttl:60000
-  ///   var metaData = Metadata()..ttl = 60000
-  ///   var key = AtKey()..key='phone'
-  ///             ..metadata=metaData
-  ///   putMeta(key);
-  /// update:meta:phone@alice:ttr:120000:ccd:true
-  ///   var metaData = Metadata()..ttr = '120000'
-  ///                            ..ccd = true
-  ///   var key = AtKey()..key='phone'
-  ///             ..metadata=metaData
-  ///   putMeta(key);
-  /// ```
-  /// If you want to set both value and metadata please use [put]
+  ///
+  /// A need to update part of a record's metadata will get an API designed
+  /// for that purpose.
+  @Deprecated('Use put, which writes a value and its metadata together. '
+      'Removed in at_client 5.0.0.')
   Future<bool> putMeta(AtKey key, {PutRequestOptions? putRequestOptions});
 
   /// Gets the value of [key]. An uncached key another Atsign owns is always
@@ -459,9 +465,18 @@ abstract class AtClient {
   /// Get all the keys stored in user's secondary in [AtKey] format. If [regex] is specified only matching keys are returned.
   /// If [sharedBy] is specified, then gets the keys from [sharedBy] user shared with current atClient user.
   /// If [sharedWith] is specified, then gets the keys shared to [sharedWith] user from the current atClient user.
+  /// [sharedWith] is an exact match on the recipient, read as an Atsign (`bob`
+  /// is `@bob`); non-empty text that is not one lists nothing. Keys other
+  /// Atsigns shared with this client are listed with [sharedBy], not
+  /// [sharedWith]. When both are given and [sharedBy] names
+  /// another Atsign, every key is listed if [sharedWith] is this client's
+  /// Atsign and none otherwise. A [sharedBy] that is empty or not an Atsign
+  /// is sent to the atServer as given, and [sharedWith] is then not applied.
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
-  /// and follows [AtClientPreference.remoteLocalPref].
+  /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy],
+  /// nothing is read from the device; a listing known to be empty makes no
+  /// scan and does not check [regex].
   /// ```
   /// e.g alice is the current atsign
   ///  scan
@@ -482,9 +497,18 @@ abstract class AtClient {
   /// Get all the keys stored in user's secondary in string format. If [regex] is specified only matching keys are returned.
   /// If [sharedBy] is specified, then gets the keys from [sharedBy] user shared with current atClient user.
   /// If [sharedWith] is specified, then gets the keys shared to [sharedWith] user from the current atClient user.
+  /// [sharedWith] is an exact match on the recipient, read as an Atsign (`bob`
+  /// is `@bob`); non-empty text that is not one lists nothing. Keys other
+  /// Atsigns shared with this client are listed with [sharedBy], not
+  /// [sharedWith]. When both are given and [sharedBy] names
+  /// another Atsign, every key is listed if [sharedWith] is this client's
+  /// Atsign and none otherwise. A [sharedBy] that is empty or not an Atsign
+  /// is sent to the atServer as given, and [sharedWith] is then not applied.
   /// The scan reads the atServer when [useRemoteAtServer] is true and local
   /// storage when it is false; `AtClientImpl` reads an omitted one as unset
-  /// and follows [AtClientPreference.remoteLocalPref].
+  /// and follows [AtClientPreference.remoteLocalPref]. With [sharedBy],
+  /// nothing is read from the device; a listing known to be empty makes no
+  /// scan and does not check [regex].
   /// ```
   /// e.g alice is the current atsign
   ///  scan
@@ -636,12 +660,9 @@ abstract class AtClient {
   /// [eventSource] is a separate collection with its own. Implementers should
   /// refuse the same way.
   ///
-  /// When [cleanupOrphansOnCreation] is true, the returned collection runs
-  /// a one-shot `cleanupOrphans()` sweep before the `Future` completes.
-  /// Idempotent: the sweep runs at most once per collection instance
-  /// regardless of how many times [collection] is invoked with the flag.
-  /// Useful at app-startup to reclaim descendants whose parent was
-  /// deleted on another atSign while this app was offline.
+  /// [cleanupOrphansOnCreation] is ignored. Sub-items left after their parent is
+  /// gone stay until they expire; [AtCollection.subCollection] says when an open
+  /// sub-collection removes them.
   ///
   /// [eventSource] selects which underlying source(s) feed the
   /// collection's update / delete event streams. Defaults to
@@ -666,6 +687,7 @@ abstract class AtClient {
     T Function(Map<String, dynamic>)? fromJson,
     String? typeTag,
     String? writeTypeTag,
+    @Deprecated('Ignored: opening a collection removes nothing')
     bool cleanupOrphansOnCreation = false,
   });
 }

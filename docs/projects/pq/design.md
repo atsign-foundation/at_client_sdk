@@ -539,6 +539,9 @@ recipient has never used or authorised the namespace.
   answers true only when the recipient advertises a verified key at exactly that namespace; it
   never throws, answering false with a warning when it cannot tell
   ([ruling 161](detail/decisions.md#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02)).
+  `CryptoRuntime.advertisesKeyAt(atSign, namespace)`, asked of another Atsign, answers false
+  only where no key is published there, and throws when it cannot tell; asked of the client's
+  own Atsign, an advertisement that does not verify also answers false.
 - **The one escape is opt-in.** `AtClientPreference.allowLegacyCryptoFallback` is off by
   default, because a silent downgrade to RSA is what this design exists to stop. It applies
   per write, so it is forward-only. Once the recipient publishes, shares are post-quantum again:
@@ -569,6 +572,12 @@ in the key name.
   - `cutBy` and `cutAt` name the enrollment that cut the CK and when. Only that enrollment
     collects the key, and its grace counts from `cutAt`
     ([section 1.7](#17-forward-secrecy--rotation-levers-ck-rotation-vs-nskey-keypair-rotation)).
+    The age a resumed key is handed to the rotation policy with is read from `cutAt` too. The
+    write that resumes a key does not ask the policy; the next write under it does, so a process
+    that writes to a destination once per run never has that key replaced by the policy.
+    Neither the age nor the grace reads the record's `createdAt`. A conveyance with `cutBy` and no `cutAt` is never
+    collected, and a current key whose conveyance states no `cutAt` is not resumed after a
+    restart: the next write cuts a fresh one.
 
   The `<ckKid>` in the record's name equals `appMetadata.ckKid`. The value is the `pqSeal`
   envelope around the CK, with no separate `iv` or `kemCt`.
@@ -845,6 +854,7 @@ CK is one record that every client opens with the shared nskey private.
   the cut of the successor, or of the key itself when nothing replaced it, as `cutAt` records,
   so a recipient can still open a notification sent under it
   ([ruling 142.3](detail/decisions.md#1423-a-superseded-key-goes-once-no-record-cites-it-and-its-grace-is-over)).
+  A conveyance that records no `cutAt` is never collected.
 - **The bound.** A client that already opened a CK holds it until it observes the deletion, so
   this forward secrecy is bounded by when each client next syncs. Deletion discipline is what
   the property rests on.
@@ -1314,14 +1324,16 @@ as removing the need to trust the atServers.
     granted for the envelope. A client hands the `forClient` instance a hook
     (`storeWithWakeUp`), as it hands it the gate and `fileReceivedSecret`,
     and the client sends the put and the wake-up to the atServer as **one
-    `batch:` request**, the put first. The atServer answers each entry on its
-    own: a refused put fails the send, and a wake-up it accepts after refusing
-    the put still reaches recipients, whose sweep finds nothing; a refused
-    wake-up, or one that cannot be built and so is not sent, is logged and the
-    send succeeds. An instance without the hook, one whose client has a
-    notification service other than the SDK's, and one whose batch is too
-    long for the client's or the atServer's limit send the put and then the
-    wake-up as two requests.
+    `batch:` request**, the put first. To an atServer that lists
+    `batch.abortOnFailure` the request is `batch:abortOnFailure:`, and that
+    atServer does not run the wake-up after refusing the put. Any other
+    atServer answers each entry on its own, and a wake-up it accepts after
+    refusing the put still reaches recipients, whose sweep finds nothing. A
+    refused put fails the send; a refused wake-up, or one that cannot be built
+    and so is not sent, is logged and the send succeeds. An instance without
+    the hook, one whose client has a notification service other than the
+    SDK's, and one whose batch is too long for the client's or the atServer's
+    limit send the put and then the wake-up as two requests.
   - The envelope put is **remote-first** (`useRemoteAtServer = true`). The
     wake-up goes to the atServer at once and is one-shot, so a local-first
     envelope could still be waiting on a sync cycle when a sync-less recipient
@@ -1950,15 +1962,20 @@ abstract class CryptoProvider {
 These live in `lib/src/crypto/crypto_seam.dart`, which
 `lib/src/crypto/crypto.dart` exports.
 
-- **Providers are stateless.** `CryptoContext` carries the `atClient` and the
-  client's `atKeysIo`.
+- **What a provider is given.** `CryptoContext` carries the `atClient` and the
+  client's `atKeysIo`. One provider instance serves every client whose config
+  holds it. The built-in `NskeyProvider` and `SymmetricAesGcmProvider` hold a
+  `ContentKeyCache`, which is per-client state, so each client needs a set of
+  its own.
 - **Routing.** `CryptoRuntime` routes each put, get, notify and sync to the
   provider named by the key's `appMetadata.providerId`, looked up in the client's
   `CryptoConfig` (`CryptoConfig.forClient`). That config is the one the app set
   on `AtClientPreference.crypto`. When the app left the default,
   `CryptoConfig.eraDefault()`, it is the era default the client adopted from its
   `PqPosture`: `CryptoConfig.legacy`, `CryptoConfig.readsNskeyWritesLegacy` or
-  `CryptoConfig.nskey`.
+  `CryptoConfig.nskey`. On a write the id is the one the SDK has stamped from
+  the request's options or the config's `defaultProviderId`; on a read it is
+  the one the record carries.
 - **The legacy fallback.** A record with no provider id routes to the built-in
   `LegacyCryptoProvider`, which no config needs to list.
 - **`CryptoConfig`** holds `defaultProviderId`, `providers`, `keyRing`,
@@ -2120,6 +2137,8 @@ Within `packages/at_client/lib/src/`:
 - `crypto/crypto.dart`: the export list the barrel takes, the seam's types
   among them.
 - `crypto/crypto_runtime.dart`: routing.
+- `crypto/record_encryption.dart`: the choice of a record's provider, the put
+  encryption, and the stamping of an encrypted key.
 - `crypto/legacy/`: the legacy provider.
 - `crypto/nskey/`: the nskey data path (providers, key ring, CK manager, signing
   root and chain).

@@ -462,7 +462,6 @@ class NotificationServiceImpl extends NotificationService {
                 AtRootDomain(preference.rootDomain, preference.rootPort),
             authenticator: clientAuthenticator(atSign,
                 atKeysIo: atClient.atKeysIo,
-                cramSecret: preference.cramSecret,
                 enrollmentId: atClient.enrollmentId,
                 clientConfig: clientConfigOf(preference.atClientParticulars)),
             secondaryAddressFinder: secondaryAddressFinder,
@@ -981,7 +980,7 @@ class NotificationServiceImpl extends NotificationService {
     required String namespace,
   }) {
     _throwIfStopped();
-    String r = '^$atSign:([^.]+\\.)?$namespace@';
+    String r = '^$atSign:([^.]+\\.)?${RegExp.escape(namespace)}@';
     // NOTE: a downstream pause buffers in this single-subscription
     // controller while the upstream subscription keeps delivering.
     StreamController<AtNotification> sc = StreamController<AtNotification>();
@@ -998,12 +997,13 @@ class NotificationServiceImpl extends NotificationService {
         shouldDecrypt: true,
       );
       notifStreamSubscription = notifStream.listen((AtNotification n) async {
-        if (acceptedSenders == null || acceptedSenders.contains(n.from)) {
+        if (acceptedSenders == null ||
+            acceptedSenders.contains(n.from.toAtsign())) {
           sc.add(n);
         } else {
           logger.warning('Ignored notification ${n.key}');
         }
-      });
+      }, onDone: () => unawaited(sc.close()));
     };
     sc.onCancel = () {
       notifStreamSubscription?.cancel();
@@ -1091,18 +1091,15 @@ class NotificationServiceImpl extends NotificationService {
     // Prepend '@' if not already set.
     notificationParams.atKey.sharedBy =
         AtUtils.fixAtSign(notificationParams.atKey.sharedBy!);
-    await atClientValidation.validateNotificationRequest(
-        secondaryAddressFinder,
-        notificationParams,
-        atClient.getPreferences()!,
-        atClient.getCurrentAtSign()!);
+    await atClientValidation.validateNotificationRequest(secondaryAddressFinder,
+        notificationParams, atClient.getCurrentAtSign()!);
   }
 
   Future<NotifyVerbBuilder> _buildNotify(
       NotificationParams notificationParams) async {
     final builder = await NotificationRequestTransformer(atClient)
         .transform(notificationParams);
-    notificationValueValidation(notificationParams, builder);
+    notificationValueValidation(builder);
     return builder;
   }
 
@@ -1110,8 +1107,7 @@ class NotificationServiceImpl extends NotificationService {
   /// [NotifyValueTooLargeException] is thrown.
   ///
   @visibleForTesting
-  void notificationValueValidation(
-      NotificationParams notificationParams, NotifyVerbBuilder builder) {
+  void notificationValueValidation(NotifyVerbBuilder builder) {
     if (builder.value != null &&
         builder.value.length > atClient.getPreferences()!.maxDataSize) {
       throw NotifyValueTooLargeException(

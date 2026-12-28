@@ -759,6 +759,21 @@ void main() {
           r'abortOnFailure:[{"id":1,"command":"delete:public:a@alice"}]');
     });
   });
+
+  group('Given VerbSyntax.update', () {
+    for (var command in [
+      r'update:expect:none:phone.wavi@alice 123',
+      r'update:nc:expect:3:phone.wavi@alice 123',
+      r'update:ttl:1000:expect:0:phone.wavi@alice 123'
+    ]) {
+      test(
+          'when the command carries expect ($command), then it does not match',
+          () {
+        expect(() => getVerbParams(VerbSyntax.update, command),
+            throwsA(isA<InvalidSyntaxException>()));
+      });
+    }
+  });
 }
 
 Map getVerbParams(String regex, String command) {

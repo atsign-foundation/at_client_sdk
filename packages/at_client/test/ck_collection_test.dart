@@ -194,9 +194,13 @@ void main() {
               providerId: symmetricAesGcmCryptoProviderId,
               additional: {'ckKid': ckKid, 'ckNs': namespace}));
 
-  /// A conveyance nothing else in the fixture wrote, carrying [ckKid].
+  /// A conveyance nothing else in the fixture wrote, carrying [ckKid], whose
+  /// `cutAt`, when [cutBy] is given, says it was cut [cut] ago; a null [cut]
+  /// states none.
   void conveyance(_Store store, String ckKid,
-          {String? cutBy, DateTime? createdAt}) =>
+          {String? cutBy,
+          Duration? cut = Duration.zero,
+          DateTime? createdAt}) =>
       store.data['$bob:$ckKid.__ck.$namespace$alice'] = AtData()
         ..data = 'sealed'
         ..metaData = (AtMetaData()
@@ -207,6 +211,8 @@ void main() {
             'ckKid': ckKid,
             'ns': namespace,
             if (cutBy != null) 'cutBy': cutBy,
+            if (cutBy != null && cut != null)
+              'cutAt': DateTime.now().toUtc().subtract(cut).toIso8601String(),
           }));
 
   List<String> conveyancesOf(String ckKid, {String to = bob}) => [
@@ -292,15 +298,70 @@ void main() {
     test('a key with no successor counts from its own cut', () async {
       final a = enrolled(supersededCkGrace: const Duration(days: 8));
       conveyance(a.store, 'orphan0000000000',
-          cutBy: enrollmentId,
-          createdAt: DateTime.now().subtract(const Duration(days: 1)));
+          cutBy: enrollmentId, cut: const Duration(days: 1));
       expect(await a.manager.collectUnused(a.context), 0);
 
       conveyance(a.store, 'orphan0000000000',
-          cutBy: enrollmentId,
-          createdAt: DateTime.now().subtract(const Duration(days: 9)));
+          cutBy: enrollmentId, cut: const Duration(days: 9));
       expect(await a.manager.collectUnused(a.context), 1);
       expect(a.deleted, ['$bob:orphan0000000000.__ck.$namespace$alice']);
+    });
+
+    // Catalogue: features/at_client/content_key_age_from_cut.feature
+    test("The grace ignores the record's date", () async {
+      /// Supersedes a key by one cut [successorCut] ago, dates every record's
+      /// `createdAt` [stored] ago, and runs a pass.
+      Future<({List<String> deleted, List<String> superseded})> pass(
+          {required Duration successorCut, required Duration stored}) async {
+        final a = enrolled(supersededCkGrace: const Duration(days: 8));
+        await a.manager.ensureCurrent(a.context, shared());
+        final superseded = a.cache.current(bob, namespace)!.ckKid;
+        final successor =
+            (await a.manager.rotateContentKey(a.context, shared())).ckKid;
+        await a.manager.idle;
+        cutAgo(a.store, superseded, const Duration(days: 30));
+        cutAgo(a.store, successor, successorCut);
+        for (final key in [
+          ...conveyancesOf(superseded),
+          ...conveyancesOf(successor)
+        ]) {
+          a.store.data[key]!.metaData!.createdAt =
+              DateTime.now().toUtc().subtract(stored);
+        }
+        await a.manager.collectUnused(a.context);
+        return (deleted: a.deleted, superseded: conveyancesOf(superseded));
+      }
+
+      final over = await pass(
+          successorCut: const Duration(days: 9), stored: Duration.zero);
+      expect(over.deleted.toSet(), over.superseded.toSet());
+
+      final within = await pass(
+          successorCut: const Duration(days: 7),
+          stored: const Duration(days: 30));
+      expect(within.deleted, isEmpty);
+    });
+
+    test('A conveyance with cutBy and no cutAt is kept', () async {
+      final a = enrolled(supersededCkGrace: const Duration(days: 8));
+      conveyance(a.store, 'undated000000000',
+          cutBy: enrollmentId,
+          cut: null,
+          createdAt: DateTime.now().subtract(const Duration(days: 30)));
+
+      expect(await a.manager.collectUnused(a.context), 0);
+      expect(a.deleted, isEmpty);
+    });
+
+    test('a conveyance with no cut time is kept when there is no grace',
+        () async {
+      final a = enrolled();
+      conveyance(a.store, 'undated000000000', cutBy: enrollmentId, cut: null);
+      conveyance(a.store, 'dated00000000000', cutBy: enrollmentId);
+
+      expect(await a.manager.collectUnused(a.context), 1,
+          reason: 'the control: the key stating its cut goes');
+      expect(a.deleted, ['$bob:dated00000000000.__ck.$namespace$alice']);
     });
   });
 

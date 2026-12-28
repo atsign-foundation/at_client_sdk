@@ -117,7 +117,6 @@ final todos = await atClient.collection<Todo>(
   const Duration(days: 7),           // defaultExpiration for new items
   fromJson: Todo.fromJson,           // auto-registers factory; typeTag required with this
   typeTag: 'Todo',                   // pin as a string literal — NOT T.toString()
-  cleanupOrphansOnCreation: true,    // recommended when using sub-collections
   eventSource: EventSource.both,     // default (see below)
 );
 ```
@@ -144,8 +143,7 @@ final todos = await atClient.collection<Todo>(
 | `EventSource.both`   | Both sources; same change may fire twice (no dedup); default  |
 
 Read [references/02-atcollection-api.md](references/02-atcollection-api.md) for
-the complete API surface including `getDescendant`, `cleanupOrphans`, and
-`registerFactory`.
+the complete API surface including `getDescendant` and `registerFactory`.
 
 ---
 
@@ -188,11 +186,15 @@ share is sealed to the most specific key the recipient advertises for the
 key's whole name; `PutRequestOptions.sealToNamespace` requires one
 namespace, and `CryptoRuntime(atClient).canSealTo(recipient, namespace)`
 asks whether the recipient advertises a key there; it never throws, and
-answers false, with a warning, when it cannot tell. A write to the
-client's own Atsign can require one namespace too: it is sealed to the
-Atsign's key at exactly that namespace, falls back to legacy as a share
-does when none is advertised there, and is sealed there whether or not this
-client holds that key's private.
+answers false, with a warning, when it cannot tell.
+`CryptoRuntime(atClient).advertisesKeyAt(recipient, namespace)` tells the two
+apart: for another Atsign, false only when there is no key there, an
+exception when it cannot tell; for the client's own, an advertisement that
+does not verify also answers false. A write to the client's own Atsign can
+require one namespace too: it is sealed to the Atsign's key at exactly that
+namespace, falls back to legacy as a share does when none is advertised
+there, and is sealed there whether or not this client holds that key's
+private.
 
 An enrollment granted only a namespace beneath the key a write is sealed
 to, such as a device holding `pump.dev.x.atsc:rw` sharing with a service
@@ -503,10 +505,13 @@ preference is built. **A new app names `PqPosture.pqActive`** and sets
   false)` and sets `allowLegacyCryptoFallback`: each send requires the peer's
   namespace with `sealToNamespace`, and a peer advertising nothing there gets
   legacy encryption. A `pqReady` client with `allowLegacyCryptoFallback` can
-  instead ask `canSealTo` before each send and send with `sealToNamespace`
-  where it answers true: with no `cryptoProviderId`, `sealToNamespace`
-  selects the namespace-key provider wherever the client's config registers
-  it, as `pqReady` and above do.
+  instead ask `advertisesKeyAt` before each send and send with
+  `sealToNamespace` where it answers true; true says a key is published
+  there, not that this client's `sealsToKeyAlgorithms` can use it. Where the
+  call throws, it holds the send and asks again; a failure to verify lasts
+  until the recipient publishes again. With no `cryptoProviderId`,
+  `sealToNamespace` selects the namespace-key provider wherever the client's
+  config registers it, as `pqReady` and above do.
 - The at_client README's "Post-quantum cryptography" section has the full
   ladder and what each stage switches on.
 

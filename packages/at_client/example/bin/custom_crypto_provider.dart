@@ -14,8 +14,9 @@ import 'package:at_client_examples/init_example_context.dart';
 // This toy provider XOR-encodes values with a fixed key just to show the
 // shape of the interface. Replace with a real algorithm in production.
 // ---------------------------------------------------------------------------
-// Providers are stateless: everything they need arrives per call. The same
-// instance is safely shared across atSigns.
+// This provider keeps no state: everything it needs arrives per call, so one
+// instance is safely shared across clients. A provider that keeps per-client
+// state needs an instance per client.
 class XorCryptoProvider implements CryptoProvider {
   static const _xorKey = 0x5A;
   static const providerId = 'xor-demo';
@@ -66,8 +67,8 @@ class XorCryptoProvider implements CryptoProvider {
 // Pass a CryptoConfig with:
 //   - defaultProviderId : the id of the provider used for new puts
 //   - providers         : the provider instances to register on this client.
-//                         Supply a fresh instance per atSign only if your
-//                         provider holds per-atSign state. A read whose record
+//                         Supply a fresh instance per client only if your
+//                         provider holds per-client state. A read whose record
 //                         names an unregistered provider throws
 //                         CryptoProviderNotRegistered.
 // ---------------------------------------------------------------------------

@@ -223,7 +223,6 @@ class FakeAtClient {
           fromJson: any(named: 'fromJson'),
           typeTag: any(named: 'typeTag'),
           writeTypeTag: any(named: 'writeTypeTag'),
-          cleanupOrphansOnCreation: any(named: 'cleanupOrphansOnCreation'),
         )).thenAnswer((inv) {
       if (_collectionFailures.isNotEmpty) {
         return Future<AtCollection<Map<String, dynamic>>>.error(

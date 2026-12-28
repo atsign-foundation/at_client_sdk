@@ -61,13 +61,15 @@ class FakeAtServerTransport implements AtTransport {
     await settle();
   }
 
-  /// `Duration.zero` alone drains microtasks but not the timer queue
-  /// that an awaited handler can land on.
-  Future<void> settle() async {
-    for (var i = 0; i < 3; i++) {
-      await Future.delayed(Duration.zero);
-    }
-  }
+  /// The event loop turns that let the lookup's handlers run, on the real
+  /// event loop even in a test whose timers are virtual. `Duration.zero` alone
+  /// drains microtasks but not the timer queue that an awaited handler can
+  /// land on.
+  Future<void> settle() => Zone.root.run(() async {
+        for (var i = 0; i < 3; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      });
 
   /// The controller's own stream, never a re-broadcast of it — the invariant
   /// [AtTransport] states, held here so a test asserting on [pauseCount] is

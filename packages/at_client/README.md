@@ -36,7 +36,7 @@ Upgrading from 3.x: see
 The `AtClient` interface ([`lib/src/client/at_client_spec.dart`](lib/src/client/at_client_spec.dart))
 is the main entry point once authentication is complete.
 
-- `collection<T>(namespace, defaultExpiration, {fromJson, typeTag, writeTypeTag, eventSource, cleanupOrphansOnCreation})` —
+- `collection<T>(namespace, defaultExpiration, {fromJson, typeTag, writeTypeTag, eventSource})` —
   returns a `Future<AtCollection<T>>`. `fromJson` and `typeTag` travel
   together; pass either both or neither. `writeTypeTag` can be passed
   without a factory to stamp the items an untyped collection writes; it must
@@ -664,10 +664,13 @@ provider. Apps that need their own encryption configure
 provider. `appMetadata` is the wire field for this: the SDK owns `providerId`
 (routing) and `isEncrypted`; any entries a provider adds to
 `appMetadata.additional` are provider-owned, opaque to the SDK, and visible to
-the atServer as plaintext metadata.
+the atServer as plaintext metadata. No such entry may be named `providerId`,
+the key the routing id is written under.
 
-A `CryptoProvider` is stateless and implements three members — everything it
-needs arrives per call via `CryptoContext` (the client) and the `AtKey`:
+A `CryptoProvider` implements three members. Everything the one below needs
+arrives per call via `CryptoContext` (the client) and the `AtKey`; a provider
+that keeps per-client state needs an instance per client, since one instance
+serves every client whose config holds it:
 
 ```dart
 class DemoCryptoProvider extends CryptoProvider {
@@ -705,8 +708,8 @@ final preference = AtClientPreference()
 `plaintext`/`ciphertext` are opaque strings — for binary records (`putBinary`)
 a `Base2e15`-encoded string, so treat them as bytes, not text. Throw an
 `AtException` subclass (`AtEncryptionException` / `AtDecryptionException`) on
-failure. Supply a fresh provider instance per atSign only if your provider
-holds per-atSign state.
+failure. Supply a fresh provider instance per client only if your provider
+holds per-client state.
 
 Per-write provider overrides use `PutRequestOptions.cryptoProviderId`;
 notification overrides use `NotificationService.send(..., cryptoProviderId:)`
@@ -863,20 +866,28 @@ What each posture switches on:
   not asked about again for 30 seconds. `PutRequestOptions.sealToNamespace`,
   or `sealToNamespace` on a notification, requires one namespace instead,
   and `CryptoRuntime(atClient).canSealTo(recipient, namespace)` says whether
-  the recipient advertises a key there, answering false with a warning when
-  it cannot tell. When nothing fits, the share throws
-  `NamespaceKeyUnavailableException`, or uses legacy encryption where
-  `allowLegacyCryptoFallback` allows; it is never sealed to a broader key
-  than a required namespace. A program serving a mixed fleet, such as
-  daemons only some of which advertise `<device>.sshnp`, runs
+  a share can be sealed to the recipient's key there, answering false with a
+  warning when it cannot tell. To ask whether an Atsign advertises a key at a
+  namespace, application code calls
+  `CryptoRuntime(atClient).advertisesKeyAt(atSign, namespace)`, which asks
+  the atServer each time. For another Atsign it answers false only where no
+  key is published there, and throws when it cannot tell; for the client's
+  own, an advertisement that does not verify also answers false. When nothing
+  fits, the share throws `NamespaceKeyUnavailableException`, or uses legacy
+  encryption where `allowLegacyCryptoFallback` allows; it is never sealed to
+  a broader key than a required namespace. A program serving a mixed fleet,
+  such as daemons only some of which advertise `<device>.sshnp`, runs
   `PqPosture.pqActive.copyWith(disallowLegacyEncryption: false)` with
   `allowLegacyCryptoFallback` and requires each daemon's namespace. It can
-  instead run `pqReady` with `allowLegacyCryptoFallback`, ask `canSealTo`,
-  and send with `sealToNamespace` where the answer is true. A share with
-  `sealToNamespace` and no `cryptoProviderId` is sealed with the
-  namespace-key provider, `symmetricAesGcmCryptoProviderId`, wherever the
-  client's config registers it, as `pqReady` and above do, and is refused,
-  naming the posture or the config, where it does not.
+  instead run `pqReady` with `allowLegacyCryptoFallback`, ask
+  `advertisesKeyAt`, and send with `sealToNamespace` where the answer is
+  true; true says a key is published there, not that this client's
+  `sealsToKeyAlgorithms` can use it. Where the call throws, it holds the send
+  and asks again; a failure to verify lasts until the recipient publishes
+  again. A share with `sealToNamespace` and no `cryptoProviderId` is sealed
+  with the namespace-key provider, `symmetricAesGcmCryptoProviderId`,
+  wherever the client's config registers it, as `pqReady` and above do, and
+  is refused, naming the posture or the config, where it does not.
 - **Writing from a narrower grant.** At `pqActive`, a client that seeds
   namespace keys but may not write at the level of the key it seals to,
   such as one holding `pump.dev.x.atsc:rw` sharing with a service keyed at
@@ -915,10 +926,14 @@ What each posture switches on:
   and `ensureReachable` answers `AtReachability.noKeyPackage`.
 - **Rotation.** A content key is replaced once it is a year old, and a
   namespace key once its generation is a year old; `CryptoConfig`'s
-  `ckRotationPolicy` and `nskeyRotationPolicy` change that. A revocation
-  rotates the namespace keys the revoked enrollment held, and a content key a
-  client shares is replaced by a fresh one on its first write after it holds
-  the new generation.
+  `ckRotationPolicy` and `nskeyRotationPolicy` change that. The first write
+  under a content key after a restart does not ask its policy, so a program
+  that writes to a destination once per run keeps its content key.
+  `CryptoConfig.nskey` and `CryptoConfig.readsNskeyWritesLegacy` hand
+  `ckRotationPolicy` to their `CkManager`; on a hand-built config the SDK does
+  not read it. A revocation rotates the namespace keys the revoked enrollment
+  held, and a content key a client shares is replaced by a fresh one on its
+  first write after it holds the new generation.
 - **OpenSSL.** On macOS (Homebrew) and Linux, where OpenSSL 3's libcrypto is
   installed, wherever `AT_CHOPS_LIBCRYPTO_PATH` points, or on the platforms
   `openssl3` supports when the app depends on it (at_chops 3.11.0 or later), value

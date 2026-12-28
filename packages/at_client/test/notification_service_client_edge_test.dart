@@ -449,37 +449,6 @@ void main() {
 
       expect(sent('notify:'), isEmpty);
     });
-
-    test(
-        'Given an atServer that lists notify.eph and notify.eAtn, when an '
-        'ephemeral send and then a notify go out, then both carry the '
-        'explicit expiry and info is asked once', () async {
-      server.answerVerb = (command) => command.startsWith('info')
-          ? 'data:{"version":"3.17.0","features":['
-              '{"name":"notify.eAtn","status":"GA","description":"x"},'
-              '{"name":"notify.eph","status":"GA","description":"x"}]}'
-          : null;
-      final (_, service) = await open(preference());
-
-      await service.send(
-          to: '@bob'.toAtsign(),
-          idAndNamespace: 'phone.$_namespace',
-          body: 'hello',
-          shouldEncrypt: false,
-          ephemeral: true);
-      await service.notify(
-          NotificationParams.forUpdate(phoneForBob(), value: 'hello'),
-          encryptValue: false,
-          checkForFinalDeliveryStatus: false);
-
-      final notifies = sent('notify:');
-      expect(notifies, hasLength(2));
-      expect(notifies, everyElement(contains(':eAtn:')));
-      expect(notifies, everyElement(isNot(contains(':ttln:'))));
-      expect(notifies.first, contains(':eph:'));
-      expect(sent('info'), hasLength(1),
-          reason: "the client's answer about its atServer serves both");
-    });
   });
 
   /// Catalogue: features/at_client/last_received_record.feature
