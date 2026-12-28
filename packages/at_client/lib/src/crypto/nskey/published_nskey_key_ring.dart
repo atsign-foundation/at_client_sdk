@@ -255,6 +255,13 @@ typedef NskeyAfterPublish = Future<NskeyAdvertisement?> Function(
 /// Own privates are held in memory here; conveying them per-APKAM over the
 /// secret-sharing substrate is what supplies them to an enrollment that did
 /// not run [mintAndPublish] itself.
+///
+/// Deprecated for application code, which asks
+/// `CryptoRuntime.advertisesKeyAt` whether an Atsign advertises a namespace
+/// key; at_client 5.0.0 no longer exports this class.
+@Deprecated('Not for application code: use CryptoRuntime.advertisesKeyAt to '
+    'ask whether an Atsign advertises a namespace key. Not exported from '
+    'at_client 5.0.0.')
 class PublishedNskeyKeyRing
     implements
         NskeyKeyRing,
