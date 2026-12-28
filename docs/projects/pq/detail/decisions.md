@@ -15272,8 +15272,17 @@ which were shared as legacy / pq / which pq suite".
   namespace, which the server asks the provider before sealing) the response
   goes out under the server's default instead, so the answer is not lost. A
   response the notification service could not send counts as a failed attempt
-  and is retried, under the default where the preference allows a legacy
-  fallback. ⚠️ **AMENDED 2026-10-06:** until then the server answered
+  and is retried with the same choice of provider, except that a server built
+  with `serveAskersBeneath` does not send again one `notify` refuses.
+  ⚠️ **AMENDED 2026-12-28** (gkc): the retry has no legacy fallback of its own,
+  so the one a response can take while it is being sent is notify's, when the
+  namespace key is unavailable and the preference allows. Rejected: a fallback
+  in the retry for a `SealingSchemeMismatchException`, which `put` and `notify`
+  never fall back on. Where the default is post-quantum it would repeat the
+  same failure. Where the default is legacy, as at `pqReady`, it would deliver
+  in legacy a response that is otherwise not sent at all, which is the cost of
+  rejecting it.
+  ⚠️ **AMENDED 2026-10-06:** until then the server answered
   post-quantum whenever the provider was registered and counted a response it
   could not seal as sent, so a `pqReady` server answering a `pqActive`
   requester with no key in the RPC's namespace dropped its reply without a
@@ -16210,9 +16219,10 @@ share failed, and a device could not share with a service whose key sits above i
    its own name.
 6. **A share no grant lets the writer file is refused before a content key is cut**, with
    `ContentKeyFilingRefusedException`, an `AtClientException` that is not an
-   `AtEncryptionException`, so no legacy fallback takes it (AtRpc answers under legacy on an
-   `AtEncryptionException` when the fallback is allowed) and `put` and `notify` hand it to their
-   callers as it is. Rejected: `NamespaceKeyUnavailableException`, which routes to legacy and
+   `AtEncryptionException`, so no legacy fallback takes it (an `AtRpc` half built without
+   `serveAskersBeneath` retries a response under the same crypto provider, whatever failed the
+   send; one built with it does not send a refused response again) and `put` and `notify` hand
+   it to their callers as it is. Rejected: `NamespaceKeyUnavailableException`, which routes to legacy and
    fails later, at the value; and `UnAuthorizedException`, how this was first built (gkc,
    2026-11-28), which `put` and `notify` wrap in a plain `AtClientException`, so an app could
    tell the refusal only by its message (gkc, 2026-11-29: "B: new typed exception
