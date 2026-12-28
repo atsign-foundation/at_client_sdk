@@ -663,6 +663,7 @@ void main() {
       }
     });
 
+    // Catalogue: features/at_client/content_key_length_refused.feature
     test(
         'A content key record whose key is not 32 bytes is refused as a '
         'decryption failure', () async {

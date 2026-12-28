@@ -4,8 +4,8 @@ Feature: A content key record carrying a key of the wrong length is refused
   its writer sealed to the recipient's namespace key. A record that carries a
   key of any other length is refused as a decryption failure.
 
-  Forgery and DoS: the sharer can write such a record, sealed to this client's
-  published namespace key; the answer is this typed refusal.
+  Forgery and DoS: whoever writes the record can seal one like this to this
+  client's published namespace key; the answer is this typed refusal.
   Race, replay, impersonation: none arise; the check is on one record's own
   bytes.
 
