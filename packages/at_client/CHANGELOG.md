@@ -17,8 +17,7 @@
 - fix: with another Atsign's `sharedBy`, a `sharedWith` not yours lists nothing.
 - fix: a `subscribeFiltered` stream ends when the client stops or `stopAllSubscriptions` is called.
 - fix: `subscribeFiltered` matches its namespace literally, never as a regular expression.
-- build: requires at_commons 5.28.0, and the local store refuses its
-  `UpdateVerbBuilder.expect` with an `ArgumentError`.
+- build: requires at_commons 5.29.0, and the local store refuses its `UpdateVerbBuilder.expect` with an `ArgumentError`.
 - fix: an envelope's store and wake-up are sent with `abortOnFailure` to an
   atServer that lists `batch.abortOnFailure`, so that atServer runs no wake-up
   after refusing the store.
@@ -40,6 +39,14 @@
 - chore: `PublishedNskeyKeyRing` is deprecated for application code, which asks `CryptoRuntime.advertisesKeyAt`; apps cannot import the class from 5.0.0.
 - fix: an ephemeral notification is no longer lost when the sending device's clock is slow. Its lifetime is sent as a duration that the atServer times.
 - **Behaviour change**: the client no longer asks the atServer whether it supports ephemeral notifications and explicit expiry, so sending a notification needs an atServer from p3.17.0. An older one refuses every notification.
+- fix: `put` and `putMeta` carry a key's `expiresAt` and `availableAt` to local storage and to the atServer on every route. A local or encrypted write dropped them, so a stated expiry never happened.
+- fix: a `ttl` counts from the call of `put`, or from the start time when the key names one, and `updatedAt` is the time of the call. The device's clock sets these times, so a wrong clock states wrong times.
+- **Behaviour change:** putting a key that `get` returned keeps the record's expiry and start time; it restarted both. To change them, call `Metadata.expireAt`, `availableFrom` or `neverExpire`: setting `ttl` or `ttb` on such a key changes nothing.
+- **Behaviour change:** `put` and `putMeta` throw an `AtKeyException` for a key whose `expiresAt` has passed or is not after its own start, or whose times fall after the year 9999.
+- fix: a collection item created with a start time and an expiry expires at its stated time; it outlived it by the delay.
+- fix: a record this client writes to local storage with a start time ahead is scheduled to be announced on `dataEvents` at that time.
+- fix: a scheduled announcement is no longer lost when another record is written or deleted just as it falls due, or when its timer fires a fraction early.
+- build: every `put` sends `updatedAt`, which needs atServer 3.13.0 or later.
 
 ## 4.7.2
 
