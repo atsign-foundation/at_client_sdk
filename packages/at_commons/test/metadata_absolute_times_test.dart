@@ -276,6 +276,11 @@ void main() {
     final first = DateTime.utc(0);
     expect((Metadata()..availableFrom(first)).availableAt, first,
         reason: 'the first instant of the year 0 is a start');
+    expect(
+        () => Metadata()
+            .availableFrom(first.subtract(const Duration(microseconds: 1))),
+        throwsArgumentError,
+        reason: 'a microsecond before the year 0 is refused');
   });
 
   test('A held time the protocol cannot state is refused', () {
@@ -313,6 +318,13 @@ void main() {
               .expiresAt,
           ahead,
           reason: 'expireAt replaces an expiresAt ${held.key}');
+      expect(
+          (Metadata()
+                ..availableAt = held.value
+                ..availableFrom(ahead))
+              .availableAt,
+          ahead,
+          reason: 'availableFrom replaces an availableAt ${held.key}');
     }
   });
 
