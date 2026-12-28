@@ -71,3 +71,10 @@ Feature: an app states a record's expiry or start as an absolute time
     Given a `Metadata` whose `expiresAt` has passed
     When the app calls `availableFrom` with now or a past time
     Then an `ArgumentError` is thrown and no field changes
+
+  Scenario: A lifetime or delay too long to state is refused
+    Given a `Metadata` whose `ttl` or `ttb` would put the instant past the year 9999
+    When the app calls `expireAt` or `availableFrom`
+    Then an `ArgumentError` is thrown and no field changes
+    And so it is for either call with a time past the year 9999
+    And the last instant of the year 9999 is accepted

@@ -208,6 +208,56 @@ void main() {
     }
   });
 
+  test('A lifetime or delay too long to state is refused', () {
+    final last = DateTime.utc(9999, 12, 31, 23, 59, 59, 999, 999);
+
+    // A RangeError is an ArgumentError too, so the message is matched.
+    void expectRefused(
+        Metadata metadata, void Function(Metadata) call, String reason) {
+      final unchanged = metadata.copy();
+      expect(
+          () => call(metadata),
+          throwsA(isA<ArgumentError>()
+              .having((e) => e.message, 'message', contains('year 9999'))),
+          reason: reason);
+      expect(metadata, unchanged, reason: '$reason, and changes nothing');
+    }
+
+    final ahead = DateTime.now().toUtc().add(const Duration(hours: 1));
+    const tooLong = {
+      'ten thousand years': 10000 * 365 * 24 * 60 * 60 * 1000,
+      'more than a DateTime holds': 8640000000000000,
+      'the largest int': 9223372036854775807,
+    };
+    for (final held in tooLong.entries) {
+      expectRefused(Metadata()..ttb = held.value, (m) => m.expireAt(ahead),
+          'a delay of ${held.key} is refused');
+      expectRefused(Metadata()..ttl = held.value, (m) => m.availableFrom(ahead),
+          'a lifetime of ${held.key} is refused');
+    }
+
+    const twoHours = Duration(hours: 2);
+    final start = last.subtract(twoHours);
+    final endsLast = Metadata()..ttl = twoHours.inMilliseconds;
+    endsLast.availableFrom(start);
+    expect(endsLast.expiresAt, last,
+        reason: 'a lifetime may end at the last instant of 9999');
+    expectRefused(
+        Metadata()..ttl = twoHours.inMilliseconds + 1,
+        (m) => m.availableFrom(start),
+        'a lifetime ending a millisecond later is refused');
+
+    expect((Metadata()..expireAt(last)).expiresAt, last,
+        reason: 'the last instant of 9999 is an expiry');
+    expect((Metadata()..availableFrom(last)).availableAt, last,
+        reason: 'the last instant of 9999 is a start');
+    final tooLate = last.add(const Duration(microseconds: 1));
+    expectRefused(Metadata(), (m) => m.expireAt(tooLate),
+        'an expiry in the year 10000 is refused');
+    expectRefused(Metadata(), (m) => m.availableFrom(tooLate),
+        'a start in the year 10000 is refused');
+  });
+
   group('edges', () {
     test('`availableFrom` moves a start already set.', () {
       final now = DateTime.now().toUtc();
