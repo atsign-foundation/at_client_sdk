@@ -6,7 +6,6 @@ import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
 import 'package:at_client/memory.dart' show InMemoryAtClientStorage;
-import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_client/src/crypto/nskey/current_ck_pointer.dart';
 import 'package:at_client/src/service/sync_service_impl.dart';
 import 'package:at_client/src/transformer/request_transformer/put_request_transformer.dart';
@@ -14,6 +13,7 @@ import 'package:at_commons/at_builders.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 import 'test_utils/mocks.dart';
 
@@ -2140,9 +2140,7 @@ void main() {
       final storage = InMemoryAtClientStorage(atSign: owner);
       await storage.openBackend();
       addTearDown(storage.closeBackend);
-      final puller = MockAtClient();
-      when(() => puller.getCurrentAtSign()).thenReturn(owner);
-      final local = LocalSecondary(puller,
+      final local = localSecondaryAlone(owner,
           syncQueue: memorySyncQueue(owner), keyStore: storage.keyStore);
       final update = UpdateVerbBuilder()
         ..atKey = AtKey.fromString('$conveyance')
