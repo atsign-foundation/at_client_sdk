@@ -20,9 +20,6 @@
 - fix: an envelope's store and wake-up are sent with `abortOnFailure` to an
   atServer that lists `batch.abortOnFailure`, so that atServer runs no wake-up
   after refusing the store.
-- fix: every attempt to send an `AtRpc` response asks for the crypto provider
-  chosen before the first. A response that provider cannot seal is not sent,
-  unless `notify`'s own legacy fallback applies.
 
 ## 4.7.2
 
