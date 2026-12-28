@@ -2134,6 +2134,8 @@ Within `packages/at_client/lib/src/`:
 - `crypto/crypto.dart`: the export list the barrel takes, the seam's types
   among them.
 - `crypto/crypto_runtime.dart`: routing.
+- `crypto/record_encryption.dart`: the choice of a record's provider, the put
+  encryption, and the stamping of an encrypted key.
 - `crypto/legacy/`: the legacy provider.
 - `crypto/nskey/`: the nskey data path (providers, key ring, CK manager, signing
   root and chain).

@@ -12,7 +12,8 @@ import 'package:at_client/src/crypto/nskey/nskey_provider.dart';
 import 'package:at_client/src/crypto/nskey/nskey_resolver.dart';
 import 'package:at_client/src/crypto/nskey/rotation_policy.dart';
 import 'package:at_client/src/crypto/nskey/symmetric_aes_gcm_provider.dart';
-import 'package:at_client/src/crypto/crypto_runtime.dart' show CryptoRuntime;
+import 'package:at_client/src/crypto/record_encryption.dart'
+    show encryptRecordForPut;
 import 'package:at_client/src/crypto/nskey/current_ck_pointer.dart';
 import 'package:at_client/src/crypto/nskey/start_up_seeding.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
@@ -580,8 +581,7 @@ class CkManager {
       // appMetadata that names the level the record is sealed at.
       record.metadata.appMetadata =
           AppMetadata(providerId: providerId, additional: {'ns': sealNs});
-      final sealed = await CryptoRuntime(context.atClient)
-          .encryptForPut(record, ck.toBase64());
+      final sealed = await _seal(context, record, ck);
       await context.atClient.put(record, sealed,
           putRequestOptions: PutRequestOptions()
             ..shouldEncrypt = false
@@ -767,6 +767,19 @@ class CkManager {
     final store = context.atClient.getLocalSecondary()?.keyStore;
     if (key == null || store == null) return false;
     return _ckKidIn((await store.get(key.toString()))?.data) == ckKid;
+  }
+
+  /// [ck] encrypted for a put of [record] with the provider the record names.
+  static Future<String> _seal(
+      CryptoContext context, AtKey record, ContentKey ck) {
+    // NOTE: the key source is read from the client, since [context] may have
+    // been built without one.
+    final client = context.atClient;
+    return encryptRecordForPut(
+        CryptoContext(atClient: client, atKeysIo: client.atKeysIo),
+        record,
+        ck.toBase64(),
+        legacy: null);
   }
 
   /// Whether the folded record name [lower] is in [enrollmentId]'s reserved
@@ -1348,8 +1361,7 @@ class CkManager {
             'ns': own.namespace,
             if (sealTo != null) 'sealTo': sealTo,
           });
-    final sealed =
-        await CryptoRuntime(context.atClient).encryptForPut(key, ck.toBase64());
+    final sealed = await _seal(context, key, ck);
     await context.atClient.put(key, sealed,
         putRequestOptions: PutRequestOptions()
           ..shouldEncrypt = false

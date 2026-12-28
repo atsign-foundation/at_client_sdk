@@ -52,9 +52,12 @@ class _GatedKeyStore extends MemoryAtKeyValueStore {
   _Gate? removeGate;
 
   @override
-  Future<int?> putAll(String key, AtData value, AtMetaData? metadata) async {
+  Future<int?> put(String key, AtData value,
+      {bool skipCommit = false,
+      AtAssertedTimestamps? assertedTimestamps}) async {
     await putGate?.pass();
-    return super.putAll(key, value, metadata);
+    return super.put(key, value,
+        skipCommit: skipCommit, assertedTimestamps: assertedTimestamps);
   }
 
   @override
