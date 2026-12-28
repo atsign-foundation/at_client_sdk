@@ -2,6 +2,7 @@
 
 ## 1.4.0
 
+- The `pqReady` advice asks `CryptoRuntime.advertisesKeyAt` (at_client 4.8.0), which says whether an Atsign has published a namespace key at exactly one namespace, and throws when it cannot tell (`SKILL.md`).
 - `cleanupOrphans()` and `cleanupOrphansOnCreation` (at_client 4.8.0) are
   deprecated and remove nothing (`SKILL.md`,
   `references/02-atcollection-api.md`).

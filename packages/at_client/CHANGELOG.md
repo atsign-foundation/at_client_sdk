@@ -36,6 +36,8 @@
 - fix: every attempt to send an `AtRpc` response asks for the crypto provider
   chosen before the first. A response that provider cannot seal is not sent,
   unless `notify`'s own legacy fallback applies.
+- feat: `CryptoRuntime.advertisesKeyAt` says whether an Atsign has published a namespace key at exactly one namespace, and throws when it cannot tell.
+- chore: `PublishedNskeyKeyRing` is deprecated for application code, which asks `CryptoRuntime.advertisesKeyAt`; apps cannot import the class from 5.0.0.
 
 ## 4.7.2
 
