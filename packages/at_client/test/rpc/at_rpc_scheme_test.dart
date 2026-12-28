@@ -1,8 +1,15 @@
 import 'dart:async';
 
 import 'package:at_client/at_client.dart';
+import 'package:at_client/src/client/remote_secondary.dart';
+import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+
+import '../support/lookup_fakes.dart';
+import '../support/notify_rig.dart';
+import '../test_utils/mocks.dart' show MockSecondaryAddressFinder;
+import '../test_utils/transport.dart';
 
 class _MockAtClient extends Mock implements AtClient {}
 
@@ -35,6 +42,47 @@ class _ReadinessProvider extends Fake
   }
 }
 
+/// A provider that says whether it can seal to a recipient, and whose write
+/// finds no namespace key when it is prepared without [hasKey].
+class _NamespaceKeyProvider extends Fake
+    implements CryptoProvider, ReportsReadiness, PreparesWrites {
+  _NamespaceKeyProvider({required this.ready, required this.hasKey});
+
+  @override
+  final String id = 'pq-provider';
+  bool ready;
+  bool hasKey;
+  int writesPrepared = 0;
+
+  @override
+  Future<bool> isReadyFor(
+          CryptoContext context, String atSign, String namespace) async =>
+      ready;
+
+  @override
+  Future<void> prepareForWrite(CryptoContext context, AtKey atKey,
+      {bool? useRemoteAtServer, String? sealToNamespace}) async {
+    writesPrepared++;
+    if (!hasKey) throw NamespaceKeyUnavailableException('@bob', 'testing');
+  }
+
+  @override
+  Future<String> encrypt(
+          CryptoContext context, AtKey atKey, String plaintext) async =>
+      'sealed-with-pq';
+}
+
+/// The legacy crypto provider, sealing without keys.
+class _PlainLegacyProvider extends Fake implements CryptoProvider {
+  @override
+  final String id = legacyCryptoProviderId;
+
+  @override
+  Future<String> encrypt(
+          CryptoContext context, AtKey atKey, String plaintext) async =>
+      'sealed-with-legacy';
+}
+
 class _Callbacks implements AtRpcCallbacks {
   @override
   Future<AtRpcResp> handleRequest(AtRpcReq request, String fromAtSign) async =>
@@ -45,6 +93,8 @@ class _Callbacks implements AtRpcCallbacks {
 }
 
 /// The scheme an RPC request is sent in, and the one its response answers in.
+///
+/// Catalogue: features/at_client/rpc_response_retry.feature
 void main() {
   AtSignLogger.root_level = 'shout';
 
@@ -232,38 +282,164 @@ void main() {
 
     expect(sent.map((p) => p.cryptoProviderId), ['pq-provider', 'pq-provider'],
         reason: 'the first attempt came back undelivered, so a second went '
-            'out, and in the same scheme: a legacy fallback this client has '
-            'not allowed is not taken for it');
+            'out, and in the same scheme');
   });
+
+  /// An answerer at pqReady with legacy fallback allowed, whose default, which
+  /// a response naming no crypto provider goes out under, is legacy.
+  AtRpc answererAtPqReady() =>
+      rpcWith(AtClientPreference(posture: PqPosture.pqReady)
+        ..allowLegacyCryptoFallback = true
+        ..crypto = CryptoConfig(
+            defaultProviderId: legacyCryptoProviderId,
+            providers: [_NamedProvider('pq-provider')]));
+
+  /// A pqReady preference over [provider] and the legacy crypto provider,
+  /// which is the default.
+  AtClientPreference sealingWith(CryptoProvider provider,
+          {required bool fallbackAllowed}) =>
+      AtClientPreference(posture: PqPosture.pqReady)
+        ..allowLegacyCryptoFallback = fallbackAllowed
+        ..crypto = CryptoConfig(
+            defaultProviderId: legacyCryptoProviderId,
+            providers: [provider, _PlainLegacyProvider()]);
+
+  /// An answerer over a real notification service, on a client configured
+  /// with [preference], and the `notify:` commands its atServer is sent.
+  /// [onNotify] is run for each of them, and what it throws is the send's.
+  Future<(AtRpc, List<String>)> answererOverNotificationService(
+      AtClientPreference preference,
+      {void Function()? onNotify}) async {
+    final client = NotifyingClient();
+    final notified = <String>[];
+    final finder = MockSecondaryAddressFinder();
+    when(() => finder.findSecondary(any()))
+        .thenAnswer((_) async => SecondaryAddress('127.0.0.1', 1));
+    when(() => client.getPreferences()).thenReturn(preference);
+    when(() => client.isStopped).thenReturn(false);
+    when(() => client.getRemoteSecondary()).thenReturn(
+        RemoteSecondary('@alice', loopbackPreference(),
+            atLookUp: ScriptedAtLookUp((command) async {
+      if (command.startsWith('notify:')) {
+        notified.add(command);
+        onNotify?.call();
+      }
+      return 'data:ok';
+    }), lookUps: loopbackLookUps()));
+    final service = await NotificationServiceImpl.create(client,
+        monitor: IdleMonitor(),
+        secondaryAddressFinder: finder) as NotificationServiceImpl;
+    addTearDown(service.stop);
+    when(() => client.notificationService).thenReturn(service);
+    final rpc = AtRpc(
+        atClient: client,
+        baseNameSpace: 'testing',
+        domainNameSpace: 'schemes',
+        callbacks: _Callbacks(),
+        allowList: {},
+        isClient: false,
+        isServer: true)
+      ..maxSendAttempts = 2;
+    return (rpc, notified);
+  }
 
   test(
-      'with the legacy fallback allowed, a reply that could not be sealed is '
-      'retried under the default', () async {
-    final rpc = rpcWith(configuredFor(['default-provider', 'pq-provider'])
-      ..allowLegacyCryptoFallback = true);
+      'A response retry keeps the crypto provider when the private key is not '
+      'held', () async {
+    final rpc = answererAtPqReady();
     undelivered = 1;
-    undeliveredWith = () => AtEncryptionException('could not seal the value');
-
-    await rpc.sendResponse(
-        requestUnder('pq-provider'), request, AtRpcResp.ack(request: request));
-
-    expect(sent.map((p) => p.cryptoProviderId), ['pq-provider', null],
-        reason: 'the client said a reply that cannot go out in its scheme may '
-            'go out legacy, and the response is not lost');
-  });
-
-  test('but one that failed for any other reason keeps its scheme', () async {
-    final rpc = rpcWith(configuredFor(['default-provider', 'pq-provider'])
-      ..allowLegacyCryptoFallback = true);
-    undelivered = 1;
+    undeliveredWith =
+        () => NskeyPrivateNotHeldException('@alice', 'testing', 'kid-1');
 
     await rpc.sendResponse(
         requestUnder('pq-provider'), request, AtRpcResp.ack(request: request));
 
     expect(sent.map((p) => p.cryptoProviderId), ['pq-provider', 'pq-provider'],
-        reason: 'the control: a timeout or a refusal says nothing about the '
-            'scheme, so a reply the requester could have opened is not '
-            'downgraded for it');
+        reason: 'the second attempt goes out under the same crypto provider, '
+            'and none under the default, which is legacy');
+  });
+
+  test(
+      'A response whose sends keep failing is not sent under another crypto '
+      'provider', () async {
+    final provider = _NamespaceKeyProvider(ready: true, hasKey: true);
+    final (rpc, notified) = await answererOverNotificationService(
+        sealingWith(provider, fallbackAllowed: false), onNotify: () {
+      // NOTE: from the first send on, the asker has no key to seal to.
+      provider
+        ..ready = false
+        ..hasKey = false;
+      // NOTE: not an AtException, so notify throws it rather than report it.
+      throw StateError('the connection broke');
+    });
+    rpc.maxSendAttempts = 3;
+    final severe = <String>[];
+    final level = AtRpc.logger.logger.level;
+    AtRpc.logger.level = 'severe';
+    addTearDown(() => AtRpc.logger.logger.level = level);
+    final subscription = AtRpc.logger.logger.onRecord
+        .listen((record) => severe.add(record.message));
+    addTearDown(subscription.cancel);
+
+    await expectLater(
+        rpc.sendResponse(requestUnder('pq-provider'), request,
+            AtRpcResp.ack(request: request)),
+        completes,
+        reason: 'sendResponse returns normally');
+
+    expect(notified, [contains('sealed-with-pq')],
+        reason: 'nothing is sent under another crypto provider, at any '
+            'attempt');
+    expect(provider.writesPrepared, 3,
+        reason: 'every attempt asked for the same crypto provider');
+    expect(severe, [contains('giving up')],
+        reason: 'the failure is logged once the attempts run out');
+  });
+
+  test('A scheme mismatch is retried under the same crypto provider', () async {
+    final rpc = answererAtPqReady()..maxSendAttempts = 2;
+    undelivered = 2;
+    undeliveredWith =
+        () => SealingSchemeMismatchException('no scheme seals it');
+
+    await rpc.sendResponse(
+        requestUnder('pq-provider'), request, AtRpcResp.ack(request: request));
+
+    expect(sent.map((p) => p.cryptoProviderId), ['pq-provider', 'pq-provider']);
+  });
+
+  test(
+      'When the namespace key is unavailable, notify\'s own fallback decides '
+      'whether a response goes with legacy encryption', () async {
+    for (final (allowed, ready) in [
+      (true, true),
+      (true, false),
+      (false, true),
+      (false, false),
+    ]) {
+      final what = 'fallback allowed: $allowed, ready: $ready';
+      final provider = _NamespaceKeyProvider(ready: ready, hasKey: false);
+      final preference = AtClientPreference(posture: PqPosture.pqReady)
+        ..allowLegacyCryptoFallback = allowed
+        ..crypto = CryptoConfig(
+            defaultProviderId: provider.id,
+            providers: [provider, _PlainLegacyProvider()]);
+      final (rpc, notified) = await answererOverNotificationService(preference);
+
+      await rpc.sendResponse(requestUnder('pq-provider'), request,
+          AtRpcResp.ack(request: request));
+
+      if (allowed) {
+        expect(notified, [contains('sealed-with-legacy')],
+            reason: '$what: notify sends it with legacy encryption itself');
+        expect(provider.writesPrepared, 1,
+            reason: '$what: at the first attempt, with no retry');
+      } else {
+        expect(notified, isEmpty, reason: '$what: nothing is sent');
+        expect(provider.writesPrepared, 2,
+            reason: '$what: each attempt asked for the same crypto provider');
+      }
+    }
   });
 
   test('a call goes out under the provider it is given', () async {
