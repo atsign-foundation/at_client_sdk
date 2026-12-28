@@ -10,9 +10,11 @@ import 'package:at_base2e15/at_base2e15.dart';
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/at_reachability.dart';
+import 'package:at_client/src/client/at_server_features.dart';
 import 'package:at_client/src/lifecycle/at_connection.dart';
 import 'package:at_client/src/client/data_event.dart';
 import 'package:at_client/src/client/durable_address_finder.dart';
+import 'package:at_client/src/client/keystore_timers.dart';
 import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/client/request_options.dart';
@@ -267,45 +269,7 @@ class AtClientImpl implements AtClient {
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Event-driven expiry timer. Arms a one-shot Timer at
-  // LocalSecondary.nextExpiryAt(); on fire, drives a sweep via
-  // LocalSecondary.deleteExpiredKeys (whose deletes go through _delete
-  // and emit DataDeleted events). _expirySweepInFlight suppresses
-  // re-arms triggered by the sweep's own emissions — one re-arm at the
-  // end picks up the post-sweep state including any mid-sweep writes.
-  Timer? _expiryTimer;
-  StreamSubscription<DataEvent>? _expirySub;
-  bool _expirySweepInFlight = false;
-
-  // Monotonic guard for the async `_armExpiryTimer`. Each arm claims a
-  // generation; after its `await` it bails if a newer arm has started (or the
-  // client has stopped), so concurrent listener-driven arms can't orphan each
-  // other's one-shot timer and an in-flight arm can't re-arm after stop().
-  int _expiryArmGen = 0;
-
-  /// Floor on the expiry timer's delay after a sweep that removed nothing.
-  ///
-  /// `nextExpiryAt()` reports expiries already past as well as future ones, so
-  /// a record the client cannot delete arms `Duration.zero` again on every
-  /// pass and the timer spins at event-loop speed. The floor keeps the retry —
-  /// a refusal can be transient — at one pass per interval.
-  static const Duration _fruitlessExpirySweepBackoff = Duration(seconds: 30);
-
-  // ---------------------------------------------------------------------------
-  // Event-driven availability timer. Symmetric counterpart to the
-  // expiry timer above — arms at LocalSecondary.nextAvailableAt(); on
-  // fire, walks every key whose availableAt has crossed now, emits
-  // DataUpdated for each, and re-arms at the next pending availableAt.
-  // Drives the visibility-onset event for records whose availableAt
-  // is set in the future at write time. _availableSweepInFlight
-  // suppresses re-arms during the sweep's own emissions.
-  Timer? _availableTimer;
-  StreamSubscription<DataEvent>? _availableSub;
-  bool _availableSweepInFlight = false;
-
-  // Monotonic guard for the async `_armAvailableTimer` — see `_expiryArmGen`.
-  int _availableArmGen = 0;
+  KeystoreTimers? _keystoreTimers;
 
   SyncService? _syncService;
 
@@ -1004,33 +968,15 @@ class AtClientImpl implements AtClient {
     );
     _validateDefaultCryptoProvider();
 
-    // Wire the event-driven expiry timer to the data-events stream.
-    // Re-arms on every keystore mutation; first arm uses the current
-    // cache state (no-op when nothing has TTL).
-    _expirySub = dataEvents.listen((_) {
-      if (_expirySweepInFlight) return;
-      unawaited(_armExpiryTimer());
-    });
-    await _armExpiryTimer();
-
-    // Symmetric wire-up for the availability timer. SEED the
-    // already-fired set BEFORE arming the timer: every cached
-    // record whose `availableAt` is in the past at startup gets
-    // marked as already-emitted so the first sweep doesn't replay
-    // it. Without this, restarting the AtClient against an
-    // existing storage-dir would re-emit `DataUpdated` for every
-    // such record, which AtCollection forwards as
-    // CSubItemUpdated / CItemUpdated — making listeners see a
-    // fresh stream of "arrivals" when nothing has actually
-    // arrived. The semantic of `_onAvailableFire` is "fire when
-    // availableAt JUST CROSSED" — past crossings observed by an
-    // earlier process run shouldn't replay on a later one.
-    await localSecondary?.seedAvailabilityFiredAsOf(DateTime.timestamp());
-    _availableSub = dataEvents.listen((_) {
-      if (_availableSweepInFlight) return;
-      unawaited(_armAvailableTimer());
-    });
-    await _armAvailableTimer();
+    final timers = KeystoreTimers(
+      localSecondary: localSecondary!,
+      isStopped: () => _isStopped,
+      dataEvents: dataEvents,
+      emitDataEvent: emitDataEvent,
+      logger: _logger,
+    );
+    _keystoreTimers = timers;
+    await timers.start();
 
     // Using ??= because we may be injecting a RemoteSecondary
     _remoteSecondary ??= buildRemoteSecondary(atLookUp: atLookUp);
@@ -1088,9 +1034,10 @@ class AtClientImpl implements AtClient {
     unawaited(_pqBootstrap!.startup());
   }
 
-  /// Gives this client the era's crypto default: normally the nskey providers
-  /// wired for reading, with writes still going out legacy — or, for a posture
-  /// that does not read post-quantum data, no post-quantum providers at all.
+  /// Gives this client the era's crypto default, chosen by its posture:
+  /// [CryptoConfig.legacy] where `configuresPqProviders` is false,
+  /// [CryptoConfig.readsNskeyWritesLegacy] where `writesPqByDefault` is false,
+  /// and [CryptoConfig.nskey] otherwise.
   ///
   /// An app that names its own `CryptoConfig` still wins — `adoptEraDefault`
   /// leaves it alone.
@@ -1100,8 +1047,8 @@ class AtClientImpl implements AtClient {
   /// Without that the ring sees only what this process minted itself, so every
   /// restart would read as "this atSign cannot open its own namespace".
   ///
-  /// Built once per client because these providers hold per-atSign state; a
-  /// shared instance would let two atSigns see each other's cached content
+  /// Built once per client because these providers hold per-client state; a
+  /// shared instance would let two clients see each other's cached content
   /// keys. The ring is the bootstrap's, so a private the seeding step just
   /// minted is visible to the very next read.
   void _adoptEraCryptoDefault() {
@@ -1152,165 +1099,33 @@ class AtClientImpl implements AtClient {
         'for more information regarding migration');
   }
 
-  /// Arms (or re-arms) the one-shot expiry [Timer] at the
-  /// LocalSecondary's earliest pending expiration. No-op when the
-  /// LocalSecondary's event cache reports no TTL'd keys.
-  ///
-  /// A timestamp in the past arms a `Duration.zero` timer that fires
-  /// on the next microtask — effectively immediate.
-  /// [afterFruitlessSweep] is set by [_onExpiryFire] when the sweep it just
-  /// ran removed no keys. A past expiry then cannot be cleared by firing
-  /// again immediately, so the delay is floored at
-  /// [_fruitlessExpirySweepBackoff] rather than zero.
-  Future<void> _armExpiryTimer({bool afterFruitlessSweep = false}) async {
-    final gen = ++_expiryArmGen;
-    _expiryTimer?.cancel();
-    _expiryTimer = null;
-    final ls = localSecondary;
-    if (ls == null || _isStopped) return;
-    final DateTime? when;
-    try {
-      when = await ls.nextExpiryAt();
-    } catch (_) {
-      // NOTE: a stop landing during the await closes the store under it, and
-      // there is nobody left to hand that failure to.
-      if (_isStopped) return;
-      rethrow;
-    }
-    // Bail if a newer arm superseded us across the await, or we stopped.
-    if (gen != _expiryArmGen || _isStopped) return;
-    if (when == null) return;
-    final wait = when.difference(DateTime.timestamp());
-    _expiryTimer = Timer(
-        expiryTimerDelay(wait, afterFruitlessSweep: afterFruitlessSweep),
-        _onExpiryFire);
-  }
-
-  /// How long to wait before the next expiry sweep, given [untilNextExpiry]
-  /// (negative when the earliest expiry is already past).
-  ///
-  /// A past expiry normally means "sweep now", and the sweep clears the
-  /// record so the next one is in the future. When the sweep removed nothing
-  /// ([afterFruitlessSweep]) that reasoning does not hold: firing again
-  /// immediately re-runs the same computation over the same state, forever.
-  /// See [_fruitlessExpirySweepBackoff].
+  /// How long to wait before the next expiry sweep: [untilNextExpiry], except
+  /// that a past expiry is swept at once, or after the back-off when the last
+  /// sweep removed nothing ([afterFruitlessSweep]).
   @visibleForTesting
   static Duration expiryTimerDelay(Duration untilNextExpiry,
-      {required bool afterFruitlessSweep}) {
-    if (!untilNextExpiry.isNegative) return untilNextExpiry;
-    return afterFruitlessSweep ? _fruitlessExpirySweepBackoff : Duration.zero;
-  }
+          {required bool afterFruitlessSweep}) =>
+      KeystoreTimers.expiryTimerDelay(untilNextExpiry,
+          afterFruitlessSweep: afterFruitlessSweep);
 
-  /// Drives one expiry sweep and re-arms the timer for the next.
-  /// `_expirySweepInFlight` suppresses re-arms triggered by the
-  /// sweep's own `DataDeleted` events; the single re-arm in `finally`
-  /// picks up the post-sweep state, including any mid-sweep writes
-  /// (the keystore's in-memory cache is updated synchronously inside
-  /// each put before the corresponding [DataEvent] microtask runs).
-  /// Runs [_armExpiryTimer], as a keystore mutation would.
+  /// Runs [KeystoreTimers.armExpiryTimer], as a keystore mutation would.
   @visibleForTesting
-  Future<void> armExpiryTimerForTest() => _armExpiryTimer();
+  Future<void> armExpiryTimerForTest() => _keystoreTimers!.armExpiryTimer();
 
-  /// Runs [_armAvailableTimer], as a keystore mutation would.
+  /// Runs [KeystoreTimers.armAvailableTimer], as a keystore mutation would.
   @visibleForTesting
-  Future<void> armAvailableTimerForTest() => _armAvailableTimer();
+  Future<void> armAvailableTimerForTest() =>
+      _keystoreTimers!.armAvailableTimer();
 
-  /// Runs [_onExpiryFire], as a sweep that the timer started would.
+  /// Runs [KeystoreTimers.onExpiryFire], as a sweep that the timer started
+  /// would.
   @visibleForTesting
-  Future<void> expirySweepForTest() => _onExpiryFire();
+  Future<void> expirySweepForTest() => _keystoreTimers!.onExpiryFire();
 
-  /// Runs [_onAvailableFire], as a sweep that the timer started would.
+  /// Runs [KeystoreTimers.onAvailableFire], as a sweep that the timer started
+  /// would.
   @visibleForTesting
-  Future<void> availabilitySweepForTest() => _onAvailableFire();
-
-  Future<void> _onExpiryFire() async {
-    _expirySweepInFlight = true;
-    // NOTE: a throwing sweep counts as fruitless too — it cannot have moved
-    // the earliest expiry. See [_fruitlessExpirySweepBackoff].
-    var removed = 0;
-    try {
-      removed = await localSecondary?.deleteExpiredKeys() ?? 0;
-    } on StoppedException {
-      _logger.warning('Abandoned the expiry sweep: the client stopped');
-    } catch (e, st) {
-      _logger.warning('Expiry sweep failed: $e\n$st');
-    } finally {
-      _expirySweepInFlight = false;
-      await _armExpiryTimer(afterFruitlessSweep: removed == 0);
-    }
-  }
-
-  /// Arms (or re-arms) the one-shot availability [Timer] at the
-  /// LocalSecondary's earliest pending availableAt. No-op when no
-  /// cached key has TTB.
-  ///
-  /// A timestamp in the past arms a `Duration.zero` timer that fires
-  /// on the next microtask — covers the rare race where a record's
-  /// availableAt slid into the past between the previous re-arm and
-  /// this one.
-  Future<void> _armAvailableTimer() async {
-    final gen = ++_availableArmGen;
-    _availableTimer?.cancel();
-    _availableTimer = null;
-    final ls = localSecondary;
-    if (ls == null || _isStopped) return;
-    final DateTime? when;
-    try {
-      when = await ls.nextAvailableAt();
-    } catch (_) {
-      if (_isStopped) return;
-      rethrow;
-    }
-    // Bail if a newer arm superseded us across the await, or we stopped.
-    if (gen != _availableArmGen || _isStopped) return;
-    if (when == null) return;
-    final wait = when.difference(DateTime.timestamp());
-    _availableTimer = Timer(
-      wait.isNegative ? Duration.zero : wait,
-      _onAvailableFire,
-    );
-  }
-
-  /// Drives one availability sweep and re-arms the timer for the
-  /// next. Walks every key whose `availableAt <= now`, emits a
-  /// [DataUpdated] for each, and re-arms in `finally` so a mid-sweep
-  /// error doesn't leave the timer disarmed.
-  Future<void> _onAvailableFire() async {
-    _availableSweepInFlight = true;
-    try {
-      final ls = localSecondary;
-      if (ls == null) return;
-      final now = DateTime.timestamp();
-      for (final keyStr in await ls.keysWithAvailableAtAtOrBefore(now)) {
-        try {
-          final atKey = AtKey.fromString(keyStr);
-          AtMetaData? meta;
-          try {
-            meta = await ls.keyStore!.getMeta(keyStr);
-          } on StoppedException {
-            rethrow;
-          } on Exception {
-            meta = null;
-          }
-          if (meta == null) continue;
-          emitDataEvent(DataUpdated(atKey, metadata: meta));
-          // Drop from the availability cache so it won't fire again.
-          await ls.dropAvailabilityCacheEntry(keyStr);
-        } on StoppedException {
-          rethrow;
-        } on Exception catch (e) {
-          _logger.warning('availability sweep failed for $keyStr: $e');
-        }
-      }
-    } on StoppedException {
-      _logger.warning('Abandoned the availability sweep: the client stopped');
-    } catch (e, st) {
-      _logger.warning('Availability sweep failed: $e\n$st');
-    } finally {
-      _availableSweepInFlight = false;
-      await _armAvailableTimer();
-    }
-  }
+  Future<void> availabilitySweepForTest() => _keystoreTimers!.onAvailableFire();
 
   bool _isStopped = false;
 
@@ -1440,14 +1255,7 @@ class AtClientImpl implements AtClient {
     await attempt('closing the connection state', _connection.close);
 
     await attempt('tearing down keystore-event timers', () async {
-      _expiryTimer?.cancel();
-      _expiryTimer = null;
-      await _expirySub?.cancel();
-      _expirySub = null;
-      _availableTimer?.cancel();
-      _availableTimer = null;
-      await _availableSub?.cancel();
-      _availableSub = null;
+      await _keystoreTimers?.stop();
       closeWithoutWaiting(_dataEventsCtrl);
     });
 
@@ -1939,10 +1747,12 @@ class AtClientImpl implements AtClient {
   /// This client's `PairwiseSecretSharing.storeWithWakeUp`: the `update:`
   /// that putting [text] under [atKey] with [options] builds, and the
   /// `notify:` for [wakeUp], sent to the atServer in one batch whatever
-  /// routing [options] names. Returns null, with nothing stored, when this
-  /// client's notification service is not the SDK's, when the batch is longer
-  /// than the client's limit allows, or when the atServer refuses it as too
-  /// long; a batch whose refusal never arrives fails as a lost connection does.
+  /// routing [options] names. An atServer that lists
+  /// [InfoFeature.batchAbortOnFailure] is sent the batch with
+  /// `abortOnFailure`. Returns null, with nothing stored, when this client's
+  /// notification service is not the SDK's, when the batch is longer than the
+  /// client's limit allows, or when the atServer refuses it as too long; a
+  /// batch whose refusal never arrives fails as a lost connection does.
   Future<List<Response>?> _storeWithWakeUp(AtKey atKey, String text,
       PutRequestOptions options, NotificationParams wakeUp) async {
     final notifications = _notificationService;
@@ -1957,16 +1767,24 @@ class AtClientImpl implements AtClient {
         ..isError = true
         ..errorMessage = '$e';
     }
-    final List<Response> answers;
+    final abortOnFailure =
+        await AtServerFeatures.of(this).has(InfoFeature.batchAbortOnFailure);
+    final List<BatchResponse> answers;
     try {
-      answers = await getRemoteSecondary()!
-          .executeBatch([store, if (notify != null) notify]);
+      answers = await getRemoteSecondary()!.executeBatch(
+          [store, if (notify != null) notify],
+          abortOnFailure: abortOnFailure);
     } on BufferOverFlowException {
       // NOTE: a batch too long for either limit is refused before any entry
       // in it runs.
       return null;
     }
-    return [answers.first, unbuilt ?? answers.last];
+    Response answerOf(BatchResponse entry) =>
+        entry.response ??
+        (Response()
+          ..isError = true
+          ..errorMessage = 'the atServer did not run this entry');
+    return [answerOf(answers.first), unbuilt ?? answerOf(answers.last)];
   }
 
   /// Everything a put does before it sends: validation, the crypto provider's

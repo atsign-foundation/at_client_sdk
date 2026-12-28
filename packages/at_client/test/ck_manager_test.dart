@@ -1758,7 +1758,7 @@ void main() {
       expect(valueKey.metadata.appMetadata!.additional!['ckKid'], isNotNull);
     });
 
-    test('gives each call its own state, so two atSigns cannot share', () {
+    test('gives each call its own state, so two clients cannot share', () {
       final ring = InMemoryNskeyKeyRing();
       final a = CryptoConfig.nskey(keyRing: ring);
       final b = CryptoConfig.nskey(keyRing: ring);
@@ -1766,8 +1766,8 @@ void main() {
           identical(
               a.lookup(nskeyCryptoProviderId), b.lookup(nskeyCryptoProviderId)),
           isFalse,
-          reason: 'these providers hold per-atSign state; sharing one set '
-              'across atSigns would cross their content keys');
+          reason: 'these providers hold per-client state; sharing one set '
+              'across clients would cross their content keys');
     });
   });
 

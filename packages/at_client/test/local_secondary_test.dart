@@ -6,6 +6,7 @@ import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/local_secondary.dart';
+import 'package:at_client/src/storage/memory/memory_at_key_value_store.dart';
 import 'package:at_client/src/util/encryption_util.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart';
@@ -236,6 +237,57 @@ void main() {
           AtConstants.atEncryptionSelfKey, selfEncryptionKey);
       expect(success, true);
       expect(await localSecondary.getEncryptionSelfKey(), selfEncryptionKey);
+    });
+  });
+
+  /// Catalogue: features/at_client/local_store_refuses_expect.feature
+  group('The local store refuses an update that expects:', () {
+    const name = 'phone.wavi@alice';
+    late MemoryAtKeyValueStore keyStore;
+    late LocalSecondary local;
+
+    setUp(() {
+      final atClient = MockAtClient();
+      when(() => atClient.getCurrentAtSign()).thenReturn(atSign);
+      when(() => atClient.enrollmentId).thenReturn(null);
+      when(() => atClient.syncService).thenReturn(MockSyncService());
+      keyStore = MemoryAtKeyValueStore(atSign);
+      local = LocalSecondary(atClient,
+          syncQueue: memorySyncQueue(), keyStore: keyStore);
+    });
+    tearDown(() async => await keyStore.close());
+
+    UpdateVerbBuilder phone(String value) => UpdateVerbBuilder()
+      ..atKey = AtKey.fromString(name)
+      ..value = value;
+
+    test(
+        'A local store refuses an update that expects no record, and stores '
+        'nothing', () async {
+      await expectLater(
+          local.executeVerb(phone('123')..expect = const UpdateExpect.none()),
+          throwsArgumentError);
+      expect(await keyStore.exists(name), isFalse);
+    });
+
+    test(
+        'A local store refuses an update that expects a version, and leaves '
+        'the record as it was', () async {
+      await local.executeVerb(phone('123'));
+      final before = (await keyStore.get(name))!.toJson();
+
+      await expectLater(
+          local.executeVerb(phone('456')..expect = UpdateExpect.version(0)),
+          throwsArgumentError);
+      expect((await keyStore.get(name))!.toJson(), before);
+    });
+
+    test('putIfAbsent refuses an update that expects, and stores nothing',
+        () async {
+      await expectLater(
+          local.putIfAbsent(phone('123')..expect = const UpdateExpect.none()),
+          throwsArgumentError);
+      expect(await keyStore.exists(name), isFalse);
     });
   });
 
