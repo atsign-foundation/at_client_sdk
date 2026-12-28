@@ -47,6 +47,7 @@
 - fix: a record this client writes to local storage with a start time ahead is scheduled to be announced on `dataEvents` at that time.
 - fix: a scheduled announcement is no longer lost when another record is written or deleted just as it falls due, or when its timer fires a fraction early.
 - build: every `put` sends `updatedAt`, which needs atServer 3.13.0 or later.
+- fix: a content key record carrying a key that is not 32 bytes is refused with `AtDecryptionException`, where it used to throw `ArgumentError` or read as "not yet available"
 
 ## 4.7.2
 
