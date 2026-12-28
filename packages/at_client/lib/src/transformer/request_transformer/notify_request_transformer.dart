@@ -15,7 +15,8 @@ import 'package:at_utils/at_logger.dart';
 
 final AtSignLogger _logger = AtSignLogger('NotificationRequestTransformer');
 
-/// How long an ephemeral notification may live, whatever its sender asked for.
+/// How long an ephemeral notification may live, whatever its sender asked for;
+/// its lifetime is sent as a relative `ttln`, which the atServer times.
 const Duration ephemeralNotificationMaxLifetime = Duration(minutes: 2);
 
 /// What a `notify:` carries for its lifetime: a relative `ttln` and `eph` for
