@@ -81,7 +81,8 @@ class PutRequestOptions extends RequestOptions {
   /// key carries; read by every put the SDK does not encrypt itself — one
   /// with [shouldEncrypt] false, or of a public or `local:` key.
   ///
-  /// The put then sends the key's metadata as it is. Without it, such a put
+  /// The put then sends the key's metadata as it is, apart from its times,
+  /// which every put states. Without it, such a put
   /// clears `isEncrypted` and `encoding`, and one with [shouldEncrypt] false
   /// that is not public has its metadata rebuilt as well, so what a read or an
   /// earlier put left on a reused key cannot mark a plain value encrypted.

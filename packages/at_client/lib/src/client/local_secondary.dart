@@ -49,6 +49,10 @@ class LocalSecondary implements Secondary {
 
   void _emit(DataEvent e) => _onEvent?.call(e);
 
+  /// Told of each device write that leaves a record not yet available and
+  /// emits no [DataEvent].
+  final void Function()? _onStartAhead;
+
   /// Tracks the `availableAt` timestamp `KeystoreTimers.onAvailableFire`
   /// last emitted `DataUpdated` for, per key. Lets the available-timer
   /// sweep skip keys we've already fired for (the underlying record's
@@ -131,6 +135,7 @@ class LocalSecondary implements Secondary {
     this.keyStore,
     required AtSyncQueue syncQueue,
     void Function(DataEvent)? onEvent,
+    void Function()? onStartAhead,
   })  : _atSign = atSign,
         _atKeysIo = atKeysIo,
         _enrollmentId = enrollmentId,
@@ -138,7 +143,8 @@ class LocalSecondary implements Secondary {
         _requestSync = requestSync,
         _isStopped = isStopped,
         _syncQueue = syncQueue,
-        _onEvent = onEvent {
+        _onEvent = onEvent,
+        _onStartAhead = onStartAhead {
     _logger = AtSignLogger('LocalSecondary ($_atSign)');
   }
 
@@ -490,6 +496,19 @@ class LocalSecondary implements Secondary {
       final bool? prevVisible =
           prevMeta == null ? null : _visibleAt(prevMeta.availableAt, now);
 
+      // NOTE: fromCommonsMetadata copies none of these times, and a write the
+      // atServer sent keeps the ones the store gives it.
+      final given = builder.atKey.metadata;
+      final live =
+          prevMeta != null && (prevMeta.expiresAt?.isAfter(now) ?? true);
+      final asserted = cameFromServer
+          ? null
+          : AtAssertedTimestamps(
+              createdAt: live ? null : given.updatedAt ?? now,
+              updatedAt: given.updatedAt,
+              expiresAt: given.expiresAt,
+              availableAt: given.availableAt);
+
       late AtMetaData emittedMetadata;
       // Track which op variant we performed so we can record the
       // matching `SyncQueueOp` after the keystore op succeeds.
@@ -500,7 +519,8 @@ class LocalSecondary implements Secondary {
             builder.atKey.metadata,
             _atSign,
           );
-          updateResult = await keyStore!.putMeta(updateKey, atMetadata);
+          updateResult = await keyStore!
+              .putMeta(updateKey, atMetadata, assertedTimestamps: asserted);
           emittedMetadata = atMetadata;
           syncQueueOp = SyncQueueOp.updateMeta;
           break;
@@ -523,8 +543,9 @@ class LocalSecondary implements Secondary {
                 '');
           }
 
-          updateResult =
-              await keyStore!.put(updateKey, atData..metaData = atMetadata);
+          updateResult = await keyStore!.put(
+              updateKey, atData..metaData = atMetadata,
+              assertedTimestamps: asserted);
 
           if (_logger.isLoggable('finest')) {
             final AtData? fetchedBack = await keyStore!.get(updateKey);
@@ -577,6 +598,7 @@ class LocalSecondary implements Secondary {
         // value, so let the sweep evaluate normally — clear any
         // stale fire record.
         _firedAvailableAt.remove(updateKey);
+        if (!cameFromServer) _onStartAhead?.call();
       }
 
       return 'data:$updateResult';
