@@ -290,6 +290,9 @@ abstract class AtClient {
   /// key.metadata.ttl = 60000;
   /// await atClient.putMeta(key);
   /// ```
+  ///
+  /// A need to update part of a record's metadata will get an API designed
+  /// for that purpose.
   @Deprecated('Use put, which writes a value and its metadata together. '
       'Removed in at_client 5.0.0.')
   Future<bool> putMeta(AtKey key, {PutRequestOptions? putRequestOptions});
