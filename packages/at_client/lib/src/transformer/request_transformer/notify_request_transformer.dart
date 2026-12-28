@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/crypto/crypto_runtime.dart';
@@ -20,7 +21,7 @@ final AtSignLogger _logger = AtSignLogger('NotificationRequestTransformer');
 const Duration ephemeralNotificationMaxLifetime = Duration(minutes: 2);
 
 /// What a `notify:` carries for its lifetime: a relative `ttln` and `eph` for
-/// an ephemeral notification, [expiration] capped at
+/// an ephemeral notification, [expiration] held between one millisecond and
 /// [ephemeralNotificationMaxLifetime], and otherwise an absolute `eAtn`,
 /// [expiration] from now.
 ///
@@ -38,7 +39,13 @@ const Duration ephemeralNotificationMaxLifetime = Duration(minutes: 2);
   final lifetime = expiration > ephemeralNotificationMaxLifetime
       ? ephemeralNotificationMaxLifetime
       : expiration;
-  return (ttln: lifetime.inMilliseconds, expiresAt: null, ephemeral: true);
+  // NOTE: the atServer reads ttln:0 as its default lifetime and refuses a
+  // negative one.
+  return (
+    ttln: max(lifetime.inMilliseconds, 1),
+    expiresAt: null,
+    ephemeral: true
+  );
 }
 
 /// Class is responsible for taking the [NotificationParams] and converting into [NotifyVerbBuilder]
