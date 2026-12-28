@@ -259,8 +259,6 @@ typedef NskeyAfterPublish = Future<NskeyAdvertisement?> Function(
 /// Deprecated for application code, which asks
 /// `CryptoRuntime.advertisesKeyAt` whether an Atsign advertises a namespace
 /// key; apps cannot import this class from at_client 5.0.0.
-/// `AtClientImpl.pqBootstrap.ring` supplies a ring to code that needs one
-/// without naming this class.
 @Deprecated('To ask whether an Atsign advertises a namespace key, use '
     'CryptoRuntime.advertisesKeyAt. Apps cannot import this class from 5.0.0.')
 class PublishedNskeyKeyRing
