@@ -4,13 +4,9 @@ import 'package:at_client/at_client.dart';
 import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_persistence_secondary_server/hive.dart';
-import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
-
-class _MockAtClient extends Mock implements AtClient {}
-
-class _MockSyncService extends Mock implements SyncService {}
 
 /// The expiry sweep reclaims a record whose namespace the client's enrollment
 /// does not cover: reclaiming an expired record is storage internals, not an
@@ -33,14 +29,8 @@ void main() {
     final bundle = await factory.initialize(atSignStr,
         HivePersistenceConfig.clientDefaults(storagePath: storageDir));
 
-    final atClient = _MockAtClient();
-    when(() => atClient.getCurrentAtSign()).thenReturn(atSignStr);
-    when(() => atClient.atSign).thenReturn(atSignStr.toAtsign());
-    when(() => atClient.enrollmentId).thenReturn('enroll-1');
-    final syncService = _MockSyncService();
-    when(() => atClient.syncService).thenReturn(syncService);
-
-    local = LocalSecondary(atClient,
+    local = localSecondaryAlone(atSignStr,
+        enrollmentId: () => 'enroll-1',
         syncQueue: memorySyncQueue(),
         keyStore: bundle.keyValueStore,
         onEvent: (_) {});

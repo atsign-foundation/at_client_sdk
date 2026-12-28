@@ -10,6 +10,7 @@ import 'package:test/test.dart';
 
 import 'test_utils/mocks.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 import 'test_utils/transport.dart';
 
@@ -68,18 +69,20 @@ void main() {
   test(
       'a keypair under an algorithm this build cannot sign with is refused, '
       'not fallen through to the keystore', () async {
-    // A LocalSecondary over a mock client, because a real client refuses such
-    // a keyfile at construction and the getter would never be reached.
+    // Built directly because a real client refuses such a keyfile at
+    // construction; the mock is only the storage's owner.
     final atClient = MockAtClientImpl();
     when(() => atClient.getCurrentAtSign()).thenReturn(atSign);
     when(() => atClient.enrollmentId).thenReturn(enrollmentId);
     final refusing = await typedKeyfile(atSign,
         algorithm: CryptographicMaterialAlgorithm.of('sphincs-plus-256s'));
-    when(() => atClient.atKeysIo).thenReturn(refusing);
     final storage = InMemoryAtClientStorage(atSign: atSign);
     await storage.attach(atClient);
-    final local = LocalSecondary(atClient,
-        syncQueue: memorySyncQueue(), keyStore: storage.keyStore);
+    final local = localSecondaryAlone(atSign,
+        atKeysIo: refusing,
+        enrollmentId: () => enrollmentId,
+        syncQueue: memorySyncQueue(),
+        keyStore: storage.keyStore);
     // The control: the keystore holds a keypair, so a getter that fell
     // through the refusal would answer this rather than throw.
     await local.putValue(AtConstants.atPkamPrivateKey, 'keystore-private');
@@ -99,12 +102,14 @@ void main() {
       final atClient = MockAtClientImpl();
       when(() => atClient.getCurrentAtSign()).thenReturn(atSign);
       when(() => atClient.enrollmentId).thenReturn(enrollmentId);
-      when(() => atClient.atKeysIo).thenReturn(source);
       final storage = InMemoryAtClientStorage(atSign: atSign);
       await storage.attach(atClient);
       return (
-        LocalSecondary(atClient,
-            syncQueue: memorySyncQueue(), keyStore: storage.keyStore),
+        localSecondaryAlone(atSign,
+            atKeysIo: source,
+            enrollmentId: () => enrollmentId,
+            syncQueue: memorySyncQueue(),
+            keyStore: storage.keyStore),
         storage
       );
     }

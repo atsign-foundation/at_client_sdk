@@ -20,6 +20,7 @@ import 'test_utils/mocks.dart';
 
 import 'test_utils/recorded_logs.dart';
 import 'test_utils/hive_store.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/no_keys.dart';
 import 'test_utils/transport.dart';
 
@@ -44,7 +45,7 @@ void main() {
     atClient.syncService = MockSyncService();
     // NOTE: with no [syncQueue] the client's own queue, as its storage holds
     // it; one queue box carries one queue.
-    return LocalSecondary(atClient,
+    return localSecondaryOver(atClient,
         keyStore: atClient.getLocalSecondary()!.keyStore,
         syncQueue: syncQueue ?? (atClient as AtClientImpl).storage!.syncQueue);
   }

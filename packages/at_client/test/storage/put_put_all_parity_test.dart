@@ -4,14 +4,11 @@ import 'package:at_client/at_client.dart';
 import 'package:at_client/hive.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_client/sqlite.dart';
-import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart';
-import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-import '../test_utils/mocks.dart' show MockAtClient;
-import '../test_utils/no_op_services.dart' show NoOpSyncService;
+import '../test_utils/local_secondary_over.dart';
 import 'storage_contract.dart' show FakeClient;
 
 typedef _Store = AtKeyValueStore<String, AtData, AtMetaData?>;
@@ -230,11 +227,7 @@ void main() {
       test(
           'A local write of a new key over the maximum length is refused on '
           'every store', () async {
-        final client = MockAtClient();
-        when(() => client.getCurrentAtSign()).thenReturn(_atSign);
-        when(() => client.enrollmentId).thenReturn(null);
-        when(() => client.syncService).thenReturn(NoOpSyncService());
-        final local = LocalSecondary(client,
+        final local = localSecondaryAlone(_atSign,
             syncQueue: storage.syncQueue, keyStore: store);
         const suffix = '.wavi$_atSign';
         String keyOfLength(int length) =>

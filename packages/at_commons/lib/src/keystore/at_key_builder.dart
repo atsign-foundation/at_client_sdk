@@ -16,12 +16,15 @@ abstract class KeyBuilder {
   /// This is required.
   void namespace(String namespace);
 
-  /// Set this value to set an expiry to a key in milliseconds.
-  /// Time until expiry
+  /// Sets the key's lifetime in milliseconds, counted from the write, or from
+  /// the end of a [timeToBirth] delay; `0` means no expiry.
+  ///
+  /// To state a window as absolute times, use [Metadata.expireAt] and
+  /// [Metadata.availableFrom].
   void timeToLive(int ttl);
 
-  /// Set this value to set time after which the key should be available in milliseconds.
-  /// Time until availability
+  /// Sets the delay in milliseconds, counted from the write, before the key
+  /// becomes available.
   void timeToBirth(int ttb);
 
   /// Set the current AtSign
