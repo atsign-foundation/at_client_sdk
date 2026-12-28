@@ -271,24 +271,27 @@ abstract class AtClient {
   Future<AtResponse> putBinary(AtKey atKey, List<int> value,
       {PutRequestOptions? putRequestOptions});
 
-  /// Updates the metadata of [AtKey.key] if it is already present. Otherwise creates a new key without a value.
-  /// By default namespace that is used to create the [AtClient] instance will be appended to the key. phone@alice will be saved as
-  /// phone.persona@alice where 'persona' is the namespace. If you want to save by ignoring the namespace set [AtKey.metadata.namespaceAware]
-  /// to false.
+  /// Writes [key]'s metadata without its value, creating a key with no value
+  /// when there is none. Unlike [put], it fills in neither [AtKey.sharedBy]
+  /// nor the namespace.
+  ///
+  /// **[key] must be the one [get] or [put] filled in for this record.** Its
+  /// metadata replaces the stored metadata, including the fields that say how
+  /// the value is encrypted, so an [AtKey] built afresh and written over an
+  /// encrypted record leaves its value unreadable. [get] fills nothing in for
+  /// a record that is not yet available, or has expired.
+  ///
+  /// ```dart
+  /// final key = AtKey()
+  ///   ..key = 'phone'
+  ///   ..namespace = 'wavi'
+  ///   ..sharedBy = '@alice';
+  /// await atClient.get(key); // fills in key.metadata
+  /// key.metadata.ttl = 60000;
+  /// await atClient.putMeta(key);
   /// ```
-  /// update:meta:phone@alice:ttl:60000
-  ///   var metaData = Metadata()..ttl = 60000
-  ///   var key = AtKey()..key='phone'
-  ///             ..metadata=metaData
-  ///   putMeta(key);
-  /// update:meta:phone@alice:ttr:120000:ccd:true
-  ///   var metaData = Metadata()..ttr = '120000'
-  ///                            ..ccd = true
-  ///   var key = AtKey()..key='phone'
-  ///             ..metadata=metaData
-  ///   putMeta(key);
-  /// ```
-  /// If you want to set both value and metadata please use [put]
+  @Deprecated('Use put, which writes a value and its metadata together. '
+      'Removed in at_client 5.0.0.')
   Future<bool> putMeta(AtKey key, {PutRequestOptions? putRequestOptions});
 
   /// Gets the value of [key]. An uncached key another Atsign owns is always

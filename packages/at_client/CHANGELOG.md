@@ -20,6 +20,8 @@
 - fix: an envelope's store and wake-up are sent with `abortOnFailure` to an
   atServer that lists `batch.abortOnFailure`, so that atServer runs no wake-up
   after refusing the store.
+- deprecated: `AtClient.putMeta`; use `put`. A key you built yourself, written
+  with `putMeta` over an encrypted record, leaves its value unreadable.
 
 ## 4.7.2
 
