@@ -466,8 +466,7 @@ class PublishedNskeyKeyRing
   /// read to go to the atServer.
   ///
   /// For a test that changes a peer's published advertisement out from under a
-  /// client and needs it to notice inside [advertisementTtl]; nothing in
-  /// production shortens that window.
+  /// client and needs it to notice inside [advertisementTtl].
   @visibleForTesting
   void forgetRemote(String owner, String namespace) =>
       _remote.remove(_scope(owner, namespace));

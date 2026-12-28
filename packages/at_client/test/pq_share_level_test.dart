@@ -1629,6 +1629,7 @@ void main() {
       });
       await shareBy(alice, AtKey.fromString('$_bob:x.todos.demos$_alice'));
       final withdrawn = sealedTo.single;
+      await alice.ring.currentPublic(_bob, 'demos');
       net.records.remove('public:__nskey.todos.demos$_bob');
 
       expect(
@@ -1640,6 +1641,8 @@ void main() {
       await expectLater(alice.ring.currentPublic(_bob, 'todos.demos'),
           throwsA(isA<SecondaryConnectException>()),
           reason: 'nothing is cached, so the ring has to ask the atServer');
+      expect(await alice.ring.currentPublic(_bob, 'demos'), isNotNull,
+          reason: 'the key at another level is still cached');
       net.reachable = true;
       sealedTo.clear();
 

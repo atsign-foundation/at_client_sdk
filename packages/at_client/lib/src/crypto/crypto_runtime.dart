@@ -139,6 +139,8 @@ class CryptoRuntime {
   /// True means one is there and verifies as [atSign]'s. False means the
   /// atServer says there is no key at exactly that namespace; for this client's
   /// own Atsign, false also where its advertisement there does not verify.
+  /// A false answer about another Atsign drops the key this client had cached
+  /// for it there, so a later share does not seal to that key.
   ///
   /// Throws an [AtException] when it cannot tell (the atServer could not be
   /// asked; another Atsign's advertisement does not verify, including
