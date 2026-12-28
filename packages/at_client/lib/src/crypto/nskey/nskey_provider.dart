@@ -365,6 +365,11 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
       // rather than escaping as a raw error.
       throw AtDecryptionException('malformed at/nskey envelope: $e');
     }
+    if (ckBytes.length != 32) {
+      throw AtDecryptionException('the record ${_fullNameOf(atKey)} of '
+          '${atKey.sharedBy} carries a content key of ${ckBytes.length} bytes, '
+          'not 32, so no content key is taken from it');
+    }
 
     // NOTE: cached but not made current — sync is unordered, so this conveyance
     // may be older than the CK new writes are already using.
