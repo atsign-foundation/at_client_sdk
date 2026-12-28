@@ -209,7 +209,8 @@ void main() {
           ..appMetadata = held.key.metadata.appMetadata
           ..isEncrypted = true);
       return AtValue()
-        ..value = await CryptoRuntime(c).decryptForGet(fetched, held.value);
+        ..value = await CryptoRuntime(c).decryptForGet(fetched, held.value)
+        ..metadata = fetched.metadata;
     });
     final data = crypto.lookup(symmetricAesGcmCryptoProviderId)
         as SymmetricAesGcmProvider;
