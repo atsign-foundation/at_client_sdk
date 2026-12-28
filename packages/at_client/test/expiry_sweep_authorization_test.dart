@@ -53,7 +53,7 @@ void main() {
   test('the expiry sweep reclaims a record outside the enrollment\'s namespace',
       () async {
     // NOTE: the ttl has to outlive the write itself — at ttl=1 the record is
-    // already expired by the time putAll runs and never enters the store.
+    // already expired by the time the store's put runs and is never stored.
     local.enrollment = Enrollment()..namespace = {'*': 'rw'};
     final key = lockKey(ttlMs: 200);
     await local.executeVerb(UpdateVerbBuilder()
