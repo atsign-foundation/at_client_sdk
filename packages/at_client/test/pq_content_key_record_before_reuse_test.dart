@@ -1005,7 +1005,10 @@ void main() {
 
     await client.put(own('y'), 'y', putRequestOptions: straight());
 
-    expect(conveyanceUpdates(), [sent],
+    final updatedAt = RegExp(r':uAt:\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z');
+    expect(conveyanceUpdates().single, contains(updatedAt),
+        reason: 'the record is put, and a put states updatedAt');
+    expect(conveyanceUpdates().single.replaceFirst(updatedAt, ''), sent,
         reason: 'the record went to the atServer ahead of the value, as the '
             'update sync would send from local storage');
     expect(await local.readSyncQueueEntry(record), isNull);
