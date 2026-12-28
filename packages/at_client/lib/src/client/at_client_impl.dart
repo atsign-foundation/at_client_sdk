@@ -961,7 +961,12 @@ class AtClientImpl implements AtClient {
     _storage = storage;
 
     localSecondary = LocalSecondary(
-      this,
+      atSign: _atSign,
+      atKeysIo: _atKeysIo,
+      enrollmentId: () => enrollmentId,
+      remoteSecondary: getRemoteSecondary,
+      requestSync: () => syncService.sync(),
+      isStopped: () => _isStopped,
       keyStore: storage.keyStore,
       syncQueue: storage.syncQueue,
       onEvent: emitDataEvent,

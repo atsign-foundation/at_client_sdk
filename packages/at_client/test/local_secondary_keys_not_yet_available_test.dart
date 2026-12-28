@@ -12,6 +12,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import 'test_utils/hive_store.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 import 'test_utils/mocks.dart';
 
@@ -21,10 +22,10 @@ void main() {
   const atSign = '@alice';
   const enrollmentId = 'enroll-1';
 
-  MockAtClient clientWith({String? enrollment}) {
+  MockAtClient client() {
     final client = MockAtClient();
     when(() => client.getCurrentAtSign()).thenReturn(atSign);
-    when(() => client.enrollmentId).thenReturn(enrollment);
+    when(() => client.enrollmentId).thenReturn(null);
     return client;
   }
 
@@ -41,15 +42,17 @@ void main() {
       late AtClientStorage storage;
       late LocalSecondary local;
 
-      LocalSecondary secondaryFor(MockAtClient client) => LocalSecondary(client,
-          syncQueue: memorySyncQueue(), keyStore: storage.keyStore);
+      LocalSecondary secondaryFor({String? enrollment}) =>
+          localSecondaryAlone(atSign,
+              enrollmentId: () => enrollment,
+              syncQueue: memorySyncQueue(),
+              keyStore: storage.keyStore);
 
       setUp(() async {
         directory = Directory.systemTemp.createTempSync('keys_not_yet');
         storage = open(directory);
-        final client = clientWith();
-        await storage.attach(client);
-        local = secondaryFor(client);
+        await storage.attach(client());
+        local = secondaryFor();
       });
 
       tearDown(() async {
@@ -138,7 +141,7 @@ void main() {
           'is left out', () async {
         await hold('later.wavi@alice', availableAt: anHourHence);
         await hold('later.buzz@alice', availableAt: anHourHence);
-        final enrolled = secondaryFor(clientWith(enrollment: enrollmentId))
+        final enrolled = secondaryFor(enrollment: enrollmentId)
           ..enrollment = (Enrollment()
             ..enrollmentId = enrollmentId
             ..namespace = {'wavi': 'rw'});

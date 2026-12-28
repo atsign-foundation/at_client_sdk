@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
-import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_client/src/crypto/nskey/ck_manager.dart'
     show collectUnusedOnceCaughtUp;
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart';
@@ -11,6 +10,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import 'test_utils/mocks.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 
 /// Local storage as a keystore holds it: canonical key strings, each with its
@@ -118,8 +118,11 @@ void main() {
     when(() => client.getCurrentAtSign()).thenReturn(alice);
     when(() => client.enrollmentId).thenReturn(enrolledAs);
     final store = _Store();
-    when(() => client.getLocalSecondary()).thenReturn(
-        LocalSecondary(client, syncQueue: memorySyncQueue(), keyStore: store));
+    when(() => client.getLocalSecondary()).thenReturn(localSecondaryAlone(alice,
+        enrollmentId: () => client.enrollmentId,
+        requestSync: () => client.syncService.sync(),
+        syncQueue: memorySyncQueue(),
+        keyStore: store));
     final sync = MockSyncService();
     when(() => client.syncService).thenReturn(sync);
     when(() => sync.isInSync()).thenAnswer((_) async => true);

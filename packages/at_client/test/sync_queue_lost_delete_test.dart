@@ -25,6 +25,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/recorded_logs.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 
 class _MockAtClient extends Mock implements AtClient {
@@ -77,10 +78,8 @@ void main() {
     when(() => atClient.enrollmentId).thenReturn(null);
     when(() => atClient.notificationService)
         .thenReturn(_MockNotificationService());
-    final syncService = MockSyncService();
-    when(() => atClient.syncService).thenReturn(syncService);
 
-    local = LocalSecondary(atClient,
+    local = localSecondaryAlone(atSignStr,
         syncQueue: memorySyncQueue(),
         keyStore: bundle.keyValueStore,
         onEvent: (_) {});
