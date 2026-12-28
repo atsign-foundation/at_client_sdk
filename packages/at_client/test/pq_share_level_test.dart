@@ -1555,8 +1555,7 @@ void main() {
               .advertisesKeyAt(_bob, 'todos.demos'),
           isTrue);
 
-      expect(
-          (await shareRequiringTodos(alice, 'y'))?.ckNs, 'todos.demos');
+      expect((await shareRequiringTodos(alice, 'y'))?.ckNs, 'todos.demos');
     });
 
     test(
@@ -1565,25 +1564,23 @@ void main() {
       final key = 'public:__nskey.todos.demos$_bob';
       final published = net.records.remove(key)!;
       final alice = aliceOver();
-      Future<bool> ask() => CryptoRuntime(alice.client)
-          .advertisesKeyAt(_bob, 'Todos.Demos');
+      Future<bool> ask() =>
+          CryptoRuntime(alice.client).advertisesKeyAt(_bob, 'Todos.Demos');
       await expectLater(shareRequiringTodos(alice, 'x'),
           throwsA(isA<NamespaceKeyUnavailableException>()));
       net.records[key] = published;
 
       expect(await ask(), isTrue);
-      expect(
-          (await shareRequiringTodos(alice, 'y'))?.ckNs, 'todos.demos',
+      expect((await shareRequiringTodos(alice, 'y'))?.ckNs, 'todos.demos',
           reason: 'the remembered miss is ended');
 
       net.records.remove(key);
       await _publishFrom(net, _bob, 'bob-todos-again', 'todos.demos');
-      final rotated = (await aliceOver()
-              .ring
-              .publishedAdvertisement(_bob, 'todos.demos'))!
-          .keys
-          .single
-          .kid;
+      final rotated =
+          (await aliceOver().ring.publishedAdvertisement(_bob, 'todos.demos'))!
+              .keys
+              .single
+              .kid;
 
       expect(await ask(), isTrue);
       expect(
@@ -1608,8 +1605,7 @@ void main() {
               .advertisesKeyAt('bob', 'todos.demos'),
           isTrue);
 
-      expect(
-          (await shareRequiringTodos(alice, 'y'))?.ckNs, 'todos.demos');
+      expect((await shareRequiringTodos(alice, 'y'))?.ckNs, 'todos.demos');
     });
 
     test('A found advertisement is served from the cache for 15 minutes',
