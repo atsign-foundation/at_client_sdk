@@ -392,7 +392,7 @@ void main() {
       setUp(() async {
         // The approver unwraps the symmetric key an enrollee RSA-wrapped to
         // the atSign's encryption public key, so the client holds a real pair.
-        final pair = RsaKeyPair.generate();
+        final pair = rsaEncryptionPair;
         final keys = classicalAtKeys()
           ..fileLegacyMaterial(
               encryptionPublicKey: pair.atPublicKey.publicKey,
