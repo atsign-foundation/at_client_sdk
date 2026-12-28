@@ -143,11 +143,9 @@ class CryptoRuntime {
   /// verify, and for one naming no key this build can encapsulate to. For this
   /// client's own atSign, an advertisement that does not verify answers false.
   Future<bool> advertisesKeyAt(String atSign, String namespace) async {
-    final held =
-        CryptoConfig.forClient(_atClient).ckManager?.resolver.keyRing;
-    final ring = held is PublishedNskeyKeyRing
-        ? held
-        : PublishedNskeyKeyRing(_atClient);
+    final held = CryptoConfig.forClient(_atClient).ckManager?.resolver.keyRing;
+    final ring =
+        held is PublishedNskeyKeyRing ? held : PublishedNskeyKeyRing(_atClient);
     return await ring.publishedAdvertisement(atSign, namespace) != null;
   }
 
