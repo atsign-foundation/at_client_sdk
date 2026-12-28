@@ -401,12 +401,17 @@ class Metadata {
   /// An atServer given [availableAt] and no [expiresAt] counts it from the
   /// write, so state a window with [expireAt] and [availableFrom]. One given
   /// [expiresAt] too takes [expiresAt].
+  ///
+  /// [availableFrom] refuses a [ttl] held alone that would end past the year
+  /// 9999.
   int? ttl;
 
   /// The delay in milliseconds, counted from the write, before the record
   /// becomes available.
   ///
   /// An atServer given [availableAt] too takes [availableAt].
+  ///
+  /// [expireAt] refuses a [ttb] held alone that would start past the year 9999.
   int? ttb;
 
   /// Time in **seconds** another atServer may serve its cached copy of this
@@ -563,7 +568,8 @@ class Metadata {
   /// Times are held in UTC. Throws [ArgumentError], changing nothing, when
   /// [when] is less than a millisecond after the later of now and the start. To
   /// move both times later, call [expireAt] first; to move both earlier,
-  /// [availableFrom] first.
+  /// [availableFrom] first. It also throws when [when], or the start a lone
+  /// [ttb] comes to, is past the year 9999.
   ///
   /// A held [availableAt] is read as the start, so a [ttb] assigned beside it
   /// is replaced; to remove an expiry call [neverExpire]. See [Metadata] on
@@ -577,7 +583,8 @@ class Metadata {
   /// Times are held in UTC. Throws [ArgumentError], changing nothing, when
   /// [expiresAt] is less than a millisecond after the later of now and [when].
   /// To move both times later, call [expireAt] first; to move both earlier,
-  /// [availableFrom] first.
+  /// [availableFrom] first. It also throws when [when], or the expiry a lone
+  /// [ttl] comes to, is past the year 9999.
   ///
   /// A held [expiresAt] is read as the expiry, so a [ttl] assigned beside it
   /// is replaced; to remove an expiry call [neverExpire]. See [Metadata] on
