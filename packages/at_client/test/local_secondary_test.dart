@@ -248,12 +248,8 @@ void main() {
     late LocalSecondary local;
 
     setUp(() {
-      final atClient = MockAtClient();
-      when(() => atClient.getCurrentAtSign()).thenReturn(atSign);
-      when(() => atClient.enrollmentId).thenReturn(null);
-      when(() => atClient.syncService).thenReturn(MockSyncService());
       keyStore = MemoryAtKeyValueStore(atSign);
-      local = LocalSecondary(atClient,
+      local = localSecondaryAlone(atSign,
           syncQueue: memorySyncQueue(), keyStore: keyStore);
     });
     tearDown(() async => await keyStore.close());
