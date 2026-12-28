@@ -594,8 +594,12 @@ class Metadata {
   ///
   /// A [start] or [expiry] not given is the one already held, else the one a
   /// positive [ttb] or [ttl] comes to now.
-  // NOTE: assign nothing above the throw, so a refusal changes nothing.
+  // NOTE: assign nothing above a throw, so a refusal changes nothing.
   void _setTimes({DateTime? start, DateTime? expiry}) {
+    final given = start ?? expiry;
+    if (given != null && given.isAfter(_lastStatable)) {
+      throw ArgumentError('${given.toUtc()} is past the year 9999');
+    }
     final now = DateTime.now().toUtc();
     final startsAt = (start ?? availableAt ?? _after(now, ttb))?.toUtc();
     final from = startsAt != null && startsAt.isAfter(now) ? startsAt : now;
@@ -614,10 +618,20 @@ class Metadata {
     ttl = lifetime ?? ttl;
   }
 
-  static DateTime? _after(DateTime time, int? millis) =>
-      millis != null && millis > 0
-          ? time.add(Duration(milliseconds: millis))
-          : null;
+  /// The last instant the Atsign Protocol's four-digit year can state.
+  static final DateTime _lastStatable =
+      DateTime.utc(9999, 12, 31, 23, 59, 59, 999, 999);
+
+  static DateTime? _after(DateTime time, int? millis) {
+    if (millis == null || millis <= 0) {
+      return null;
+    }
+    // NOTE: compare before adding, which overflows for a large [millis].
+    if (millis > _lastStatable.difference(time).inMilliseconds) {
+      throw ArgumentError('$millis ms after $time is past the year 9999');
+    }
+    return time.add(Duration(milliseconds: millis));
+  }
 
   @override
   String toString() {
