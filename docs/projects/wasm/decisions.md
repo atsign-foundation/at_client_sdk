@@ -710,7 +710,7 @@ in `EncryptionService` and 9 `getLocalSecondary()!` sites in the legacy provider
 keeping every future call site aware of the mode. The Null Object costs one class.
 
 It also avoids a trap that the patch-the-call-sites approach walks straight into:
-`CryptoRuntime._provider` (`crypto_runtime.dart:228-238`) routes every **unstamped** key to
+`routedProvider` (`record_encryption.dart`) routes every **unstamped** key to
 `LegacyCryptoProvider`, and `defaultProviderId` is consulted on the **write** path only. A
 client that merely registered a new remote-capable provider would write new data correctly
 and **crash reading any pre-existing data**.
