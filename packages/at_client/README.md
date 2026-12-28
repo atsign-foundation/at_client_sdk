@@ -919,7 +919,9 @@ What each posture switches on:
   and `ensureReachable` answers `AtReachability.noKeyPackage`.
 - **Rotation.** A content key is replaced once it is a year old, and a
   namespace key once its generation is a year old; `CryptoConfig`'s
-  `ckRotationPolicy` and `nskeyRotationPolicy` change that.
+  `ckRotationPolicy` and `nskeyRotationPolicy` change that. The first write
+  under a content key after a restart does not ask its policy, so a program
+  that writes to a destination once per run keeps its content key.
   `CryptoConfig.nskey` and `CryptoConfig.readsNskeyWritesLegacy` hand
   `ckRotationPolicy` to their `CkManager`; on a hand-built config the SDK does
   not read it. A revocation rotates the namespace keys the revoked enrollment
