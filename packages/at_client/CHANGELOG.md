@@ -1,4 +1,4 @@
-## 4.7.3
+## 4.8.0
 
 - fix: an old content key whose record arrived by sync no longer looks newly
   cut, which put off its rotation.

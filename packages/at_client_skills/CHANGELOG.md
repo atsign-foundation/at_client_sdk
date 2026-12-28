@@ -2,7 +2,7 @@
 
 ## 1.4.0
 
-- `cleanupOrphans()` and `cleanupOrphansOnCreation` (at_client 4.7.3) are
+- `cleanupOrphans()` and `cleanupOrphansOnCreation` (at_client 4.8.0) are
   deprecated and remove nothing (`SKILL.md`,
   `references/02-atcollection-api.md`).
 - To unshare, pass `updateSharedWith` a new set. The deprecation guide
