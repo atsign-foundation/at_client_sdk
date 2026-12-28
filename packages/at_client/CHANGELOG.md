@@ -38,6 +38,8 @@
   unless `notify`'s own legacy fallback applies.
 - feat: `CryptoRuntime.advertisesKeyAt` says whether an Atsign has published a namespace key at exactly one namespace, and throws when it cannot tell.
 - chore: `PublishedNskeyKeyRing` is deprecated for application code, which asks `CryptoRuntime.advertisesKeyAt`; apps cannot import the class from 5.0.0.
+- fix: an ephemeral notification is no longer lost when the sending device's clock is slow. Its lifetime is sent as a duration that the atServer times.
+- **Behaviour change**: the client no longer asks the atServer whether it supports ephemeral notifications and explicit expiry, so sending a notification needs an atServer from p3.17.0. An older one refuses every notification.
 
 ## 4.7.2
 
