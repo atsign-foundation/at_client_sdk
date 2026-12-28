@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:at_client/src/client/at_server_features.dart'
-    show notificationLifetimeFor;
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/crypto/crypto_runtime.dart';
 import 'package:at_client/src/crypto/encrypted_send_metadata.dart';
@@ -16,6 +14,31 @@ import 'package:at_commons/at_commons.dart';
 import 'package:at_utils/at_logger.dart';
 
 final AtSignLogger _logger = AtSignLogger('NotificationRequestTransformer');
+
+/// How long an ephemeral notification may live, whatever its sender asked for.
+const Duration ephemeralNotificationMaxLifetime = Duration(minutes: 2);
+
+/// What a `notify:` carries for its lifetime: a relative `ttln` and `eph` for
+/// an ephemeral notification, [expiration] capped at
+/// [ephemeralNotificationMaxLifetime], and otherwise an absolute `eAtn`,
+/// [expiration] from now.
+///
+/// An ordinary notification's expiry is this device's clock plus [expiration],
+/// so the atServer drops it if that clock is slow by more than [expiration].
+({int? ttln, DateTime? expiresAt, bool ephemeral}) notificationLifetimeFor(
+    {required Duration expiration, bool ephemeral = false}) {
+  if (!ephemeral) {
+    return (
+      ttln: null,
+      expiresAt: DateTime.now().toUtc().add(expiration),
+      ephemeral: false
+    );
+  }
+  final lifetime = expiration > ephemeralNotificationMaxLifetime
+      ? ephemeralNotificationMaxLifetime
+      : expiration;
+  return (ttln: lifetime.inMilliseconds, expiresAt: null, ephemeral: true);
+}
 
 /// Class is responsible for taking the [NotificationParams] and converting into [NotifyVerbBuilder]
 class NotificationRequestTransformer
@@ -68,8 +91,7 @@ class NotificationRequestTransformer
           AppMetadata(providerId: providerId);
     }
     // prepares notification builder
-    NotifyVerbBuilder builder =
-        await _prepareNotificationBuilder(notificationParams);
+    NotifyVerbBuilder builder = _prepareNotificationBuilder(notificationParams);
     // If notification value is set and metadata.isEncrypted is true, encrypt
     // the value.
     if (notificationParams.value.isNotNull &&
@@ -86,8 +108,8 @@ class NotificationRequestTransformer
     return builder;
   }
 
-  Future<NotifyVerbBuilder> _prepareNotificationBuilder(
-      NotificationParams notificationParams) async {
+  NotifyVerbBuilder _prepareNotificationBuilder(
+      NotificationParams notificationParams) {
     AtKey ak = notificationParams.atKey;
 
     if (_isNamespaceAware(notificationParams)) {
@@ -100,7 +122,7 @@ class NotificationRequestTransformer
       throw ArgumentError('An ephemeral notification cannot carry a ttr or '
           'ccd: either would persist a cached copy at the recipient');
     }
-    final lifetime = await notificationLifetimeFor(_atClient,
+    final lifetime = notificationLifetimeFor(
         expiration: notificationParams.notificationExpiry,
         ephemeral: notificationParams.ephemeral);
     return NotifyVerbBuilder()
