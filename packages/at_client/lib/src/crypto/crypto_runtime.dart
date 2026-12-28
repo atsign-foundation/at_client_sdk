@@ -1,9 +1,10 @@
-import 'package:at_chops/at_chops.dart' show HashingAlgoType;
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/crypto/crypto_seam.dart';
 import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart';
+import 'package:at_client/src/crypto/nskey/published_nskey_key_ring.dart';
 import 'package:at_client/src/crypto/legacy/legacy_crypto_provider.dart';
+import 'package:at_client/src/crypto/record_encryption.dart';
 import 'package:at_client/src/crypto/read_as_shared.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_client/src/preference/posture_floor.dart' show postureName;
@@ -115,7 +116,8 @@ class CryptoRuntime {
   /// client configured with no namespace-key provider, for an advertisement
   /// that does not verify as [atSign]'s, and when the asking fails, such as
   /// when [atSign]'s atServer cannot be reached; those last two log a warning
-  /// naming the cause.
+  /// naming the cause. To tell "none" from "could not ask", use
+  /// [advertisesKeyAt].
   Future<bool> canSealTo(String atSign, String namespace) async {
     final ckManager = CryptoConfig.forClient(_atClient).ckManager;
     if (ckManager == null) return false;
@@ -129,6 +131,31 @@ class CryptoRuntime {
           'because asking for its key there failed: $e');
     }
     return false;
+  }
+
+  /// Whether [atSign] has published a namespace key at exactly [namespace],
+  /// asked of the atServer now.
+  ///
+  /// True means one is there and verifies as [atSign]'s. False means the
+  /// atServer says there is no key at exactly that namespace; for this client's
+  /// own Atsign, false also where its advertisement there does not verify.
+  ///
+  /// Throws an [AtException] when it cannot tell (the atServer could not be
+  /// asked; another Atsign's advertisement does not verify, including
+  /// [AtKeyNotFoundException] when the signer's public key is absent; or the
+  /// advertisement names no key this build can encapsulate to), or
+  /// [StoppedException] once the client is stopped. Each call is a round trip
+  /// to the atServer.
+  Future<bool> advertisesKeyAt(String atSign, String namespace) async {
+    final owner = atSign.toAtsign();
+    final level = namespace.toLowerCase();
+    final resolver = CryptoConfig.forClient(_atClient).ckManager?.resolver;
+    final held = resolver?.keyRing;
+    final ring =
+        held is PublishedNskeyKeyRing ? held : PublishedNskeyKeyRing(_atClient);
+    if (await ring.publishedAdvertisement(owner, level) == null) return false;
+    resolver?.forgetShareMiss(owner, level);
+    return true;
   }
 
   /// Whether a write to [atSign] in [namespace] can go out under [providerId],
@@ -213,37 +240,14 @@ class CryptoRuntime {
   /// is the point every encrypting write passes through however the id was
   /// chosen.
   static void refuseLegacyIfDisallowed(
-      AtClient atClient, AtKey atKey, String providerId,
-      {required String because}) {
-    if (providerId != legacyProviderId) return;
-    // NOTE: keyed on `isLocal`, not on "resolves to SelfKeyEncryption". A
-    // `local:` record is never transmitted, so there is no ciphertext to
-    // harvest and open later; a *synced* self key is held by the atServer and
-    // is harvestable.
-    if (atKey.isLocal) return;
-    if (atClient.getPreferences()?.disallowLegacyEncryption != true) return;
-    throw LegacyEncryptionRefusedException(atKey.key, because);
-  }
+          AtClient atClient, AtKey atKey, String providerId,
+          {required String because}) =>
+      refuseLegacyEncryptionIfDisallowed(atKey, providerId,
+          disallowed: atClient.getPreferences()?.disallowLegacyEncryption,
+          because: because);
 
-  Future<String> encryptForPut(AtKey atKey, dynamic value) async {
-    try {
-      final provider = _provider(atKey, 'put');
-      refuseLegacyIfDisallowed(_atClient, atKey, provider.id,
-          because: 'the write reached encryption still routed to legacy');
-      final ciphertext =
-          await provider.encrypt(_context(), atKey, _requireString(value));
-      return _stampEncrypted(atKey, provider, ciphertext);
-    } on AtException catch (e) {
-      e.stack(
-        AtChainedException(
-          Intent.shareData,
-          ExceptionScenario.encryptionFailed,
-          'Failed to encrypt the data',
-        ),
-      );
-      rethrow;
-    }
-  }
+  Future<String> encryptForPut(AtKey atKey, dynamic value) =>
+      encryptRecordForPut(_context(), atKey, value, legacy: _legacy);
 
   Future<String> encryptForNotification(AtKey atKey, dynamic value) async {
     try {
@@ -252,8 +256,8 @@ class CryptoRuntime {
           because: 'the notification reached encryption still routed to '
               'legacy');
       final ciphertext =
-          await provider.encrypt(_context(), atKey, _requireString(value));
-      return _stampEncrypted(atKey, provider, ciphertext);
+          await provider.encrypt(_context(), atKey, requireStringValue(value));
+      return stampEncrypted(atKey, provider, ciphertext);
     } on AtException catch (e) {
       e.stack(
         AtChainedException(
@@ -305,87 +309,12 @@ class CryptoRuntime {
   // app having to list it in CryptoConfig.providers.
   static final LegacyCryptoProvider _legacy = LegacyCryptoProvider();
 
-  CryptoProvider _provider(AtKey atKey, String operation) {
-    final providerId =
-        atKey.metadata.appMetadata?.providerId ?? legacyProviderId;
-    final config = CryptoConfig.forClient(_atClient);
-    final provider = config.lookup(providerId);
-    if (provider != null) return provider;
-    if (providerId == legacyProviderId) return _legacy;
-    throw CryptoProviderNotRegistered(
-      _notRegisteredMessage(config, providerId, operation),
-    );
-  }
-
-  String _notRegisteredMessage(
-    CryptoConfig config,
-    String id,
-    String lookupReason,
-  ) {
-    final ids = [legacyProviderId, ...config.providers.map((p) => p.id)];
-    final posture = _atClient.getPreferences()?.posture;
-    if (posture != null &&
-        !posture.configuresPqProviders &&
-        (id == nskeyCryptoProviderId ||
-            id == symmetricAesGcmCryptoProviderId)) {
-      final notification = lookupReason == 'notify';
-      return 'Crypto provider "$id" is not registered: this client runs at '
-          '${postureName(posture)}, which reads no post-quantum data'
-          '${notification ? ', so this notification is lost' : ''}. Configure '
-          'PqPosture.pqReady or above to read '
-          '${notification ? 'later ones' : 'it'}. Lookup reason: '
-          '$lookupReason. Registered providers: ${ids.join(', ')}.';
-    }
-    return 'Crypto provider "$id" is not registered. '
-        'Lookup reason: $lookupReason. '
-        'Registered providers: ${ids.join(', ')}. '
-        'Add it to AtClientPreference.crypto.providers.';
-  }
+  CryptoProvider _provider(AtKey atKey, String operation) =>
+      routedProvider(CryptoConfig.forClient(_atClient), atKey, operation,
+          posture: _atClient.getPreferences()?.posture, legacy: _legacy);
 
   // Read live per operation, matching the live preference.crypto resolution
-  // in _provider() above — there is no cached CryptoContext.
+  // in routedProvider — there is no cached CryptoContext.
   CryptoContext _context() =>
       CryptoContext(atClient: _atClient, atKeysIo: _atClient.atKeysIo);
-
-  /// The public key hash every value sealed by a provider other than the
-  /// legacy one carries, under the algorithm sha512.
-  ///
-  /// at_client 3.3.1 to 3.11 check a value's public key hash before
-  /// decrypting, find it does not match their own key, and skip the value. It is not hex, so no digest can equal it; it names no key, and
-  /// nothing that routes by provider id reads it.
-  static const String _postQuantumPubKeyHash = 'post-quantum-not-legacy';
-
-  // The SDK owns routing metadata: a provider contributes only
-  // appMetadata.additional; the runtime stamps the provider id and marks the
-  // value encrypted, so neither can be silently forgotten and break the read
-  // path (a missing isEncrypted would return ciphertext undecrypted).
-  String _stampEncrypted(
-    AtKey atKey,
-    CryptoProvider provider,
-    String ciphertext,
-  ) {
-    atKey.metadata.appMetadata = AppMetadata(
-      providerId: provider.id,
-      additional: atKey.metadata.appMetadata?.additional,
-    );
-    atKey.metadata.isEncrypted = true;
-    if (provider.id != legacyProviderId) {
-      atKey.metadata.pubKeyHash =
-          PublicKeyHash(_postQuantumPubKeyHash, HashingAlgoType.sha512.name);
-    }
-    return ciphertext;
-  }
-
-  // The provider contract is String-typed; reject a non-String plaintext at
-  // the boundary with the same error the value pipeline gave before, rather
-  // than silently stringifying it.
-  String _requireString(dynamic value) {
-    if (value is! String) {
-      throw AtEncryptionException(
-        'Invalid value type found: ${value.runtimeType}. '
-        'Valid value type is String',
-      );
-    }
-    return value;
-  }
 }

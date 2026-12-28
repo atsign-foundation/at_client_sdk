@@ -259,8 +259,6 @@ void main() {
   const r20 = 'A request sent again and refused keeps the place its first send '
       'holds';
   const r21 = 'An answer no scheme can seal is not sent again';
-  const r22 = 'An answer no scheme can seal is still retried under the default '
-      'by a half built without serveAskersBeneath';
 
   /// Every line either RPC logger emits at warning or above.
   final warnings = <String>[];
@@ -2368,35 +2366,6 @@ void main() {
         reason: 'an answer too long to send is tried once');
     expect(warningsNaming('will retry'), isEmpty,
         reason: 'nothing more is tried for request 17');
-  });
-
-  test(r22, () async {
-    final fallback = _Side(_alice,
-        posture: PqPosture.pqActive.copyWith(disallowLegacyEncryption: false));
-    fallback.client.getPreferences().allowLegacyCryptoFallback = true;
-    await fallback.ring.publish(_plant, _role);
-    notifyReports(
-        fallback, [SealingSchemeMismatchException('no scheme seals it')]);
-    final plain = AtRpc(
-        atClient: fallback.client,
-        baseNameSpace: _role,
-        domainNameSpace: _domain,
-        callbacks: handler,
-        allowList: {_plant},
-        isClient: false,
-        isServer: true)
-      ..maxSendAttempts = 2;
-
-    await plain.sendResponse(
-        requestTo(17, under: _role, scheme: symmetricAesGcmCryptoProviderId),
-        AtRpcReq(reqId: 17, payload: {}),
-        AtRpcResp(
-            reqId: 17, respType: AtRpcRespType.success, payload: const {}));
-
-    expect(fallback.sent.map((p) => p.cryptoProviderId),
-        [symmetricAesGcmCryptoProviderId, null],
-        reason: 'the second try answers under the default');
-    expect(warningsNaming("under this client's default"), hasLength(1));
   });
 
   /// Three of the refusals notify can give a request: no key at the

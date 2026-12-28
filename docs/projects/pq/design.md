@@ -539,6 +539,9 @@ recipient has never used or authorised the namespace.
   answers true only when the recipient advertises a verified key at exactly that namespace; it
   never throws, answering false with a warning when it cannot tell
   ([ruling 161](detail/decisions.md#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02)).
+  `CryptoRuntime.advertisesKeyAt(atSign, namespace)`, asked of another Atsign, answers false
+  only where no key is published there, and throws when it cannot tell; asked of the client's
+  own Atsign, an advertisement that does not verify also answers false.
 - **The one escape is opt-in.** `AtClientPreference.allowLegacyCryptoFallback` is off by
   default, because a silent downgrade to RSA is what this design exists to stop. It applies
   per write, so it is forward-only. Once the recipient publishes, shares are post-quantum again:
@@ -569,6 +572,12 @@ in the key name.
   - `cutBy` and `cutAt` name the enrollment that cut the CK and when. Only that enrollment
     collects the key, and its grace counts from `cutAt`
     ([section 1.7](#17-forward-secrecy--rotation-levers-ck-rotation-vs-nskey-keypair-rotation)).
+    The age a resumed key is handed to the rotation policy with is read from `cutAt` too. The
+    write that resumes a key does not ask the policy; the next write under it does, so a process
+    that writes to a destination once per run never has that key replaced by the policy.
+    Neither the age nor the grace reads the record's `createdAt`. A conveyance with `cutBy` and no `cutAt` is never
+    collected, and a current key whose conveyance states no `cutAt` is not resumed after a
+    restart: the next write cuts a fresh one.
 
   The `<ckKid>` in the record's name equals `appMetadata.ckKid`. The value is the `pqSeal`
   envelope around the CK, with no separate `iv` or `kemCt`.
@@ -845,6 +854,7 @@ CK is one record that every client opens with the shared nskey private.
   the cut of the successor, or of the key itself when nothing replaced it, as `cutAt` records,
   so a recipient can still open a notification sent under it
   ([ruling 142.3](detail/decisions.md#1423-a-superseded-key-goes-once-no-record-cites-it-and-its-grace-is-over)).
+  A conveyance that records no `cutAt` is never collected.
 - **The bound.** A client that already opened a CK holds it until it observes the deletion, so
   this forward secrecy is bounded by when each client next syncs. Deletion discipline is what
   the property rests on.
@@ -2127,6 +2137,8 @@ Within `packages/at_client/lib/src/`:
 - `crypto/crypto.dart`: the export list the barrel takes, the seam's types
   among them.
 - `crypto/crypto_runtime.dart`: routing.
+- `crypto/record_encryption.dart`: the choice of a record's provider, the put
+  encryption, and the stamping of an encrypted key.
 - `crypto/legacy/`: the legacy provider.
 - `crypto/nskey/`: the nskey data path (providers, key ring, CK manager, signing
   root and chain).

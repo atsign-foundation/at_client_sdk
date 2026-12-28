@@ -961,7 +961,12 @@ class AtClientImpl implements AtClient {
     _storage = storage;
 
     localSecondary = LocalSecondary(
-      this,
+      atSign: _atSign,
+      atKeysIo: _atKeysIo,
+      enrollmentId: () => enrollmentId,
+      remoteSecondary: getRemoteSecondary,
+      requestSync: () => syncService.sync(),
+      isStopped: () => _isStopped,
       keyStore: storage.keyStore,
       syncQueue: storage.syncQueue,
       onEvent: emitDataEvent,
@@ -1922,6 +1927,8 @@ class AtClientImpl implements AtClient {
   }
 
   @override
+  @Deprecated('Use put, which writes a value and its metadata together. '
+      'Removed in at_client 5.0.0.')
   Future<bool> putMeta(
     AtKey atKey, {
     PutRequestOptions? putRequestOptions,
