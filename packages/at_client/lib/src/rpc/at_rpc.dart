@@ -1261,16 +1261,18 @@ class AtRpc {
   /// used directly by [AtRpc] users.
   ///
   /// Built without [serveAskersBeneath], the response goes out under the
-  /// crypto provider [notification] arrived under, when this client can seal
-  /// it to the requester with it, and under this client's default otherwise.
-  /// A response the
-  /// notification service could not seal
-  /// counts as an attempt that failed, and is retried like one the atServer
-  /// refused; where the failure was in sealing it and the client's preference
-  /// allows a legacy fallback, the retry goes out under the default. That
-  /// flag is the one place a client says reaching a peer outranks keeping the
-  /// crypto provider, so it gates this downgrade as it gates every other
-  /// write's.
+  /// crypto provider [notification] arrived under, and under this client's
+  /// default where it cannot answer under that one: a legacy request where
+  /// this client's posture refuses legacy encryption, a provider it has not
+  /// configured, or a post-quantum provider the requester has published no key
+  /// for. A request under a post-quantum provider, from a requester whose
+  /// published key this client cannot seal to, gets no response. The choice is
+  /// made before the first send.
+  /// A response the notification service could not send counts as an attempt
+  /// that failed, and is retried with the same choice. The retry has no legacy
+  /// fallback of its own: where the namespace key is unavailable, notify falls
+  /// back to legacy encryption as the client's preference allows, as it does
+  /// for any notification.
   ///
   /// With [serveAskersBeneath], the response goes under [request]'s
   /// [AtRpcReq.arrivedUnder], and throws [ArgumentError] when it has none. It
@@ -1279,6 +1281,9 @@ class AtRpc {
   /// posture allows. A send notify refuses for a reason
   /// [serveAskersBeneath] lists is logged once at warning and not sent
   /// again; any other failed send is retried.
+  ///
+  /// When [maxSendAttempts] attempts have failed, the last failure is logged
+  /// at severe and this returns normally.
   @visibleForTesting
   Future<void> sendResponse(
       AtNotification notification, AtRpcReq request, AtRpcResp response) async {
@@ -1290,20 +1295,15 @@ class AtRpc {
     final whom = arrival == null
         ? ''
         : ' to ${_quoted(notification.from)} under ${_quoted(arrival)}';
-    String? cryptoProviderId;
-    String? sealTo;
-    var schemeChosen = false;
+    (String?, String?)? under;
     bool sent = false;
     int delayMillis = 200;
     for (int attemptNumber = 1;
         attemptNumber <= maxSendAttempts && !sent;
         attemptNumber++) {
       try {
-        if (!schemeChosen) {
-          (cryptoProviderId, sealTo) =
-              await _answerUnder(notification, arrival);
-          schemeChosen = true;
-        }
+        under ??= await _answerUnder(notification, arrival);
+        final (cryptoProviderId, sealTo) = under;
         var responseAtKey = _answerKey(response.respType, request.reqId,
             notification.from, arrival ?? baseNameSpace);
 
@@ -1323,21 +1323,7 @@ class AtRpc {
         // NOTE: notify() reports a failure to seal or send in its result, not
         // by throwing.
         final failure = result.atClientException;
-        if (failure != null) {
-          // NOTE: only a failure to seal says the scheme is the problem; a
-          // timeout or a refusal from the atServer is retried as it is.
-          if (arrival == null &&
-              cryptoProviderId != null &&
-              failure is AtEncryptionException &&
-              CryptoRuntime.mayFallBackToLegacy(atClient.getPreferences())) {
-            logger.warning('Could not seal the ${response.respType.name} '
-                'response for request ${response.reqId} under '
-                '$cryptoProviderId, the scheme its request arrived in; the '
-                'next attempt answers under this client\'s default');
-            cryptoProviderId = null;
-          }
-          throw failure;
-        }
+        if (failure != null) throw failure;
         sent = true;
       } catch (e) {
         if (atClient.isStopped) {
@@ -1393,9 +1379,10 @@ class AtRpc {
   /// client cannot answer with it: legacy under a posture that refuses legacy,
   /// a provider this client has not configured, or one that cannot seal to the
   /// requester in [baseNameSpace], as a post-quantum provider cannot when the
-  /// requester has published no key there; never pinned. Throws when the
-  /// requester's readiness cannot be established, as the provider does; the
-  /// caller's retry covers that.
+  /// requester has published no key there; never pinned. Throws as the
+  /// provider does when the requester's readiness cannot be established, or
+  /// the requester advertises no algorithm this client seals to; the caller
+  /// asks again at its next attempt.
   Future<(String?, String?)> _answerUnder(
       AtNotification request, String? arrival) async {
     final scheme = request.receivedUnder;

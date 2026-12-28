@@ -223,8 +223,3 @@ Feature: AtRpc for a narrow asker, as an alternative to the existing constructio
     Given an answering half built with serveAskersBeneath, with maxSendAttempts 2, whose notify of its answer to request 17 is refused because the crypto provider the request arrived under cannot handle the answer's key
     When it answers request 17
     Then the answer is tried once, one warning names the refusal, quoted, and nothing more is tried for request 17
-
-  Scenario: An answer no scheme can seal is still retried under the default by a half built without serveAskersBeneath
-    Given an answering half built without serveAskersBeneath, with maxSendAttempts 2, whose preference allows a legacy fallback, and whose notify of its answer to request 17 is refused because the crypto provider the request arrived under cannot handle the answer's key
-    When it answers request 17
-    Then the answer is tried 2 times, the second under this client's default
