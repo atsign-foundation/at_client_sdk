@@ -488,7 +488,7 @@ class LocalSecondary implements Secondary {
           );
 
           if (_logger.isLoggable('finest')) {
-            _logger.finest('Before keyStore.putAll'
+            _logger.finest('Before keyStore.put'
                 ' $updateKey'
                 ' cameFromServer: $cameFromServer'
                 ' ttl ${atMetadata.ttl}'
@@ -498,7 +498,8 @@ class LocalSecondary implements Secondary {
                 '');
           }
 
-          updateResult = await keyStore!.putAll(updateKey, atData, atMetadata);
+          updateResult =
+              await keyStore!.put(updateKey, atData..metaData = atMetadata);
 
           if (_logger.isLoggable('finest')) {
             final AtData? fetchedBack = await keyStore!.get(updateKey);
