@@ -1,5 +1,4 @@
 import 'package:at_client/at_client.dart';
-import 'package:at_client/src/client/at_server_features.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
@@ -10,7 +9,6 @@ import 'package:test/test.dart';
 import 'support/lookup_fakes.dart';
 import 'support/notify_rig.dart';
 import 'test_utils/mocks.dart';
-import 'test_utils/recorded_logs.dart';
 import 'test_utils/transport.dart';
 
 class _Connection extends Mock implements OutboundConnection {}
@@ -45,10 +43,8 @@ void main() {
 
   final finder = MockSecondaryAddressFinder();
   final services = <NotificationServiceImpl>[];
-  final logs = RecordedLogs();
 
   setUpAll(() {
-    logs.installOn(level: 'warning');
     when(() => finder.findSecondary(any()))
         .thenAnswer((_) async => SecondaryAddress('127.0.0.1', 1));
   });
@@ -200,7 +196,8 @@ void main() {
       final sent = await sendBoth(
           expiration: const Duration(minutes: 1), ephemeral: ephemeral);
       sent.forEach((entry, commands) {
-        expect(commands.first, startsWith('notify:'),
+        notifyIn(commands);
+        expect(commands, isNot(contains('info\n')),
             reason: '$entry, ephemeral: $ephemeral');
       });
     }
@@ -213,102 +210,5 @@ void main() {
             .transform(params(ephemeral: true, ttr: 60000)),
         throwsArgumentError);
     expect(sent, isEmpty);
-  });
-
-  group('AtServerFeatures', () {
-    late MockAtClient client;
-    late MockRemoteSecondary remote;
-    late int infoAsked;
-    late String infoReply;
-    late OutboundConnection connection;
-
-    setUp(() {
-      client = MockAtClient();
-      remote = MockRemoteSecondary();
-      infoAsked = 0;
-      infoReply = allFeatures;
-      when(() => client.getCurrentAtSign()).thenReturn('@alice');
-      when(() => client.getRemoteSecondary()).thenReturn(remote);
-      connection = _Connection();
-      final lookup = MockAtLookUp();
-      when(() => remote.atLookUp).thenReturn(lookup);
-      when(() => lookup.connection).thenAnswer((_) => connection);
-      when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
-          .thenAnswer((inv) async {
-        final command = inv.positionalArguments[0] as String;
-        if (command != 'info\n') {
-          throw StateError('unexpected command: $command');
-        }
-        infoAsked++;
-        return infoReply;
-      });
-    });
-
-    test('asks once per connection and remembers', () async {
-      final features = AtServerFeatures(client);
-      expect(await features.has('notify.eph'), isTrue);
-      expect(await features.has('notify.eAtn'), isTrue);
-      expect(await features.has('notify.unlisted'), isFalse);
-      expect(infoAsked, 1);
-    });
-
-    test('asks again on a new connection, and only then', () async {
-      final features = AtServerFeatures(client);
-      await features.has('notify.eph');
-      infoReply = 'data:{"version":"3.16.5"}';
-      expect(await features.has('notify.eph'), isTrue,
-          reason: 'the same connection keeps its answer');
-      connection = _Connection();
-      expect(await features.has('notify.eph'), isFalse,
-          reason: 'a new connection can reach an atServer that restarted');
-      expect(infoAsked, 2);
-    });
-
-    test('a Retired feature is absent, and any other status is present',
-        () async {
-      infoReply = 'data:{"version":"3.17.0","features":['
-          '{"name":"notify.eph","status":"Retired","description":"x"},'
-          '{"name":"notify.eAtn","status":"Deprecated","description":"x"}]}';
-      final features = AtServerFeatures(client);
-      expect(await features.has('notify.eph'), isFalse);
-      expect(await features.has('notify.eAtn'), isTrue,
-          reason: 'a Deprecated feature still works');
-    });
-
-    test('a feature that is not GA warns once per connection', () async {
-      infoReply = 'data:{"version":"3.17.0","features":['
-          '{"name":"notify.eph","status":"Beta","description":"x"},'
-          '{"name":"notify.eAtn","status":"GA","description":"x"}]}';
-      final features = AtServerFeatures(client);
-      logs.records.clear();
-      await features.has('notify.eph');
-      await features.has('notify.eph');
-      await features.has('notify.eAtn');
-      expect(logs.at('WARNING').where((m) => m.contains('notify.eph')),
-          hasLength(1));
-      expect(
-          logs.at('WARNING').where((m) => m.contains('notify.eAtn')), isEmpty,
-          reason: 'the control: a GA feature warns nothing');
-
-      connection = _Connection();
-      await features.has('notify.eph');
-      expect(logs.at('WARNING').where((m) => m.contains('notify.eph')),
-          hasLength(2),
-          reason: 'a new connection is a new answer, and warns again');
-    });
-
-    test('an answer it cannot read is no features, and is asked again',
-        () async {
-      infoReply = 'data:not json';
-      final features = AtServerFeatures(client);
-      expect(await features.has('notify.eph'), isFalse);
-      infoReply = allFeatures;
-      expect(await features.has('notify.eph'), isTrue,
-          reason: 'nothing unreadable is kept');
-      expect(infoAsked, 2);
-      when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
-          .thenThrow(StateError('offline'));
-      expect(await AtServerFeatures(client).has('notify.eph'), isFalse);
-    });
   });
 }

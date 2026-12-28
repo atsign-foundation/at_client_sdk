@@ -37,4 +37,4 @@ Feature: How a notification states its lifetime
   Scenario: A notification is sent without asking the atServer what it supports
     Given a client that has just connected
     When the app sends a notification
-    Then the first command the client sends for it is the notify
+    Then the client sends no info command

@@ -750,7 +750,7 @@ void main() {
       'An atServer that does not list the feature is sent the batch with no '
       'flag', () async {
     final rig = await rigWith(clientNamespace: 'at_activate');
-    rig.server.features = [];
+    rig.server.features = ['test.other'];
 
     await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
 
