@@ -7,6 +7,9 @@
 - fix: `cleanupOrphans()` and the `cleanupOrphansOnCreation` option now remove
   nothing, and both are deprecated. Sub-items left after their parent is gone
   stay until they expire.
+- fix: `delete` now removes a collection item that is not yet available, with
+  its recipients' copies, and `update` and `upsert` remove the copy of a
+  recipient taken off such an item.
 - fix: `getKeys` and `getAtKeys` list only the keys shared with `sharedWith`, on
   device and atServer; text that is not an Atsign lists nothing.
 - fix: with another Atsign's `sharedBy`, a `sharedWith` not yours lists nothing.

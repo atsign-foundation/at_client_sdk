@@ -714,20 +714,11 @@ class LocalSecondary implements Secondary {
             .getRemoteSecondary()!
             .executeCommand(command, auth: true);
       }
-      List<String?> keys = keysSharedWith(
-          await (await keyStore!.getKeys(regex: builder.regex)).toList(),
-          builder.sharedWith);
-      keys.removeWhere((key) => _shouldHideKeys(key!, builder.showHiddenKeys));
-      final keysToRemove = <String>[];
-      await Future.forEach(keys, (key) async {
-        // NOTE: a public key is listed whatever the grant.
-        if (!key!.startsWith('public:') &&
-            !(await isEnrollmentAuthorizedForOperation(
-                key.toString(), builder))) {
-          keysToRemove.add(key.toString());
-        }
-      });
-      keys.removeWhere((key) => keysToRemove.contains(key));
+      final keys = await _shownInListing(
+          keysSharedWith(
+              await (await keyStore!.getKeys(regex: builder.regex)).toList(),
+              builder.sharedWith),
+          builder);
       var keyString = keys.toString();
       // Apply regex on keyString to remove unnecessary characters and spaces
       keyString = keyString.replaceFirst(RegExp(r'^\['), '');
@@ -739,6 +730,20 @@ class LocalSecondary implements Secondary {
       _logger.severe('exception in scan:${e.toString()}');
       rethrow;
     }
+  }
+
+  Future<List<String>> _shownInListing(
+      List<String> keys, ScanVerbBuilder builder) async {
+    final shown = <String>[];
+    for (final key in keys) {
+      if (_shouldHideKeys(key, builder.showHiddenKeys)) continue;
+      // NOTE: a public key is listed whatever the grant.
+      if (key.startsWith('public:') ||
+          await isEnrollmentAuthorizedForOperation(key, builder)) {
+        shown.add(key);
+      }
+    }
+    return shown;
   }
 
   bool _shouldHideKeys(String key, bool showHiddenKeys) {
@@ -795,6 +800,11 @@ class LocalSecondary implements Secondary {
   static final DateTime _epoch =
       DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
+  /// The latest instant a [DateTime] holds: the upper bound that takes in
+  /// every `availableAt` still to come.
+  static final DateTime _endOfTime =
+      DateTime.fromMillisecondsSinceEpoch(8640000000000000, isUtc: true);
+
   /// Earliest pending `expiresAt` across keys with TTL, or `null` if
   /// none. Delegates to [KeyValueStore.nextExpiresAt], answered from
   /// the backend's expiry index (not a full-store scan).
@@ -809,6 +819,28 @@ class LocalSecondary implements Secondary {
   /// no need to consult [_firedAvailableAt].
   Future<DateTime?> nextAvailableAt() async =>
       await keyStore?.nextAvailableAt();
+
+  /// The keys in local storage that match [regex] and are not yet available.
+  ///
+  /// Hidden keys and keys the enrollment may not list are left out, as from a
+  /// local listing.
+  @internal
+  Future<List<AtKey>> keysNotYetAvailable(String regex) async {
+    final matching = RegExp(regex);
+    final waiting = await (await keyStore!
+            .peekNewlyAvailable(since: DateTime.timestamp(), asOf: _endOfTime))
+        .where(matching.hasMatch)
+        .toList();
+    final result = <AtKey>[];
+    for (final key in await _shownInListing(waiting, ScanVerbBuilder())) {
+      try {
+        result.add(AtKey.fromString(key));
+      } on Exception catch (e) {
+        _logger.severe('Unable to form key $key: $e');
+      }
+    }
+    return result;
+  }
 
   /// Keys whose `availableAt` is at-or-before [cutoff] and that
   /// haven't already been fired for the same crossing
