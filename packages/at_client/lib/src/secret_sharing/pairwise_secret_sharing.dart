@@ -1446,7 +1446,8 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       });
     } on FormatException catch (e) {
       logger.warning('Discarding malformed secret payload from '
-          'kpid ${received.fromKpid}: $e');
+          'kpid ${quotedClaim(received.fromKpid)} (enrollment '
+          '${quotedClaim(received.fromEnrollmentId)}): $e');
       return;
     }
     final stored = await secretStore.putIfNewer(secret);

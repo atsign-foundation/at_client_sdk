@@ -38,12 +38,18 @@ class Secret {
       };
 
   static Secret fromJson(Object? json) {
-    if (json is! Map ||
-        json['namespace'] is! String ||
-        json['name'] is! String ||
-        json['value'] is! String ||
-        json['createdAt'] is! String) {
-      throw FormatException('Secret: malformed json $json');
+    if (json is! Map) {
+      throw const FormatException('Secret: not a JSON object');
+    }
+    // NOTE: the message names the field only; the payload holds the secret.
+    for (final field in const ['namespace', 'name', 'value', 'createdAt']) {
+      if (json[field] is! String) {
+        throw FormatException("Secret: '$field' is missing or not a string");
+      }
+    }
+    final createdAt = DateTime.tryParse(json['createdAt']);
+    if (createdAt == null) {
+      throw const FormatException("Secret: 'createdAt' is not a date");
     }
     final version = json['version'];
     return Secret(
@@ -51,7 +57,7 @@ class Secret {
       name: json['name'],
       value: json['value'],
       version: version is int ? version : null,
-      createdAt: DateTime.parse(json['createdAt']),
+      createdAt: createdAt,
     );
   }
 }

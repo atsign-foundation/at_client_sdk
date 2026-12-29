@@ -10,6 +10,8 @@
   record.
 - chore: a client last run on at_client 3.0.43 or earlier starts notification
   replay as a new install does: its old record is no longer copied.
+- fix: a malformed `Secret` is reported by the name of the field at fault, and
+  reading back a legacy-encrypted value you shared writes no `finer` log line.
 
 ## 4.8.0
 
