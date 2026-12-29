@@ -18,6 +18,7 @@ import 'package:at_client/src/client/keystore_timers.dart';
 import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/client/request_options.dart';
+import 'package:at_client/src/client/stated_times.dart';
 import 'package:at_client/src/crypto/crypto_seam.dart';
 import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart';
 import 'package:at_client/src/crypto/nskey/content_key_eviction.dart';
@@ -969,7 +970,8 @@ class AtClientImpl implements AtClient {
       isStopped: () => _isStopped,
       keyStore: storage.keyStore,
       syncQueue: storage.syncQueue,
-      onEvent: emitDataEvent,
+      onEvent: _emitStoreEvent,
+      onStartAhead: () => _keystoreTimers?.rearmAvailableTimer(),
     );
     _validateDefaultCryptoProvider();
 
@@ -1826,6 +1828,9 @@ class AtClientImpl implements AtClient {
     if (!validationResult.isValid) {
       throw AtKeyException(validationResult.failureReason);
     }
+    // NOTE: before the provider acts, so that a refused put has written
+    // nothing.
+    final stated = statedMetadata(atKey.metadata, DateTime.now().toUtc());
     // NOTE: the provider that will encrypt this write acts before the pipeline
     // starts — minting a content key means writing a conveyance record, and
     // that cannot happen once the transformer is mid-way through building a
@@ -1889,6 +1894,7 @@ class AtClientImpl implements AtClient {
       // provider is finally selected.
       requestOptions: options,
     );
+    putBuilder.atKey = CarriedKey(putBuilder.atKey, stated);
     // Validate the size of the value after encryption/encoding
     // Since AtClientPreference is mandatory argument in create method, _preference
     // will not be null.
@@ -1899,6 +1905,20 @@ class AtClientImpl implements AtClient {
     }
 
     return (builder: putBuilder, routing: routing);
+  }
+
+  /// Emits [event], which local storage raised, naming the key its write was
+  /// asked with.
+  void _emitStoreEvent(DataEvent event) {
+    final key = event.key;
+    emitDataEvent(key is! CarriedKey
+        ? event
+        : switch (event) {
+            DataUpdated(:final metadata) =>
+              DataUpdated(key.asked, metadata: metadata),
+            DataDeleted(:final wasExpired) =>
+              DataDeleted(key.asked, wasExpired: wasExpired),
+          });
   }
 
   @override
@@ -1934,15 +1954,15 @@ class AtClientImpl implements AtClient {
     PutRequestOptions? putRequestOptions,
   }) async {
     final noCommit = putRequestOptions?.noCommit ?? false;
-    var builder = UpdateVerbBuilder();
-    builder
-      ..atKey = atKey
+    var builder = UpdateVerbBuilder()
       ..operation = AtConstants.updateMeta
       ..noCommit = noCommit;
 
     final prefForOp =
         _routingFor(atKey, useRemoteAtServerIfSet(putRequestOptions));
     _refuseNoCommitWithoutRemote(noCommit, prefForOp);
+    builder.atKey = CarriedKey(
+        atKey, statedMetadata(atKey.metadata, DateTime.now().toUtc()));
 
     var updateMetaResult = await executeUpdateOrDelete(builder, prefForOp);
     return updateMetaResult != null;

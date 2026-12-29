@@ -22,6 +22,8 @@ void main() {
     'namespaceAware',
     'isBinary',
     'immutable',
+    'availableAt',
+    'expiresAt',
   };
   const producedForTheSend = {
     'isEncrypted',
@@ -38,8 +40,6 @@ void main() {
     'appMetadata',
     'sharedKeyStatus',
     'isCached',
-    'availableAt',
-    'expiresAt',
     'refreshAt',
     'createdAt',
     'updatedAt',
