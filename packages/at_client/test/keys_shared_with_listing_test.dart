@@ -24,9 +24,6 @@ const _public = 'public:phone.wavi@alice';
 const _cached = 'cached:@alice:phone.wavi@bob';
 const _withBob = '@bob:phone.wavi@alice';
 const _withBobby = '@bobby:phone.wavi@alice';
-// The atServer may answer with the recipient in other letters; the device
-// holds one key for both spellings, so only an atServer answer carries it.
-const _withBobCapitals = '@Bob:phone.wavi@alice';
 const _everyKey = [_self, _public, _cached, _withBob, _withBobby];
 
 /// A listing with `sharedWith` holds the keys shared with that Atsign and no
