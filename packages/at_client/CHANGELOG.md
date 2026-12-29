@@ -1,5 +1,10 @@
 ## 4.9.0
 
+- fix: **Behaviour change** a `get` with `useRemoteAtServer` set to false that
+  local storage answers no longer asks an atServer for the value's keys; it
+  throws when a key is not held locally. Legacy-encrypted values are unaffected.
+- feat: `CryptoContext.keepKeyLookupsLocal` tells a crypto provider when a
+  read is one of those.
 - fix: a client whose stored last-received notification record cannot be
   decoded starts notification replay as a new install does, and replaces the
   record.

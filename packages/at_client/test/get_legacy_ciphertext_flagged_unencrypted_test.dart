@@ -40,7 +40,7 @@ void main() {
     when(() => client.getCurrentAtSign()).thenReturn('@alice');
     when(() => client.getLocalSecondary()).thenReturn(local);
     when(() => local.getEncryptionSelfKey()).thenAnswer((_) async => selfKey);
-    transformer = GetResponseTransformer(client);
+    transformer = GetResponseTransformer(client, keepKeyLookupsLocal: false);
   });
 
   /// The value of [key] as a get returns it, from a response serving [data]

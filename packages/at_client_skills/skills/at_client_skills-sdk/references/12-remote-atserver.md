@@ -124,6 +124,12 @@ A request-options object overrides the preference only when it sets
 to `false`, it runs locally even on a `remoteOnly` client. A `local:` key
 never leaves the device, whatever the preference or option says.
 
+A `get` set to `false` that local storage answers also fetches no content key or
+namespace key from an atServer, so it can throw
+`ContentKeyUnavailableException` or `NskeyPrivateUnavailableException` until
+sync brings the key. The shared key of a value under legacy encryption is looked
+up as for any other read.
+
 ---
 
 ## When to reach for remote operations

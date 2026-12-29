@@ -804,7 +804,9 @@ separate self copy of the value, as AtCollection does, still writes one.
 2. **On a miss** it reads the conveyance (`SymmetricAesGcmProvider._resolveFromConveyance`).
    For a value shared with this client that means its own atServer's cached copy first, then
    the original; for a value this Atsign shared, its sibling copy. Each is read from local
-   storage first, then from the atServer. Reading the conveyance runs `at/nskey/*`, which opens
+   storage first, then from the atServer, except for a get that set `useRemoteAtServer` to
+   false and was answered by local storage, which reads local storage alone and so never asks
+   for another Atsign's original. Reading the conveyance runs `at/nskey/*`, which opens
    the CK with this client's own private for the `nskeyKid` the record names, never the record
    owner's, and caches it under the level the record is filed at: the level in its name, which
    is the value's `ckNs`. A record other than a sibling copy that is filed at a level that is
@@ -817,7 +819,8 @@ separate self copy of the value, as AtCollection does, still writes one.
    A conveyance that is there but will not open raises `AtDecryptionException`.
 4. **A missing private.** When the client does not hold the private the record names, the key
    ring fetches the conveyance records addressed to its enrollment and asks the Atsign's other
-   enrollments (`PublishedNskeyKeyRing.privateHalf`). The read meanwhile throws
+   enrollments (`PublishedNskeyKeyRing.privateHalf`), except on a get kept to local storage
+   (step 2), which does neither. The read meanwhile throws
    `NskeyPrivateUnavailableException`. A notification that meets it is parked until the
    private is filed, and dropped with a warning after `parkTtl`
    ([ruling 106.5](detail/decisions.md#1065-ruled-park-and-re-drive-not-readiness-at-the-hand-back-2026-08-17)).
@@ -1962,8 +1965,10 @@ abstract class CryptoProvider {
 These live in `lib/src/crypto/crypto_seam.dart`, which
 `lib/src/crypto/crypto.dart` exports.
 
-- **What a provider is given.** `CryptoContext` carries the `atClient` and the
-  client's `atKeysIo`. One provider instance serves every client whose config
+- **What a provider is given.** `CryptoContext` carries the `atClient`, the
+  client's `atKeysIo` and `keepKeyLookupsLocal`, true when the value being
+  decrypted came from a get that set `useRemoteAtServer` to false and was
+  answered by local storage. One provider instance serves every client whose config
   holds it. The built-in `NskeyProvider` and `SymmetricAesGcmProvider` hold a
   `ContentKeyCache`, which is per-client state, so each client needs a set of
   its own.
