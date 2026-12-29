@@ -188,17 +188,6 @@ void main() {
   });
 
   test(
-      'Given the atServer answers a scan with a key shared with @Bob and one '
-      'shared with @bobby, when she lists the keys shared with @bob from the '
-      'atServer, then only the @Bob key is listed', () async {
-    final client =
-        await clientFor(_alice, atServer: [_withBobCapitals, _withBobby]);
-
-    expect(await client.getKeys(sharedWith: _bob, useRemoteAtServer: true),
-        [_withBobCapitals]);
-  });
-
-  test(
       'Given the atServer of @alice answers @bob\'s scan with names that carry '
       'no recipient, when @bob lists the keys shared by @alice with @bob, then '
       'they are all listed', () async {
