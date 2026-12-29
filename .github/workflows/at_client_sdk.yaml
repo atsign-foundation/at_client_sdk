@@ -166,16 +166,12 @@ jobs:
         working-directory: .
         run: features/at_client_web/check_scenarios.sh
 
-  # NOTE: each leg runs one of two shares of the test files
-  # (tools/test_shard.sh); `shard` lists every index below the count passed to
-  # it.
   at_client_web_browser:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         compiler: [dart2js, dart2wasm]
-        shard: [0, 1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -195,14 +191,13 @@ jobs:
       - name: Add entry to hosts file
         run: echo "127.0.0.1    vip.ve.atsign.zone" | sudo tee -a /etc/hosts
 
-      - name: Run at_client_web browser tests in Chrome (${{ matrix.compiler }}), share ${{ matrix.shard }} of 2
+      - name: Run at_client_web browser tests in Chrome (${{ matrix.compiler }})
         working-directory: packages/at_client_web
         env:
           AT_VE_CERTS_DIR: ${{ github.workspace }}/at_server/tools/build_virtual_environment/ve_base/contents/atsign/secondary/base/certs
         run: |
           dart pub get
-          files=$(../../tools/test_shard.sh ${{ matrix.shard }} 2)
-          dart test -p chrome -c ${{ matrix.compiler }} --concurrency=1 $files
+          dart test -p chrome -c ${{ matrix.compiler }} --concurrency=1
 
   unit_at_client_flutter:
     runs-on: ubuntu-latest
