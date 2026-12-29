@@ -84,7 +84,7 @@ The VE root needs a trunk rebuild (at_server#2894) before `?direct=1&root=` can 
 
 ## Replay after reconnect (`at_client_sdk-336`)
 
-- **Bug** (since removed: `RemoteWriteThroughKeyStore` left #2430 on 2026-11-13 and the client runs on `InMemoryAtClientStorage`): `RemoteWriteThroughKeyStore.exists` threw `UnsupportedError`. The watermark migration calls `exists`, so a remote-only client's monitor reconnected with no `since`, and anything sent while it was down was lost.
+- **Bug** (since removed: `RemoteWriteThroughKeyStore` left #2430 on 2026-11-13 and the client runs on `InMemoryAtClientStorage`): `RemoteWriteThroughKeyStore.exists` threw `UnsupportedError`. The watermark read called `exists`, so a remote-only client's monitor reconnected with no `since`, and anything sent while it was down was lost.
 - **Fix (in #2430):** `exists` is `get`-or-`KeyNotFoundException`. The monitor now sends `monitor:selfNotifications:<epochMillis>`; this was seen live.
 - **Limit:** the watermark is a `local:` key, held in memory for the session. A page reload starts from the new session's creation time. The browser default replay is now *connect* with a reconnect supervisor ([`decisions.md`](decisions.md) D-24, amended 2026-11-02; [#2439](https://github.com/atsign-foundation/at_client_sdk/issues/2439)).
 

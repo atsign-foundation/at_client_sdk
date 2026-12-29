@@ -134,10 +134,11 @@ void main() {
       AtLookUp? atLookUp,
       SecondaryAddressFinder? finder,
       AtClientStorage? storage,
+      String namespace = _namespace,
       Future<NotificationService> Function(AtClient)? serviceBuilder}) async {
     final client = await buildAtClient(
         atSign: _alice,
-        namespace: _namespace,
+        namespace: namespace,
         preference: preference,
         storage: storage ??
             InMemoryAtClientStorage(atSign: _alice, closedByClient: true),
@@ -450,6 +451,7 @@ void main() {
     });
   });
 
+  /// Catalogue: features/at_client/last_received_record.feature
   group('the last-received-notification record', () {
     test(
         'Given a client that has stopped, when the replay start is resolved '
@@ -462,42 +464,178 @@ void main() {
           service.getLastNotificationTime(), throwsA(isA<StoppedException>()));
     });
 
-    test(
-        'Given a current record that cannot be read and an older name that '
-        'holds a value, when the replay start is resolved, then a warning is '
-        "logged and the older name's value seeds the record", () async {
-      const older = 'lastreceivednotification.$_namespace$_alice';
-      const olderValue = '{"epochMillis":1234567890123}';
-      final storage =
-          InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
+    /// A service over [storage] that resumes, and the span its creation time
+    /// falls in. Returns once that span is in the past, so that the creation
+    /// time and the time of asking are different numbers.
+    Future<(AtClientImpl, NotificationServiceImpl, Matcher)> resuming(
+        AtClientStorage storage) async {
+      final before = DateTime.now().millisecondsSinceEpoch;
       final (client, service) = await open(
           preference()..notificationReplay = const NotificationReplay.resume(),
           storage: storage);
-      await storage.keyStore.put(
-          _watermark,
+      final after = DateTime.now().millisecondsSinceEpoch;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      return (
+        client,
+        service,
+        allOf(greaterThanOrEqualTo(before), lessThanOrEqualTo(after))
+      );
+    }
+
+    /// A record stored as given, unencrypted.
+    AtData plain(String value) => AtData()
+      ..data = value
+      ..metaData = (AtMetaData()..isEncrypted = false);
+
+    /// The epochMillis the current record holds, as the client reads it.
+    Future<Object?> recordedMillis(
+        AtClient client, NotificationServiceImpl service) async {
+      final record = await client.get(service.lastReceivedNotificationAtKey);
+      return (jsonDecode(record.value) as Map)['epochMillis'];
+    }
+
+    test(
+        'Given a store with no current record and a record under an older '
+        'name, when the service resolves where to resume from, then it resumes '
+        'from its creation time, writes the creation time as the current '
+        'record, and leaves the older record as it was', () async {
+      const olderRecords = {
+        'lastreceivednotification.$_namespace$_alice':
+            '{"epochMillis":1234567890123}',
+        '_latestnotificationidv2.$_namespace$_alice':
+            '{"epochMillis":1234567890000}',
+      };
+      final storage =
+          InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
+      final (client, service, atCreation) = await resuming(storage);
+      for (final MapEntry(:key, :value) in olderRecords.entries) {
+        await storage.keyStore.put(key, plain(value));
+      }
+      expect(await storage.keyStore.exists(_watermark), isFalse,
+          reason: 'the premise: there is no current record');
+
+      final from = await service.getLastNotificationTime();
+
+      expect(from, atCreation);
+      expect(await recordedMillis(client, service), from);
+      expect(logs.at('WARNING'),
+          isNot(contains(startsWith('Could not read $_watermark'))));
+      for (final MapEntry(:key, :value) in olderRecords.entries) {
+        expect((await storage.keyStore.get(key))?.data, value, reason: key);
+      }
+    });
+
+    test(
+        'Given a store whose current record is readable, when the replay start '
+        'is resolved, then it resumes from the record, does not warn that it '
+        'could not be read and leaves the record as it was', () async {
+      const stored = '{"epochMillis":1234567890123}';
+      final storage =
+          InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
+      final (_, service, _) = await resuming(storage);
+      await storage.keyStore.put(_watermark, plain(stored));
+
+      final from = await service.getLastNotificationTime();
+
+      expect(from, 1234567890123);
+      expect(logs.at('WARNING'),
+          isNot(contains(startsWith('Could not read $_watermark'))));
+      expect((await storage.keyStore.get(_watermark))?.data, stored);
+    });
+
+    test(
+        'Given a store that holds a record under the older name that starts '
+        'with an underscore, when a '
+        "collection in the client's namespace lists its items, then the older "
+        'record is not among them and the listing does not fail', () async {
+      const namespace = 'notes.$_namespace';
+      const older = '_latestnotificationidv2.$namespace$_alice';
+      final storage =
+          InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
+      final (client, _) = await open(preference()..namespace = namespace,
+          namespace: namespace, storage: storage);
+      final collection =
+          AtCollection<String>(client, namespace, const Duration(days: 1));
+      await storage.keyStore
+          .put('mine.$namespace$_alice', plain('{"type":"n/a","obj":"kept"}'));
+      await storage.keyStore.put(older, plain('{"epochMillis":1234567890123}'));
+      expect(
+          (await client.getAtKeys(regex: namespace, showHiddenKeys: true))
+              .map((key) => '$key'),
+          contains(older),
+          reason: 'the premise: the store holds the older record');
+
+      final items = await collection.getItems();
+
+      expect(items.map((item) => item.id), ['mine']);
+    });
+
+    /// Resolves the replay start over a store whose current record is
+    /// [record], and expects it to be warned about and replaced.
+    Future<void> expectReplaced(AtData record,
+        {required Future<void> Function(AtClient, NotificationServiceImpl)
+            premise}) async {
+      final storage =
+          InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
+      final (client, service, atCreation) = await resuming(storage);
+      await storage.keyStore.put(_watermark, record);
+      await premise(client, service);
+      logs.records.clear();
+
+      final from = await service.getLastNotificationTime();
+
+      expect(logs.at('WARNING'),
+          contains(startsWith('Could not read $_watermark')),
+          reason: record.data);
+      expect(from, atCreation, reason: record.data);
+      expect(await recordedMillis(client, service), from, reason: record.data);
+      await client.stop();
+    }
+
+    /// The premise that the current record reads back as [value].
+    Future<void> Function(AtClient, NotificationServiceImpl) readsAs(
+            String value) =>
+        (client, service) async => expect(
+            (await client.get(service.lastReceivedNotificationAtKey)).value,
+            value,
+            reason: 'the premise: the current record is read');
+
+    test(
+        'Given a store whose current record cannot be read, when the service '
+        'resolves where to resume from, then it warns, resumes from its '
+        'creation time, and the record holds the creation time', () async {
+      await expectReplaced(
           AtData()
             ..data = 'sealed'
             ..metaData = (AtMetaData()
               ..isEncrypted = true
-              ..appMetadata = AppMetadata(providerId: 'unregistered')));
-      await storage.keyStore.put(
-          older,
-          AtData()
-            ..data = olderValue
-            ..metaData = (AtMetaData()..isEncrypted = false));
-      await expectLater(client.get(service.lastReceivedNotificationAtKey),
-          throwsA(isA<Exception>()),
-          reason: 'the premise: the current record cannot be read');
+              ..appMetadata = AppMetadata(providerId: 'unregistered')),
+          premise: (client, service) => expectLater(
+              client.get(service.lastReceivedNotificationAtKey),
+              throwsA(isA<Exception>()),
+              reason: 'the premise: the current record cannot be read'));
+    });
 
-      expect(await service.getLastNotificationTime(), 1234567890123);
+    test(
+        'Given a store whose current record is not JSON, when the service '
+        'resolves where to resume from, then it warns, resumes from its '
+        'creation time, and the record holds the creation time', () async {
+      await expectReplaced(plain('not json'), premise: readsAs('not json'));
+    });
 
-      expect(logs.at('WARNING'),
-          contains(startsWith('Could not read $_watermark')));
-      expect((await storage.keyStore.get(_watermark))?.data, olderValue);
-      expect((await client.get(service.lastReceivedNotificationAtKey)).value,
-          olderValue,
-          reason: 'a record seeded but still unreadable is lost to every later '
-              'start');
+    test(
+        'Given a store whose current record is JSON but not a notification '
+        'record, when the service resolves where to resume from, then it '
+        'warns, resumes from its creation time, and the record holds the '
+        'creation time', () async {
+      for (final value in [
+        '[1]',
+        '{}',
+        '{"epochMillis":"soon"}',
+        '{"epochMillis":1,"key":2}',
+      ]) {
+        await expectReplaced(plain(value), premise: readsAs(value));
+      }
     });
 
     test(
