@@ -1645,14 +1645,10 @@ void main() {
   group('namespace scan regex (issue #1942)', () {
     // These tests intercept the regex string AtCollection passes to
     // atClient.getAtKeys, then exercise it against curated wire-form
-    // keys. The #1942 fix has two complementary parts: (a) the
-    // migration in NotificationServiceImpl deletes legacy bare-form
-    // bookkeeping keys at startup (the primary defence — exercised
-    // separately in notification_service_test.dart), and (b) the
-    // scan regex here adds a negative lookahead for `local:` so the
-    // canonical (post-migration) form can never be matched, and
-    // dot-escapes the namespace so adjacent characters can't
-    // accidentally satisfy a dot in a multi-segment namespace.
+    // keys. The scan regex refuses every `local:` name with a negative
+    // lookahead, and dot-escapes the namespace so adjacent characters
+    // can't accidentally satisfy a dot in a multi-segment namespace.
+    // Nothing deletes a last-received record stored under an older name.
 
     /// Captures the most recent regex passed to getAtKeys and returns
     /// keys from [universe] that the regex matches.

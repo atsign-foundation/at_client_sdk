@@ -5,6 +5,11 @@
   throws when a key is not held locally. Legacy-encrypted values are unaffected.
 - feat: `CryptoContext.keepKeyLookupsLocal` tells a crypto provider when a
   read is one of those.
+- fix: a client whose stored last-received notification record cannot be
+  decoded starts notification replay as a new install does, and replaces the
+  record.
+- chore: a client last run on at_client 3.0.43 or earlier starts notification
+  replay as a new install does: its old record is no longer copied.
 
 ## 4.8.0
 
