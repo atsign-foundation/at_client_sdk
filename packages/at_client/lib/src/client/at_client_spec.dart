@@ -40,7 +40,16 @@ abstract class AtClient {
   /// delete path. Subscribers see local app writes AND sync-applied
   /// remote changes via a single uniform stream. Internal-bookkeeping
   /// writes (e.g. `putValue`) intentionally do NOT emit — see the
-  /// [DataEvent] dartdoc.
+  /// [DataEvent] dartdoc. A write to local storage that leaves a record not
+  /// yet available emits no `DataUpdated` then. This client's own such write
+  /// schedules one for the record's start; a sync pull of a record not already
+  /// in view does not, so it is on time only if a data event, another such
+  /// write, another record's start or a restart comes before its start. A start
+  /// that passes before its timer is set, or during a check for newly available
+  /// records, is announced when the timer next fires, or never if the client
+  /// stops first. After a device sleep on a platform whose timers do not count
+  /// time asleep, or a clock set forward, an announcement can be late by up to
+  /// that time.
   ///
   /// Async (microtask-scheduled) by default; pair with
   /// [pendingEmissions] when caller-side semantics need "all events
@@ -172,6 +181,23 @@ abstract class AtClient {
   /// to false.
   /// Additional metadata can be set using [AtKey.metadata]
   ///
+  /// A put states the times the metadata names, and leaves its `ttl`, `ttb`,
+  /// `expiresAt` and `availableAt` as they were. An `expiresAt` or
+  /// `availableAt` decides over the `ttl` or `ttb` beside it, which is worked
+  /// out from it, so a key that was read keeps its start and its expiry: move
+  /// the start with [Metadata.availableFrom], and change the expiry with
+  /// [Metadata.expireAt] or remove it with [Metadata.neverExpire]. A `ttl` or
+  /// `ttb` alone is counted from the call, a `ttl` from the start the put names
+  /// when that is later. A `ttl` alone over a record still waiting to become
+  /// available counts from the call too, so that record may never be readable.
+  /// `updatedAt` is the time of the call, whatever the metadata holds. These
+  /// times come from the device's clock, so a device with a wrong clock states
+  /// wrong times, and a lifetime shorter than the clock's error can arrive
+  /// expired. A put whose `expiresAt` has passed or is not after the start it
+  /// names, or that states a time after the year 9999 or a `ttl` or `ttb`
+  /// ending after it, is refused with an [AtKeyException] and nothing is
+  /// written.
+  ///
   /// [putRequestOptions] allows additional options to be provided. See [PutRequestOptions]
   ///
   /// From at_client v3.0.55 lowercase will be enforced on all AtKey types
@@ -281,13 +307,22 @@ abstract class AtClient {
   /// encrypted record leaves its value unreadable. [get] fills nothing in for
   /// a record that is not yet available, or has expired.
   ///
+  /// The times are stated as [put] states them: an `expiresAt` or
+  /// `availableAt` decides over the `ttl` or `ttb` beside it, so a key that was
+  /// read keeps its start and its expiry, and `updatedAt` is the time of the
+  /// call. These times come from the device's clock, so a device with a wrong
+  /// clock states wrong times. A key whose `expiresAt` has passed or is not
+  /// after the start it names, or that states a time after the year 9999 or a
+  /// `ttl` or `ttb` ending after it, is refused with an [AtKeyException] and
+  /// nothing is written.
+  ///
   /// ```dart
   /// final key = AtKey()
   ///   ..key = 'phone'
   ///   ..namespace = 'wavi'
   ///   ..sharedBy = '@alice';
   /// await atClient.get(key); // fills in key.metadata
-  /// key.metadata.ttl = 60000;
+  /// key.metadata.expireAt(DateTime.now().add(Duration(minutes: 1)));
   /// await atClient.putMeta(key);
   /// ```
   ///

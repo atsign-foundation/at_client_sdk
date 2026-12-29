@@ -3309,12 +3309,10 @@ interface class AtCollection<T> {
   /// recipient-only writes in [updateSharedWith] so both paths produce
   /// bit-identical metadata.
   ///
-  /// Skips `availableAt`/`ttb` when the scheduled time has already
-  /// passed — atServer rejects negative `ttb` values, and an item
-  /// whose `availableAt` is in the past is already available by
-  /// definition. A schedule set by an earlier write therefore persists
-  /// harmlessly once it has fired: subsequent writes don't try to
-  /// re-schedule it.
+  /// Skips `availableAt`/`ttb` when the scheduled time has already passed: an
+  /// item past it is already available, so a later write does not schedule it
+  /// again. [AtClient.put] works `ttl` and `ttb` out again from `expiresAt` and
+  /// `availableAt`, a `ttl` counted from the start when that is still ahead.
   Metadata _buildMetadata(CItem<T> item, DateTime now) {
     // Leave [Metadata.namespaceAware] at its `true` default. Forcing it
     // to false here would corrupt the read path: `getKeyWithNameSpace`
