@@ -21,6 +21,7 @@ import 'package:test/test.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
 import 'test_utils/hive_store.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 import 'test_utils/no_keys.dart';
 import 'test_utils/transport.dart';
@@ -516,7 +517,7 @@ void main() {
     test('test llookup on cached:@bob:shared_key@alice', () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -532,7 +533,7 @@ void main() {
     test('test llookup on cached public key', () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -550,7 +551,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -567,7 +568,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -584,7 +585,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -606,7 +607,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -624,7 +625,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -642,7 +643,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -660,7 +661,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -678,7 +679,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -696,7 +697,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -714,7 +715,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -733,7 +734,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -752,7 +753,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -769,7 +770,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
@@ -787,7 +788,7 @@ void main() {
         () async {
       final testEnrollmentId = 'aaa111';
       LocalSecondary ls =
-          LocalSecondary(atClient, syncQueue: memorySyncQueue());
+          localSecondaryOver(atClient, syncQueue: memorySyncQueue());
 
       ls.enrollment = Enrollment()
         ..enrollmentId = testEnrollmentId
