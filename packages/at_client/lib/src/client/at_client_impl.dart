@@ -18,6 +18,7 @@ import 'package:at_client/src/client/keystore_timers.dart';
 import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/client/request_options.dart';
+import 'package:at_client/src/client/stated_times.dart';
 import 'package:at_client/src/crypto/crypto_seam.dart';
 import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart';
 import 'package:at_client/src/crypto/nskey/content_key_eviction.dart';
@@ -969,7 +970,8 @@ class AtClientImpl implements AtClient {
       isStopped: () => _isStopped,
       keyStore: storage.keyStore,
       syncQueue: storage.syncQueue,
-      onEvent: emitDataEvent,
+      onEvent: _emitStoreEvent,
+      onStartAhead: () => _keystoreTimers?.rearmAvailableTimer(),
     );
     _validateDefaultCryptoProvider();
 
@@ -1476,9 +1478,14 @@ class AtClientImpl implements AtClient {
     AtKey atKey, {
     GetRequestOptions? getRequestOptions,
   }) =>
-      _lookUp(atKey, getRequestOptions, 'all', (response) async {
+      _lookUp(atKey, getRequestOptions, 'all',
+          (response, answeredLocally) async {
         if (_heldButNotVisible(response)) return AtValue();
-        return await GetResponseTransformer(this)
+        // NOTE: a get set to false that the atServer answers is not kept to
+        // local storage, so its keys are looked up as for any other get.
+        return await GetResponseTransformer(this,
+                keepKeyLookupsLocal: answeredLocally &&
+                    useRemoteAtServerIfSet(getRequestOptions) == false)
             .transform(Tuple<AtKey, String>()
               ..one = atKey
               ..two = response!);
@@ -1491,17 +1498,21 @@ class AtClientImpl implements AtClient {
           atKey,
           getRequestOptions,
           'meta',
-          (response) async => _heldButNotVisible(response)
+          (response, _) async => _heldButNotVisible(response)
               ? null
               : _metadataFrom(response!, atKey));
 
   /// Looks [atKey] up with [operation], where [getRequestOptions] and the
-  /// preference route it, and returns what [answer] makes of the response.
+  /// preference route it, and returns what [answer] makes of the response and
+  /// of whether local storage gave it.
   ///
   /// Every [AtException] on the way, [answer]'s included, is rethrown as
   /// [AtExceptionManager.createException] rebuilds it.
-  Future<T> _lookUp<T>(AtKey atKey, GetRequestOptions? getRequestOptions,
-      String operation, Future<T> Function(String? response) answer) async {
+  Future<T> _lookUp<T>(
+      AtKey atKey,
+      GetRequestOptions? getRequestOptions,
+      String operation,
+      Future<T> Function(String? response, bool answeredLocally) answer) async {
     Secondary? secondary;
     try {
       await AtClientValidation().validateAtKey(atKey);
@@ -1514,7 +1525,8 @@ class AtClientImpl implements AtClient {
       secondary = atKey.isLocal
           ? getLocalSecondary()!
           : SecondaryManager.getSecondary(this, verbBuilder, routing);
-      return await answer(await secondary.executeVerb(verbBuilder));
+      return await answer(await secondary.executeVerb(verbBuilder),
+          secondary is LocalSecondary);
     } on AtException catch (e) {
       var exceptionScenario = (secondary is LocalSecondary)
           ? ExceptionScenario.localVerbExecutionFailed
@@ -1826,6 +1838,9 @@ class AtClientImpl implements AtClient {
     if (!validationResult.isValid) {
       throw AtKeyException(validationResult.failureReason);
     }
+    // NOTE: before the provider acts, so that a refused put has written
+    // nothing.
+    final stated = statedMetadata(atKey.metadata, DateTime.now().toUtc());
     // NOTE: the provider that will encrypt this write acts before the pipeline
     // starts — minting a content key means writing a conveyance record, and
     // that cannot happen once the transformer is mid-way through building a
@@ -1889,6 +1904,7 @@ class AtClientImpl implements AtClient {
       // provider is finally selected.
       requestOptions: options,
     );
+    putBuilder.atKey = CarriedKey(putBuilder.atKey, stated);
     // Validate the size of the value after encryption/encoding
     // Since AtClientPreference is mandatory argument in create method, _preference
     // will not be null.
@@ -1899,6 +1915,20 @@ class AtClientImpl implements AtClient {
     }
 
     return (builder: putBuilder, routing: routing);
+  }
+
+  /// Emits [event], which local storage raised, naming the key its write was
+  /// asked with.
+  void _emitStoreEvent(DataEvent event) {
+    final key = event.key;
+    emitDataEvent(key is! CarriedKey
+        ? event
+        : switch (event) {
+            DataUpdated(:final metadata) =>
+              DataUpdated(key.asked, metadata: metadata),
+            DataDeleted(:final wasExpired) =>
+              DataDeleted(key.asked, wasExpired: wasExpired),
+          });
   }
 
   @override
@@ -1934,15 +1964,15 @@ class AtClientImpl implements AtClient {
     PutRequestOptions? putRequestOptions,
   }) async {
     final noCommit = putRequestOptions?.noCommit ?? false;
-    var builder = UpdateVerbBuilder();
-    builder
-      ..atKey = atKey
+    var builder = UpdateVerbBuilder()
       ..operation = AtConstants.updateMeta
       ..noCommit = noCommit;
 
     final prefForOp =
         _routingFor(atKey, useRemoteAtServerIfSet(putRequestOptions));
     _refuseNoCommitWithoutRemote(noCommit, prefForOp);
+    builder.atKey = CarriedKey(
+        atKey, statedMetadata(atKey.metadata, DateTime.now().toUtc()));
 
     var updateMetaResult = await executeUpdateOrDelete(builder, prefForOp);
     return updateMetaResult != null;

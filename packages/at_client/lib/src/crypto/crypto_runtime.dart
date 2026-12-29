@@ -270,8 +270,11 @@ class CryptoRuntime {
     }
   }
 
-  Future<dynamic> decryptForGet(AtKey atKey, dynamic value) =>
-      _decrypt(atKey, value, 'get');
+  /// Decrypts [value] as a get of [atKey] does. [keepKeyLookupsLocal] reaches
+  /// the provider as [CryptoContext.keepKeyLookupsLocal].
+  Future<dynamic> decryptForGet(AtKey atKey, dynamic value,
+          {bool keepKeyLookupsLocal = false}) =>
+      _decrypt(atKey, value, 'get', keepKeyLookupsLocal: keepKeyLookupsLocal);
 
   Future<dynamic> decryptForSyncConflict(AtKey atKey, dynamic value) =>
       _decrypt(atKey, value, 'sync conflict');
@@ -291,12 +294,15 @@ class CryptoRuntime {
     }
   }
 
-  Future<dynamic> _decrypt(AtKey atKey, dynamic value, String operation) {
+  Future<dynamic> _decrypt(AtKey atKey, dynamic value, String operation,
+      {bool keepKeyLookupsLocal = false}) {
     // A null ciphertext (e.g. a notification with no value) is passed to the
     // provider as '' so it surfaces the provider's own "encrypted value is
     // null" error rather than a raw cast TypeError.
-    return _provider(atKey, operation)
-        .decrypt(_context(), _asRead(atKey), (value as String?) ?? '');
+    return _provider(atKey, operation).decrypt(
+        _context(keepKeyLookupsLocal: keepKeyLookupsLocal),
+        _asRead(atKey),
+        (value as String?) ?? '');
   }
 
   /// [atKey], or, when another atSign owns it and it names no recipient, a
@@ -315,6 +321,8 @@ class CryptoRuntime {
 
   // Read live per operation, matching the live preference.crypto resolution
   // in routedProvider — there is no cached CryptoContext.
-  CryptoContext _context() =>
-      CryptoContext(atClient: _atClient, atKeysIo: _atClient.atKeysIo);
+  CryptoContext _context({bool keepKeyLookupsLocal = false}) => CryptoContext(
+      atClient: _atClient,
+      atKeysIo: _atClient.atKeysIo,
+      keepKeyLookupsLocal: keepKeyLookupsLocal);
 }

@@ -109,11 +109,19 @@ abstract class NotificationService {
   /// are intended for inter-process communication and generally have a useful
   /// lifetime of seconds or minutes.
   ///
+  /// Needs an atServer from p3.17.0; an older one refuses every notification.
+  ///
   /// [body] is most usually some json encoded as a String.
   ///
-  /// An [ephemeral] notification is persisted by no atServer that supports it,
-  /// and lives at most two minutes whatever [expiration] says; it cannot be
-  /// combined with [cacheAtRecipient], which persists a copy at the recipient.
+  /// An [ephemeral] notification is persisted by no atServer and lives at most
+  /// two minutes whatever [expiration] says, sent as a relative `ttln` which
+  /// the atServer times; it cannot be combined with [cacheAtRecipient], which
+  /// persists a copy at the recipient.
+  ///
+  /// Any other notification's expiry is sent as an absolute `eAtn`, this
+  /// device's clock plus [expiration], so the atServer drops it if that clock
+  /// is slow by more than [expiration]. The send still reports success: the
+  /// atServer accepts it, returns an id and discards it.
   ///
   /// [sealToNamespace] is the namespace of [to]'s namespace key the body is
   /// sealed to, as `PutRequestOptions.sealToNamespace` has it, [to] being
@@ -159,6 +167,8 @@ abstract class NotificationService {
   });
 
   /// Sends notification to [notificationParams.atKey.sharedWith] atSign.
+  ///
+  /// Needs an atServer from p3.17.0; an older one refuses every notification.
   ///
   /// See [send] for the more recent, simpler way to do this.
   ///
@@ -370,7 +380,7 @@ class NotificationParams {
   /// as `PutRequestOptions` has it.
   String? get sealToNamespace => _sealToNamespace;
 
-  /// Whether no atServer that supports it persists the notification.
+  /// Whether no atServer persists the notification.
   bool get ephemeral => _ephemeral;
 
   /// Returns [NotificationParams] to send an update notification.
@@ -387,10 +397,16 @@ class NotificationParams {
   ///
   /// * notificationExpiry: Refers to the amount of time the notification is
   /// available in the KeyStore. Beyond which the notification is removed from the KeyStore.
+  /// It is sent as an absolute `eAtn`, this device's clock plus this duration,
+  /// so the atServer drops the notification if that clock is slow by more than
+  /// this duration. The send itself still succeeds: the atServer accepts it,
+  /// returns an id and discards it, so no
+  /// [NotificationResult.atClientException] says it was dropped.
   ///
-  /// * ephemeral: no atServer that supports it persists the notification, and
-  /// it lives at most two minutes whatever [notificationExpiry] says. It cannot
-  /// be combined with a ttr or ccd on [atKey].
+  /// * ephemeral: no atServer persists the notification, and it lives at most
+  /// two minutes whatever [notificationExpiry] says, sent as a relative `ttln`
+  /// which the atServer times instead of an `eAtn`. It cannot be combined with
+  /// a ttr or ccd on [atKey].
   static NotificationParams forUpdate(AtKey atKey,
       {String? value,
       PriorityEnum priority = PriorityEnum.low,

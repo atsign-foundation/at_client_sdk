@@ -750,7 +750,7 @@ void main() {
       'An atServer that does not list the feature is sent the batch with no '
       'flag', () async {
     final rig = await rigWith(clientNamespace: 'at_activate');
-    rig.server.features = ['notify.eAtn'];
+    rig.server.features = ['test.other'];
 
     await rig.sender.sendEnvelope(rig.recipient, 'sshrvd', {'a': 1});
 
@@ -759,8 +759,9 @@ void main() {
     expect(rig.server.batch, startsWith('batch:['));
     final entries = entriesOf(rig.server.batch);
     expect(entries[0]['command'] as String, startsWith('update:'));
-    expect(entries[1]['command'] as String, contains(':eAtn:'),
-        reason: 'the control: the atServer\'s list of features was read');
+    expect(entries[1]['command'] as String, startsWith('notify:'));
+    expect(rig.server.received, contains('info\n'),
+        reason: 'the control: the atServer was asked for its features');
   });
 
   test(
