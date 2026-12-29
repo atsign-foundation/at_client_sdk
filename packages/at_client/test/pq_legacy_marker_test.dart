@@ -80,7 +80,6 @@ class _AliceServer {
     when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
         .thenAnswer((inv) async {
       final command = inv.positionalArguments.first as String;
-      if (command == 'info\n') return 'data:{}';
       if (command.startsWith('notify:')) {
         notifies.add(command);
         return 'data:1';
@@ -131,12 +130,6 @@ class _BobServer {
                   'data': record.value,
                   'metaData': record.metaData,
                 })}';
-    });
-    when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
-        .thenAnswer((inv) async {
-      final command = inv.positionalArguments.first as String;
-      if (command == 'info\n') return 'data:{}';
-      throw StateError('no atServer answer for $command');
     });
   }
 

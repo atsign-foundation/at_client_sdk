@@ -1,0 +1,615 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:at_auth/at_auth.dart' show CryptographicMaterialAlgorithm;
+import 'package:at_chops/at_chops.dart' show MlDsa65KeyPair, XWingKeyPair;
+import 'package:at_client/at_client.dart';
+import 'package:at_client/memory.dart';
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
+import 'package:at_client/src/service/notification_service_impl.dart';
+import 'package:at_commons/at_builders.dart';
+import 'package:at_lookup/at_lookup.dart' show AtLookUp;
+import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart'
+    show AtData, AtMetaData;
+import 'package:mocktail/mocktail.dart';
+import 'package:test/test.dart';
+
+import 'test_utils/fake_at_server.dart';
+import 'test_utils/mocks.dart'
+    show MockAtLookupImpl, MockSecondaryAddressFinder;
+import 'test_utils/ml_dsa_keyfile.dart' show keysHoldingApkam;
+import 'test_utils/recorded_logs.dart';
+import 'test_utils/test_crypto_provider.dart';
+import 'test_utils/test_keypairs.dart';
+
+const _alice = '@alice';
+const _namespace = 'wavi';
+const _watermark = 'local:lastreceivednotification.$_namespace$_alice';
+
+/// What a client asked its lookup factory for, and the lookup it was given.
+typedef _Asked = ({
+  String atSign,
+  AtRootDomain root,
+  SecondaryAddressFinder? finder,
+  AtLookUp built
+});
+
+/// A provider whose ciphertext names it.
+class _NamedProvider extends CipherProvider {
+  _NamedProvider(super.id);
+
+  @override
+  Future<String> encrypt(
+      CryptoContext context, AtKey atKey, String value) async {
+    await super.encrypt(context, atKey, value);
+    return 'sealed-by-$id';
+  }
+}
+
+/// A provider that cannot open a value until [filed] is set.
+class _WaitingProvider extends CipherProvider {
+  _WaitingProvider() : super('waiting');
+
+  bool filed = false;
+
+  @override
+  Future<String> decrypt(
+      CryptoContext context, AtKey atKey, String value) async {
+    if (!filed) {
+      throw NskeyPrivateUnavailableException(
+          _alice, _namespace, 'gen-1', 'not yet filed');
+    }
+    return 'opened:$value';
+  }
+}
+
+/// A ring that signals a filing on demand.
+class _SignallingRing extends InMemoryNskeyKeyRing
+    implements SignalsPrivateFiling {
+  final _filed = StreamController<FiledNskeyPrivate>.broadcast();
+
+  @override
+  Stream<FiledNskeyPrivate> get privatesFiled => _filed.stream;
+
+  bool get hasListener => _filed.hasListener;
+
+  void announce() =>
+      _filed.add((owner: _alice, namespace: _namespace, nskeyKid: 'gen-1'));
+}
+
+/// What the notification service does with its client, seen from outside: on a
+/// client `buildAtClient` built, whose atServer is a [FakeAtServer].
+void main() {
+  final logs = RecordedLogs();
+  late FakeAtServer server;
+
+  setUpAll(() {
+    logs.installOn();
+    registerFallbackValue(NotifyStatusVerbBuilder());
+  });
+
+  setUp(() {
+    server = FakeAtServer(atSign: _alice, runsClientAuthenticator: true);
+    logs.records.clear();
+  });
+
+  tearDown(() async {
+    for (final client
+        in List<AtClient>.from(AtClientImpl.atClientInstanceMap.values)) {
+      await client.stop();
+    }
+  });
+
+  AtClientPreference preference(
+          {CryptoConfig? crypto, PqPosture posture = PqPosture.legacy}) =>
+      AtClientPreference(
+          posture: posture, pqStartupGates: const PqStartupGates.inert())
+        ..rootDomain = '127.0.0.1'
+        ..rootPort = 1
+        ..namespace = _namespace
+        ..monitorAutoStart = false
+        ..atClientParticulars.appName = 'edge_test'
+        ..crypto = crypto ?? const CryptoConfig.eraDefault();
+
+  /// Alice's keys, holding a real ML-DSA-65 authentication keypair, which a
+  /// client at a post-quantum posture signs with.
+  Future<AtKeysIo> mlDsaKeys() async {
+    final pair = await MlDsa65KeyPair.generate();
+    return InMemoryAtKeysIo.holding(
+        _alice,
+        AtKeys(atsign: _alice.toAtsign())
+          ..fileApkamMaterial(
+              enrollmentId: 'enroll-a',
+              algorithm: CryptographicMaterialAlgorithm.mlDsa65,
+              publicKey: pair.atPublicKey.publicKey,
+              privateKey: pair.atPrivateKey.privateKey));
+  }
+
+  /// A client on [server] and the notification service it was built with.
+  Future<(AtClientImpl, NotificationServiceImpl)> open(
+      AtClientPreference preference,
+      {AtLookUpFactory? lookUps,
+      AtLookUp? atLookUp,
+      SecondaryAddressFinder? finder,
+      AtClientStorage? storage,
+      Future<NotificationService> Function(AtClient)? serviceBuilder}) async {
+    final client = await buildAtClient(
+        atSign: _alice,
+        namespace: _namespace,
+        preference: preference,
+        storage: storage ??
+            InMemoryAtClientStorage(atSign: _alice, closedByClient: true),
+        atKeysIo: preference.posture == PqPosture.legacy
+            ? keysHoldingApkam(_alice, null, pkamKeyPairFor(_alice, null))
+            : await mlDsaKeys(),
+        atLookUp: atLookUp,
+        lookUps: lookUps ?? server.lookUps,
+        secondaryAddressFinder: finder ?? server.addressFinder,
+        notificationServiceBuilder: serviceBuilder) as AtClientImpl;
+    return (client, client.notificationService as NotificationServiceImpl);
+  }
+
+  /// [server]'s lookup factory, recording in [asked] what it is asked for.
+  AtLookUpFactory recording(List<_Asked> asked) => (
+          {required atSign,
+          required rootDomain,
+          required authenticator,
+          secondaryAddressFinder}) {
+        final built = server.lookUps(
+            atSign: atSign,
+            rootDomain: rootDomain,
+            authenticator: authenticator,
+            secondaryAddressFinder: secondaryAddressFinder);
+        asked.add((
+          atSign: atSign,
+          root: rootDomain,
+          finder: secondaryAddressFinder,
+          built: built
+        ));
+        return built;
+      };
+
+  /// The commands starting [prefix] that reached the atServer.
+  List<String> sent(String prefix) => [
+        for (final socket in server.sockets)
+          ...socket.written.where((command) => command.startsWith(prefix))
+      ];
+
+  AtKey phoneForBob() => AtKey()
+    ..key = 'phone'
+    ..namespace = _namespace
+    ..sharedWith = '@bob';
+
+  /// A notification as the monitor hands it on, sealed as [sealedAs] says.
+  String frame(String id, {String? value, AppMetadata? sealedAs}) =>
+      'notification: ${jsonEncode({
+            'id': id,
+            'key': '@alice:treaty.$_namespace@alice',
+            'from': _alice,
+            'to': _alice,
+            'epochMillis': 1000,
+            'value': value,
+            'operation': 'update',
+            'messageType': MessageTypeEnum.key.toString(),
+            AtConstants.isEncrypted: sealedAs != null,
+            if (sealedAs != null)
+              'metadata': {
+                AtConstants.appMetadata: Metadata.encodeAppMetadata(sealedAs)
+              },
+          })}\n';
+
+  group("the monitor's lookup", () {
+    for (final (site, serviceBuilder)
+        in <(String, Future<NotificationService> Function(AtClient)?)>[
+      ('buildAtClient', null),
+      (
+        'DefaultAtServiceFactory',
+        (client) => DefaultAtServiceFactory().notificationService(client)
+      ),
+    ]) {
+      test(
+          'Given a preference that names a root domain and port, when '
+          '$site builds the notification service, then the lookup factory is '
+          "asked for the monitor's lookup with that root, the client's Atsign "
+          'and the address finder the client was given', () async {
+        final asked = <_Asked>[];
+        final finder = MockSecondaryAddressFinder();
+        when(() => finder.findSecondary(any(), timeout: any(named: 'timeout')))
+            .thenAnswer((_) async => SecondaryAddress('127.0.0.1', 1));
+        final (_, service) = await open(
+            preference()
+              ..rootDomain = 'localhost'
+              ..rootPort = 6401,
+            finder: finder,
+            serviceBuilder: serviceBuilder,
+            lookUps: recording(asked));
+
+        final forMonitor = asked
+            .singleWhere((a) => identical(a.built, service.monitor.lookUp));
+
+        expect((forMonitor.root.rootDomain, forMonitor.root.rootPort),
+            ('localhost', 6401));
+        expect(forMonitor.atSign, _alice);
+        await forMonitor.finder!.findSecondary('@bob');
+        verify(() =>
+                finder.findSecondary('@bob', timeout: any(named: 'timeout')))
+            .called(1);
+      });
+    }
+  });
+
+  group('a preference replaced while the client runs', () {
+    test(
+        'Given monitorAutoStart false, when subscribe is called, then the '
+        'monitor is not started; and when the preference is replaced with one '
+        'whose monitorAutoStart is true and subscribe is called again, then '
+        'it is', () async {
+      final (client, service) = await open(preference());
+
+      service.subscribe(regex: _namespace);
+      await pumpEventQueue();
+
+      expect(
+          service.targetListenerState, NotificationListenerState.notConnected);
+      expect(server.monitorCount, 0);
+
+      client.setPreferences(preference()..monitorAutoStart = true);
+      expect(
+          service.targetListenerState, NotificationListenerState.notConnected,
+          reason: 'the control: replacing the preference starts nothing');
+      final listening = service.currentListenerStateStream
+          .firstWhere((state) => state == NotificationListenerState.listening);
+      service.subscribe(regex: _namespace);
+      expect(service.targetListenerState, NotificationListenerState.listening);
+      await listening.timeout(const Duration(seconds: 5),
+          onTimeout: () => fail('the monitor did not reach listening after the '
+              'second subscribe'));
+
+      expect(server.monitorCount, 1);
+    });
+
+    test(
+        'Given a client whose crypto names one default provider, when the '
+        'preference is replaced with one that names another and send encrypts '
+        'a body, then the provider the new preference names encrypts it',
+        () async {
+      final before = _NamedProvider('before');
+      final after = _NamedProvider('after');
+      CryptoConfig defaultingTo(_NamedProvider provider) => CryptoConfig(
+          defaultProviderId: provider.id, providers: [before, after]);
+      final (client, service) =
+          await open(preference(crypto: defaultingTo(before)));
+      Future<void> send() => service.send(
+          to: '@bob'.toAtsign(),
+          idAndNamespace: 'phone.$_namespace',
+          body: 'hello');
+
+      await send();
+      client.setPreferences(preference(crypto: defaultingTo(after)));
+      await send();
+
+      expect(sent('notify:'), [
+        endsWith(':@bob:phone.$_namespace@alice:sealed-by-before\n'),
+        endsWith(':@bob:phone.$_namespace@alice:sealed-by-after\n'),
+      ]);
+    });
+
+    test(
+        'Given a service built for a client whose key ring signals no '
+        'filings, when the preference is replaced with one whose ring does '
+        'and a notification is parked for a missing key, then the service is '
+        'subscribed to that ring and a filing delivers the notification',
+        () async {
+      final waiting = _WaitingProvider();
+      CryptoConfig over(NskeyKeyRing ring) => CryptoConfig(
+          defaultProviderId: waiting.id, providers: [waiting], keyRing: ring);
+      final (client, service) =
+          await open(preference(crypto: over(InMemoryNskeyKeyRing())));
+      final ring = _SignallingRing();
+      final received = <String?>[];
+      service
+          .subscribe(shouldDecrypt: true)
+          .listen((n) => received.add(n.value));
+
+      client.setPreferences(preference(crypto: over(ring)));
+      expect(ring.hasListener, isFalse,
+          reason: 'the premise: nothing has subscribed to the new ring yet');
+      await service.handleNotificationReceipt(frame('n1',
+          value: 'sealed', sealedAs: AppMetadata(providerId: waiting.id)));
+      await pumpEventQueue();
+
+      expect(service.parkedCount, 1);
+      expect(received, isEmpty);
+      expect(ring.hasListener, isTrue,
+          reason: 'with nothing listening for the filing, the notification is '
+              'held until it is dropped');
+
+      waiting.filed = true;
+      ring.announce();
+      await pumpEventQueue();
+
+      expect(received, ['opened:sealed']);
+      expect(service.parkedCount, 0);
+    });
+  });
+
+  group('sending', () {
+    test(
+        'Given a notification whose key has no sharedBy, when it is notified, '
+        "then the command names the client's Atsign as the sender", () async {
+      final (_, service) = await open(preference());
+      final key = phoneForBob();
+      expect(key.sharedBy, isNull, reason: 'the premise');
+
+      await service.notify(NotificationParams.forUpdate(key, value: 'hello'),
+          encryptValue: false, checkForFinalDeliveryStatus: false);
+
+      expect(
+          sent('notify:'), [endsWith(':@bob:phone.$_namespace@alice:hello\n')]);
+    });
+
+    Future<NotificationServiceImpl> openWithNoKeyForBob(
+        {required bool allowLegacyCryptoFallback}) async {
+      final pq = CryptoConfig.nskey(keyRing: InMemoryNskeyKeyRing());
+      final (_, service) = await open(preference(
+          posture: PqPosture.pqReady,
+          crypto: CryptoConfig(
+              defaultProviderId: pq.defaultProviderId,
+              providers: [
+                ...pq.providers,
+                _NamedProvider(legacyCryptoProviderId)
+              ],
+              keyRing: pq.keyRing))
+        ..allowLegacyCryptoFallback = allowLegacyCryptoFallback);
+      return service;
+    }
+
+    test(
+        'Given no namespace key for the recipient and a preference that '
+        'refuses the legacy fallback, when send is called with a body to '
+        'encrypt, then it throws and nothing is sent', () async {
+      final service =
+          await openWithNoKeyForBob(allowLegacyCryptoFallback: false);
+
+      await expectLater(
+          service.send(
+              to: '@bob'.toAtsign(),
+              idAndNamespace: 'phone.$_namespace',
+              body: 'hello'),
+          throwsA(isA<NamespaceKeyUnavailableException>()));
+
+      expect(sent('notify:'), isEmpty);
+    });
+
+    test(
+        'Given no namespace key for the recipient and a preference that '
+        'allows the legacy fallback, when send is called with a body to '
+        'encrypt, then the legacy provider encrypts it and it is sent',
+        () async {
+      final service =
+          await openWithNoKeyForBob(allowLegacyCryptoFallback: true);
+
+      await service.send(
+          to: '@bob'.toAtsign(),
+          idAndNamespace: 'phone.$_namespace',
+          body: 'hello');
+
+      expect(sent('notify:'), [
+        endsWith(':@bob:phone.$_namespace@alice:'
+            'sealed-by-$legacyCryptoProviderId\n')
+      ]);
+    });
+
+    test(
+        'Given an atServer connection that throws on the command, when send '
+        'is called, then the caller gets that exception', () async {
+      final failure = SecondaryConnectException('unreachable');
+      final lookUp = MockAtLookupImpl();
+      when(() => lookUp.executeCommand(any(that: startsWith('notify:')),
+          auth: any(named: 'auth'))).thenAnswer((_) async => throw failure);
+      final (_, service) = await open(preference(), atLookUp: lookUp);
+
+      await expectLater(
+          service.send(
+              to: '@bob'.toAtsign(),
+              idAndNamespace: 'phone.$_namespace',
+              body: 'hello',
+              shouldEncrypt: false),
+          throwsA(same(failure)));
+    });
+
+    test(
+        'Given an atServer connection that throws when the status is asked '
+        'for, when getStatus is called, then the caller gets that exception',
+        () async {
+      final failure = SecondaryConnectException('unreachable');
+      final lookUp = MockAtLookupImpl();
+      when(() => lookUp.executeVerb(any(that: isA<NotifyStatusVerbBuilder>())))
+          .thenAnswer((_) async => throw failure);
+      final (_, service) = await open(preference(), atLookUp: lookUp);
+
+      await expectLater(service.getStatus('n1'), throwsA(same(failure)));
+    });
+
+    test(
+        'Given a service obtained before its client stopped, when notify is '
+        'called after the stop, then it throws StoppedException', () async {
+      final (client, service) = await open(preference());
+      await client.stop();
+
+      await expectLater(
+          service.notify(
+              NotificationParams.forUpdate(phoneForBob(), value: 'hello'),
+              encryptValue: false,
+              checkForFinalDeliveryStatus: false),
+          throwsA(isA<StoppedException>()));
+
+      expect(sent('notify:'), isEmpty);
+    });
+  });
+
+  group('the last-received-notification record', () {
+    test(
+        'Given a client that has stopped, when the replay start is resolved '
+        'under resume, then StoppedException reaches the caller', () async {
+      final (client, service) = await open(
+          preference()..notificationReplay = const NotificationReplay.resume());
+      await client.stop();
+
+      await expectLater(
+          service.getLastNotificationTime(), throwsA(isA<StoppedException>()));
+    });
+
+    test(
+        'Given a current record that cannot be read and an older name that '
+        'holds a value, when the replay start is resolved, then a warning is '
+        "logged and the older name's value seeds the record", () async {
+      const older = 'lastreceivednotification.$_namespace$_alice';
+      const olderValue = '{"epochMillis":1234567890123}';
+      final storage =
+          InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
+      final (client, service) = await open(
+          preference()..notificationReplay = const NotificationReplay.resume(),
+          storage: storage);
+      await storage.keyStore.put(
+          _watermark,
+          AtData()
+            ..data = 'sealed'
+            ..metaData = (AtMetaData()
+              ..isEncrypted = true
+              ..appMetadata = AppMetadata(providerId: 'unregistered')));
+      await storage.keyStore.put(
+          older,
+          AtData()
+            ..data = olderValue
+            ..metaData = (AtMetaData()..isEncrypted = false));
+      await expectLater(client.get(service.lastReceivedNotificationAtKey),
+          throwsA(isA<Exception>()),
+          reason: 'the premise: the current record cannot be read');
+
+      expect(await service.getLastNotificationTime(), 1234567890123);
+
+      expect(logs.at('WARNING'),
+          contains(startsWith('Could not read $_watermark')));
+      expect((await storage.keyStore.get(_watermark))?.data, olderValue);
+      expect((await client.get(service.lastReceivedNotificationAtKey)).value,
+          olderValue,
+          reason: 'a record seeded but still unreadable is lost to every later '
+              'start');
+    });
+
+    test(
+        'Given a notification with id -1, when it is received, then no '
+        'watermark is written', () async {
+      final storage =
+          InMemoryAtClientStorage(atSign: _alice, closedByClient: true);
+      final (_, service) = await open(preference(), storage: storage);
+
+      await service.handleNotificationReceipt(frame('-1'));
+      expect(await storage.keyStore.exists(_watermark), isFalse);
+
+      await service.handleNotificationReceipt(frame('n1'));
+      expect(await storage.keyStore.exists(_watermark), isTrue,
+          reason: 'the control: any other id writes it');
+    });
+  });
+
+  test(
+      'Given a client whose app named no crypto, when a notification is '
+      'parked for a missing key and that key is then filed, then the '
+      'notification is delivered', () async {
+    final (client, service) =
+        await open(preference(posture: PqPosture.pqReady));
+    final pair = await XWingKeyPair.generate();
+    final senders = InMemoryNskeyKeyRing();
+    final kid = senders.seedPublicOnly(_alice, _namespace,
+        publicKey: pair.publicKeyBytes);
+    final random = Random.secure();
+    final payload =
+        Uint8List.fromList(List.generate(32, (_) => random.nextInt(256)));
+    final secret = ContentKey(payload).toBase64();
+    final key = AtKey.fromString('@alice:treaty.$_namespace@alice');
+    final sealed =
+        await NskeyProvider(keyRing: senders, cache: ContentKeyCache())
+            .encrypt(CryptoContext(atClient: client), key, secret);
+    final delivered = Completer<String?>();
+    service
+        .subscribe(shouldDecrypt: true)
+        .listen((n) => delivered.complete(n.value));
+
+    await service.handleNotificationReceipt(
+        frame('n1', value: sealed, sealedAs: key.metadata.appMetadata));
+    await pumpEventQueue();
+    expect(service.parkedCount, 1);
+    expect(delivered.isCompleted, isFalse);
+
+    final filed = await client.pqBootstrap!.filing!.store(
+        namespace: _namespace,
+        nskeyKid: kid,
+        seed: NskeySeed(pair.privateKeyBytes));
+    expect(filed, isTrue, reason: 'the premise: the key was filed');
+
+    expect(
+        await delivered.future.timeout(const Duration(seconds: 5),
+            onTimeout: () =>
+                fail('the filing did not deliver the parked notification')),
+        secret);
+    expect(service.parkedCount, 0);
+  });
+
+  group('a stop', () {
+    test(
+        'Given listeners on a subscribe stream, on droppedEvents and on '
+        'parkedEvents, when the client stops, then each stream ends and the '
+        "key ring's filing stream has no listener", () async {
+      final waiting = _WaitingProvider();
+      final ring = _SignallingRing();
+      final (client, service) = await open(preference(
+          crypto: CryptoConfig(
+              defaultProviderId: waiting.id,
+              providers: [waiting],
+              keyRing: ring)));
+      final ended = <String>{};
+      service
+          .subscribe(regex: _namespace)
+          .listen((_) {}, onDone: () => ended.add('subscribe'));
+      service.droppedEvents
+          .listen((_) {}, onDone: () => ended.add('droppedEvents'));
+      service.parkedEvents
+          .listen((_) {}, onDone: () => ended.add('parkedEvents'));
+      await pumpEventQueue();
+      expect(ended, isEmpty);
+      expect(ring.hasListener, isTrue, reason: 'the premise');
+
+      await client.stop();
+      await pumpEventQueue();
+
+      expect(ended, {'subscribe', 'droppedEvents', 'parkedEvents'});
+      expect(ring.hasListener, isFalse);
+    });
+
+    test(
+        'Given stopAllSubscriptions has been called on the service, when the '
+        'client stops, then the monitor is closed', () async {
+      final (client, service) = await open(preference());
+      addTearDown(service.monitor.close);
+      var ended = false;
+      service.currentListenerStateStream
+          .listen((_) {}, onDone: () => ended = true);
+
+      service.stopAllSubscriptions();
+      await pumpEventQueue();
+      expect(ended, isFalse,
+          reason: 'the control: stopping the subscriptions leaves the monitor '
+              'open');
+
+      await client.stop();
+      await pumpEventQueue();
+
+      expect(ended, isTrue);
+      expect(service.monitor.start, throwsA(isA<StoppedException>()));
+    });
+  });
+}
