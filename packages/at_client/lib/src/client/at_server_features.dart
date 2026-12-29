@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:at_client/src/client/at_client_spec.dart' show AtClient;
-import 'package:at_commons/at_commons.dart' show InfoFeature, InfoFeatures;
+import 'package:at_commons/at_commons.dart' show InfoFeatures;
 import 'package:at_utils/at_logger.dart' show AtSignLogger;
 
 final _logger = AtSignLogger('AtServerFeatures');
@@ -61,32 +61,4 @@ class AtServerFeatures {
       return InfoFeatures(const {});
     }
   }
-}
-
-/// How long an ephemeral notification may live, whatever its sender asked for.
-const Duration ephemeralNotificationMaxLifetime = Duration(minutes: 2);
-
-/// What a notification command carries for its lifetime on [atClient]'s
-/// atServer: an explicit expiry where the atServer lists
-/// [InfoFeature.notifyEAtn], else the relative `ttln` every atServer accepts,
-/// and `eph` only where it lists [InfoFeature.notifyEph].
-///
-/// An ephemeral notification's [expiration] is clamped to
-/// [ephemeralNotificationMaxLifetime].
-Future<({int? ttln, DateTime? expiresAt, bool ephemeral})>
-    notificationLifetimeFor(AtClient atClient,
-        {required Duration expiration, bool ephemeral = false}) async {
-  final features = AtServerFeatures.of(atClient);
-  final sendsEph = ephemeral && await features.has(InfoFeature.notifyEph);
-  final lifetime = sendsEph && expiration > ephemeralNotificationMaxLifetime
-      ? ephemeralNotificationMaxLifetime
-      : expiration;
-  if (await features.has(InfoFeature.notifyEAtn)) {
-    return (
-      ttln: null,
-      expiresAt: DateTime.now().toUtc().add(lifetime),
-      ephemeral: sendsEph
-    );
-  }
-  return (ttln: lifetime.inMilliseconds, expiresAt: null, ephemeral: sendsEph);
 }

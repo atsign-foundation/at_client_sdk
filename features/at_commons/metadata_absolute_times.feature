@@ -78,3 +78,15 @@ Feature: an app states a record's expiry or start as an absolute time
     Then an `ArgumentError` is thrown and no field changes
     And so it is for either call with a time past the year 9999
     And the last instant of the year 9999 is accepted
+
+  Scenario: A time before the year 0 is refused
+    Given a `Metadata`
+    When the app calls `availableFrom` or `expireAt` with a time in the year -5
+    Then an `ArgumentError` naming the time is thrown and no field changes
+    And the first instant of the year 0 is accepted as a start
+
+  Scenario: A held time the protocol cannot state is refused
+    Given a `Metadata` whose `expiresAt` or `availableAt` was assigned directly to a time before the year 0 or past the year 9999
+    When the app calls the method that leaves that time in place
+    Then an `ArgumentError` naming the held time is thrown and no field changes
+    And the method that replaces that time succeeds

@@ -258,6 +258,76 @@ void main() {
         'a start in the year 10000 is refused');
   });
 
+  test('A time before the year 0 is refused', () {
+    final before = DateTime.utc(-5, 1, 1);
+    for (final call in <void Function(Metadata)>[
+      (m) => m.availableFrom(before),
+      (m) => m.expireAt(before),
+    ]) {
+      final metadata = Metadata()..ttl = 5000;
+      final unchanged = metadata.copy();
+      expect(
+          () => call(metadata),
+          throwsA(isA<ArgumentError>().having((e) => e.message, 'message',
+              allOf(contains('$before'), contains('before the year 0')))));
+      expect(metadata, unchanged);
+    }
+
+    final first = DateTime.utc(0);
+    expect((Metadata()..availableFrom(first)).availableAt, first,
+        reason: 'the first instant of the year 0 is a start');
+    expect(
+        () => Metadata()
+            .availableFrom(first.subtract(const Duration(microseconds: 1))),
+        throwsArgumentError,
+        reason: 'a microsecond before the year 0 is refused');
+  });
+
+  test('A held time the protocol cannot state is refused', () {
+    final ahead = DateTime.now().toUtc().add(const Duration(hours: 1));
+    final unstatable = {
+      'before the year 0': DateTime.utc(-5, 1, 1),
+      'past the year 9999': DateTime.utc(10000, 1, 1),
+    };
+    for (final held in unstatable.entries) {
+      final cases = <String, (Metadata, void Function(Metadata))>{
+        'availableFrom over a held expiresAt': (
+          Metadata()..expiresAt = held.value,
+          (m) => m.availableFrom(ahead)
+        ),
+        'expireAt over a held availableAt': (
+          Metadata()..availableAt = held.value,
+          (m) => m.expireAt(ahead)
+        ),
+      };
+      for (final entry in cases.entries) {
+        final (metadata, call) = entry.value;
+        final unchanged = metadata.copy();
+        expect(
+            () => call(metadata),
+            throwsA(isA<ArgumentError>().having((e) => e.message, 'message',
+                allOf(contains('${held.value}'), contains(held.key)))),
+            reason: '${entry.key} ${held.key}');
+        expect(metadata, unchanged, reason: '${entry.key} changes nothing');
+      }
+
+      expect(
+          (Metadata()
+                ..expiresAt = held.value
+                ..expireAt(ahead))
+              .expiresAt,
+          ahead,
+          reason: 'expireAt replaces an expiresAt ${held.key}');
+      expect(
+          (Metadata()
+                ..availableAt = held.value
+                ..availableFrom(ahead))
+              .availableAt,
+          ahead,
+          reason: 'availableFrom replaces an availableAt ${held.key}');
+    }
+  });
+
   group('edges', () {
     test('`availableFrom` moves a start already set.', () {
       final now = DateTime.now().toUtc();
