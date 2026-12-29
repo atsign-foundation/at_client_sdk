@@ -119,9 +119,16 @@ class RecordingProvider extends CryptoProvider {
       value.substring(4);
 }
 
-// NOTE: send() asks the atServer's info before it notifies; the notify
-// command is what these tests are about.
-bool _isNotify(dynamic command) => '$command'.startsWith('notify:');
+/// An ordinary notification built since [before] states an absolute expiry
+/// [lifetime] from when it was built, and no `ttln`.
+void expectExpiresAfter(
+    NotifyVerbBuilder builder, Duration lifetime, DateTime before) {
+  final after = DateTime.now().toUtc();
+  expect(builder.ttln, isNull);
+  expect(
+      builder.notificationExpiresAt!.isBefore(before.add(lifetime)), isFalse);
+  expect(builder.notificationExpiresAt!.isAfter(after.add(lifetime)), isFalse);
+}
 
 void main() {
   AtClientImpl mockAtClientImpl = MockAtClientImpl();
@@ -154,6 +161,7 @@ void main() {
         var notificationParams = NotificationParams.forUpdate(
             AtKey.fromString('@bob:phone@alice')
               ..metadata.namespaceAware = true);
+        final before = DateTime.now().toUtc();
         var notifyVerbBuilder =
             await NotificationRequestTransformer(mockAtClientImpl)
                 .transform(notificationParams);
@@ -163,8 +171,9 @@ void main() {
         expect(notifyVerbBuilder.messageType, MessageTypeEnum.key);
         expect(notifyVerbBuilder.priority, PriorityEnum.low);
         expect(notifyVerbBuilder.strategy, StrategyEnum.all);
-        // The default duration is 24 hours - converted into milliseconds
-        expect(notifyVerbBuilder.ttln, 86400000);
+        // The default duration is 24 hours
+        expectExpiresAfter(
+            notifyVerbBuilder, const Duration(hours: 24), before);
       });
 
       test(
@@ -173,6 +182,7 @@ void main() {
         var notificationParams = NotificationParams.forUpdate(
             AtKey.fromString('@bob:phone.wavi@alice')
               ..metadata.namespaceAware = true);
+        final before = DateTime.now().toUtc();
         var notifyVerbBuilder =
             await NotificationRequestTransformer(mockAtClientImpl)
                 .transform(notificationParams);
@@ -182,8 +192,9 @@ void main() {
         expect(notifyVerbBuilder.messageType, MessageTypeEnum.key);
         expect(notifyVerbBuilder.priority, PriorityEnum.low);
         expect(notifyVerbBuilder.strategy, StrategyEnum.all);
-        // The default duration is 24 hours - converted into milliseconds
-        expect(notifyVerbBuilder.ttln, 86400000);
+        // The default duration is 24 hours
+        expectExpiresAfter(
+            notifyVerbBuilder, const Duration(hours: 24), before);
       });
 
       test(
@@ -192,6 +203,7 @@ void main() {
         var notificationParams = NotificationParams.forUpdate(
             AtKey.fromString('@bob:phone.my_app@alice')
               ..metadata.namespaceAware = true);
+        final before = DateTime.now().toUtc();
         var notifyVerbBuilder =
             await NotificationRequestTransformer(mockAtClientImpl)
                 .transform(notificationParams);
@@ -201,8 +213,9 @@ void main() {
         expect(notifyVerbBuilder.messageType, MessageTypeEnum.key);
         expect(notifyVerbBuilder.priority, PriorityEnum.low);
         expect(notifyVerbBuilder.strategy, StrategyEnum.all);
-        // The default duration is 24 hours - converted into milliseconds
-        expect(notifyVerbBuilder.ttln, 86400000);
+        // The default duration is 24 hours
+        expectExpiresAfter(
+            notifyVerbBuilder, const Duration(hours: 24), before);
       });
 
       test(
@@ -211,6 +224,7 @@ void main() {
         var notificationParams = NotificationParams.forUpdate(
             AtKey.fromString('@bob:phone.my_app@alice')
               ..metadata.namespaceAware = false);
+        final before = DateTime.now().toUtc();
         var notifyVerbBuilder =
             await NotificationRequestTransformer(mockAtClientImpl)
                 .transform(notificationParams);
@@ -220,8 +234,9 @@ void main() {
         expect(notifyVerbBuilder.messageType, MessageTypeEnum.key);
         expect(notifyVerbBuilder.priority, PriorityEnum.low);
         expect(notifyVerbBuilder.strategy, StrategyEnum.all);
-        // The default duration is 24 hours - converted into milliseconds
-        expect(notifyVerbBuilder.ttln, 86400000);
+        // The default duration is 24 hours
+        expectExpiresAfter(
+            notifyVerbBuilder, const Duration(hours: 24), before);
       });
     });
 
@@ -234,6 +249,7 @@ void main() {
         var notificationParams = NotificationParams.forUpdate(
             AtKey.fromString('@bob:phone@alice')
               ..metadata.namespaceAware = true);
+        final before = DateTime.now().toUtc();
         var notifyVerbBuilder =
             await NotificationRequestTransformer(mockAtClientImpl)
                 .transform(notificationParams);
@@ -243,8 +259,9 @@ void main() {
         expect(notifyVerbBuilder.messageType, MessageTypeEnum.key);
         expect(notifyVerbBuilder.priority, PriorityEnum.low);
         expect(notifyVerbBuilder.strategy, StrategyEnum.all);
-        // The default duration is 24 hours - converted into milliseconds
-        expect(notifyVerbBuilder.ttln, 86400000);
+        // The default duration is 24 hours
+        expectExpiresAfter(
+            notifyVerbBuilder, const Duration(hours: 24), before);
       });
 
       test(
@@ -255,6 +272,7 @@ void main() {
         var notificationParams = NotificationParams.forUpdate(
             AtKey.fromString('@bob:phone.foo.bar.baz@alice')
               ..metadata.namespaceAware = true);
+        final before = DateTime.now().toUtc();
         var notifyVerbBuilder =
             await NotificationRequestTransformer(mockAtClientImpl)
                 .transform(notificationParams);
@@ -264,8 +282,9 @@ void main() {
         expect(notifyVerbBuilder.messageType, MessageTypeEnum.key);
         expect(notifyVerbBuilder.priority, PriorityEnum.low);
         expect(notifyVerbBuilder.strategy, StrategyEnum.all);
-        // The default duration is 24 hours - converted into milliseconds
-        expect(notifyVerbBuilder.ttln, 86400000);
+        // The default duration is 24 hours
+        expectExpiresAfter(
+            notifyVerbBuilder, const Duration(hours: 24), before);
       });
 
       test(
@@ -276,6 +295,7 @@ void main() {
         var notificationParams = NotificationParams.forUpdate(
             AtKey.fromString('@bob:phone.my_app@alice')
               ..metadata.namespaceAware = true);
+        final before = DateTime.now().toUtc();
         var notifyVerbBuilder =
             await NotificationRequestTransformer(mockAtClientImpl)
                 .transform(notificationParams);
@@ -285,8 +305,9 @@ void main() {
         expect(notifyVerbBuilder.messageType, MessageTypeEnum.key);
         expect(notifyVerbBuilder.priority, PriorityEnum.low);
         expect(notifyVerbBuilder.strategy, StrategyEnum.all);
-        // The default duration is 24 hours - converted into milliseconds
-        expect(notifyVerbBuilder.ttln, 86400000);
+        // The default duration is 24 hours
+        expectExpiresAfter(
+            notifyVerbBuilder, const Duration(hours: 24), before);
       });
 
       test(
@@ -297,6 +318,7 @@ void main() {
         var notificationParams = NotificationParams.forUpdate(
             AtKey.fromString('@bob:phone.my_app@alice')
               ..metadata.namespaceAware = false);
+        final before = DateTime.now().toUtc();
         var notifyVerbBuilder =
             await NotificationRequestTransformer(mockAtClientImpl)
                 .transform(notificationParams);
@@ -306,8 +328,9 @@ void main() {
         expect(notifyVerbBuilder.messageType, MessageTypeEnum.key);
         expect(notifyVerbBuilder.priority, PriorityEnum.low);
         expect(notifyVerbBuilder.strategy, StrategyEnum.all);
-        // The default duration is 24 hours - converted into milliseconds
-        expect(notifyVerbBuilder.ttln, 86400000);
+        // The default duration is 24 hours
+        expectExpiresAfter(
+            notifyVerbBuilder, const Duration(hours: 24), before);
       });
     });
 
@@ -320,6 +343,7 @@ void main() {
       var notificationParams = NotificationParams.forUpdate(
           (AtKey.shared('phone', namespace: 'wavi')..sharedWith('@bob'))
               .build());
+      final before = DateTime.now().toUtc();
       var notifyVerbBuilder =
           await NotificationRequestTransformer(mockAtClientImpl)
               .transform(notificationParams);
@@ -329,8 +353,8 @@ void main() {
       expect(notifyVerbBuilder.messageType, MessageTypeEnum.key);
       expect(notifyVerbBuilder.priority, PriorityEnum.low);
       expect(notifyVerbBuilder.strategy, StrategyEnum.all);
-      // The default duration is 24 hours - converted into milliseconds
-      expect(notifyVerbBuilder.ttln, 86400000);
+      // The default duration is 24 hours
+      expectExpiresAfter(notifyVerbBuilder, const Duration(hours: 24), before);
     });
 
     test(
@@ -345,6 +369,7 @@ void main() {
           notifier: 'test-notifier',
           latestN: 2,
           notificationExpiry: Duration(minutes: 1));
+      final before = DateTime.now().toUtc();
       var notifyVerbBuilder =
           await NotificationRequestTransformer(mockAtClientImpl)
               .transform(notificationParams);
@@ -357,7 +382,7 @@ void main() {
       expect(notifyVerbBuilder.value, value);
       expect(notifyVerbBuilder.notifier, 'test-notifier');
       expect(notifyVerbBuilder.latestN, 2);
-      expect(notifyVerbBuilder.ttln, Duration(minutes: 1).inMilliseconds);
+      expectExpiresAfter(notifyVerbBuilder, const Duration(minutes: 1), before);
     });
 
     test(
@@ -373,6 +398,7 @@ void main() {
           latestN: 2,
           notificationExpiry: Duration(minutes: 1));
       notificationParams.atKey.metadata.isEncrypted = true;
+      final before = DateTime.now().toUtc();
       var notifyVerbBuilder =
           await NotificationRequestTransformer(mockAtClientImpl)
               .transform(notificationParams);
@@ -386,7 +412,7 @@ void main() {
       expect(notifyVerbBuilder.atKey.metadata.sharedKeyEnc, 'sharedKeyEnc');
       expect(notifyVerbBuilder.notifier, 'test-notifier');
       expect(notifyVerbBuilder.latestN, 2);
-      expect(notifyVerbBuilder.ttln, Duration(minutes: 1).inMilliseconds);
+      expectExpiresAfter(notifyVerbBuilder, const Duration(minutes: 1), before);
     });
 
     test(
@@ -617,7 +643,6 @@ void main() {
       final command =
           verify(() => remoteSecondary.executeCommand(captureAny(), auth: true))
               .captured
-              .where(_isNotify)
               .single as String;
       // The send routed encryption to the override provider, so the wire
       // appMetadata carries that providerId (not the preference default).
@@ -666,7 +691,6 @@ void main() {
       final command =
           verify(() => remoteSecondary.executeCommand(captureAny(), auth: true))
               .captured
-              .where(_isNotify)
               .single as String;
       // With no override, the send routed encryption to the preference default
       // provider, so the wire appMetadata carries that providerId.
@@ -716,7 +740,6 @@ void main() {
       final command =
           verify(() => remoteSecondary.executeCommand(captureAny(), auth: true))
               .captured
-              .where(_isNotify)
               .single as String;
       expect(
         command,
@@ -771,7 +794,6 @@ void main() {
       final command =
           verify(() => remoteSecondary.executeCommand(captureAny(), auth: true))
               .captured
-              .where(_isNotify)
               .single as String;
       // NOTE: the wire name is frozen — the recipient derives the ciphertext's
       // binding from this string, so moving it computes different bytes.
@@ -779,20 +801,29 @@ void main() {
     });
 
     test('the built command, pinned', () async {
-      final id = await (await service())
-          .send(to: '@bob'.toAtsign(), idAndNamespace: 'a.b.c', body: 'hello');
+      final s = await service();
+      final before = DateTime.now().toUtc();
+      final id = await s.send(
+          to: '@bob'.toAtsign(), idAndNamespace: 'a.b.c', body: 'hello');
+      final after = DateTime.now().toUtc();
 
       final command =
           verify(() => remoteSecondary.executeCommand(captureAny(), auth: true))
               .captured
-              .where(_isNotify)
               .single as String;
 
-      // NOTE: a frozen wire shape, with only the generated id substituted out
-      // — an intended change edits this line, and that edit is the review.
+      final eAtn = RegExp(r':eAtn:([^Z]+Z)').firstMatch(command)!.group(1)!;
+      final expiresAt = DateTime.parse(eAtn);
+      const lifetime = NotificationService.defaultExpiration;
+      expect(expiresAt.isBefore(before.add(lifetime)), isFalse);
+      expect(expiresAt.isAfter(after.add(lifetime)), isFalse);
+
+      // NOTE: a frozen wire shape, with only the generated id and the expiry
+      // substituted out — an intended change edits this line, and that edit
+      // is the review.
       expect(
-          command.replaceFirst(id, '<id>'),
-          'notify:id:<id>:notifier:SYSTEM:ttln:900000:isEncrypted:true'
+          command.replaceFirst(id, '<id>').replaceFirst(eAtn, '<eAtn>'),
+          'notify:id:<id>:notifier:SYSTEM:eAtn:<eAtn>:isEncrypted:true'
           ':pubKeyHash:post-quantum-not-legacy:hashingAlgo:sha512'
           ':appMetadata:eyJwcm92aWRlcklkIjoicmVjb3JkaW5nLXByb3ZpZGVyIn0='
           ':@bob:a.b.c@alice:enc:hello\n');

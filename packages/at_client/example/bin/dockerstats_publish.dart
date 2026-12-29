@@ -30,7 +30,7 @@ import 'package:at_client_examples/example_particulars.dart';
 
 const String applicationNamespace = 'dockerstats.demos';
 
-/// Notification expiration (`ttln`). atServer drops notifications that
+/// Notification expiration. atServer drops notifications that
 /// haven't been delivered within this window. High-frequency telemetry,
 /// short window — receivers reconnecting after a longer outage just
 /// resume from the next live sample rather than replaying old ones.
@@ -111,7 +111,7 @@ void main(List<String> args) async {
   log(
     'publishing dockerstats notifications to ${otherAtSigns.join(", ")} '
     'every ${pollingInterval.inMilliseconds}ms '
-    '(ttln ${sampleExpiration.inMinutes}m)',
+    '(expiry ${sampleExpiration.inMinutes}m)',
   );
 
   // Graceful shutdown on SIGINT / SIGTERM. First signal completes
