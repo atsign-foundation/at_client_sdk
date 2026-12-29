@@ -266,7 +266,8 @@ class PublishedNskeyKeyRing
         NskeyKeyRing,
         LooksUpLevelsTogether,
         SignalsPrivateFiling,
-        AwaitsStartUpAsk {
+        AwaitsStartUpAsk,
+        ReadsHeldPrivates {
   final AtClient _atClient;
   final AdvertisedKeyVerifier verifier;
 
@@ -1554,6 +1555,7 @@ class PublishedNskeyKeyRing
 
   /// What [privateHalf] answers, without asking the atSign's other enrollments
   /// for a private this client does not hold.
+  @override
   Future<NskeyDecapsulationKey?> heldPrivateHalf(
       String owner, String namespace, String nskeyKid) async {
     final held = _ownPrivates[_generation(owner, namespace, nskeyKid)];

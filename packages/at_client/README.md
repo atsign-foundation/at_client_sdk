@@ -64,7 +64,10 @@ is the main entry point once authentication is complete.
   default) or the atServer (`remoteOnly`). Set, `useRemoteAtServer` is
   enforced, except that a `local:` key stays on the device and an uncached
   key another Atsign owns is looked up on the atServer. Unset reads as
-  false, so copying it into another options object sets the copy.
+  false, so copying it into another options object sets the copy. A get set
+  to false that local storage answers fetches no content key or namespace key
+  from an atServer; the shared key of a value under legacy encryption is
+  looked up as for any other read.
 - `AtRpc` and `AtRpcClient` — requests and answers over notifications
   ([`lib/src/rpc/at_rpc.dart`](lib/src/rpc/at_rpc.dart)). A service can
   answer askers that each hold only a namespace one label beneath its own,

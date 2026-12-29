@@ -1478,9 +1478,14 @@ class AtClientImpl implements AtClient {
     AtKey atKey, {
     GetRequestOptions? getRequestOptions,
   }) =>
-      _lookUp(atKey, getRequestOptions, 'all', (response) async {
+      _lookUp(atKey, getRequestOptions, 'all',
+          (response, answeredLocally) async {
         if (_heldButNotVisible(response)) return AtValue();
-        return await GetResponseTransformer(this)
+        // NOTE: a get set to false that the atServer answers is not kept to
+        // local storage, so its keys are looked up as for any other get.
+        return await GetResponseTransformer(this,
+                keepKeyLookupsLocal: answeredLocally &&
+                    useRemoteAtServerIfSet(getRequestOptions) == false)
             .transform(Tuple<AtKey, String>()
               ..one = atKey
               ..two = response!);
@@ -1493,17 +1498,21 @@ class AtClientImpl implements AtClient {
           atKey,
           getRequestOptions,
           'meta',
-          (response) async => _heldButNotVisible(response)
+          (response, _) async => _heldButNotVisible(response)
               ? null
               : _metadataFrom(response!, atKey));
 
   /// Looks [atKey] up with [operation], where [getRequestOptions] and the
-  /// preference route it, and returns what [answer] makes of the response.
+  /// preference route it, and returns what [answer] makes of the response and
+  /// of whether local storage gave it.
   ///
   /// Every [AtException] on the way, [answer]'s included, is rethrown as
   /// [AtExceptionManager.createException] rebuilds it.
-  Future<T> _lookUp<T>(AtKey atKey, GetRequestOptions? getRequestOptions,
-      String operation, Future<T> Function(String? response) answer) async {
+  Future<T> _lookUp<T>(
+      AtKey atKey,
+      GetRequestOptions? getRequestOptions,
+      String operation,
+      Future<T> Function(String? response, bool answeredLocally) answer) async {
     Secondary? secondary;
     try {
       await AtClientValidation().validateAtKey(atKey);
@@ -1516,7 +1525,8 @@ class AtClientImpl implements AtClient {
       secondary = atKey.isLocal
           ? getLocalSecondary()!
           : SecondaryManager.getSecondary(this, verbBuilder, routing);
-      return await answer(await secondary.executeVerb(verbBuilder));
+      return await answer(await secondary.executeVerb(verbBuilder),
+          secondary is LocalSecondary);
     } on AtException catch (e) {
       var exceptionScenario = (secondary is LocalSecondary)
           ? ExceptionScenario.localVerbExecutionFailed

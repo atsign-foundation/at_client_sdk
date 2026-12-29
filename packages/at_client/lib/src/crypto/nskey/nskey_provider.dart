@@ -7,7 +7,7 @@ import 'package:at_client/src/crypto/backends/crypto_backends.dart'
 import 'package:at_client/src/crypto/crypto_seam.dart';
 import 'package:at_client/src/crypto/nskey/content_key.dart';
 import 'package:at_client/src/crypto/nskey/nskey_key_ring.dart'
-    show NskeyKeyRing, heldOwnAfterStartUpAsk;
+    show NskeyKeyRing, ReadsHeldPrivates, heldOwnAfterStartUpAsk;
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show
         ckConveyanceMarker,
@@ -337,8 +337,13 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
     }
     requireRecordKid(nskeyKid, 'nskeyKid');
 
-    final private = await keyRing.privateHalf(nskeyOwner, namespace, nskeyKid,
-        writtenBy: _recordOwnerOf(atKey));
+    // NOTE: privateHalf may fetch a missing own private and ask for it, which
+    // a read kept to local storage does not do.
+    final Object ring = keyRing;
+    final private = context.keepKeyLookupsLocal && ring is ReadsHeldPrivates
+        ? await ring.heldPrivateHalf(nskeyOwner, namespace, nskeyKid)
+        : await keyRing.privateHalf(nskeyOwner, namespace, nskeyKid,
+            writtenBy: _recordOwnerOf(atKey));
     if (private == null) {
       // NOTE: the notification service parks on this type and re-drives it when
       // the private is filed, so the retry must not depend on the wording.

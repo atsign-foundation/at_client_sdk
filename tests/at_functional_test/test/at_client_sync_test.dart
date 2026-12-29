@@ -62,9 +62,10 @@ void main() {
     var getResponse =
         await atClient.getRemoteSecondary()!.executeVerb(llookupVerbBuilder);
     var transformedValue =
-        await GetResponseTransformer(atClient).transform(Tuple<AtKey, String>()
-          ..one = twitterKey
-          ..two = (getResponse));
+        await GetResponseTransformer(atClient, keepKeyLookupsLocal: false)
+            .transform(Tuple<AtKey, String>()
+              ..one = twitterKey
+              ..two = (getResponse));
     // Decrypting and verifying the value from the remote secondary
     expect(transformedValue.value, value);
   });
@@ -152,9 +153,10 @@ void main() {
     var getResponse =
         await atClient.getRemoteSecondary()!.executeVerb(llookupVerbBuilder);
     var transformedValue =
-        await GetResponseTransformer(atClient).transform(Tuple<AtKey, String>()
-          ..one = waviKey
-          ..two = (getResponse));
+        await GetResponseTransformer(atClient, keepKeyLookupsLocal: false)
+            .transform(Tuple<AtKey, String>()
+              ..one = waviKey
+              ..two = (getResponse));
     // Decrypting and verifying the value from the remote secondary
     expect(transformedValue.value, value);
   });
@@ -182,9 +184,10 @@ void main() {
     var getResponse =
         await atClient.getRemoteSecondary()!.executeVerb(llookupVerbBuilder);
     var transformedValue =
-        await GetResponseTransformer(atClient).transform(Tuple<AtKey, String>()
-          ..one = atKey
-          ..two = (getResponse));
+        await GetResponseTransformer(atClient, keepKeyLookupsLocal: false)
+            .transform(Tuple<AtKey, String>()
+              ..one = atKey
+              ..two = (getResponse));
     // Decrypting and verifying the value from the remote secondary
     expect(transformedValue.value, value);
   });
@@ -240,9 +243,10 @@ void main() {
     var getResponse =
         await atClient.getRemoteSecondary()!.executeVerb(llookupVerbBuilder);
     var transformedValue =
-        await GetResponseTransformer(atClient).transform(Tuple<AtKey, String>()
-          ..one = atKey
-          ..two = (getResponse));
+        await GetResponseTransformer(atClient, keepKeyLookupsLocal: false)
+            .transform(Tuple<AtKey, String>()
+              ..one = atKey
+              ..two = (getResponse));
     // Decrypting and verifying the value from the remote secondary
     expect(transformedValue.value, value2);
   });
@@ -273,9 +277,10 @@ void main() {
     var getResponse =
         await atClient.getRemoteSecondary()!.executeVerb(llookupVerbBuilder);
     var transformedValue =
-        await GetResponseTransformer(atClient).transform(Tuple<AtKey, String>()
-          ..one = atKey
-          ..two = (getResponse));
+        await GetResponseTransformer(atClient, keepKeyLookupsLocal: false)
+            .transform(Tuple<AtKey, String>()
+              ..one = atKey
+              ..two = (getResponse));
     // Decrypting and verifying the value from the remote secondary
     expect(transformedValue.value, value);
     expect(
