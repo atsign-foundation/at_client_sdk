@@ -21,7 +21,9 @@ services:
     image: atsigncompany/at_proxyserver
     command: "vip.ve.atsign.zone:443 vip.ve.atsign.zone:64 1443"
     ports:
-      - '443:1443'
+      # NOTE: loopback only. A hosted CI runner can have its own listener on
+      # another address's port 443, which refuses a bind of every address.
+      - '127.0.0.1:443:1443'
     networks:
       - default
       - outside

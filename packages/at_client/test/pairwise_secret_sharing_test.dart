@@ -893,6 +893,65 @@ void main() {
     });
   });
 
+  group(
+      'Given a secret payload from another enrollment whose name, value or '
+      'createdAt is missing or not a string, or whose createdAt is not a date',
+      () {
+    // NOTE: a group's setUpAll runs before the outer setUp, so the sharers'
+    // loggers are built at this level.
+    setUpAll(() => logs.installOn(level: 'finest'));
+    tearDownAll(logs.installOn);
+
+    test(
+        'when it is handled, then it is discarded, a warning names the sending '
+        'enrollment and the field at fault, and no log record or exception '
+        'message holds any of the payload\'s text', () async {
+      const value = 'distinctive-plaintext-2a8f';
+      final payload = <String, dynamic>{
+        'kind': PairwiseSecretSharing.secretPayloadKind,
+        'name': 'token',
+        'value': value,
+        'createdAt': DateTime.utc(2026, 6, 11).toIso8601String(),
+        // Still in the payload when `value` itself is the field removed.
+        'note': value,
+      };
+
+      final shapes = <(Map<String, dynamic>, String)>[
+        for (final field in ['name', 'value', 'createdAt']) ...[
+          ({...payload}..remove(field), "'$field' is missing or not a string"),
+          (
+            {
+              ...payload,
+              field: [value]
+            },
+            "'$field' is missing or not a string"
+          ),
+        ],
+        (
+          {...payload, 'createdAt': '$value\nnot a date'},
+          "'createdAt' is not a date"
+        ),
+      ];
+      for (final (malformed, fault) in shapes) {
+        logs.records.clear();
+        await sharerA.sendEnvelope(sharerB.myKeyPackage, 'myapp', malformed);
+
+        expect(await sharerB.sweepOnce(), 1,
+            reason: 'the premise: the payload reached its handler');
+
+        expect(sharerB.secretStore.listSecrets(), isEmpty);
+        expect(
+            logs.at('WARNING').where(
+                (m) => m.contains('Discarding malformed secret payload')),
+            [
+              allOf(
+                  contains(sharerA.kpid), contains('enroll-a'), contains(fault))
+            ]);
+        expect(logs.records.where((r) => r.message.contains(value)), isEmpty);
+      }
+    });
+  });
+
   group('sweepOnce', () {
     test(
         'A to B round trip: B receives, envelope is deleted, second sweep '

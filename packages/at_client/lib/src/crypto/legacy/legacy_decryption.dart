@@ -150,7 +150,6 @@ class SharedByMeDecryption extends AbstractAtKeyEncryption
       var encryptionAlgo = AESEncryptionAlgo(AESKey(symmetricKey));
       decryptedValue =
           await decryptStringFromBase64(encryptedValue, encryptionAlgo, iv: iV);
-      _logger.finer('decrypted value: $decryptedValue');
     } on AtDecryptionException catch (e) {
       _logger.severe(
           'decryption exception during of key: ${atKey.key}. Reason: ${e.toString()}');

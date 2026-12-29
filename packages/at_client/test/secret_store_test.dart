@@ -290,6 +290,38 @@ void main() {
 
       expect(() => Secret.fromJson({'name': 'x'}),
           throwsA(isA<FormatException>()));
+
+      const value = 'distinctive-plaintext-5c1e';
+      final json = {...secret.toJson(), 'value': value};
+      for (final field in ['name', 'value', 'createdAt']) {
+        for (final malformed in [
+          {...json}..remove(field),
+          {
+            ...json,
+            field: [value]
+          },
+        ]) {
+          expect(
+              () => Secret.fromJson(malformed),
+              throwsA(isA<FormatException>()
+                  .having((e) => e.message, 'message',
+                      "Secret: '$field' is missing or not a string")
+                  .having((e) => '$e', 'toString', isNot(contains(value)))));
+        }
+      }
+
+      expect(
+          () => Secret.fromJson({...json, 'createdAt': '$value not a date'}),
+          throwsA(isA<FormatException>()
+              .having((e) => e.message, 'message',
+                  "Secret: 'createdAt' is not a date")
+              .having((e) => '$e', 'toString', isNot(contains(value)))));
+
+      expect(
+          () => Secret.fromJson(value),
+          throwsA(isA<FormatException>()
+              .having((e) => e.message, 'message', 'Secret: not a JSON object')
+              .having((e) => '$e', 'toString', isNot(contains(value)))));
     });
   });
 }
