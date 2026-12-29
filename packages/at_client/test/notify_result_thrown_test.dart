@@ -12,6 +12,7 @@ import 'support/notify_rig.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/test_crypto_provider.dart';
 import 'test_utils/transport.dart';
+import 'test_utils/virtual_timers.dart';
 
 /// A provider whose sealing is refused with [refusal].
 class _RefusingProvider extends CipherProvider {
@@ -204,16 +205,26 @@ void main() {
     }
 
     test('a lost reply, with no poll', () async {
+      final clock = VirtualTimers();
+      final asked = statusAnswers(() async => 'data:null');
       final service = await serviceReplying(notifyReply: '');
 
-      final result = await service.notify(
-          NotificationParams.forUpdate(phone(), value: 'v'),
-          checkForFinalDeliveryStatus: false);
+      final result = await clock
+          .run(() => service.notify(
+              NotificationParams.forUpdate(phone(), value: 'v'),
+              checkForFinalDeliveryStatus: false))
+          .timeout(const Duration(seconds: 10),
+              onTimeout: () => fail('notify has not returned, and has made '
+                  '${clock.held.length} timers'));
+      await pumpEventQueue();
+      expect(clock.held, isEmpty,
+          reason: 'no pause was begun, so nothing is left that could ask');
 
       expectPaired(result);
       expect(result.atClientException, isNotNull);
       expect(result.thrown?.message, result.atClientException!.message,
           reason: 'thrown is what the lost reply threw');
+      expect(asked, isEmpty, reason: 'notify:status is not asked');
     });
 
     test('a lost reply, then the atServer reports it undelivered', () async {
