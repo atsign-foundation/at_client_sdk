@@ -798,16 +798,22 @@ void main() {
       final sharing = await holding(sharingOf(client));
       expect(sharing.sendWakeUpNotification, isTrue, reason: 'the premise');
 
+      const sevenDays = Duration(days: 7);
+      final before = DateTime.now().toUtc();
       await sharing
           .sendEnvelope((await peer()).myKeyPackage, _namespace, {'a': 1});
+      final after = DateTime.now().toUtc();
 
       final [update, notify] = batched();
-      const sevenDays = 7 * 24 * 60 * 60 * 1000;
-      expect(update, contains(':ttl:$sevenDays:'));
+      expect(update, contains(':ttl:${sevenDays.inMilliseconds}:'));
       final name = update.substring(0, update.indexOf(' ')).split(':').last;
       expect(notify, startsWith('notify:'));
-      expect(notify, contains(':ttln:$sevenDays:'));
-      expect(notify, contains(':ttl:$sevenDays:'));
+      final sentExpiry = RegExp(r':eAtn:(.+?Z):').firstMatch(notify)?.group(1);
+      expect(sentExpiry, isNotNull, reason: 'the wake-up states its expiry');
+      final expiry = DateTime.parse(sentExpiry!);
+      expect(expiry.isBefore(before.add(sevenDays)), isFalse);
+      expect(expiry.isAfter(after.add(sevenDays)), isFalse);
+      expect(notify, contains(':ttl:${sevenDays.inMilliseconds}:'));
       expect(notify, contains(':isEncrypted:false:'));
       expect(notify, endsWith(':$_alice:$name'),
           reason: 'the key name ends the command, so no value follows it');
