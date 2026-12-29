@@ -16,6 +16,7 @@ dependencies:
   web: ^1.1.0
 
 dev_dependencies:
+  at_demo_data: ^1.2.0
   at_utils: ^4.0.0
   cryptography: ^2.9.0
   lints: ^6.0.0

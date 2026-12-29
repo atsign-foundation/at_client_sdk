@@ -3,7 +3,15 @@
 import 'dart:convert';
 
 import 'package:at_auth/at_auth.dart';
+import 'package:at_chops/at_chops.dart' show RsaKeyPair;
 import 'package:at_commons/at_commons.dart';
+import 'package:at_demo_data/at_demo_data.dart' as demo;
+
+/// A fixed, working 2048-bit RSA encryption pair. Generating one takes tens of
+/// seconds under dart2js, so tests that only need a usable pair share this.
+final rsaEncryptionPair = RsaKeyPair.create(
+    demo.encryptionPublicKeyMap['@alice🛠']!,
+    demo.encryptionPrivateKeyMap['@alice🛠']!);
 
 AtKeys classicalAtKeys(
     {Atsign? atsign,
