@@ -5,6 +5,8 @@
   throws when a key is not held locally. Legacy-encrypted values are unaffected.
 - feat: `CryptoContext.keepKeyLookupsLocal` tells a crypto provider when a
   read is one of those.
+- fix: a malformed `Secret` is reported by the name of the field at fault, and
+  reading back a legacy-encrypted value you shared writes no `finer` log line.
 
 ## 4.8.0
 
