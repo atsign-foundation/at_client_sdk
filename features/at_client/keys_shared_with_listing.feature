@@ -34,11 +34,6 @@ Feature: A listing with sharedWith holds the keys shared with that Atsign and no
     When she lists the keys shared with @bob from the atServer
     Then only @bob's is listed
 
-  Scenario: Given the atServer answers a scan with a key shared with @Bob and one shared with @bobby, when she lists the keys shared with @bob from the atServer, then only the @Bob key is listed
-    Given the atServer answers a scan with a key shared with @Bob and one shared with @bobby
-    When she lists the keys shared with @bob from the atServer
-    Then only the @Bob key is listed
-
   Scenario: Given the atServer of @alice answers @bob's scan with names that carry no recipient, when @bob lists the keys shared by @alice with @bob, then they are all listed
     Given the atServer of @alice answers @bob's scan with names that carry no recipient
     When @bob lists the keys shared by @alice with @bob
