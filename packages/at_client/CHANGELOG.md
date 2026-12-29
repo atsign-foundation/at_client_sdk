@@ -1,3 +1,11 @@
+## 4.9.0
+
+- fix: **Behaviour change** a `get` with `useRemoteAtServer` set to false that
+  local storage answers no longer asks an atServer for the value's keys; it
+  throws when a key is not held locally. Legacy-encrypted values are unaffected.
+- feat: `CryptoContext.keepKeyLookupsLocal` tells a crypto provider when a
+  read is one of those.
+
 ## 4.8.0
 
 - fix: an old content key whose record arrived by sync no longer looks newly

@@ -324,7 +324,17 @@ class CryptoContext {
   /// provider; a context built without one holds null.
   final AtKeysIo? atKeysIo;
 
-  const CryptoContext({required this.atClient, this.atKeysIo});
+  /// Whether the value being decrypted came from a get that set
+  /// `useRemoteAtServer` to false and was answered by local storage.
+  ///
+  /// When true, a provider that fetches keys keeps its lookups to what the
+  /// client holds and local storage.
+  final bool keepKeyLookupsLocal;
+
+  const CryptoContext(
+      {required this.atClient,
+      this.atKeysIo,
+      this.keepKeyLookupsLocal = false});
 }
 
 /// Encrypts and decrypts record values. A read goes to the provider the
