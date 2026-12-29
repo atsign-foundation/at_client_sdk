@@ -1527,9 +1527,8 @@ void main() {
   });
 
   group('RegistrarAdminService.resetAtsign', () {
-    test(
-        'A reset sends the Atsign without its @ to reset-atsign over https with the super API key',
-        () async {
+    // dart format off
+    test('A reset sends the Atsign without its @ to reset-atsign over https with the super API key', () async {
       late http.Request captured;
       final client = MockClient((req) async {
         captured = req;
@@ -1544,6 +1543,7 @@ void main() {
       expect(jsonDecode(captured.body), equals({'atSign': 'alice'}));
       expect(captured.headers['Authorization'], equals(_apiKey));
     });
+    // dart format on
 
     test('A reset the registrar reports as a success completes', () async {
       final service = _makeAdminService(_mockResponse({
@@ -1572,9 +1572,8 @@ void main() {
       );
     });
 
-    test(
-        'A reset answered with a body that is not JSON throws a malformed response',
-        () async {
+    // dart format off
+    test('A reset answered with a body that is not JSON throws a malformed response', () async {
       final client = MockClient((_) async => http.Response('not json', 200));
       final service = _makeAdminService(client);
       await expectLater(
@@ -1583,10 +1582,10 @@ void main() {
             (e) => e.reason, 'reason', RegistrarFailure.malformedResponse)),
       );
     });
+    // dart format on
 
-    test(
-        'A reset answered with a status other than success or error throws a malformed response',
-        () async {
+    // dart format off
+    test('A reset answered with a status other than success or error throws a malformed response', () async {
       final service = _makeAdminService(_mockResponse({'status': 'pending'}));
       await expectLater(
         service.resetAtsign(atsign: '@alice'.toAtsign()),
@@ -1594,6 +1593,7 @@ void main() {
             (e) => e.reason, 'reason', RegistrarFailure.malformedResponse)),
       );
     });
+    // dart format on
 
     test('A reset answered with a non-200 status throws an unexpected status',
         () async {
@@ -1607,9 +1607,8 @@ void main() {
       );
     });
 
-    test(
-        'A reset with a refused super API key throws an authentication failure',
-        () async {
+    // dart format off
+    test('A reset with a refused super API key throws an authentication failure', () async {
       final service = _makeAdminService(_mockResponse({}, status: 401));
       await expectLater(
         service.resetAtsign(atsign: '@alice'.toAtsign()),
@@ -1619,6 +1618,7 @@ void main() {
                 isFalse)),
       );
     });
+    // dart format on
 
     test('A reset answered with a redirect does not follow it', () async {
       late final List<Uri> requestedUrls = [];
@@ -1640,9 +1640,11 @@ void main() {
       expect(requestedUrls.single.host, equals(_registrarUrl));
     });
 
+    // dart format off
     test(
         'A reset the registrar does not answer within requestTimeout throws a timeout',
         () async {
+      // dart format on
       final neverResponds = Completer<http.StreamedResponse>();
       final client = MockClient.streaming((request, bodyStream) async {
         return await neverResponds.future;
