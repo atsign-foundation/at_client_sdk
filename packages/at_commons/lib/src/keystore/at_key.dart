@@ -568,8 +568,8 @@ class Metadata {
   /// Times are held in UTC. Throws [ArgumentError], changing nothing, when
   /// [when] is less than a millisecond after the later of now and the start. To
   /// move both times later, call [expireAt] first; to move both earlier,
-  /// [availableFrom] first. It also throws when [when], or the start a lone
-  /// [ttb] comes to, is past the year 9999.
+  /// [availableFrom] first. It also throws when [when], a held [availableAt],
+  /// or the start a lone [ttb] comes to, is outside the years 0 to 9999.
   ///
   /// A held [availableAt] is read as the start, so a [ttb] assigned beside it
   /// is replaced; to remove an expiry call [neverExpire]. See [Metadata] on
@@ -583,8 +583,8 @@ class Metadata {
   /// Times are held in UTC. Throws [ArgumentError], changing nothing, when
   /// [expiresAt] is less than a millisecond after the later of now and [when].
   /// To move both times later, call [expireAt] first; to move both earlier,
-  /// [availableFrom] first. It also throws when [when], or the expiry a lone
-  /// [ttl] comes to, is past the year 9999.
+  /// [availableFrom] first. It also throws when [when], a held [expiresAt], or
+  /// the expiry a lone [ttl] comes to, is outside the years 0 to 9999.
   ///
   /// A held [expiresAt] is read as the expiry, so a [ttl] assigned beside it
   /// is replaced; to remove an expiry call [neverExpire]. See [Metadata] on
@@ -603,14 +603,10 @@ class Metadata {
   /// positive [ttb] or [ttl] comes to now.
   // NOTE: assign nothing above a throw, so a refusal changes nothing.
   void _setTimes({DateTime? start, DateTime? expiry}) {
-    final given = start ?? expiry;
-    if (given != null && given.isAfter(_lastStatable)) {
-      throw ArgumentError('${given.toUtc()} is past the year 9999');
-    }
     final now = DateTime.now().toUtc();
-    final startsAt = (start ?? availableAt ?? _after(now, ttb))?.toUtc();
+    final startsAt = _statable(start ?? availableAt ?? _after(now, ttb));
     final from = startsAt != null && startsAt.isAfter(now) ? startsAt : now;
-    final expiresOn = (expiry ?? expiresAt ?? _after(from, ttl))?.toUtc();
+    final expiresOn = _statable(expiry ?? expiresAt ?? _after(from, ttl));
     final lifetime = expiresOn?.difference(from).inMilliseconds;
     if (lifetime != null && lifetime <= 0) {
       throw ArgumentError(
@@ -625,9 +621,26 @@ class Metadata {
     ttl = lifetime ?? ttl;
   }
 
-  /// The last instant the Atsign Protocol's four-digit year can state.
+  /// The first and last instants the Atsign Protocol's four-digit year can
+  /// state.
+  static final DateTime _firstStatable = DateTime.utc(0);
   static final DateTime _lastStatable =
       DateTime.utc(9999, 12, 31, 23, 59, 59, 999, 999);
+
+  /// [time] in UTC, refused when the protocol cannot state it.
+  static DateTime? _statable(DateTime? time) {
+    final utc = time?.toUtc();
+    if (utc == null) {
+      return null;
+    }
+    if (utc.isBefore(_firstStatable)) {
+      throw ArgumentError('$utc is before the year 0');
+    }
+    if (utc.isAfter(_lastStatable)) {
+      throw ArgumentError('$utc is past the year 9999');
+    }
+    return utc;
+  }
 
   static DateTime? _after(DateTime time, int? millis) {
     if (millis == null || millis <= 0) {
