@@ -1,3 +1,11 @@
+## 4.9.0
+
+- fix: a client whose stored last-received notification record cannot be
+  decoded starts notification replay as a new install does, and replaces the
+  record.
+- chore: a client last run on at_client 3.0.43 or earlier starts notification
+  replay as a new install does: its old record is no longer copied.
+
 ## 4.8.0
 
 - fix: an old content key whose record arrived by sync no longer looks newly
