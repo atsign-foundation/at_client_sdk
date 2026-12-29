@@ -59,7 +59,7 @@ docker / simulator
         ▼
 publisher CLI ── notificationService.send ──▶ recipient atServer
         (one notification per container per cycle, JSON sample
-         in body, 5-min ttln, no AtCollection, no sync queue)
+         in body, 5-min expiry, no AtCollection, no sync queue)
                                                        │
                                                        ▼
                               Flutter dashboard subscribes
@@ -202,10 +202,10 @@ sample across the network.
 |-------------------------------|---------------------------------------------------------|----------------------------------------------------|
 | What it's optimized for       | typed shared *dataset* (todos, contacts, documents)     | *stream* of high-frequency observations            |
 | Where authoritative data sits | atServer (per-record), sync mirrors to every viewer     | publisher chooses retention; each subscriber has its own local store |
-| Per-record server cost        | one keystore entry + sync per write                     | one notification, dropped after `ttln`             |
+| Per-record server cost        | one keystore entry + sync per write                     | one notification, dropped once it expires          |
 | Per-record client storage     | follows server; sync queue maintains it                 | application chooses (here: raw kept 90 d, tier-rollups kept forever) |
 | Filter / aggregate over time  | scan local copy of dataset                              | SQL over the local store                           |
-| When samples are lost         | doesn't happen — sync recovers                          | reconnect within `ttln`: delivered; a restart, or > `ttln`: gone, next sample flows |
+| When samples are lost         | doesn't happen — sync recovers                          | reconnect before expiry: delivered; a restart, or after expiry: gone, next sample flows |
 
 `AtCollection<T>` is the right tool when you want a typed,
 end-to-end-encrypted shared *dataset* (todos, contacts, documents)

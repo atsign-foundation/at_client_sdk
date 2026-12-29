@@ -255,12 +255,19 @@ typedef NskeyAfterPublish = Future<NskeyAdvertisement?> Function(
 /// Own privates are held in memory here; conveying them per-APKAM over the
 /// secret-sharing substrate is what supplies them to an enrollment that did
 /// not run [mintAndPublish] itself.
+///
+/// Deprecated for application code, which asks
+/// `CryptoRuntime.advertisesKeyAt` whether an Atsign advertises a namespace
+/// key; apps cannot import this class from at_client 5.0.0.
+@Deprecated('To ask whether an Atsign advertises a namespace key, use '
+    'CryptoRuntime.advertisesKeyAt. Apps cannot import this class from 5.0.0.')
 class PublishedNskeyKeyRing
     implements
         NskeyKeyRing,
         LooksUpLevelsTogether,
         SignalsPrivateFiling,
-        AwaitsStartUpAsk {
+        AwaitsStartUpAsk,
+        ReadsHeldPrivates {
   final AtClient _atClient;
   final AdvertisedKeyVerifier verifier;
 
@@ -1548,6 +1555,7 @@ class PublishedNskeyKeyRing
 
   /// What [privateHalf] answers, without asking the atSign's other enrollments
   /// for a private this client does not hold.
+  @override
   Future<NskeyDecapsulationKey?> heldPrivateHalf(
       String owner, String namespace, String nskeyKid) async {
     final held = _ownPrivates[_generation(owner, namespace, nskeyKid)];

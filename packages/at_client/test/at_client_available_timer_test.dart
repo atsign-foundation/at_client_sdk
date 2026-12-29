@@ -17,13 +17,9 @@ import 'package:at_client/at_client.dart';
 import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_persistence_secondary_server/hive.dart';
-import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
-
-class _MockAtClient extends Mock implements AtClient {}
-
-class _MockSyncService extends Mock implements SyncService {}
 
 void main() {
   final storageDir = '${Directory.current.path}/test/hive_avail';
@@ -31,7 +27,6 @@ void main() {
 
   late LocalSecondary local;
   late List<DataEvent> events;
-  late _MockAtClient atClient;
   late HiveAtPersistenceFactory factory;
 
   setUp(() async {
@@ -40,19 +35,9 @@ void main() {
     final bundle = await factory.initialize(atSignStr,
         HivePersistenceConfig.clientDefaults(storagePath: storageDir));
 
-    atClient = _MockAtClient();
-    when(() => atClient.getCurrentAtSign()).thenReturn(atSignStr);
-    when(() => atClient.atSign).thenReturn(atSignStr.toAtsign());
-    when(() => atClient.enrollmentId).thenReturn(null);
-    // NOTE: LocalSecondary asks the sync service to drain after every
-    // eligible write, so an unstubbed one answers null into a non-nullable
-    // SyncService and the write reports that instead of triggering.
-    final syncService = _MockSyncService();
-    when(() => atClient.syncService).thenReturn(syncService);
-
     events = <DataEvent>[];
-    local = LocalSecondary(
-      atClient,
+    local = localSecondaryAlone(
+      atSignStr,
       syncQueue: memorySyncQueue(),
       keyStore: bundle.keyValueStore,
       onEvent: events.add,
@@ -231,7 +216,7 @@ void main() {
       // walk.
       await local.executeVerb(put('p1', 'v', ttbMs: 3600 * 1000));
 
-      final fresh = LocalSecondary(atClient,
+      final fresh = localSecondaryAlone(atSignStr,
           syncQueue: memorySyncQueue(),
           keyStore: local.keyStore,
           onEvent: events.add);

@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:at_chops/at_chops.dart' show AESKey, RsaKeyPair;
+import 'package:at_chops/at_chops.dart' show AESKey;
 import 'package:at_client/at_client.dart';
 import 'package:at_client_web/at_client_web.dart';
 import 'package:at_client_web/src/exceptions.dart';
@@ -28,7 +28,7 @@ void main() {
   Object? openFailure;
 
   AtKeys cryptoReadyKeys() {
-    final pair = RsaKeyPair.generate();
+    final pair = rsaEncryptionPair;
     return classicalAtKeys()
       ..fileLegacyMaterial(
           selfEncryptionKey: AESKey.generate(32).key,

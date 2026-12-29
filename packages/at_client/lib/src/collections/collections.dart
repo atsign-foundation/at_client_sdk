@@ -1222,6 +1222,9 @@ interface class AtCollection<T> {
   /// are overwritten in place. Pass `false` to leave any current
   /// recipient copies alone (useful when adding recipients without
   /// risking removal of existing ones during a concurrent read).
+  /// On a client whose listings go to the atServer, the copy of a recipient
+  /// removed from an item that is not yet available is deleted only when this
+  /// device also holds it.
   ///
   /// To change the value AND the recipient set in one call, mutate
   /// `item.sharedWith` directly before calling [update] — e.g.
@@ -1366,6 +1369,14 @@ interface class AtCollection<T> {
   ///
   /// If [cascade] is true, every self-owned descendant (at any depth) is
   /// deleted before [item] itself.
+  ///
+  /// An item that is not yet available is deleted like any other. A sub-item
+  /// that is not yet available is not seen: it does not stop a delete without
+  /// [cascade], and a delete with [cascade] leaves it to appear at its time.
+  ///
+  /// A client whose listings go to the atServer finds an item that is not yet
+  /// available only when this device also holds its records; otherwise the
+  /// delete returns normally and removes nothing.
   Future<void> delete(CItem<T> item, {bool cascade = false}) async {
     final results = await _delete(item, cascade: cascade);
     if (results.any((r) => r is OpFailure)) {
@@ -1391,10 +1402,24 @@ interface class AtCollection<T> {
   /// library exists to remove. Production callers reach for
   /// [getItems] / [getItemsAsStream] (typed) or the [Query<T>]
   /// builder instead.
-  Future<List<AtKey>> _getKeysInternal({String? id, Atsign? owner}) async {
+  ///
+  /// With [withWaitingHeldHere], the records this device holds that are not
+  /// yet available are listed too.
+  Future<List<AtKey>> _getKeysInternal(
+      {String? id, Atsign? owner, bool withWaitingHeldHere = false}) async {
     final regex =
         _directKeyRegex(id: id, ownerSuffix: owner?.toString() ?? '@');
-    return (await atClient.getAtKeys(regex: regex))..sort(_byItemThenOwnCopy);
+    // NOTE: listed before the client's listing, so that a record which
+    // becomes available between the two is in at least one of them.
+    final waiting = withWaitingHeldHere
+        ? await atClient.getLocalSecondary()?.keysNotYetAvailable(regex)
+        : null;
+    final keys = await atClient.getAtKeys(regex: regex);
+    if (waiting != null && waiting.isNotEmpty) {
+      final listed = {for (final k in keys) k.toString()};
+      keys.addAll(waiting.where((k) => !listed.contains(k.toString())));
+    }
+    return keys..sort(_byItemThenOwnCopy);
   }
 
   /// Groups every copy of an item together, with this atSign's own copy first:
@@ -3284,12 +3309,10 @@ interface class AtCollection<T> {
   /// recipient-only writes in [updateSharedWith] so both paths produce
   /// bit-identical metadata.
   ///
-  /// Skips `availableAt`/`ttb` when the scheduled time has already
-  /// passed — atServer rejects negative `ttb` values, and an item
-  /// whose `availableAt` is in the past is already available by
-  /// definition. A schedule set by an earlier write therefore persists
-  /// harmlessly once it has fired: subsequent writes don't try to
-  /// re-schedule it.
+  /// Skips `availableAt`/`ttb` when the scheduled time has already passed: an
+  /// item past it is already available, so a later write does not schedule it
+  /// again. [AtClient.put] works `ttl` and `ttb` out again from `expiresAt` and
+  /// `availableAt`, a `ttl` counted from the start when that is still ahead.
   Metadata _buildMetadata(CItem<T> item, DateTime now) {
     // Leave [Metadata.namespaceAware] at its `true` default. Forcing it
     // to false here would corrupt the read path: `getKeyWithNameSpace`
@@ -3430,7 +3453,8 @@ interface class AtCollection<T> {
     // 2. Diff: delete recipient copies whose atSign is no longer in
     //    item.sharedWith. Retained recipients are overwritten in step 3.
     if (unshareWithOthers) {
-      for (final k in await _getKeysInternal(id: item.id, owner: atSign)) {
+      for (final k in await _getKeysInternal(
+          id: item.id, owner: atSign, withWaitingHeldHere: true)) {
         final sw = k.sharedWith;
         if (sw == null || sw == atSign) continue;
         if (item.sharedWith.any((a) => a == sw)) continue;
@@ -3546,7 +3570,8 @@ interface class AtCollection<T> {
         }
       }
     }
-    for (final k in await _getKeysInternal(id: item.id, owner: atSign)) {
+    for (final k in await _getKeysInternal(
+        id: item.id, owner: atSign, withWaitingHeldHere: true)) {
       try {
         await atClient.delete(k);
         results.add(OpSuccess(k, CollectionOp.delete));

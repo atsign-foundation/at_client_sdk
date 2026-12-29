@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
+import 'package:at_client/src/client/local_secondary.dart';
 import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:test/test.dart';
 
@@ -91,6 +92,9 @@ class _Client extends Fake implements AtClient {
 
   @override
   AtClientPreference? getPreferences() => null;
+
+  @override
+  LocalSecondary? getLocalSecondary() => null;
 
   @override
   Future<AtCollection<T>> collection<T>(

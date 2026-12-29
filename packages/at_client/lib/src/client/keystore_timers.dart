@@ -39,6 +39,7 @@ class KeystoreTimers {
 
   Timer? _availableTimer;
   StreamSubscription<DataEvent>? _availableSub;
+  DateTime? _availableDueAt;
   bool _availableSweepInFlight = false;
 
   int _availableArmGen = 0;
@@ -55,11 +56,15 @@ class KeystoreTimers {
     // NOTE: seeded before the availability timer is armed, so that a start does
     // not announce records that were already available.
     await _localSecondary.seedAvailabilityFiredAsOf(DateTime.timestamp());
-    _availableSub = _dataEvents.listen((_) {
-      if (_availableSweepInFlight) return;
-      unawaited(armAvailableTimer());
-    });
+    _availableSub = _dataEvents.listen((_) => rearmAvailableTimer());
     await armAvailableTimer();
+  }
+
+  /// Arms the availability timer again, unless a sweep is under way, which
+  /// arms it as it ends.
+  void rearmAvailableTimer() {
+    if (_availableSweepInFlight) return;
+    unawaited(armAvailableTimer());
   }
 
   /// Cancels both timers and stops listening for data events. Call it once
@@ -133,13 +138,11 @@ class KeystoreTimers {
     }
   }
 
-  /// Arms the availability timer for the keystore's next `availableAt`,
-  /// replacing any already armed, or none when there is none or the client has
-  /// stopped. A time already past fires at once.
+  /// Arms the availability timer for the keystore's next `availableAt`. A
+  /// pending timer for an earlier time is kept, as is any pending timer when
+  /// there is no next time. A stopped client arms none.
   Future<void> armAvailableTimer() async {
     final gen = ++_availableArmGen;
-    _availableTimer?.cancel();
-    _availableTimer = null;
     if (_isStopped()) return;
     final DateTime? when;
     try {
@@ -152,9 +155,18 @@ class KeystoreTimers {
     // and an arm in flight at a stop leaves none.
     if (gen != _availableArmGen || _isStopped()) return;
     if (when == null) return;
+    // NOTE: a pending timer for an earlier time stays: it may be due already,
+    // for a record the store no longer reports as upcoming.
+    if (_availableTimer?.isActive == true && _availableDueAt!.isBefore(when)) {
+      return;
+    }
+    _availableTimer?.cancel();
+    _availableDueAt = when;
     final wait = when.difference(DateTime.timestamp());
+    // NOTE: a timer can fire a fraction of a millisecond early, and a sweep
+    // before the start finds nothing, so it waits a millisecond longer.
     _availableTimer = Timer(
-      wait.isNegative ? Duration.zero : wait,
+      wait.isNegative ? Duration.zero : wait + const Duration(milliseconds: 1),
       onAvailableFire,
     );
   }

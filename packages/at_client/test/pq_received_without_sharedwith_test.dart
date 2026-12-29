@@ -177,10 +177,11 @@ void main() {
             },
           })}';
 
-      final read = await GetResponseTransformer(alice.client)
-          .transform(Tuple<AtKey, String>()
-            ..one = passed
-            ..two = response);
+      final read =
+          await GetResponseTransformer(alice.client, keepKeyLookupsLocal: false)
+              .transform(Tuple<AtKey, String>()
+                ..one = passed
+                ..two = response);
 
       expect(read.value, 'buy milk',
           reason: 'A shared value read without naming the reader opens, '

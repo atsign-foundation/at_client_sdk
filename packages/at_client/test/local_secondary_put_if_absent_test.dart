@@ -7,7 +7,7 @@ import 'package:at_persistence_secondary_server/at_persistence_secondary_server.
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-import 'test_utils/mocks.dart';
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 
 /// An in-memory keystore whose write of [parkedValue] waits for [release], so
@@ -29,12 +29,14 @@ class _ParkingKeyStore extends Mock
   Future<AtMetaData?> getMeta(String key) async => data[key]?.metaData;
 
   @override
-  Future<int?> putAll(String key, AtData value, AtMetaData? metadata) async {
+  Future<int?> put(String key, AtData value,
+      {bool skipCommit = false,
+      AtAssertedTimestamps? assertedTimestamps}) async {
     if (value.data == parkedValue) {
       parked.complete();
       await release.future;
     }
-    data[key] = value..metaData = metadata;
+    data[key] = value;
     return null;
   }
 }
@@ -49,13 +51,9 @@ void main() {
     ..atKey = AtKey.fromString(name)
     ..value = value;
 
-  LocalSecondary localSecondary(_ParkingKeyStore store) {
-    final atClient = MockAtClient();
-    when(() => atClient.getCurrentAtSign()).thenReturn(atSign);
-    when(() => atClient.enrollmentId).thenReturn(null);
-    return LocalSecondary(atClient,
-        syncQueue: memorySyncQueue(), keyStore: store);
-  }
+  LocalSecondary localSecondary(_ParkingKeyStore store) =>
+      localSecondaryAlone(atSign,
+          syncQueue: memorySyncQueue(), keyStore: store);
 
   test('writes a record local storage does not hold', () async {
     final store = _ParkingKeyStore();

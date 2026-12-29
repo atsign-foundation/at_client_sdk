@@ -26,6 +26,12 @@ class GetRequestOptions extends RequestOptions {
   /// atServer. It reads false while unset, so copying it into another options
   /// object sets the copy explicitly.
   ///
+  /// Set to false on a `get` that local storage answers, it also means the
+  /// value's content key and this atSign's namespace key are not fetched from
+  /// an atServer. A value under legacy encryption is outside this: its shared
+  /// key is looked up as it is for any other read. A value that has to be
+  /// looked up on the atServer has its keys fetched as though this were unset.
+  ///
   /// A record this client wrote to local storage stays off the atServer until
   /// sync pushes it, so a remote read can fail to find what a local read would
   /// return.
@@ -81,7 +87,8 @@ class PutRequestOptions extends RequestOptions {
   /// key carries; read by every put the SDK does not encrypt itself — one
   /// with [shouldEncrypt] false, or of a public or `local:` key.
   ///
-  /// The put then sends the key's metadata as it is. Without it, such a put
+  /// The put then sends the key's metadata as it is, apart from its times,
+  /// which every put states. Without it, such a put
   /// clears `isEncrypted` and `encoding`, and one with [shouldEncrypt] false
   /// that is not public has its metadata rebuilt as well, so what a read or an
   /// earlier put left on a reused key cannot mark a plain value encrypted.

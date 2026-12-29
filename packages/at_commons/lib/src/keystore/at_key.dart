@@ -385,11 +385,33 @@ class LocalKey extends AtKey {
   }
 }
 
+/// The settings of an [AtKey]'s record.
+///
+/// **Absolute times and released clients.** Released at_client versions read
+/// [ttl] and [ttb] and on some routes do not send [expiresAt] or
+/// [availableAt]. On those routes a time stated only as an absolute is not
+/// honoured, and a start or an expiry stated while offline slips by the time
+/// the write waits to be pushed. A later at_client release will send the
+/// absolute times on every route.
 class Metadata {
-  /// Time in milliseconds after which the [AtKey] expires.
+  /// The record's lifetime in milliseconds, counted from the write, or from
+  /// the end of the [ttb] delay when the start is given that way; `0` means no
+  /// expiry.
+  ///
+  /// An atServer given [availableAt] and no [expiresAt] counts it from the
+  /// write, so state a window with [expireAt] and [availableFrom]. One given
+  /// [expiresAt] too takes [expiresAt].
+  ///
+  /// [availableFrom] refuses a [ttl] held alone that would end past the year
+  /// 9999.
   int? ttl;
 
-  /// Time in milliseconds after which the [AtKey] becomes active.
+  /// The delay in milliseconds, counted from the write, before the record
+  /// becomes available.
+  ///
+  /// An atServer given [availableAt] too takes [availableAt].
+  ///
+  /// [expireAt] refuses a [ttb] held alone that would start past the year 9999.
   int? ttb;
 
   /// Time in **seconds** another atServer may serve its cached copy of this
@@ -403,10 +425,15 @@ class Metadata {
   /// When set to false, the cached key remains even after the original key is deleted.
   bool? ccd;
 
-  /// This is a derived field representing [ttb] in [DateTime] format
+  /// The record's start: an atServer given this and [ttb] takes this one.
+  ///
+  /// Set it with [availableFrom]; see [Metadata] on released at_client
+  /// versions.
   DateTime? availableAt;
 
-  /// This is a derived field representing [ttl] in [DateTime] format
+  /// The record's expiry: an atServer given this and [ttl] takes this one.
+  ///
+  /// Set it with [expireAt]; see [Metadata] on released at_client versions.
   DateTime? expiresAt;
 
   /// This is a derived field representing [ttr] in [DateTime] format
@@ -534,6 +561,97 @@ class Metadata {
   /// the SDK and belongs to that provider. It is plaintext metadata, so
   /// providers must not store record plaintext or other sensitive values here.
   AppMetadata? appMetadata;
+
+  /// Sets the record to expire at [when], leaving [ttl], [ttb], [expiresAt] and
+  /// [availableAt] agreeing: a positive [ttb] with no [availableAt] becomes one.
+  ///
+  /// Times are held in UTC. Throws [ArgumentError], changing nothing, when
+  /// [when] is less than a millisecond after the later of now and the start. To
+  /// move both times later, call [expireAt] first; to move both earlier,
+  /// [availableFrom] first. It also throws when [when], a held [availableAt],
+  /// or the start a lone [ttb] comes to, is outside the years 0 to 9999.
+  ///
+  /// A held [availableAt] is read as the start, so a [ttb] assigned beside it
+  /// is replaced; to remove an expiry call [neverExpire]. See [Metadata] on
+  /// released at_client versions.
+  void expireAt(DateTime when) => _setTimes(expiry: when);
+
+  /// Sets the record to become available at [when], leaving [ttl], [ttb],
+  /// [expiresAt] and [availableAt] agreeing: a positive [ttl] with no
+  /// [expiresAt] becomes one, counted from the later of now and [when].
+  ///
+  /// Times are held in UTC. Throws [ArgumentError], changing nothing, when
+  /// [expiresAt] is less than a millisecond after the later of now and [when].
+  /// To move both times later, call [expireAt] first; to move both earlier,
+  /// [availableFrom] first. It also throws when [when], a held [expiresAt], or
+  /// the expiry a lone [ttl] comes to, is outside the years 0 to 9999.
+  ///
+  /// A held [expiresAt] is read as the expiry, so a [ttl] assigned beside it
+  /// is replaced; to remove an expiry call [neverExpire]. See [Metadata] on
+  /// released at_client versions.
+  void availableFrom(DateTime when) => _setTimes(start: when);
+
+  /// Removes the record's expiry.
+  void neverExpire() {
+    ttl = 0;
+    expiresAt = null;
+  }
+
+  /// Sets the four time fields from one reading of the clock.
+  ///
+  /// A [start] or [expiry] not given is the one already held, else the one a
+  /// positive [ttb] or [ttl] comes to now.
+  // NOTE: assign nothing above a throw, so a refusal changes nothing.
+  void _setTimes({DateTime? start, DateTime? expiry}) {
+    final now = DateTime.now().toUtc();
+    final startsAt = _statable(start ?? availableAt ?? _after(now, ttb));
+    final from = startsAt != null && startsAt.isAfter(now) ? startsAt : now;
+    final expiresOn = _statable(expiry ?? expiresAt ?? _after(from, ttl));
+    final lifetime = expiresOn?.difference(from).inMilliseconds;
+    if (lifetime != null && lifetime <= 0) {
+      throw ArgumentError(
+          'An expiry of $expiresOn leaves no lifetime after $from');
+    }
+    if (startsAt != null) {
+      final delay = startsAt.difference(now).inMilliseconds;
+      ttb = delay > 0 ? delay : 0;
+    }
+    availableAt = startsAt;
+    expiresAt = expiresOn;
+    ttl = lifetime ?? ttl;
+  }
+
+  /// The first and last instants the Atsign Protocol's four-digit year can
+  /// state.
+  static final DateTime _firstStatable = DateTime.utc(0);
+  static final DateTime _lastStatable =
+      DateTime.utc(9999, 12, 31, 23, 59, 59, 999, 999);
+
+  /// [time] in UTC, refused when the protocol cannot state it.
+  static DateTime? _statable(DateTime? time) {
+    final utc = time?.toUtc();
+    if (utc == null) {
+      return null;
+    }
+    if (utc.isBefore(_firstStatable)) {
+      throw ArgumentError('$utc is before the year 0');
+    }
+    if (utc.isAfter(_lastStatable)) {
+      throw ArgumentError('$utc is past the year 9999');
+    }
+    return utc;
+  }
+
+  static DateTime? _after(DateTime time, int? millis) {
+    if (millis == null || millis <= 0) {
+      return null;
+    }
+    // NOTE: compare before adding, which overflows for a large [millis].
+    if (millis > _lastStatable.difference(time).inMilliseconds) {
+      throw ArgumentError('$millis ms after $time is past the year 9999');
+    }
+    return time.add(Duration(milliseconds: millis));
+  }
 
   @override
   String toString() {

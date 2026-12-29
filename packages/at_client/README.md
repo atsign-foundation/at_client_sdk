@@ -64,7 +64,10 @@ is the main entry point once authentication is complete.
   default) or the atServer (`remoteOnly`). Set, `useRemoteAtServer` is
   enforced, except that a `local:` key stays on the device and an uncached
   key another Atsign owns is looked up on the atServer. Unset reads as
-  false, so copying it into another options object sets the copy.
+  false, so copying it into another options object sets the copy. A get set
+  to false that local storage answers fetches no content key or namespace key
+  from an atServer; the shared key of a value under legacy encryption is
+  looked up as for any other read.
 - `AtRpc` and `AtRpcClient` — requests and answers over notifications
   ([`lib/src/rpc/at_rpc.dart`](lib/src/rpc/at_rpc.dart)). A service can
   answer askers that each hold only a namespace one label beneath its own,
@@ -82,12 +85,13 @@ is the main entry point once authentication is complete.
 
 **atServer version for the server mutex.** It needs an atServer from p3.13.0
 (at_commons 5.10.0), the first to parse `:nc`; an older one refuses every
-lock, so `tryAcquireServerMutex` throws and an `AtRpc` responder with
-`enableRequestMutex` handles no requests. A lock stays out of the commit log
+lock, so `tryAcquireServerMutex` throws. A lock stays out of the commit log
 from c3.16.3 and p3.16.5; between p3.13.0 and those, the atServer records the
 commit anyway. An expired lock stops blocking at once from c3.16.2 and
 p3.16.5; before that it blocks until the atServer's expiry sweep, up to about
-ten and a half minutes. The client doesn't check the version.
+ten and a half minutes. `AtRpc` needs more: its requests and responses are
+notifications, which need an atServer from p3.17.0; an older one refuses
+every one. The client doesn't check the version.
 
 
 
@@ -866,20 +870,28 @@ What each posture switches on:
   not asked about again for 30 seconds. `PutRequestOptions.sealToNamespace`,
   or `sealToNamespace` on a notification, requires one namespace instead,
   and `CryptoRuntime(atClient).canSealTo(recipient, namespace)` says whether
-  the recipient advertises a key there, answering false with a warning when
-  it cannot tell. When nothing fits, the share throws
-  `NamespaceKeyUnavailableException`, or uses legacy encryption where
-  `allowLegacyCryptoFallback` allows; it is never sealed to a broader key
-  than a required namespace. A program serving a mixed fleet, such as
-  daemons only some of which advertise `<device>.sshnp`, runs
+  a share can be sealed to the recipient's key there, answering false with a
+  warning when it cannot tell. To ask whether an Atsign advertises a key at a
+  namespace, application code calls
+  `CryptoRuntime(atClient).advertisesKeyAt(atSign, namespace)`, which asks
+  the atServer each time. For another Atsign it answers false only where no
+  key is published there, and throws when it cannot tell; for the client's
+  own, an advertisement that does not verify also answers false. When nothing
+  fits, the share throws `NamespaceKeyUnavailableException`, or uses legacy
+  encryption where `allowLegacyCryptoFallback` allows; it is never sealed to
+  a broader key than a required namespace. A program serving a mixed fleet,
+  such as daemons only some of which advertise `<device>.sshnp`, runs
   `PqPosture.pqActive.copyWith(disallowLegacyEncryption: false)` with
   `allowLegacyCryptoFallback` and requires each daemon's namespace. It can
-  instead run `pqReady` with `allowLegacyCryptoFallback`, ask `canSealTo`,
-  and send with `sealToNamespace` where the answer is true. A share with
-  `sealToNamespace` and no `cryptoProviderId` is sealed with the
-  namespace-key provider, `symmetricAesGcmCryptoProviderId`, wherever the
-  client's config registers it, as `pqReady` and above do, and is refused,
-  naming the posture or the config, where it does not.
+  instead run `pqReady` with `allowLegacyCryptoFallback`, ask
+  `advertisesKeyAt`, and send with `sealToNamespace` where the answer is
+  true; true says a key is published there, not that this client's
+  `sealsToKeyAlgorithms` can use it. Where the call throws, it holds the send
+  and asks again; a failure to verify lasts until the recipient publishes
+  again. A share with `sealToNamespace` and no `cryptoProviderId` is sealed
+  with the namespace-key provider, `symmetricAesGcmCryptoProviderId`,
+  wherever the client's config registers it, as `pqReady` and above do, and
+  is refused, naming the posture or the config, where it does not.
 - **Writing from a narrower grant.** At `pqActive`, a client that seeds
   namespace keys but may not write at the level of the key it seals to,
   such as one holding `pump.dev.x.atsc:rw` sharing with a service keyed at
@@ -918,7 +930,9 @@ What each posture switches on:
   and `ensureReachable` answers `AtReachability.noKeyPackage`.
 - **Rotation.** A content key is replaced once it is a year old, and a
   namespace key once its generation is a year old; `CryptoConfig`'s
-  `ckRotationPolicy` and `nskeyRotationPolicy` change that.
+  `ckRotationPolicy` and `nskeyRotationPolicy` change that. The first write
+  under a content key after a restart does not ask its policy, so a program
+  that writes to a destination once per run keeps its content key.
   `CryptoConfig.nskey` and `CryptoConfig.readsNskeyWritesLegacy` hand
   `ckRotationPolicy` to their `CkManager`; on a hand-built config the SDK does
   not read it. A revocation rotates the namespace keys the revoked enrollment
