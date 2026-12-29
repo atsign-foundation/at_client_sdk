@@ -5,8 +5,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:at_client/at_client_io.dart';
-import 'package:at_client/src/client/at_server_features.dart';
 import 'package:at_client/src/service/notification_service_impl.dart';
+import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart'
+    show ephemeralNotificationMaxLifetime;
 import 'package:at_functional_test/src/at_keys_initializer.dart'
     show AtEncryptionKeysLoader;
 import 'package:at_functional_test/src/config_util.dart';
@@ -62,10 +63,6 @@ void main() {
 
   test('an ephemeral notification is delivered and not kept across a restart',
       () async {
-    if (!await AtServerFeatures.of(clients[alice]!).has('notify.eph')) {
-      markTestSkipped('this atServer does not list notify.eph');
-      return;
-    }
     // NOTE: the rig names its compose file, which this test needs to restart
     // an atServer; without it there is no way to tell held from stored.
     final composeFile = Platform.environment['RIG_COMPOSE_FILE'];
