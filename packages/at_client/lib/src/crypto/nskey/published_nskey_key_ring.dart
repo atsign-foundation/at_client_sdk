@@ -1319,7 +1319,8 @@ class PublishedNskeyKeyRing
   /// Files a value this client just fetched from the atServer into local
   /// storage, with the metadata the atServer answered with, unless local
   /// storage holds one by then — a copy sync landed, which sync keeps current,
-  /// and which writing over could put back a generation sync has moved past.
+  /// and which writing over could put back a generation sync has moved past. A
+  /// fetched record whose expiry has passed is not filed.
   ///
   /// `cameFromServer: true` is what keeps the write out of the client→server
   /// sync queue: a queued entry carries the key's *name*, so a later drain

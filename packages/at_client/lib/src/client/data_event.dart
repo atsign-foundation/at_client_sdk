@@ -35,8 +35,9 @@ final class DataUpdated extends DataEvent {
 
 /// A keystore record was removed.
 ///
-/// [wasExpired] is `true` when the removal was driven by TTL expiry
-/// (this client's own expiry sweep, [LocalSecondary.deleteExpiredKeys]).
+/// [wasExpired] is `true` when the removal was driven by TTL expiry: this
+/// client's own expiry sweep, [LocalSecondary.deleteExpiredKeys], or a change
+/// from the atServer that arrived already expired.
 /// AtCollection's `_cascadeFromParentDelete` listener uses this to
 /// skip the cascade for expiry-driven parent deletes — every tier
 /// (publisher atServer, receiver atServer, every atClient) expires

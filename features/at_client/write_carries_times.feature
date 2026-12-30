@@ -205,14 +205,6 @@ Feature: A write carries the times it names, on every route
     When the app puts it, puts its metadata, and puts it with a start ahead
     Then the key of each event emitted equals the app's key
 
-  Scenario: A record pulled by sync is stored with the store's own times
-    # packages/at_client/test/write_times/collection_and_events_test.dart
-    #   test 'A record pulled by sync is stored with the store's own times'
-    Given a record the atServer sends, whose metadata names an updatedAt and an
-      expiresAt
-    When it is stored
-    Then neither is asserted to the key store
-
   Scenario: A typed key is written under the name it gives itself
     # packages/at_client/test/write_times/typed_keys_test.dart
     #   test 'A typed key is written under the name it gives itself', for each

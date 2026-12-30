@@ -5532,8 +5532,9 @@ final class CItemUpdated extends CEvent {
 }
 
 final class CItemDeleted extends CEvent {
-  /// `true` when this delete was driven by autonomous TTL expiry on
-  /// THIS client (mirrors [DataDeleted.wasExpired]). Sub-collection
+  /// `true` when this delete was driven by TTL expiry on this client: its own
+  /// sweep, or a change from the atServer that arrived already expired
+  /// (mirrors [DataDeleted.wasExpired]). Sub-collection
   /// parent-delete cascades use this to skip cascading on expiry —
   /// every tier (publisher atServer, receiver atServer, every
   /// atClient) handles TTL cleanup independently, so cascading
