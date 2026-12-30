@@ -182,7 +182,9 @@ abstract interface class AtLookUp {
   /// Runs [builder]'s command on the atServer, authenticating the connection
   /// first when the verb needs it, and returns the atServer's response.
   /// An authenticator's failure is thrown as an [AtLookUpException] whose
-  /// [AtLookUpException.cause] is that failure.
+  /// [AtLookUpException.cause] is that failure. A [builder] of a type it has
+  /// no way to send is refused with an [AtLookUpException] whose code is
+  /// `AT0022`, and nothing is sent.
   Future<String?> executeVerb(VerbBuilder builder);
 
   /// Sends [command] as written and returns the atServer's response; [auth]

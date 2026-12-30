@@ -207,6 +207,7 @@ class AtLookupImpl implements AtLookUp, AtCommandExecutor, AtLookupMuxable {
   Future<String> executeVerb(VerbBuilder builder) async {
     _throwIfStopped();
     String verbResult = '';
+    var sendable = true;
     try {
       if (builder is UpdateVerbBuilder) {
         verbResult = await _update(builder);
@@ -242,6 +243,8 @@ class AtLookupImpl implements AtLookUp, AtCommandExecutor, AtLookupMuxable {
         verbResult = await _notifyFetch(builder);
       } else if (builder is EnrollVerbBuilder) {
         verbResult = await _enroll(builder);
+      } else {
+        sendable = false;
       }
     } on StoppedException {
       rethrow;
@@ -255,6 +258,10 @@ class AtLookupImpl implements AtLookUp, AtCommandExecutor, AtLookupMuxable {
       logger.severe('Error in remote verb execution ${e.toString()}');
       var errorCode = AtLookUpExceptionUtil.getErrorCode(e);
       throw AtLookUpException(errorCode, e.toString(), cause: e);
+    }
+    if (!sendable) {
+      throw AtLookUpException(
+          'AT0022', 'executeVerb cannot send a ${builder.runtimeType}');
     }
     return _verbResponseHandler(verbResult);
   }
