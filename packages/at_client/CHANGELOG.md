@@ -12,6 +12,10 @@
   replay as a new install does: its old record is no longer copied.
 - fix: a malformed `Secret` is reported by the name of the field at fault, and
   reading back a legacy-encrypted value you shared writes no `finer` log line.
+- fix: sync carries a record's times both ways. A write that waited to sync
+  reaches the atServer with the expiry and start it was given, and a synced
+  copy keeps the atServer's times: it is no longer hidden again after a sync,
+  and no longer outlives its expiry.
 - fix: of two `buildAtClient` calls for one Atsign and enrollment started
   together on different storages, one now throws a `StateError`; both used to
   return a client.
