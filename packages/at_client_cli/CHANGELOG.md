@@ -1,3 +1,9 @@
+## 1.4.1
+
+- fix: `at_activate auto` approves one request at a time, so requests that
+  arrive together no longer take it past its `--limit`. An approval the
+  atServer made counts towards the limit when its key package does not verify.
+
 ## 1.4.0
 
 - feat: a command added with `AtActivateCommand.inRun` is handed an
