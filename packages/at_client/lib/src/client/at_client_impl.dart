@@ -812,8 +812,20 @@ class AtClientImpl implements AtClient {
     // the cache holding a client under an enrollment it no longer
     // authenticates as.
     final filedKey = instanceKey(currentAtSign, atClientImpl.enrollmentId);
+    final holder = atClientInstanceMap[filedKey];
+    // NOTE: a build started while this one was building may have filed its
+    // client first. The check and the filing take no await between them.
+    if (holder is AtClientImpl &&
+        !identical(holder, atClientImpl) &&
+        !holder.isStopped) {
+      await atClientImpl.stop();
+      throw StateError('A client for $currentAtSign as '
+          '${holder.enrollmentId == null ? "the primary enrollment" : "enrollment ${holder.enrollmentId}"} '
+          'is already live: another build filed it while this one was '
+          'building. stop() that client before building another.');
+    }
     atClientInstanceMap[filedKey] = atClientImpl;
-    return atClientInstanceMap[filedKey];
+    return atClientImpl;
   }
 
   AtClientImpl._(

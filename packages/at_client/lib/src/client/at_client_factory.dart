@@ -35,10 +35,12 @@ import 'package:at_lookup/at_lookup.dart';
 /// Throws a [StateError] when a client for [atSign] as the same principal
 /// (the enrollment the keys name, or the primary enrollment) is already
 /// live, rather than handing back one this caller does not own; [stop]
-/// releases it. Another enrollment of the atSign is another principal and
-/// builds beside it, given a store of its own. A failure while building leaves
-/// nothing behind — the part-built client is stopped, which unfiles it and
-/// releases its claim on [storage].
+/// releases it. Of two builds for one principal started together, the first
+/// to finish returns its client, and the other stops the client it built and
+/// throws a [StateError] too. Another enrollment of the atSign is another
+/// principal and builds beside it, given a store of its own. A failure while
+/// building leaves nothing behind — the part-built client is stopped, which
+/// unfiles it and releases its claim on [storage].
 Future<AtClient> buildAtClient({
   required String atSign,
   required AtClientPreference preference,
