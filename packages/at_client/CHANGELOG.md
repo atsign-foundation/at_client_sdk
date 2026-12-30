@@ -19,6 +19,9 @@
 - fix: a remote call refused before it is sent, such as one whose key name
   holds a line feed, no longer reports the client online. Nor does a proxy's
   error reply to the opening `from:`: opening such a client ends offline.
+- fix: of two `buildAtClient` calls for one Atsign and enrollment started
+  together on different storages, one now throws a `StateError`; both used to
+  return a client.
 
 ## 4.8.0
 
