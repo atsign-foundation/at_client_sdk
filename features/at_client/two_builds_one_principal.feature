@@ -8,7 +8,7 @@ Feature: Two builds started together leave one live client
   Races: the scenario is the race; the check at filing and the filing take no
   suspension between them. Replay, forgery and impersonation: none arise;
   both builds are the caller's own, in one process. DoS: the refused build
-  does its start-up work before it is refused, and releases all of it.
+  does its start-up work before it is refused, and releases all it holds.
 
   Scenario: Two builds for one principal started together leave one live client
     Given two builds for one Atsign and enrollment started together on two different storages

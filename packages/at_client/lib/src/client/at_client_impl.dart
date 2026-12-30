@@ -702,6 +702,10 @@ class AtClientImpl implements AtClient {
   /// [stop] removes a client from that cache when its teardown finishes, so a
   /// call after that builds a new client; a call while the teardown is still
   /// running throws a [StateError] rather than restarting it.
+  ///
+  /// A call that builds a client and finds, as it files it, that a call
+  /// started alongside has filed a live one for the same pair stops the
+  /// client it built and throws a [StateError].
   static Future<AtClient> create(
     String currentAtSign,
     String? namespace,

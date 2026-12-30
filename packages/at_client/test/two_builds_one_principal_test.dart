@@ -33,7 +33,20 @@ void main() {
         encryptionKeyPair: RsaKeyPair.generate(),
         selfEncryptionKey: AESKey.generate(32).key);
     final stores = [_RecordingStorage(me), _RecordingStorage(me)];
-    Future<Object> build(AtClientStorage storage) => buildAtClient(
+    final lookUps = [
+      for (var i = 0; i < 2; i++)
+        server.lookUps(
+            atSign: me,
+            rootDomain: AtRootDomain('127.0.0.1', 64),
+            authenticator: null,
+            secondaryAddressFinder: server.addressFinder)
+    ];
+    for (final lookUp in lookUps) {
+      await lookUp.executeCommand('noop:0\n');
+    }
+    expect(server.sockets.map((s) => s.isOpen), [true, true],
+        reason: 'the control: each build is handed a connected lookup');
+    Future<Object> build(int i) => buildAtClient(
             atSign: me,
             namespace: 'wavi',
             preference: AtClientPreference(
@@ -44,8 +57,9 @@ void main() {
               ..monitorAutoStart = false,
             secondaryAddressFinder: server.addressFinder,
             atKeysIo: atKeysIo,
+            atLookUp: lookUps[i],
             lookUps: server.lookUps,
-            storage: storage,
+            storage: stores[i],
             syncServiceBuilder: (_) => MockSyncService())
         .then<Object>((client) => client, onError: (Object e) => e);
     addTearDown(() async {
@@ -55,15 +69,17 @@ void main() {
       AtClientImpl.atClientInstanceMap.clear();
     });
 
-    final outcomes = await Future.wait([build(stores[0]), build(stores[1])]);
+    final outcomes = await Future.wait([build(0), build(1)]);
 
     final built = outcomes.whereType<AtClient>().toList();
     final refused = outcomes.whereType<StateError>().toList();
     expect(built, hasLength(1), reason: 'one build returns its client');
     expect(refused, hasLength(1), reason: 'the other build is refused');
     expect(refused.single.message, contains('is already live'));
-    final winner = stores[outcomes.indexOf(built.single)];
-    final loser = stores[outcomes.indexOf(refused.single)];
+    final won = outcomes.indexOf(built.single);
+    final lost = outcomes.indexOf(refused.single);
+    final winner = stores[won];
+    final loser = stores[lost];
     expect(built.single.isStopped, isFalse,
         reason: 'the client returned is live');
     expect(AtClientImpl.atClientInstanceMap.values, [same(built.single)],
@@ -75,5 +91,9 @@ void main() {
         reason: 'the refused build released and closed its storage');
     expect(AtClientImpl.liveClientOn(loser.location), isNull,
         reason: 'no live client holds the refused build\'s storage');
+    expect(server.sockets[lost].isOpen, isFalse,
+        reason: 'the refused build closed its connection');
+    expect(server.sockets[won].isOpen, isTrue,
+        reason: 'the control: the returned client keeps its connection');
   });
 }

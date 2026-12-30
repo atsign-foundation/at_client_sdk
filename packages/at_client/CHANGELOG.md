@@ -13,7 +13,8 @@
 - fix: a malformed `Secret` is reported by the name of the field at fault, and
   reading back a legacy-encrypted value you shared writes no `finer` log line.
 - fix: of two `buildAtClient` calls for one Atsign and enrollment started
-  together, one now throws a `StateError`; both used to return a client.
+  together on different storages, one now throws a `StateError`; both used to
+  return a client.
 
 ## 4.8.0
 
