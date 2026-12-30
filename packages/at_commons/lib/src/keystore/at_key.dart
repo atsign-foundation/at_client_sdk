@@ -391,8 +391,9 @@ class LocalKey extends AtKey {
 /// [ttl] and [ttb] and on some routes do not send [expiresAt] or
 /// [availableAt]. On those routes a time stated only as an absolute is not
 /// honoured, and a start or an expiry stated while offline slips by the time
-/// the write waits to be pushed. A later at_client release will send the
-/// absolute times on every route.
+/// the write waits to be pushed. at_client 4.9.0 sends them on a direct write
+/// and on a sync push of a whole record, but not on a sync push of metadata
+/// alone.
 class Metadata {
   /// The record's lifetime in milliseconds, counted from the write, or from
   /// the end of the [ttb] delay when the start is given that way; `0` means no

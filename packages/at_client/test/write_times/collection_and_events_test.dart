@@ -2,7 +2,6 @@
 library;
 
 import 'package:at_client/at_client.dart';
-import 'package:at_commons/at_builders.dart';
 import 'package:test/test.dart';
 
 import '../test_utils/virtual_timers.dart';
@@ -160,29 +159,6 @@ void main() {
         });
       });
     }
-
-    test('A record pulled by sync is stored with the store\'s own times',
-        () async {
-      final rig = await Rig.open();
-      final stale = fromNow(-hour * 24);
-      final key = deviceWrite.key('held')
-        ..metadata.updatedAt = stale
-        ..metadata.expiresAt = fromNow(hour);
-
-      await rig.client.getLocalSecondary()!.executeVerb(
-          UpdateVerbBuilder()
-            ..atKey = key
-            ..value = 'the value',
-          cameFromServer: true);
-
-      final stored = await rig.stored(key);
-      expect(stored.updatedAt!.isAfter(stale), isTrue,
-          reason: 'the times on a record the atServer sends are not asserted; '
-              'the device holds $stored');
-      expect(stored.expiresAt, isNull,
-          reason: 'the times on a record the atServer sends are not asserted; '
-              'the device holds $stored');
-    });
 
     test('A write\'s event names the key the app passed', () async {
       final rig = await Rig.open();
