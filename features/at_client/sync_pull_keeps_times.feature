@@ -3,7 +3,8 @@ Feature: A record pulled by sync keeps the times the atServer states
   expiresAt. The device stores the times the entry states, and counts no ttl or
   ttb again from the pull. An entry that states no expiry leaves the device's
   record with none, and an entry that states ttb 0 leaves it with no
-  availableAt.
+  availableAt. An entry whose expiresAt has passed is not stored, and removes
+  the device's copy as an expiry does.
 
   Forgery and impersonation: the times arrive from the Atsign's own atServer on
   the authenticated connection, as the value does.
@@ -68,3 +69,14 @@ Feature: A record pulled by sync keeps the times the atServer states
     When the device pulls it
     Then get returns its value at once, the stored record has no availableAt,
       and no deletion event is emitted for a k the device already held
+
+  Scenario: A pulled entry that has already expired removes the device's copy
+    # packages/at_client/test/sync_pull_keeps_times_test.dart
+    #   test 'A pulled entry that has already expired removes the device's copy'
+    #   test 'A pulled entry that has already expired is not stored'
+    #   test 'Control: a pulled entry that has not yet expired is stored'
+    Given the atServer's sync entry for k states an expiresAt that has passed
+    When the device pulls it
+    Then no record for k is stored and no update event is emitted
+    And when the device already held k, its copy is removed and one deletion
+      event is emitted for k

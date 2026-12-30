@@ -492,6 +492,18 @@ class LocalSecondary implements Secondary {
       final bool? prevVisible =
           prevMeta == null ? null : _visibleAt(prevMeta.availableAt, now);
 
+      // NOTE: a change from the atServer that has already expired is removed
+      // as an expiry rather than stored, since storing it would announce a
+      // record no read returns.
+      final expiresAt = builder.atKey.metadata.expiresAt;
+      if (cameFromServer && expiresAt != null && !expiresAt.isAfter(now)) {
+        if (prevMeta != null) {
+          await _delete(DeleteVerbBuilder()..atKey = builder.atKey,
+              cameFromServer: true, localOnly: true);
+        }
+        return 'data:null';
+      }
+
       // NOTE: fromCommonsMetadata copies none of these times, so the ones the
       // writer or the atServer states are asserted here.
       final given = builder.atKey.metadata;

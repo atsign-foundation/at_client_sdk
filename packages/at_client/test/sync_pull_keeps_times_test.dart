@@ -227,6 +227,57 @@ void main() {
 
         expect((await device.rig.stored(key)).expiresAt, pull.instant(hour));
       });
+
+      test('A pulled entry that has already expired is not stored', () async {
+        final key = deviceWrite.key('k');
+        final events = await device.eventsOf(key);
+        device.server.holds(key,
+            ttl: hour, expiresAt: fromNow(-const Duration(minutes: 1)));
+
+        await device.round();
+
+        final local = device.rig.client.getLocalSecondary()!;
+        expect(await local.keyStore!.exists(key.toString()), isFalse);
+        await expectLater(device.rig.client.get(deviceWrite.key('k')),
+            throwsA(isA<AtKeyNotFoundException>()));
+        expect(await device.settled(events), isEmpty);
+        expect(await local.peekSyncQueue(), isEmpty);
+      });
+
+      test('A pulled entry that has already expired removes the device\'s copy',
+          () async {
+        final key = deviceWrite.key('k');
+        await device.rig.seed(deviceWrite, 'k', Held(expiresAt: fromNow(day)));
+        final events = await device.eventsOf(key);
+        device.server.holds(key,
+            ttl: hour, expiresAt: fromNow(-const Duration(minutes: 1)));
+
+        await device.round();
+
+        final local = device.rig.client.getLocalSecondary()!;
+        expect(await local.keyStore!.exists(key.toString()), isFalse);
+        expect(
+            (await device.settled(events)).map((event) =>
+                (event.runtimeType, event is DataDeleted && event.wasExpired)),
+            [(DataDeleted, true)]);
+        expect(await local.peekSyncQueue(), isEmpty);
+      });
+
+      test('Control: a pulled entry that has not yet expired is stored',
+          () async {
+        final expiresAt = fromNow(const Duration(minutes: 1));
+        final key = deviceWrite.key('k');
+        final events = await device.eventsOf(key);
+        device.server.holds(key, ttl: hour, expiresAt: expiresAt);
+
+        await device.round();
+
+        expect((await device.rig.stored(key)).expiresAt, expiresAt);
+        expect((await device.rig.client.get(deviceWrite.key('k'))).value,
+            serverValue);
+        expect((await device.settled(events)).map((event) => event.runtimeType),
+            [DataUpdated]);
+      });
     });
   }
 }
@@ -376,6 +427,24 @@ class _Device {
         remoteSecondary: remote, warmStartSync: false) as SyncServiceImpl;
     addTearDown(device.sync.close);
     return device;
+  }
+
+  /// The data events raised for [key] from now on.
+  Future<List<DataEvent>> eventsOf(AtKey key) async {
+    await rig.client.pendingEmissions;
+    final events = <DataEvent>[];
+    final subscription = rig.client.dataEvents.listen((event) {
+      if (event.key.toString() == key.toString()) events.add(event);
+    });
+    addTearDown(subscription.cancel);
+    return events;
+  }
+
+  /// [events], once every event raised so far has reached it.
+  Future<List<DataEvent>> settled(List<DataEvent> events) async {
+    await rig.client.pendingEmissions;
+    await Future<void>.delayed(Duration.zero);
+    return events;
   }
 
   /// Runs one round of sync to its end.
