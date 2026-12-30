@@ -467,16 +467,12 @@ class LocalSecondary implements Secondary {
             'Cannot perform update on $updateKey due to insufficient privilege');
       }
 
-      // Defensive code. Somewhere, something is turning a ttb == null into a
-      // ttb == 0. The result of this is that availableAt is being set. This is
-      // no particular biggie except it's annoying. It does also consume
-      // storage.
-      // TODO Track this down; it's either in atServer receiving from another
-      // one, or it's when it's receiving from client, or the client is
-      // inventing it. My guess is it's when the first atServer is receiving
-      // the request from the client.
+      // NOTE: ttb 0 is dropped, as is the availableAt an atServer sends with
+      // it, because an atServer stores ttb 0 with the arrival time as
+      // availableAt for a record with no start delay.
       if (builder.atKey.metadata.ttb == 0) {
         builder.atKey.metadata.ttb = null;
+        if (cameFromServer) builder.atKey.metadata.availableAt = null;
       }
       // Probe previous metadata BEFORE the write so we can compute
       // visibility transitions for event emission. May throw
@@ -496,18 +492,18 @@ class LocalSecondary implements Secondary {
       final bool? prevVisible =
           prevMeta == null ? null : _visibleAt(prevMeta.availableAt, now);
 
-      // NOTE: fromCommonsMetadata copies none of these times, and a write the
-      // atServer sent keeps the ones the store gives it.
+      // NOTE: fromCommonsMetadata copies none of these times, so the ones the
+      // writer or the atServer states are asserted here.
       final given = builder.atKey.metadata;
       final live =
           prevMeta != null && (prevMeta.expiresAt?.isAfter(now) ?? true);
-      final asserted = cameFromServer
-          ? null
-          : AtAssertedTimestamps(
-              createdAt: live ? null : given.updatedAt ?? now,
-              updatedAt: given.updatedAt,
-              expiresAt: given.expiresAt,
-              availableAt: given.availableAt);
+      final asserted = AtAssertedTimestamps(
+          createdAt: cameFromServer
+              ? given.createdAt
+              : (live ? null : given.updatedAt ?? now),
+          updatedAt: given.updatedAt,
+          expiresAt: given.expiresAt,
+          availableAt: given.availableAt);
 
       late AtMetaData emittedMetadata;
       // Track which op variant we performed so we can record the

@@ -11,6 +11,7 @@ import 'package:at_client/src/crypto/crypto_runtime.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_client/src/response/at_notification.dart';
 import 'package:at_client/src/service/sync_service.dart';
+import 'package:at_client/src/signing/envelope_signature.dart' show quotedClaim;
 import 'package:at_client/src/util/at_client_util.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/response/default_response_parser.dart';
@@ -1497,6 +1498,22 @@ class SyncServiceImpl implements SyncService {
       if (metaData[AtConstants.ttr] != null) {
         md.ttr = int.parse(metaData[AtConstants.ttr]);
       }
+      DateTime? time(String field) {
+        if (metaData[field] == null) return null;
+        final stated = DateTime.tryParse(metaData[field].toString());
+        if (stated == null) {
+          AtSignLogger('SyncService').warning('Ignoring the $field of '
+              '${quotedClaim('${serverCommitEntry['atKey']}')} at commit id '
+              '${quotedClaim('${serverCommitEntry['commitId']}')}: it is not '
+              'a time');
+        }
+        return stated;
+      }
+
+      md.createdAt = time(AtConstants.createdAt);
+      md.updatedAt = time(AtConstants.updatedAt);
+      md.availableAt = time('availableAt');
+      md.expiresAt = time('expiresAt');
       if (metaData[AtConstants.ccd] != null) {
         (metaData[AtConstants.ccd].toLowerCase() == 'true')
             ? md.ccd = true
