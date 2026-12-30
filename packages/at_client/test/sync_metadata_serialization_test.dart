@@ -22,7 +22,7 @@ void main() {
         ..isEncrypted = true
         ..immutable = true
         ..appMetadata = AppMetadata(providerId: 'at/symmetric/AES/GCM');
-      expect(SyncServiceImpl.metadataToString(metadata),
+      expect(SyncServiceImpl.metadataToString(metadata, statingTimes: false),
           metadata.toCommonsMetadata().toAtProtocolFragment());
     });
 
@@ -30,7 +30,8 @@ void main() {
         () {
       final appMetadata = AppMetadata(providerId: 'at/symmetric/AES/GCM');
       final result = SyncServiceImpl.metadataToString(
-          AtMetaData()..appMetadata = appMetadata);
+          AtMetaData()..appMetadata = appMetadata,
+          statingTimes: false);
       final expected =
           ':${AtConstants.appMetadata}:${Metadata.encodeAppMetadata(appMetadata)}';
       expect(result, contains(expected));
@@ -40,7 +41,9 @@ void main() {
     });
 
     test('carries immutable — the sibling field the drift also dropped', () {
-      expect(SyncServiceImpl.metadataToString(AtMetaData()..immutable = true),
+      expect(
+          SyncServiceImpl.metadataToString(AtMetaData()..immutable = true,
+              statingTimes: false),
           contains(':${AtConstants.immutable}:true'));
     });
 
@@ -48,7 +51,8 @@ void main() {
       final appMetadata = AppMetadata(
           providerId: 'at/symmetric/AES/GCM', additional: {'ckKid': 'k1'});
       final result = SyncServiceImpl.metadataToString(
-          AtMetaData()..appMetadata = appMetadata);
+          AtMetaData()..appMetadata = appMetadata,
+          statingTimes: false);
       final token = result.split(':${AtConstants.appMetadata}:').last;
       final decoded = Metadata.decodeAppMetadata(token);
       expect(decoded?.providerId, 'at/symmetric/AES/GCM');
@@ -57,13 +61,14 @@ void main() {
 
     test('omits appMetadata when absent', () {
       expect(
-          SyncServiceImpl.metadataToString(AtMetaData()..ttl = 1000)
+          SyncServiceImpl.metadataToString(AtMetaData()..ttl = 1000,
+                  statingTimes: false)
               .contains('appMetadata'),
           isFalse);
     });
 
     test('null metadata serializes to empty string', () {
-      expect(SyncServiceImpl.metadataToString(null), '');
+      expect(SyncServiceImpl.metadataToString(null, statingTimes: false), '');
     });
 
     /// The guard for the defect class rather than the field.
@@ -101,7 +106,7 @@ void main() {
         ..appMetadata = appMetadata;
 
       final command = 'update'
-          '${SyncServiceImpl.metadataToString(metadata)}'
+          '${SyncServiceImpl.metadataToString(metadata, statingTimes: false)}'
           ':@bob:test.unit@alice a-value';
       final match = RegExp(VerbSyntax.update).firstMatch(command);
 

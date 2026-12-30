@@ -404,7 +404,8 @@ class LocalSecondary implements Secondary {
   }
 
   /// Writes [builder]'s record only when local storage holds none under its
-  /// name, and says whether it wrote.
+  /// name; false means it holds one, and true is also the answer for an
+  /// already-expired change from the atServer, which is not stored.
   ///
   /// The check and the write are one step against every other write this
   /// instance makes to the same name, so a copy landing in between — sync
@@ -467,17 +468,26 @@ class LocalSecondary implements Secondary {
             'Cannot perform update on $updateKey due to insufficient privilege');
       }
 
-      // Defensive code. Somewhere, something is turning a ttb == null into a
-      // ttb == 0. The result of this is that availableAt is being set. This is
-      // no particular biggie except it's annoying. It does also consume
-      // storage.
-      // TODO Track this down; it's either in atServer receiving from another
-      // one, or it's when it's receiving from client, or the client is
-      // inventing it. My guess is it's when the first atServer is receiving
-      // the request from the client.
+      // NOTE: ttb 0 is dropped, as is the availableAt an atServer sends with
+      // it, because an atServer stores ttb 0 with the arrival time as
+      // availableAt for a record with no start delay.
       if (builder.atKey.metadata.ttb == 0) {
         builder.atKey.metadata.ttb = null;
+        if (cameFromServer) builder.atKey.metadata.availableAt = null;
       }
+      final now = DateTime.timestamp();
+      // NOTE: a change from the atServer that has already expired is removed
+      // as an expiry rather than stored, since storing it would announce a
+      // record no read returns.
+      final expiresAt = builder.atKey.metadata.expiresAt;
+      if (cameFromServer && expiresAt != null && !expiresAt.isAfter(now)) {
+        if (await keyStore!.exists(updateKey)) {
+          await _delete(DeleteVerbBuilder()..atKey = builder.atKey,
+              cameFromServer: true, localOnly: true);
+        }
+        return 'data:null';
+      }
+
       // Probe previous metadata BEFORE the write so we can compute
       // visibility transitions for event emission. May throw
       // KeyNotFoundException for first-write — treat as "no previous".
@@ -492,22 +502,21 @@ class LocalSecondary implements Secondary {
       } on Exception {
         prevMeta = null;
       }
-      final now = DateTime.timestamp();
       final bool? prevVisible =
           prevMeta == null ? null : _visibleAt(prevMeta.availableAt, now);
 
-      // NOTE: fromCommonsMetadata copies none of these times, and a write the
-      // atServer sent keeps the ones the store gives it.
+      // NOTE: fromCommonsMetadata copies none of these times, so the ones the
+      // writer or the atServer states are asserted here.
       final given = builder.atKey.metadata;
       final live =
           prevMeta != null && (prevMeta.expiresAt?.isAfter(now) ?? true);
-      final asserted = cameFromServer
-          ? null
-          : AtAssertedTimestamps(
-              createdAt: live ? null : given.updatedAt ?? now,
-              updatedAt: given.updatedAt,
-              expiresAt: given.expiresAt,
-              availableAt: given.availableAt);
+      final asserted = AtAssertedTimestamps(
+          createdAt: cameFromServer
+              ? given.createdAt
+              : (live ? null : given.updatedAt ?? now),
+          updatedAt: given.updatedAt,
+          expiresAt: given.expiresAt,
+          availableAt: given.availableAt);
 
       late AtMetaData emittedMetadata;
       // Track which op variant we performed so we can record the
@@ -663,13 +672,12 @@ class LocalSecondary implements Secondary {
     if (!cameFromServer && !localOnly) _writesInProgress.add(deleteKey);
     try {
       var deleteResult = await keyStore!.remove(deleteKey);
-      // `wasExpired` mirrors `localOnly` here — the only caller that
-      // sets `localOnly: true` is the expiry sweep (see
-      // [deleteExpiredKeys]). Tagging the DataDeleted event lets
-      // downstream listeners (notably AtCollection's parent-delete
-      // cascade) distinguish autonomous TTL cleanup from
-      // user-initiated deletes and skip redundant work for the
-      // former.
+      // `wasExpired` mirrors `localOnly`, which only a removal for expiry
+      // sets: the sweep (see [deleteExpiredKeys]), or a change from the
+      // atServer that arrived already expired. Tagging the DataDeleted event
+      // lets downstream listeners (notably AtCollection's parent-delete
+      // cascade) distinguish autonomous TTL cleanup from user-initiated
+      // deletes and skip redundant work for the former.
       _emit(DataDeleted(builder.atKey, wasExpired: localOnly));
       _firedAvailableAt.remove(deleteKey);
       // Enqueue for client→server sync after the keystore op
@@ -828,11 +836,9 @@ class LocalSecondary implements Secondary {
 
   /// Visibility predicate for event-emission decisions: a record
   /// with this `availableAt` is considered visible at [at]. Mirrors
-  /// the `availableAt` arm of [_isActiveKey] but excludes the
-  /// `expiresAt` arm — visibility for emit purposes is independent
-  /// of expiry (an already-expired record's `_update` should still
-  /// emit normally; the expiry timer fires `DataDeleted` on its own
-  /// schedule).
+  /// the `availableAt` arm of [_isActiveKey] and ignores `expiresAt`: the
+  /// expiry sweep removes an expired record, and `_update` one that arrives
+  /// from the atServer already expired.
   bool _visibleAt(DateTime? availableAt, DateTime at) {
     if (availableAt == null) return true;
     return availableAt.toUtc().millisecondsSinceEpoch <=
