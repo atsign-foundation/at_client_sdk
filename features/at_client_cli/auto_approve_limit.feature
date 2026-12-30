@@ -1,15 +1,16 @@
 Feature: at_activate auto keeps its limit
 
-  at_activate auto approves one enrollment request at a time, and never more
-  than its limit. A request that arrives while another is being approved
-  waits its turn; once the limit is reached, the requests still waiting are
-  left pending and the run ends. An approval the atServer made counts, also
-  when the client then reports that the request's key package does not
-  verify or could not be checked. An approval that fails does not count: "A
-  request whose approval fails is passed over", in
+  at_activate auto approves one enrollment request at a time, and stops once
+  the approvals it has counted reach its limit. A request that arrives while
+  another is being approved waits its turn; once the limit is reached, the
+  requests still waiting are left pending and the run ends. An approval the
+  atServer made counts, also when the client then reports that the request's
+  key package does not verify or could not be checked. An approval that fails
+  does not count: "A request whose approval fails is passed over", in
   auto_approve_keeps_listening.feature. When the client fails in any other
   way after the atServer approved a request, reading its record back for
-  one, that is reported as a failed approval and is not counted.
+  one, that is reported as a failed approval and is not counted, so the run
+  can then approve more requests than its limit.
 
   Races: the first two scenarios. The limit is checked before each approval,
   and no approval starts while another is in flight.
@@ -41,3 +42,17 @@ Feature: at_activate auto keeps its limit
     Then the problem is reported on stderr
     And the approval counts
     And the command ends having approved 1, with the next matching request left pending
+
+  Scenario: An existing request whose key package does not verify does not end the run
+    Given two matching requests are pending, the first with a key package that does not verify
+    When at_activate auto runs with --approve-existing and a limit of 2
+    Then the problem is reported on stderr
+    And both requests are approved
+    And the command ends having approved 2
+
+  Scenario: at_activate approve still approves the rest, then fails, when a key package does not verify
+    Given two matching requests are pending, the first with a key package that does not verify
+    When at_activate approve runs for both
+    Then the problem is reported on stderr
+    And both requests are approved
+    And the command ends with an error

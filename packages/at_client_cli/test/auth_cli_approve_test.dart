@@ -385,7 +385,7 @@ void main() {
     /// the run and what it prints to stdout, or to [err] when one is given.
     (Future<int>, _CapturedStdout) autoWithLimit(
         int limit, List<AtNotification> arriving,
-        {_CapturedStdout? err}) {
+        {_CapturedStdout? err, bool approveExisting = false}) {
       final notifications = _MockNotificationService();
       when(() => client.notificationService).thenReturn(notifications);
       when(() => notifications.subscribe(
@@ -400,6 +400,7 @@ void main() {
         'phone',
         '--${AuthCliArgs.argNameLimit}',
         '$limit',
+        if (approveExisting) '--${AuthCliArgs.argNameAutoApproveExisting}',
       ]);
       final out = _CapturedStdout();
       final run = IOOverrides.runZoned(() => auth_cli.autoApprove(args, client),
@@ -470,6 +471,42 @@ void main() {
           reason: 'the problem is reported on stderr, whole, naming the '
               'request');
       expect(out.text, contains('Approved 1 requests - limit was 1 - done.'));
+    }, timeout: const Timeout(Duration(seconds: 5)));
+
+    test(
+        'An existing request whose key package does not verify does not end '
+        'the run', () async {
+      servePending([a, b], unconveyed: {a});
+      final err = _CapturedStdout();
+
+      final (run, _) = autoWithLimit(2, [], err: err, approveExisting: true);
+
+      expect(await run, 2, reason: 'the approval with a problem counts');
+      expect(approvals, [a, b],
+          reason: 'the other existing request is still approved');
+      expect(err.text, contains('Approved $a, with a problem: '),
+          reason: 'the problem is reported on stderr');
+    }, timeout: const Timeout(Duration(seconds: 5)));
+
+    test(
+        'at_activate approve still approves the rest, then fails, when a key '
+        'package does not verify', () async {
+      servePending([a, b], unconveyed: {a});
+      final err = _CapturedStdout();
+      final args = AuthCliArgs().createApproveCommandParser().parse([
+        ...aliceOnLoopback,
+        '--${AuthCliArgs.argNameAppNameRegex}',
+        'wavi',
+      ]);
+
+      final run = IOOverrides.runZoned(() => auth_cli.approve(args, client),
+          stdout: () => _CapturedStdout(), stderr: () => err);
+
+      await expectLater(run, throwsA(isA<EnrollmentConveyanceException>()),
+          reason: 'the command still fails, as it did');
+      expect(approvals, [a, b],
+          reason: 'the request after the problem is still approved');
+      expect(err.text, contains('Approved $a, with a problem: '));
     }, timeout: const Timeout(Duration(seconds: 5)));
   });
 

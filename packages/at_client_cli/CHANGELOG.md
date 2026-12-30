@@ -3,6 +3,9 @@
 - fix: `at_activate auto` approves one request at a time, so requests that
   arrive together no longer take it past its `--limit`. An approval the
   atServer made counts towards the limit when its key package does not verify.
+- fix: `at_activate approve` and `auto --approve-existing` go on to the
+  remaining requests when one request's key package does not verify. `approve`
+  still ends with an error.
 
 ## 1.4.0
 
