@@ -1154,6 +1154,10 @@ interface class AtCollection<T> {
   /// [create] remains the strict variant — prefer it when an existing
   /// id IS unexpected (e.g. when the SDK auto-generates the id).
   ///
+  /// [sharedWith] states every recipient of the item. An existing item is
+  /// removed from each Atsign that held a copy and is not in it, so leaving
+  /// [sharedWith] out shares the item with nobody.
+  ///
   /// [expiresAt] / [availableAt] are forwarded to [draft]; same
   /// defaults as [create] / [update]. Returns the persisted item.
   /// Throws [CollectionOpException] on any key-level failure.
