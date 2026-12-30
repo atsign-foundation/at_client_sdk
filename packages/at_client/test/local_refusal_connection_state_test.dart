@@ -72,8 +72,8 @@ void main() {
         reason: 'the connection state is unchanged');
     expect(client.connection.current.cause, before.cause,
         reason: 'the connection state is unchanged');
-    expect(changes.where((s) => s.outcome == AtConnectionOutcome.online),
-        isEmpty,
+    expect(
+        changes.where((s) => s.outcome == AtConnectionOutcome.online), isEmpty,
         reason: 'the client is never reported online');
     expect(await client.hasBeenOnline(), isFalse,
         reason: 'no "has been online" marker is stored');

@@ -286,6 +286,16 @@ void main() {
           reason: 'an AtException carrying neither a code nor connectivity '
               'text is not read as either');
     });
+
+    test("a proxy's coded refusal of the from: preamble", () {
+      // at_lookup throws a proxy's `error:` reply to the preamble through
+      // this function, unmarked: no atServer has answered.
+      final refusal = errorResponseException('error:AT0015-no such atSign');
+      expect(refusal.isErrorReply, isFalse,
+          reason: 'the control: at_lookup does not mark it as a reply');
+      expect(classifyConnectionFailure(refusal), isNull,
+          reason: 'a proxy refusing to route says nothing of the atServer');
+    });
   });
 
   group('an exception rebuilt from an at_lookup failure', () {
