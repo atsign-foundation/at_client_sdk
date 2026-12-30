@@ -673,6 +673,11 @@ class AtClientImpl implements AtClient {
   /// Returns the client for `(currentAtSign, enrollmentId)`, building one only
   /// if this process has not built one already.
   ///
+  /// ⚠️ **Application code should not call this.** A client it builds has no
+  /// sync, notification or enrollment service until they are set, as
+  /// `buildAtClient` sets them. Open a client with `Atsign.open` or
+  /// `Atsign.activate`, `PendingEnrollment.client`, or `buildAtClient`.
+  ///
   /// ⚠️ **On a cache hit almost every argument here is ignored, silently.** The
   /// cache is static and keyed only by that pair, so a second call naming the
   /// same atSign and enrollment hands back the FIRST client — built with the
@@ -702,6 +707,10 @@ class AtClientImpl implements AtClient {
   /// [stop] removes a client from that cache when its teardown finishes, so a
   /// call after that builds a new client; a call while the teardown is still
   /// running throws a [StateError] rather than restarting it.
+  ///
+  /// A call that builds a client and finds, as it files it, that a call
+  /// started alongside has filed a live one for the same pair stops the
+  /// client it built and throws a [StateError].
   static Future<AtClient> create(
     String currentAtSign,
     String? namespace,
@@ -812,8 +821,20 @@ class AtClientImpl implements AtClient {
     // the cache holding a client under an enrollment it no longer
     // authenticates as.
     final filedKey = instanceKey(currentAtSign, atClientImpl.enrollmentId);
+    final holder = atClientInstanceMap[filedKey];
+    // NOTE: a build started while this one was building may have filed its
+    // client first. The check and the filing take no await between them.
+    if (holder is AtClientImpl &&
+        !identical(holder, atClientImpl) &&
+        !holder.isStopped) {
+      await atClientImpl.stop();
+      throw StateError('A client for $currentAtSign as '
+          '${holder.enrollmentId == null ? "the primary enrollment" : "enrollment ${holder.enrollmentId}"} '
+          'is already live: another build filed it while this one was '
+          'building. stop() that client before building another.');
+    }
     atClientInstanceMap[filedKey] = atClientImpl;
-    return atClientInstanceMap[filedKey];
+    return atClientImpl;
   }
 
   AtClientImpl._(
