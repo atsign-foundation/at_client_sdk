@@ -305,7 +305,9 @@ const String _noAtServerText = 'No entry in atDirectory for ';
 /// a key that was not found, a value that failed to parse, a privilege the
 /// enrollment lacks all mean the atServer answered, and the classification
 /// for those is [AtConnectionState.online], while an error about the caller's
-/// own arguments says nothing at all.
+/// own arguments says nothing at all. An `AtLookUpException` whose code is
+/// none of the refusal, unreachable or no-atServer codes is read as the
+/// atServer answering only when at_lookup marks it as an error reply.
 ///
 /// at_lookup's `executeVerb` throws an atServer's `error:` reply to the verb
 /// as an `AtLookUpException` carrying the code the reply names, or `AT0014`
@@ -336,7 +338,8 @@ AtConnectionState? classifyConnectionFailure(Object error) {
     if (cause is UnAuthenticatedException) {
       return _classifyAuthentication(cause.message, _replyCode(cause), error);
     }
-    return _classifyCode(error.errorCode, error.errorMessage, error);
+    return _classifyCode(error.errorCode, error.errorMessage, error,
+        isErrorReply: error.isErrorReply);
   }
   final original = error is AtException ? error.originalError : null;
   if (original is AtLookUpException && !original.isErrorReply) {
@@ -392,7 +395,8 @@ bool isTransportFailure(Object failure) {
           state.cause == AtConnectionCause.noAtServer);
 }
 
-AtConnectionState? _classifyCode(String code, String message, Object error) {
+AtConnectionState? _classifyCode(String code, String message, Object error,
+    {required bool isErrorReply}) {
   if (code == _authenticationFailedCode) {
     return _classifyAuthentication(message, null, error);
   }
@@ -415,8 +419,10 @@ AtConnectionState? _classifyCode(String code, String message, Object error) {
     }
     return null;
   }
-  // Any other code is the atServer answering.
-  return AtConnectionState.online();
+  // NOTE: any other code is the atServer answering only when it is a reply.
+  // One at_lookup assigned itself, to a command it refused before sending
+  // for one, says nothing about the connection.
+  return isErrorReply ? AtConnectionState.online() : null;
 }
 
 /// What a failed authentication says about the connection, from its

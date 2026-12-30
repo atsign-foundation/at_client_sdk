@@ -12,6 +12,8 @@
   replay as a new install does: its old record is no longer copied.
 - fix: a malformed `Secret` is reported by the name of the field at fault, and
   reading back a legacy-encrypted value you shared writes no `finer` log line.
+- fix: a remote call refused before it is sent, such as one whose key name
+  holds a line feed, no longer reports the client online.
 
 ## 4.8.0
 

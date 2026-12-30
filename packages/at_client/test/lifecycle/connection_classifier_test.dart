@@ -251,10 +251,15 @@ void main() {
   group('the atServer answering is online, whatever it said', () {
     test('a server error about the request', () {
       expectClassified(
-          AtLookUpException('AT0015', 'key not found'),
+          AtLookUpException.errorReply('AT0015', 'key not found'),
           AtConnectionOutcome.online,
           null,
           'a missing key was looked up on a live connection');
+      expectClassified(
+          AtLookUpException.errorReply('AT0022', 'bad argument'),
+          AtConnectionOutcome.online,
+          null,
+          'the atServer refusing an argument is the atServer answering');
       expectClassified(
           UnAuthorizedException(
               'Cannot perform llookup on x due to insufficient privilege'),
@@ -270,6 +275,13 @@ void main() {
           isNull,
           reason: 'a local keystore miss says nothing about the atServer');
       expect(classifyConnectionFailure(ArgumentError('bad')), isNull);
+      expect(
+          classifyConnectionFailure(AtLookUpException(
+              'AT0022', 'a command is one line',
+              cause: IllegalArgumentException('a command is one line'))),
+          isNull,
+          reason: 'a command at_lookup refused before sending it says '
+              'nothing about the atServer');
       expect(classifyConnectionFailure(AtException('something else')), isNull,
           reason: 'an AtException carrying neither a code nor connectivity '
               'text is not read as either');
@@ -289,8 +301,7 @@ void main() {
         AtLookUpException('AT0027', 'enrollment revoked'),
       ]) {
         final control = classifyConnectionFailure(original);
-        expect(control, isNotNull, reason: '$original');
-        expect(control!.isOffline, isFalse,
+        expect(control?.isOffline ?? false, isFalse,
             reason: 'the control: the original alone is not offline');
         final rebuilt =
             AtExceptionUtils.get(original.errorCode, original.errorMessage);
