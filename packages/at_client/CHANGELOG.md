@@ -16,6 +16,9 @@
   reaches the atServer with the expiry and start it was given, and a synced
   copy keeps the atServer's times: it is no longer hidden again after a sync,
   and no longer outlives its expiry.
+- fix: a remote call refused before it is sent, such as one whose key name
+  holds a line feed, no longer reports the client online. Nor does a proxy's
+  error reply to the opening `from:`: opening such a client ends offline.
 
 ## 4.8.0
 
