@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -36,6 +37,7 @@ class _CapturedStdout extends Fake implements Stdout {
 
 /// Catalogue: features/enrollment/approver_sees_expiry.feature
 /// Catalogue: features/at_client_cli/auto_approve_keeps_listening.feature
+/// Catalogue: features/at_client_cli/auto_approve_limit.feature
 /// Catalogue: features/enrollment/auto_approve_from_own_atsign.feature
 /// Catalogue: features/enrollment/approver_sees_names_escaped.feature
 void main() {
@@ -281,22 +283,22 @@ void main() {
     expect(approvals, [b]);
   }, timeout: const Timeout(Duration(seconds: 5)));
 
+  const a = 'a0a0a0a0-1a2e-43e4-93bd-378f1d366ea7';
+
+  AtNotification announcing(String enrollmentId, String? value) =>
+      AtNotification(
+          'n-$enrollmentId',
+          '$enrollmentId.new.enrollments.__manage@alice',
+          '@alice',
+          '@alice',
+          DateTime.now().millisecondsSinceEpoch,
+          'key',
+          false)
+        ..value = value;
+
+  final request = jsonEncode({'appName': 'wavi', 'deviceName': 'phone'});
+
   group('auto_approve keeps listening past what it cannot act on', () {
-    const a = 'a0a0a0a0-1a2e-43e4-93bd-378f1d366ea7';
-
-    AtNotification announcing(String enrollmentId, String? value) =>
-        AtNotification(
-            'n-$enrollmentId',
-            '$enrollmentId.new.enrollments.__manage@alice',
-            '@alice',
-            '@alice',
-            DateTime.now().millisecondsSinceEpoch,
-            'key',
-            false)
-          ..value = value;
-
-    final request = jsonEncode({'appName': 'wavi', 'deviceName': 'phone'});
-
     test('A notification that is not an enrollment request is passed over',
         () async {
       serveB();
@@ -321,6 +323,111 @@ void main() {
       expect(out.text, contains('Approved 1 requests - limit was 1 - done.'));
       expect(err.text, contains('$a.new.enrollments.__manage@alice'),
           reason: 'the failed approval is reported');
+    }, timeout: const Timeout(Duration(seconds: 5)));
+  });
+
+  group('at_activate auto keeps its limit', () {
+    const c = 'c0c0c0c0-1a2e-43e4-93bd-378f1d366ea7';
+    late List<String> started;
+
+    /// Serves every request in [ids] as pending until it is approved. An
+    /// approval is [started] when it is asked for, and is made once
+    /// [release] completes, or at once when [release] is null.
+    void servePending(List<String> ids, {Future<void>? release}) {
+      client = _MockAtClient();
+      service = _MockEnrollmentService();
+      approvals = [];
+      started = [];
+      when(() => client.getCurrentAtSign()).thenReturn('@alice');
+      when(() => client.enrollmentService).thenReturn(service);
+      when(() => service.fetchEnrollmentRequests(
+              enrollmentListParams: any(named: 'enrollmentListParams')))
+          .thenAnswer((_) async => [
+                for (final id in ids)
+                  Enrollment.fromJSON({
+                    'appName': 'wavi',
+                    'deviceName': 'phone',
+                    'namespace': {'wavi': 'rw'},
+                    'status': approvals.contains(id) ? 'approved' : 'pending',
+                    'apkamKeysExpiryInMillis': 3600000,
+                  })
+                    ..enrollmentId = id
+              ]);
+      when(() => service.approve(any())).thenAnswer((invocation) async {
+        final EnrollmentRequestDecision decision =
+            invocation.positionalArguments.first;
+        started.add(decision.enrollmentId);
+        if (release != null) await release;
+        approvals.add(decision.enrollmentId);
+        return AtEnrollmentResponse(
+            decision.enrollmentId, EnrollmentStatus.approved);
+      });
+    }
+
+    /// Starts `at_activate auto` with [limit] over [arriving], and hands back
+    /// the run and what it prints to stdout.
+    (Future<int>, _CapturedStdout) autoWithLimit(
+        int limit, List<AtNotification> arriving) {
+      final notifications = _MockNotificationService();
+      when(() => client.notificationService).thenReturn(notifications);
+      when(() => notifications.subscribe(
+              regex: any(named: 'regex'),
+              shouldDecrypt: any(named: 'shouldDecrypt')))
+          .thenAnswer((_) => Stream.fromIterable(arriving));
+      final args = AuthCliArgs().createAutoApproveCommandParser().parse([
+        ...aliceOnLoopback,
+        '--${AuthCliArgs.argNameAppNameRegex}',
+        'wavi',
+        '--${AuthCliArgs.argNameDeviceNameRegex}',
+        'phone',
+        '--${AuthCliArgs.argNameLimit}',
+        '$limit',
+      ]);
+      final out = _CapturedStdout();
+      final run = IOOverrides.runZoned(() => auth_cli.autoApprove(args, client),
+          stdout: () => out, stderr: () => _CapturedStdout());
+      return (run, out);
+    }
+
+    test(
+        'A second matching request arrives while the first is being approved',
+        () async {
+      final release = Completer<void>();
+      servePending([a, b], release: release.future);
+
+      final (run, out) =
+          autoWithLimit(1, [announcing(a, request), announcing(b, request)]);
+      await pumpEventQueue();
+
+      expect(started, [a],
+          reason: 'while the first approval is in flight, the second request '
+              'has arrived and its approval has not been asked for');
+
+      release.complete();
+      expect(await run, 1, reason: 'the command ends having approved 1');
+      await pumpEventQueue();
+
+      expect(approvals, [a], reason: 'only the first is approved');
+      expect(started, [a], reason: 'the second is left pending');
+      expect(out.text, contains('Approved 1 requests - limit was 1 - done.'));
+    }, timeout: const Timeout(Duration(seconds: 5)));
+
+    test('More matching requests than the limit arrive together', () async {
+      servePending([a, b, c]);
+
+      final (run, out) = autoWithLimit(2, [
+        announcing(a, request),
+        announcing(b, request),
+        announcing(c, request),
+      ]);
+
+      expect(await run, 2, reason: 'the command ends having approved 2');
+      await pumpEventQueue();
+
+      expect(approvals, [a, b],
+          reason: 'the first two are approved in the order they arrived');
+      expect(started, [a, b], reason: 'the third is left pending');
+      expect(out.text, contains('Approved 2 requests - limit was 2 - done.'));
     }, timeout: const Timeout(Duration(seconds: 5)));
   });
 

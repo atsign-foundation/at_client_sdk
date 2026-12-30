@@ -1917,16 +1917,23 @@ Future<int> autoApprove(ArgResults ar, AtClient atClient) async {
     stdout.writeln();
   }
 
-  final subscription = stream.listen((AtNotification n) async {
-    if (completer.isCompleted) {
-      return; // Don't handle any more if we're already done
-    }
+  Future<void> handle(AtNotification n) async {
     try {
       await approveIfMatching(n);
     } catch (e) {
       stderr.writeln('Could not act on enrollment request notification '
           '${clipForMessage(n.key)}: ${clipForMessage('$e')}');
     }
+  }
+
+  late final StreamSubscription<AtNotification> subscription;
+  subscription = stream.listen((AtNotification n) {
+    if (completer.isCompleted) {
+      return; // Don't handle any more if we're already done
+    }
+    // NOTE: one request at a time. The limit is checked before each approval,
+    // so the next notification waits until this one has been handled.
+    subscription.pause(handle(n));
   }, onError: (Object e) {
     stderr.writeln('The enrollment request notifications reported an '
         'error: ${clipForMessage('$e')}');
