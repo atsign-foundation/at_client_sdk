@@ -6,8 +6,8 @@ Feature: at_activate auto_approve keeps listening past what it cannot act on
   request whose approval fails, are each reported on stderr, and it goes on
   listening.
 
-  Races: requests that arrive together are each handled, and reaching the
-  limit ends the run once.
+  Races: requests that arrive together are handled one at a time, and
+  reaching the limit ends the run once: auto_approve_limit.feature.
   Replay: none arise; each approval goes through the client as before.
   DoS: none arise; a notification it cannot act on costs one stderr line.
   Forgery and impersonation: none arise; what is approved, and by whom, is
