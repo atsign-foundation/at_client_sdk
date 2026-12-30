@@ -2,6 +2,7 @@ import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/pq_startup_gates.dart';
+import 'package:at_lookup/at_lookup.dart';
 import 'package:test/test.dart';
 
 import 'test_utils/fake_at_server.dart';
@@ -56,11 +57,20 @@ void main() {
         .then<Object?>((_) => null, onError: (Object e) => e);
     await pumpEventQueue();
 
-    expect(thrown, isNotNull,
-        reason: 'the control: the call is refused for its line feed');
-    expect(server.connectCount, 0,
-        reason: 'the control: nothing was sent, and no connection was made');
+    expect(
+        thrown,
+        isA<AtException>().having(
+            (e) => e.originalError,
+            'originalError',
+            isA<AtLookUpException>()
+                .having((e) => e.errorCode, 'errorCode', 'AT0022')
+                .having((e) => e.isErrorReply, 'isErrorReply', isFalse)),
+        reason: 'the control: at_lookup refused the call for its line feed');
+    expect(server.refuseConnects, 1 << 30,
+        reason: 'the control: no connection was attempted');
     expect(client.connection.current.outcome, before.outcome,
+        reason: 'the connection state is unchanged');
+    expect(client.connection.current.cause, before.cause,
         reason: 'the connection state is unchanged');
     expect(changes.where((s) => s.outcome == AtConnectionOutcome.online),
         isEmpty,

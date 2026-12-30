@@ -119,7 +119,9 @@ class WireLookUp implements AtLookupMuxable {
     final lookupAnswer = _wire.lookupAnswer;
     if (!isLookup || lookupAnswer == null) return _wire.answer?.call(command);
     final error = _errorReply.firstMatch(lookupAnswer);
-    if (error != null) throw AtLookUpException(error[1]!, error[2]!);
+    if (error != null) {
+      throw AtLookUpException.errorReply(error[1]!, error[2]!);
+    }
     return lookupAnswer;
   }
 
