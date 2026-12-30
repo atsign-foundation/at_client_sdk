@@ -427,10 +427,11 @@ void main() {
         held.value);
   }
 
-  /// The update command sync builds for the record [name] stored as [stored].
-  String syncCommandOf(String name, AtData stored) =>
-      'update${SyncServiceImpl.metadataToString(stored.metaData)}:$name '
-      '${stored.data}';
+  /// The update command sync builds for the record [name] stored as [stored],
+  /// without the times it states.
+  String syncCommandOf(String name, AtData stored) => 'update'
+      '${SyncServiceImpl.metadataToString(stored.metaData, statingTimes: false)}'
+      ':$name ${stored.data}';
 
   /// The update command [c]'s sync would send for the record [name].
   Future<String> syncCommandFor(_Client c, String name) async =>

@@ -922,8 +922,9 @@ class SyncServiceImpl implements SyncService {
         return 'update:$atKey ${value?.data}';
       case SyncQueueOp.updateMeta:
         final metaData = await keyStore.getMeta(atKey);
-        final keyWithMeta =
-            metaData != null ? '$atKey${metadataToString(metaData)}' : atKey;
+        final keyWithMeta = metaData != null
+            ? '$atKey${metadataToString(metaData, statingTimes: false)}'
+            : atKey;
         return 'update:meta:$keyWithMeta';
       case SyncQueueOp.updateAll:
         final value = await keyStore.get(atKey);
@@ -934,7 +935,8 @@ class SyncServiceImpl implements SyncService {
           // catches [KeyNotFoundException] and removes it.
           throw KeyNotFoundException('$atKey not found in keystore');
         }
-        final keyGen = '${metadataToString(value.metaData)}:$atKey';
+        final keyGen =
+            '${metadataToString(value.metaData, statingTimes: true)}:$atKey';
         return 'update$keyGen ${value.data}';
     }
   }
@@ -1277,12 +1279,29 @@ class SyncServiceImpl implements SyncService {
 
   /// The sync push's metadata serializer, delegating to the canonical
   /// [Metadata.toAtProtocolFragment] that direct writes also go through.
+  ///
+  /// [statingTimes], set by a push of the whole record, states its stored
+  /// times too.
   @visibleForTesting
-  static String metadataToString(AtMetaData? metadata) {
-    // NOTE: `toCommonsMetadata` omits the timestamp fields
-    // (createdAt/updatedAt/expiresAt/availableAt) and sharedKeyStatus, so the
-    // push does not send them and the atServer re-derives them on receipt.
-    return metadata?.toCommonsMetadata().toAtProtocolFragment() ?? '';
+  static String metadataToString(AtMetaData? metadata,
+      {required bool statingTimes}) {
+    if (metadata == null) return '';
+    // NOTE: `toCommonsMetadata` omits sharedKeyStatus and the times, so
+    // [statingTimes] adds updatedAt, expiresAt and availableAt, and createdAt
+    // only when it equals updatedAt.
+    final stated = metadata.toCommonsMetadata();
+    if (statingTimes) {
+      final updatedAt = metadata.updatedAt;
+      stated
+        ..updatedAt = updatedAt
+        ..expiresAt = metadata.expiresAt
+        ..availableAt = metadata.availableAt;
+      if (updatedAt != null &&
+          (metadata.createdAt?.isAtSameMomentAs(updatedAt) ?? false)) {
+        stated.createdAt = metadata.createdAt;
+      }
+    }
+    return stated.toAtProtocolFragment();
   }
 
   @override

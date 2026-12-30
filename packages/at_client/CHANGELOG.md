@@ -12,9 +12,10 @@
   replay as a new install does: its old record is no longer copied.
 - fix: a malformed `Secret` is reported by the name of the field at fault, and
   reading back a legacy-encrypted value you shared writes no `finer` log line.
-- fix: a record pulled by sync keeps the atServer's times. A record that is
-  already available is no longer hidden again after a sync, and a synced copy
-  no longer outlives its expiry.
+- fix: sync carries a record's times both ways. A write that waited to sync
+  reaches the atServer with the expiry and start it was given, and a synced
+  copy keeps the atServer's times: it is no longer hidden again after a sync,
+  and no longer outlives its expiry.
 
 ## 4.8.0
 

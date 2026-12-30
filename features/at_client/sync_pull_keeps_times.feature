@@ -1,10 +1,11 @@
 Feature: A record pulled by sync keeps the times the atServer states
   A sync entry states a record's createdAt, updatedAt, availableAt and
-  expiresAt. The device stores the times the entry states, and counts no ttl or
-  ttb again from the pull. An entry that states no expiry leaves the device's
-  record with none, and an entry that states ttb 0 leaves it with no
-  availableAt. An entry whose expiresAt has passed is not stored, and removes
-  the device's copy as an expiry does.
+  expiresAt. The device stores the times the entry states, and counts a ttl or
+  ttb from the pull only when the entry states no expiresAt or availableAt
+  beside it. An entry that states neither a ttl nor an expiresAt leaves the
+  device's record with no expiry, and an entry that states ttb 0 leaves it with
+  no availableAt. An entry whose expiresAt has passed is not stored, and
+  removes the device's copy as an expiry does.
 
   Forgery and impersonation: the times arrive from the Atsign's own atServer on
   the authenticated connection, as the value does.

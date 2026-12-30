@@ -1,52 +1,23 @@
 /// Catalogue: features/at_client/sync_pull_keeps_times.feature
 library;
 
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:at_client/at_client.dart';
-import 'package:at_client/memory.dart';
-import 'package:at_client/sqlite.dart';
 import 'package:at_client/src/service/sync_service_impl.dart';
-import 'package:at_commons/at_builders.dart';
-import 'package:mocktail/mocktail.dart';
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import 'test_utils/hive_store.dart';
-import 'test_utils/mocks.dart';
+import 'test_utils/recorded_logs.dart';
+import 'test_utils/sync_device.dart';
 import 'write_times/write_times_rig.dart';
-
-const day = Duration(days: 1);
-const serverValue = 'from the atServer';
 
 void main() {
   AtSignLogger.root_level = 'shout';
-  setUpAll(() {
-    registerFallbackValue(StatsVerbBuilder());
-    registerFallbackValue(AtKey());
-  });
+  setUpAll(registerSyncDeviceFallbacks);
 
-  final stores = <String, AtClientStorage Function(String directory)>{
-    'in-memory': (_) =>
-        InMemoryAtClientStorage(atSign: atSign, closedByClient: true),
-    'Hive': (directory) => hiveStoreAt(atSign, directory),
-    'SQLite': (directory) => SqliteAtClientStorage(
-        atSign: atSign,
-        dbPath: p.join(directory, 'store.db'),
-        closedByClient: true),
-  };
-
-  for (final MapEntry(key: store, value: storageIn) in stores.entries) {
+  for (final MapEntry(key: store, value: storageIn) in syncStores.entries) {
     group(store, () {
-      late _Device device;
+      late SyncDevice device;
 
-      setUp(() async {
-        final directory = Directory.systemTemp.createTempSync('pull_times');
-        addTearDown(() => directory.deleteSync(recursive: true));
-        device = await _Device.open(storageIn(directory.path));
-      });
+      setUp(() async => device = await SyncDevice.open(storageIn));
 
       test('A pulled record keeps the atServer\'s times', () async {
         final createdAt = fromNow(-day * 2);
@@ -112,6 +83,7 @@ void main() {
         final key = deviceWrite.key('k')
           ..metadata.ttb = startDelay.inMilliseconds;
         await device.rig.put(deviceWrite, key);
+        final written = await device.rig.stored(key);
         await device.round();
         expect(device.server.pushed, hasLength(1),
             reason: 'the premise: the write was pushed');
@@ -127,6 +99,7 @@ void main() {
 
         expect(device.pulled, contains(key.toString()),
             reason: 'the premise: the round pulled k back');
+        expect((await device.rig.stored(key)).availableAt, written.availableAt);
         expect((await client.get(deviceWrite.key('k'))).value, 'the value');
         expect(deleted.map((deletedKey) => deletedKey.toString()),
             isNot(contains(key.toString())));
@@ -234,8 +207,13 @@ void main() {
         device.server.holds(key,
             ttl: hour, expiresAt: fromNow(-const Duration(minutes: 1)));
 
-        await device.round();
+        final round = await device.round();
 
+        expect(device.pulled, contains(key.toString()),
+            reason: 'the premise: the round pulled k');
+        expect(round.keyInfoList!.map((info) => info.key),
+            contains(key.toString()),
+            reason: 'the premise: applying the entry did not throw');
         final local = device.rig.client.getLocalSecondary()!;
         expect(await local.keyStore!.exists(key.toString()), isFalse);
         await expectLater(device.rig.client.get(deviceWrite.key('k')),
@@ -280,182 +258,21 @@ void main() {
       });
     });
   }
-}
 
-/// The atServer as sync sees it: the commit entries a pull reads, and the
-/// commands a push sends it.
-class _AtServer {
-  final Map<String, Map<String, Object?>> _entries = {};
+  test('A time that does not parse is warned of by its field, never its value',
+      () {
+    final logs = RecordedLogs()..installOn(level: 'warning');
 
-  /// Every command a push sent, oldest first.
-  final List<String> pushed = [];
-
-  int commitId = 0;
-
-  /// Holds [key] as another device left it there.
-  void holds(AtKey key,
-          {Duration? ttl,
-          Duration? ttb,
-          DateTime? createdAt,
-          DateTime? updatedAt,
-          DateTime? availableAt,
-          DateTime? expiresAt}) =>
-      holdsStating(key, {
-        if (ttl != null) 'ttl': '${ttl.inMilliseconds}',
-        if (ttb != null) 'ttb': '${ttb.inMilliseconds}',
-        'createdAt': '${createdAt ?? fromNow(-day)}',
-        'updatedAt': '${updatedAt ?? fromNow(-day)}',
-        if (availableAt != null) 'availableAt': '$availableAt',
-        if (expiresAt != null) 'expiresAt': '$expiresAt',
-      });
-
-  /// Holds [key] with an entry whose metadata states [metadata] and no other
-  /// time.
-  void holdsStating(AtKey key, Map<String, String> metadata) => _commit(
-      key.toString(), serverValue, {'isEncrypted': 'false', ...metadata});
-
-  /// Applies a pushed `update`, counting its ttl and ttb from now.
-  int apply(String command) {
-    pushed.add(command);
-    final params = VerbUtil.getVerbParam(VerbSyntax.update, command.trim())!;
-    final now = fromNow(Duration.zero);
-    DateTime? after(DateTime from, String field) {
-      final millis = int.tryParse(params[field] ?? '') ?? 0;
-      return millis == 0 ? null : from.add(Duration(milliseconds: millis));
-    }
-
-    final availableAt = after(now, 'ttb');
-    final expiresAt = after(availableAt ?? now, 'ttl');
-    return _commit('${params['atKey']}@${params['atSign']}', params['value']!, {
-      for (final field in [
-        'ttl',
-        'ttb',
-        'isEncrypted',
-        'ivNonce',
-        'encKeyName',
-        'encAlgo',
-        'appMetadata'
-      ])
-        if (params[field] != null) field: params[field]!,
-      'createdAt': '$now',
-      'updatedAt': '$now',
-      if (availableAt != null) 'availableAt': '$availableAt',
-      if (expiresAt != null) 'expiresAt': '$expiresAt',
+    SyncServiceImpl.setMetadataFromCommitEntry(Metadata(), {
+      'atKey': 'k.wavi@alice',
+      'value': 'the record value',
+      'commitId': 7,
+      'metadata': {'expiresAt': 'the bad value'},
     });
-  }
 
-  int _commit(String name, String value, Map<String, String> metadata) {
-    _entries[name] = {
-      'atKey': name,
-      'value': value,
-      'metadata': metadata,
-      'commitId': ++commitId,
-      'operation': '*',
-    };
-    return commitId;
-  }
-
-  List<Map<String, Object?>> entriesAfter(int from) => [
-        for (final entry in _entries.values)
-          if ((entry['commitId'] as int) > from) entry
-      ];
-}
-
-class _Progress extends SyncProgressListener {
-  final Completer<SyncProgress> ended = Completer<SyncProgress>();
-
-  @override
-  void onSyncProgressEvent(SyncProgress syncProgress) {
-    if (syncProgress.syncStatus != SyncStatus.inProgress &&
-        !ended.isCompleted) {
-      ended.complete(syncProgress);
-    }
-  }
-}
-
-/// A real client and a real sync service over an [_AtServer].
-class _Device {
-  _Device(this.rig);
-
-  final Rig rig;
-  final _AtServer server = _AtServer();
-  late final SyncServiceImpl sync;
-
-  /// The names of the records every pull so far has been sent.
-  final List<String> pulled = [];
-
-  static Future<_Device> open(AtClientStorage storage) async {
-    final device = _Device(await Rig.open(storage: storage));
-    final notifications = MockNotificationService();
-    when(() => notifications.subscribe(
-            regex: any(named: 'regex'),
-            shouldDecrypt: any(named: 'shouldDecrypt')))
-        .thenAnswer((_) => const Stream.empty());
-    device.rig.client.notificationService = notifications;
-    final remote = MockRemoteSecondary();
-    when(() => remote.executeVerb(any())).thenAnswer((invocation) async {
-      final builder = invocation.positionalArguments.first;
-      if (builder is StatsVerbBuilder) {
-        return 'data:[{"id":"3","name":"lastCommitID",'
-            '"value":"${device.server.commitId}"}]';
-      }
-      if (builder is SyncVerbBuilder) {
-        final entries = device.server.entriesAfter(builder.commitId);
-        device.pulled
-            .addAll([for (final entry in entries) entry['atKey'] as String]);
-        return 'data:${jsonEncode(entries)}';
-      }
-      return fail('the atServer was sent ${builder.runtimeType}');
-    });
-    when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
-        .thenAnswer((invocation) async {
-      final command = invocation.positionalArguments.first as String;
-      final requests = jsonDecode(command.substring('batch:'.length)) as List;
-      return 'data:${jsonEncode([
-            for (final request in requests)
-              {
-                'id': request['id'],
-                'response': {
-                  'data':
-                      '${device.server.apply(request['command'] as String)}',
-                  'isError': false
-                }
-              }
-          ])}';
-    });
-    device.sync = await SyncServiceImpl.create(device.rig.client,
-        remoteSecondary: remote, warmStartSync: false) as SyncServiceImpl;
-    addTearDown(device.sync.close);
-    return device;
-  }
-
-  /// The data events raised for [key] from now on.
-  Future<List<DataEvent>> eventsOf(AtKey key) async {
-    await rig.client.pendingEmissions;
-    final events = <DataEvent>[];
-    final subscription = rig.client.dataEvents.listen((event) {
-      if (event.key.toString() == key.toString()) events.add(event);
-    });
-    addTearDown(subscription.cancel);
-    return events;
-  }
-
-  /// [events], once every event raised so far has reached it.
-  Future<List<DataEvent>> settled(List<DataEvent> events) async {
-    await rig.client.pendingEmissions;
-    await Future<void>.delayed(Duration.zero);
-    return events;
-  }
-
-  /// Runs one round of sync to its end.
-  Future<void> round() async {
-    final progress = _Progress();
-    sync.addProgressListener(progress);
-    sync.sync();
-    final ended =
-        await progress.ended.future.timeout(const Duration(seconds: 5));
-    sync.removeProgressListener(progress);
-    expect(ended.syncStatus, SyncStatus.success,
-        reason: 'the round failed: ${ended.message}');
-  }
+    expect(logs.at('WARNING'), [
+      allOf(contains('expiresAt'), isNot(contains('the bad value')),
+          isNot(contains('the record value')))
+    ]);
+  });
 }
