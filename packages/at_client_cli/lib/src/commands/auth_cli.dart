@@ -1890,14 +1890,21 @@ Future<int> autoApprove(ArgResults ar, AtClient atClient) async {
 
       // NOTE: approving is also when this atSign's secrets are sealed to the
       // new device's key package, which is why it goes through the client.
-      final record = await atClient.enrollments.approve(eId);
-      final expiresAt = record.expiresAt;
-      stdout.writeln(record.enrollmentStatus == EnrollmentStatus.revoked
-          ? 'Approval successful, but $shownId has since been revoked'
-          : expiresAt == null
-              ? 'Approval successful.'
-              : 'Approval successful; $shownId expires at '
-                  '${expiresAt.toIso8601String()}');
+      try {
+        final record = await atClient.enrollments.approve(eId);
+        final expiresAt = record.expiresAt;
+        stdout.writeln(record.enrollmentStatus == EnrollmentStatus.revoked
+            ? 'Approval successful, but $shownId has since been revoked'
+            : expiresAt == null
+                ? 'Approval successful.'
+                : 'Approval successful; $shownId expires at '
+                    '${expiresAt.toIso8601String()}');
+      } on EnrollmentConveyanceException catch (e) {
+        // NOTE: thrown after the atServer approved the request, so it counts
+        // towards the limit.
+        stderr.writeln('Approved $shownId, with a problem: '
+            '${clipForMessage(e.message, maxLength: 400)}');
+      }
 
       // increment approved count
       approved++;

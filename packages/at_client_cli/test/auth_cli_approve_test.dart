@@ -22,6 +22,18 @@ class _FakeListParams extends Fake implements EnrollmentListRequestParam {}
 
 class _FakeDecision extends Fake implements EnrollmentRequestDecision {}
 
+/// What the client throws once the atServer has approved a request whose key
+/// package does not verify.
+class _ApprovedUnconveyed extends Fake
+    implements EnrollmentConveyanceException {
+  @override
+  String get message =>
+      'Enrollment a0a0a0a0-1a2e-43e4-93bd-378f1d366ea7 is approved, but the '
+      'key package it advertised does not verify against its _apsk, so no '
+      'secrets were shared with it and it will be unable to decrypt '
+      'anything. Revoke it unless this is understood.';
+}
+
 /// Collects what `at_activate` prints.
 class _CapturedStdout extends Fake implements Stdout {
   final List<String> written = [];
@@ -332,8 +344,10 @@ void main() {
 
     /// Serves every request in [ids] as pending until it is approved. An
     /// approval is [started] when it is asked for, and is made once
-    /// [release] completes, or at once when [release] is null.
-    void servePending(List<String> ids, {Future<void>? release}) {
+    /// [release] completes, or at once when [release] is null. Approving a
+    /// request in [unconveyed] is made and then throws.
+    void servePending(List<String> ids,
+        {Future<void>? release, Set<String> unconveyed = const {}}) {
       client = _MockAtClient();
       service = _MockEnrollmentService();
       approvals = [];
@@ -359,15 +373,19 @@ void main() {
         started.add(decision.enrollmentId);
         if (release != null) await release;
         approvals.add(decision.enrollmentId);
+        if (unconveyed.contains(decision.enrollmentId)) {
+          throw _ApprovedUnconveyed();
+        }
         return AtEnrollmentResponse(
             decision.enrollmentId, EnrollmentStatus.approved);
       });
     }
 
     /// Starts `at_activate auto` with [limit] over [arriving], and hands back
-    /// the run and what it prints to stdout.
+    /// the run and what it prints to stdout, or to [err] when one is given.
     (Future<int>, _CapturedStdout) autoWithLimit(
-        int limit, List<AtNotification> arriving) {
+        int limit, List<AtNotification> arriving,
+        {_CapturedStdout? err}) {
       final notifications = _MockNotificationService();
       when(() => client.notificationService).thenReturn(notifications);
       when(() => notifications.subscribe(
@@ -385,7 +403,7 @@ void main() {
       ]);
       final out = _CapturedStdout();
       final run = IOOverrides.runZoned(() => auth_cli.autoApprove(args, client),
-          stdout: () => out, stderr: () => _CapturedStdout());
+          stdout: () => out, stderr: () => err ?? _CapturedStdout());
       return (run, out);
     }
 
@@ -428,6 +446,30 @@ void main() {
           reason: 'the first two are approved in the order they arrived');
       expect(started, [a, b], reason: 'the third is left pending');
       expect(out.text, contains('Approved 2 requests - limit was 2 - done.'));
+    }, timeout: const Timeout(Duration(seconds: 5)));
+
+    test(
+        'An approved request whose key package does not verify counts '
+        'towards the limit', () async {
+      servePending([a, b], unconveyed: {a});
+      final err = _CapturedStdout();
+
+      final (run, out) = autoWithLimit(
+          1, [announcing(a, request), announcing(b, request)],
+          err: err);
+
+      expect(await run, 1, reason: 'the command ends having approved 1');
+      await pumpEventQueue();
+
+      expect(approvals, [a], reason: 'the atServer approved the first');
+      expect(started, [a], reason: 'the next matching request is left pending');
+      expect(
+          err.text,
+          allOf(contains('Approved $a, with a problem: '),
+              contains('Revoke it unless this is understood.')),
+          reason: 'the problem is reported on stderr, whole, naming the '
+              'request');
+      expect(out.text, contains('Approved 1 requests - limit was 1 - done.'));
     }, timeout: const Timeout(Duration(seconds: 5)));
   });
 
