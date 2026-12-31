@@ -1,5 +1,7 @@
 ## 4.9.0
 
+- docs: `Enrollments.fetch` throws a `KeyNotFoundException` for an enrollment
+  the atServer does not hold. Its dartdoc said it answered null.
 - fix: **Behaviour change** a `get` with `useRemoteAtServer` set to false that
   local storage answers no longer asks an atServer for the value's keys; it
   throws when a key is not held locally. Legacy-encrypted values are unaffected.
