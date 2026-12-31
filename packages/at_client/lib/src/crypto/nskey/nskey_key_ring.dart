@@ -293,6 +293,15 @@ abstract class NskeyKeyRing {
   Future<Set<String>> heldNamespaces(String owner);
 }
 
+/// Implemented by an [NskeyKeyRing] whose [NskeyKeyRing.privateHalf] can go to
+/// an atServer for a private this client does not hold.
+abstract class ReadsHeldPrivates {
+  /// What [NskeyKeyRing.privateHalf] answers, without fetching or asking for a
+  /// private this client does not hold.
+  Future<NskeyDecapsulationKey?> heldPrivateHalf(
+      String owner, String namespace, String nskeyKid);
+}
+
 /// Implemented by an [NskeyKeyRing] that can ask about several of an owner's
 /// namespaces at once, as a share asks about every level of its key's name.
 abstract interface class LooksUpLevelsTogether {

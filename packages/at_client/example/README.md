@@ -166,7 +166,7 @@ restarted subscriber starts from the next live sample rather than
 replaying the ones it missed; start it before a publisher whose samples
 it counts with `--expect`. A subscriber that stays running and reconnects
 still receives the samples it missed, as long as they are within their
-5-minute expiry (`ttln`).
+5-minute expiry.
 
 The subscriber is the CLI counterpart to the Flutter dashboard —
 prints one line per arriving sample, useful for verifying

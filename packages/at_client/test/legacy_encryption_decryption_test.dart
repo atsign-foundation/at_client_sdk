@@ -5,11 +5,13 @@ import 'package:at_client/at_client_io.dart';
 import 'package:at_client/src/crypto/legacy/legacy_decryption.dart';
 import 'package:at_client/src/crypto/legacy/legacy_encryption.dart';
 import 'package:at_commons/at_builders.dart';
+import 'package:at_utils/at_utils.dart' show AtSignLogger, LoggingHandler;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/ml_dsa_keyfile.dart';
 import 'test_utils/hive_store.dart';
+import 'test_utils/recorded_logs.dart';
 import 'test_utils/transport.dart';
 
 void main() {
@@ -51,6 +53,54 @@ void main() {
   tearDown(() async {
     await atClient.stop();
     Directory('test/unit_test_storage').deleteSync(recursive: true);
+  });
+
+  group('Given logging at its most detailed level', () {
+    final logs = RecordedLogs();
+    late LoggingHandler handler;
+    late String level;
+
+    setUpAll(() {
+      handler = AtSignLogger.defaultLoggingHandler;
+      level = AtSignLogger.root_level;
+      logs.installOn(level: 'finest');
+    });
+
+    tearDownAll(() {
+      AtSignLogger.defaultLoggingHandler = handler;
+      AtSignLogger.root_level = level;
+    });
+
+    test(
+        'when an Atsign reads back a legacy-encrypted value it shared, then '
+        'the value is returned and no log record holds its text', () async {
+      registerFallbackValue(LLookupVerbBuilder());
+      AtKey sharedKey =
+          (AtKey.shared('email', namespace: namespace, sharedBy: currentAtSign)
+                ..sharedWith('@bob'))
+              .build();
+      const value = 'distinctive-plaintext-9b4d';
+
+      when(() => mockRemoteSecondary
+              .executeVerb(any(that: EncryptedSharedKeyMatcher())))
+          .thenAnswer((_) => Future.value('data:null'));
+      when(() => mockRemoteSecondary
+              .executeVerb(any(that: EncryptionPublicKeyMatcher())))
+          .thenAnswer(
+              (_) => Future.value(encryptionKeyPair.atPublicKey.publicKey));
+      final encryptedValue =
+          await SharedKeyEncryption(atClient).encrypt(sharedKey, value);
+      logs.records.clear();
+
+      final decryptedValue = await SharedByMeDecryption(atClient)
+          .decrypt(sharedKey, encryptedValue);
+      AtSignLogger('recorder check').finer('the recorder is listening');
+
+      expect(decryptedValue, value);
+      expect(logs.at('FINER'), contains('the recorder is listening'),
+          reason: 'the premise: a finer record reaches the recorder');
+      expect(logs.records.where((r) => r.message.contains(value)), isEmpty);
+    });
   });
 
   group('A group of tests related to encryption and decryption of shared keys',

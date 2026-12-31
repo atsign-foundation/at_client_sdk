@@ -40,7 +40,16 @@ abstract class AtClient {
   /// delete path. Subscribers see local app writes AND sync-applied
   /// remote changes via a single uniform stream. Internal-bookkeeping
   /// writes (e.g. `putValue`) intentionally do NOT emit — see the
-  /// [DataEvent] dartdoc.
+  /// [DataEvent] dartdoc. A write to local storage that leaves a record not
+  /// yet available emits no `DataUpdated` then. This client's own such write
+  /// schedules one for the record's start; a sync pull of a record not already
+  /// in view does not, so it is on time only if a data event, another such
+  /// write, another record's start or a restart comes before its start. A start
+  /// that passes before its timer is set, or during a check for newly available
+  /// records, is announced when the timer next fires, or never if the client
+  /// stops first. After a device sleep on a platform whose timers do not count
+  /// time asleep, or a clock set forward, an announcement can be late by up to
+  /// that time.
   ///
   /// Async (microtask-scheduled) by default; pair with
   /// [pendingEmissions] when caller-side semantics need "all events
@@ -98,7 +107,7 @@ abstract class AtClient {
 
   /// The client's key source (`package:at_auth`), given at construction
   /// through `AtClientImpl.create(atKeysIo:)`, which requires one.
-  /// `CryptoRuntime` threads it to providers as `CryptoContext.atKeysIo`.
+  /// Providers are handed it as `CryptoContext.atKeysIo`.
   AtKeysIo? get atKeysIo;
 
   /// Enrollment id for apkam enrolled clients
@@ -171,6 +180,23 @@ abstract class AtClient {
   /// phone.persona@alice where 'persona' is the namespace. If you want to save by ignoring the namespace set [AtKey.metadata.namespaceAware]
   /// to false.
   /// Additional metadata can be set using [AtKey.metadata]
+  ///
+  /// A put states the times the metadata names, and leaves its `ttl`, `ttb`,
+  /// `expiresAt` and `availableAt` as they were. An `expiresAt` or
+  /// `availableAt` decides over the `ttl` or `ttb` beside it, which is worked
+  /// out from it, so a key that was read keeps its start and its expiry: move
+  /// the start with [Metadata.availableFrom], and change the expiry with
+  /// [Metadata.expireAt] or remove it with [Metadata.neverExpire]. A `ttl` or
+  /// `ttb` alone is counted from the call, a `ttl` from the start the put names
+  /// when that is later. A `ttl` alone over a record still waiting to become
+  /// available counts from the call too, so that record may never be readable.
+  /// `updatedAt` is the time of the call, whatever the metadata holds. These
+  /// times come from the device's clock, so a device with a wrong clock states
+  /// wrong times, and a lifetime shorter than the clock's error can arrive
+  /// expired. A put whose `expiresAt` has passed or is not after the start it
+  /// names, or that states a time after the year 9999 or a `ttl` or `ttb`
+  /// ending after it, is refused with an [AtKeyException] and nothing is
+  /// written.
   ///
   /// [putRequestOptions] allows additional options to be provided. See [PutRequestOptions]
   ///
@@ -271,24 +297,39 @@ abstract class AtClient {
   Future<AtResponse> putBinary(AtKey atKey, List<int> value,
       {PutRequestOptions? putRequestOptions});
 
-  /// Updates the metadata of [AtKey.key] if it is already present. Otherwise creates a new key without a value.
-  /// By default namespace that is used to create the [AtClient] instance will be appended to the key. phone@alice will be saved as
-  /// phone.persona@alice where 'persona' is the namespace. If you want to save by ignoring the namespace set [AtKey.metadata.namespaceAware]
-  /// to false.
+  /// Writes [key]'s metadata without its value, creating a key with no value
+  /// when there is none. Unlike [put], it fills in neither [AtKey.sharedBy]
+  /// nor the namespace.
+  ///
+  /// **[key] must be the one [get] or [put] filled in for this record.** Its
+  /// metadata replaces the stored metadata, including the fields that say how
+  /// the value is encrypted, so an [AtKey] built afresh and written over an
+  /// encrypted record leaves its value unreadable. [get] fills nothing in for
+  /// a record that is not yet available, or has expired.
+  ///
+  /// The times are stated as [put] states them: an `expiresAt` or
+  /// `availableAt` decides over the `ttl` or `ttb` beside it, so a key that was
+  /// read keeps its start and its expiry, and `updatedAt` is the time of the
+  /// call. These times come from the device's clock, so a device with a wrong
+  /// clock states wrong times. A key whose `expiresAt` has passed or is not
+  /// after the start it names, or that states a time after the year 9999 or a
+  /// `ttl` or `ttb` ending after it, is refused with an [AtKeyException] and
+  /// nothing is written.
+  ///
+  /// ```dart
+  /// final key = AtKey()
+  ///   ..key = 'phone'
+  ///   ..namespace = 'wavi'
+  ///   ..sharedBy = '@alice';
+  /// await atClient.get(key); // fills in key.metadata
+  /// key.metadata.expireAt(DateTime.now().add(Duration(minutes: 1)));
+  /// await atClient.putMeta(key);
   /// ```
-  /// update:meta:phone@alice:ttl:60000
-  ///   var metaData = Metadata()..ttl = 60000
-  ///   var key = AtKey()..key='phone'
-  ///             ..metadata=metaData
-  ///   putMeta(key);
-  /// update:meta:phone@alice:ttr:120000:ccd:true
-  ///   var metaData = Metadata()..ttr = '120000'
-  ///                            ..ccd = true
-  ///   var key = AtKey()..key='phone'
-  ///             ..metadata=metaData
-  ///   putMeta(key);
-  /// ```
-  /// If you want to set both value and metadata please use [put]
+  ///
+  /// A need to update part of a record's metadata will get an API designed
+  /// for that purpose.
+  @Deprecated('Use put, which writes a value and its metadata together. '
+      'Removed in at_client 5.0.0.')
   Future<bool> putMeta(AtKey key, {PutRequestOptions? putRequestOptions});
 
   /// Gets the value of [key]. An uncached key another Atsign owns is always

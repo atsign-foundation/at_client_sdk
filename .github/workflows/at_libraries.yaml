@@ -355,6 +355,10 @@ jobs:
       # reach compose and compose would silently fall back to the published
       # `vip` in docker-compose.yaml. The runner user is in the docker group,
       # so plain compose works.
+      # So that a port clash at the next step names its holder in this log.
+      - name: List listeners on port 443
+        run: sudo ss -ltnp 'sport = :443' || true
+
       - name: Start docker instance
         working-directory: tests/${{ matrix.package }}
         run: docker compose up -d

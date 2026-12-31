@@ -1,3 +1,8 @@
+## 5.29.0
+
+- feat: `Metadata.expireAt`, `availableFrom` and `neverExpire` set expiry and
+  start. With released at_client versions, a time set offline can slip.
+
 ## 5.28.0
 
 - feat: `VerbUtil.parseBatch` reads a `batch` command: whether it carries the

@@ -1545,16 +1545,21 @@ knows which is which. Design in
   testable without a clock.
 - **Then, across a restart:** a content key this process did not cut is
   recovered from the conveyance record it was written under, and takes its
-  **age from that record's own date** rather than from this process's clock —
-  so a restart does not present every key to the policy as freshly cut, and two
-  devices reading the same record reach the same answer.
+  **age from the `cutAt` that record states** rather than from this process's
+  clock or the record's `createdAt` — so a restart does not present every key
+  to the policy as freshly cut, and two devices reading the same record reach
+  the same answer. The write that recovers a key does not ask the policy; the
+  next write under it does, so a process that writes to a destination once per
+  run never has that key replaced by the policy. A key whose record states no
+  `cutAt` is not recovered: a fresh one is cut.
 - **Then, what a yes does:** a fresh content key is cut and conveyed, and the
   superseded key's conveyances are **kept while any record cites it** — which
   is what lets an enrollment that joins later read what was written before it
   — and for **`supersededCkGrace`** after the cut of the key that replaced it,
   or after its own cut when nothing replaced it, 8 days by default, so a
   recipient can still open a notification sent under it; they are deleted by
-  the enrollment that cut it once neither holds. Deleting a key that records
+  the enrollment that cut it once neither holds, except one whose record states
+  no `cutAt`, which is never collected. Deleting a key that records
   still cite is UC-A5.1's lever (a), which the SDK never pulls on the
   application's behalf.
 - **Then, the default:** `rotateCkAfterOneYear` — replace once the key is a

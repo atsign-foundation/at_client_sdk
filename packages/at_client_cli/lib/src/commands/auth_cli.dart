@@ -1747,8 +1747,23 @@ Future<List<Enrollment>> _fetchOrListAndFilter(
   return _list(status, atClient, arx: arx, drx: drx);
 }
 
-Future<int> approve(ArgResults ar, AtClient atClient, {int? limit}) async {
+/// `at_activate approve`: approves each pending request the arguments name
+/// and returns how many the atServer approved. A request whose key package
+/// does not verify is reported and counted, the rest are still approved, and
+/// the first such problem is thrown once all have been.
+Future<int> approve(ArgResults ar, AtClient atClient) async {
+  final (:approved, :problem) = await _approveMatching(ar, atClient);
+  if (problem != null) throw problem;
+  return approved;
+}
+
+/// Approves the pending requests [ar] names, up to [limit] of them, and
+/// returns how many the atServer approved with the first problem a client
+/// reported after one of those approvals, which is counted.
+Future<({int approved, EnrollmentConveyanceException? problem})>
+    _approveMatching(ArgResults ar, AtClient atClient, {int? limit}) async {
   int approved = 0;
+  EnrollmentConveyanceException? problem;
   final toApprove = await _fetchOrListAndFilter(
     atClient,
     EnrollmentStatus.pending.name, // must be status pending
@@ -1759,7 +1774,7 @@ Future<int> approve(ArgResults ar, AtClient atClient, {int? limit}) async {
 
   if (toApprove.isEmpty) {
     stderr.writeln('No matching enrollment(s) found');
-    return approved;
+    return (approved: approved, problem: problem);
   }
   final warnsOfLegacyExchange = toApprove.any(_atLegacyKeyExchange) &&
       await _publishesNamespaceKey(atClient);
@@ -1781,22 +1796,27 @@ Future<int> approve(ArgResults ar, AtClient atClient, {int? limit}) async {
     }
     // NOTE: approving is also when this atSign's secrets are sealed to the new
     // device's key package, which is why it goes through the client.
-    final record = await atClient.enrollments.approve(eId);
-    final expiresAt = record.expiresAt;
-    stdout.writeln(record.enrollmentStatus == EnrollmentStatus.revoked
-        ? 'Approved $shownId, but it has since been revoked'
-        : expiresAt == null
-            ? 'Approved $shownId'
-            : 'Approved $shownId, which expires at '
-                '${expiresAt.toIso8601String()}');
+    try {
+      final record = await atClient.enrollments.approve(eId);
+      final expiresAt = record.expiresAt;
+      stdout.writeln(record.enrollmentStatus == EnrollmentStatus.revoked
+          ? 'Approved $shownId, but it has since been revoked'
+          : expiresAt == null
+              ? 'Approved $shownId'
+              : 'Approved $shownId, which expires at '
+                  '${expiresAt.toIso8601String()}');
+    } on EnrollmentConveyanceException catch (e) {
+      // NOTE: thrown after the atServer approved the request, so it counts.
+      stderr.writeln('Approved $shownId, with a problem: '
+          '${clipForMessage(e.message, maxLength: 400)}');
+      problem ??= e;
+    }
 
     approved++;
 
-    if (limit != null && approved >= limit) {
-      return approved;
-    }
+    if (limit != null && approved >= limit) break;
   }
-  return approved;
+  return (approved: approved, problem: problem);
 }
 
 /// Whether [request] was made at the legacy key exchange: it carries a
@@ -1837,7 +1857,7 @@ Future<int> autoApprove(ArgResults ar, AtClient atClient) async {
   if (approveExisting) {
     // Start by approving any which match and are already there
     stdout.writeln('Approving any requests already there which are a match');
-    approved = await approve(ar, atClient, limit: limit);
+    approved = (await _approveMatching(ar, atClient, limit: limit)).approved;
     stdout.writeln();
   }
 
@@ -1890,14 +1910,21 @@ Future<int> autoApprove(ArgResults ar, AtClient atClient) async {
 
       // NOTE: approving is also when this atSign's secrets are sealed to the
       // new device's key package, which is why it goes through the client.
-      final record = await atClient.enrollments.approve(eId);
-      final expiresAt = record.expiresAt;
-      stdout.writeln(record.enrollmentStatus == EnrollmentStatus.revoked
-          ? 'Approval successful, but $shownId has since been revoked'
-          : expiresAt == null
-              ? 'Approval successful.'
-              : 'Approval successful; $shownId expires at '
-                  '${expiresAt.toIso8601String()}');
+      try {
+        final record = await atClient.enrollments.approve(eId);
+        final expiresAt = record.expiresAt;
+        stdout.writeln(record.enrollmentStatus == EnrollmentStatus.revoked
+            ? 'Approval successful, but $shownId has since been revoked'
+            : expiresAt == null
+                ? 'Approval successful.'
+                : 'Approval successful; $shownId expires at '
+                    '${expiresAt.toIso8601String()}');
+      } on EnrollmentConveyanceException catch (e) {
+        // NOTE: thrown after the atServer approved the request, so it counts
+        // towards the limit.
+        stderr.writeln('Approved $shownId, with a problem: '
+            '${clipForMessage(e.message, maxLength: 400)}');
+      }
 
       // increment approved count
       approved++;
@@ -1917,16 +1944,23 @@ Future<int> autoApprove(ArgResults ar, AtClient atClient) async {
     stdout.writeln();
   }
 
-  final subscription = stream.listen((AtNotification n) async {
-    if (completer.isCompleted) {
-      return; // Don't handle any more if we're already done
-    }
+  Future<void> handle(AtNotification n) async {
     try {
       await approveIfMatching(n);
     } catch (e) {
       stderr.writeln('Could not act on enrollment request notification '
           '${clipForMessage(n.key)}: ${clipForMessage('$e')}');
     }
+  }
+
+  late final StreamSubscription<AtNotification> subscription;
+  subscription = stream.listen((AtNotification n) {
+    if (completer.isCompleted) {
+      return; // Don't handle any more if we're already done
+    }
+    // NOTE: one request at a time. The limit is checked before each approval,
+    // so the next notification waits until this one has been handled.
+    subscription.pause(handle(n));
   }, onError: (Object e) {
     stderr.writeln('The enrollment request notifications reported an '
         'error: ${clipForMessage('$e')}');

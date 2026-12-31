@@ -382,7 +382,7 @@ supplied"*, which is the property the browser lane needs.
 2. **A keystore that is not durable is legal.** `keyStore` is typed to `AtKeyValueStore`,
    which is already enough; what is missing is the statement that a **write-through**
    implementation, whose misses go to the atServer, satisfies it. The seam exists —
-   `LocalSecondary` takes both halves as constructor parameters (`local_secondary.dart:110-111`)
+   `LocalSecondary` takes both halves as constructor parameters, `keyStore` and `syncQueue`
    — only the contract is silent.
 3. **No `isLocalStoreRequired` gate on the bundle path.** `at_client_impl.dart:824` throws
    when a keystore is injected while `preference.isLocalStoreRequired` is false. Under a
@@ -710,7 +710,7 @@ in `EncryptionService` and 9 `getLocalSecondary()!` sites in the legacy provider
 keeping every future call site aware of the mode. The Null Object costs one class.
 
 It also avoids a trap that the patch-the-call-sites approach walks straight into:
-`CryptoRuntime._provider` (`crypto_runtime.dart:228-238`) routes every **unstamped** key to
+`routedProvider` (`record_encryption.dart`) routes every **unstamped** key to
 `LegacyCryptoProvider`, and `defaultProviderId` is consulted on the **write** path only. A
 client that merely registered a new remote-capable provider would write new data correctly
 and **crash reading any pre-existing data**.
@@ -720,7 +720,7 @@ line numbers re-pointed 2026-09-14 at trunk `559e15bc9`.**
 `Secondary` is a one-method interface (`client/secondary.dart`) and both secondaries
 implement it as peers; `LocalSecondary` takes its keystore as an injectable constructor
 parameter typed to an interface and, **since X2/X3, an injectable `syncQueue` beside it**
-(`local_secondary.dart:110-111`); and `AtClientImpl.create` already accepts
+(its constructor's `keyStore` and `syncQueue`); and `AtClientImpl.create` already accepts
 `localSecondaryKeyStore`. X2/X3 moved the sync-queue half of this from *"must never be
 reached"* to *"is supplied"*, which is strictly better for this design.
 
@@ -728,7 +728,7 @@ reached"* to *"is supplied"*, which is strictly better for this design.
 
 1. **The no-op queue is supplied, not evaded.** Before X3 the plan was to keep the
    implementation away from `LocalSecondary`'s lazily-opened Hive queue
-   (`_ensureSyncQueueOpen`, `local_secondary.dart:129`), leaning on
+   (`_ensureSyncQueueOpen`, since removed), leaning on
    `Secondary.executeVerb`'s `cameFromServer` flag to bypass enqueuing. With the bundle the
    queue is injected instead, so the lazy path is never entered at all. The `cameFromServer`
    route stays valid but is no longer load-bearing.
@@ -1452,8 +1452,8 @@ covered by T3.1 and X1. Note D-7 makes this the *less* critical of the two paths
 
 ### OQ-13 — Where does the monitor resume checkpoint live in remote-only? **RESOLVED 2026-09-15 by D-24**
 
-`notification_service_impl.dart:434` (`_migrateLegacyLastReceivedNotificationKeys`) reads
-`lastReceivedNotificationAtKey` from `getLocalSecondary()!.keyStore!`. Under D-18 (reversed
+`notification_service_impl.dart` (`_readWatermark`) looks for
+`lastReceivedNotificationAtKey` in `getLocalSecondary()!.keyStore!`. Under D-18 (reversed
 2026-11-13; the browser client now holds that key in `InMemoryAtClientStorage` for the session)
 that call **silently succeeded and returned nothing** after every reload, replaying all notifications
 with no error — a correctness bug rather than a crash, which is worse.

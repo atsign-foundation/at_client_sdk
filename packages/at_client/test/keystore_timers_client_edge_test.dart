@@ -4,6 +4,7 @@ import 'package:at_client/at_client.dart';
 import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/local_secondary.dart';
 import 'package:at_client/src/sync/at_sync_queue.dart';
+import 'package:at_commons/at_builders.dart';
 import 'package:at_lookup/at_lookup.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart'
     show AtData, AtKeyValueStore, AtMetaData, DataStoreException, KeyRemoved;
@@ -144,9 +145,7 @@ void main() {
       'timer is armed for its expiry and stopping the client cancels it',
       () async {
     const ttl = Duration(minutes: 41);
-    final clock = VirtualTimers(
-        holds: (duration) =>
-            duration > const Duration(minutes: 40) && duration <= ttl);
+    final clock = VirtualTimers();
     final storage = InMemoryAtClientStorage(atSign: '@timerwrite');
     final client = await clock.run(() => _clientOn(storage));
     expect(clock.held, isEmpty);
@@ -159,6 +158,8 @@ void main() {
     final armed = clock.held.where((timer) => timer.isActive).toList();
     expect(armed, hasLength(1),
         reason: 'the write arms one timer, lasting until the record expires');
+    expect(armed.single.duration, greaterThan(const Duration(minutes: 40)));
+    expect(armed.single.duration, lessThanOrEqualTo(ttl));
 
     await client.stop();
 
@@ -222,6 +223,33 @@ void main() {
     expect(clock.held.map((timer) => timer.duration),
         [const Duration(seconds: 30)]);
     expect(clock.held.single.isActive, isTrue);
+  });
+
+  test(
+      'Given two expired records and a store that refuses to remove one, when '
+      'a sweep removes the other, then it arms a timer lasting no time at all',
+      () async {
+    final storage = InMemoryAtClientStorage(atSign: '@timerpartly');
+    final client = await _clientOn(storage);
+    final stuck = _localKey('stuck', '@timerpartly');
+    final gone = _localKey('gone', '@timerpartly');
+    storage.keyStore.preRemoveHooks.add((key, {required skipCommit}) async {
+      if (key == stuck.toString()) {
+        throw DataStoreException('the remove is refused');
+      }
+    });
+    await _plant(storage.keyStore, stuck, expiresAt: _anHourAgo());
+    await _plant(storage.keyStore, gone, expiresAt: _anHourAgo());
+    final clock = VirtualTimers(holds: (_) => true);
+
+    await clock.run(client.expirySweepForTest);
+
+    expect(await storage.keyStore.exists(gone.toString()), isFalse);
+    expect(await storage.keyStore.exists(stuck.toString()), isTrue);
+    expect(clock.held.map((timer) => timer.duration), [Duration.zero],
+        reason: 'a sweep that removed something is followed at once by one '
+            'for the record that remains; the 30 seconds is for a sweep that '
+            'removed nothing');
   });
 
   test(
@@ -296,12 +324,35 @@ void main() {
 
     final armed = clock.held.single;
     expect(armed.duration, greaterThan(const Duration(minutes: 40)));
-    expect(armed.duration, lessThanOrEqualTo(_untilAvailable));
+    expect(armed.duration,
+        lessThanOrEqualTo(_untilAvailable + const Duration(milliseconds: 1)));
     expect(armed.isActive, isTrue);
 
     await client.stop();
 
     expect(armed.isActive, isFalse);
+  });
+
+  test(
+      'Given a record whose availableAt is still to come, when the client arms '
+      'its availability timer, then the timer lasts at least a millisecond '
+      'longer than the time left', () async {
+    final storage = InMemoryAtClientStorage(atSign: '@timerpast');
+    final client = await _clientOn(storage);
+    await _plant(storage.keyStore, _localKey('due', '@timerpast'),
+        availableAt: _stillToCome());
+    final start = (await storage.keyStore.nextAvailableAt())!;
+    final clock = VirtualTimers(holds: (_) => true);
+
+    await clock.run(client.armAvailableTimerForTest);
+    final armedBy = DateTime.timestamp();
+
+    expect(
+        clock.held.single.duration,
+        greaterThanOrEqualTo(
+            start.difference(armedBy) + const Duration(milliseconds: 1)),
+        reason: 'a timer can fire a fraction of a millisecond early, and a '
+            'sweep before the start finds nothing to announce');
   });
 
   test(
@@ -322,6 +373,128 @@ void main() {
     await pumpEventQueue();
 
     expect(announced, [key.toString()]);
+  });
+
+  test(
+      'Given an availability timer due for a record, when the client writes a '
+      'visible record, then the first record is announced when the timer fires',
+      () async {
+    final storage = InMemoryAtClientStorage(atSign: '@timerdue');
+    final client = await _clientOn(storage);
+    final announced = _announcedBy(client);
+    final first = _localKey('first', '@timerdue');
+    await _plant(storage.keyStore, first, availableAt: _stillToCome());
+    await _plant(storage.keyStore, _localKey('second', '@timerdue'),
+        availableAt: DateTime.timestamp().add(const Duration(days: 1)));
+    final clock = VirtualTimers(
+        holds: (duration) => duration > const Duration(minutes: 40));
+    await clock.run(client.armAvailableTimerForTest);
+    // NOTE: makes the timer due on the wall clock, which the store and the
+    // sweep read.
+    await _plant(storage.keyStore, first, availableAt: _anHourAgo());
+
+    final visible = _localKey('visible', '@timerdue');
+    await clock.run(() => client.put(visible, 'value'));
+    await pumpEventQueue();
+    clock.held.first.fire();
+    await pumpEventQueue();
+
+    expect(announced, [visible.toString(), first.toString()]);
+  });
+
+  test(
+      'Given an availability timer armed for a record, when the client writes a '
+      'visible record, then the timer is made again for the time now left',
+      () async {
+    final clock = VirtualTimers(
+        holds: (duration) => duration > const Duration(minutes: 40));
+    final storage = InMemoryAtClientStorage(atSign: '@timeragain');
+    // NOTE: a data event arms from the zone the client listens in, so the
+    // client is opened on the held clock.
+    final client = await clock.run(() => _clientOn(storage));
+    await _plant(storage.keyStore, _localKey('due', '@timeragain'),
+        availableAt: _stillToCome());
+    await clock.run(client.armAvailableTimerForTest);
+    final first = clock.held.single;
+    // NOTE: the delay is worked out from the wall clock, so it has to move on.
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+
+    await clock
+        .run(() => client.put(_localKey('visible', '@timeragain'), 'value'));
+    await pumpEventQueue();
+
+    final pending = clock.held.where((timer) => timer.isActive).single;
+    expect(pending.duration, lessThan(first.duration));
+  });
+
+  test(
+      'Given an availability timer armed for a record, when the record is '
+      'deleted, then the timer stays pending and announces nothing when it '
+      'fires', () async {
+    final storage = InMemoryAtClientStorage(atSign: '@timergone');
+    final client = await _clientOn(storage);
+    final announced = _announcedBy(client);
+    final key = _localKey('gone', '@timergone');
+    await _plant(storage.keyStore, key, availableAt: _stillToCome());
+    final clock = VirtualTimers(
+        holds: (duration) => duration > const Duration(minutes: 40));
+    await clock.run(client.armAvailableTimerForTest);
+
+    await clock.run(() => client.delete(key));
+    await pumpEventQueue();
+
+    expect(clock.held.single.isActive, isTrue);
+
+    clock.held.single.fire();
+    await pumpEventQueue();
+
+    expect(announced, isEmpty);
+    expect(clock.held.where((timer) => timer.isActive), isEmpty);
+  });
+
+  test(
+      'Given an availability timer armed for a record, when the client writes a '
+      'record with an earlier availableAt, then a timer for the earlier time '
+      'replaces it', () async {
+    final storage = InMemoryAtClientStorage(atSign: '@timersooner');
+    final client = await _clientOn(storage);
+    await _plant(storage.keyStore, _localKey('first', '@timersooner'),
+        availableAt: DateTime.timestamp().add(const Duration(days: 1)));
+    final clock = VirtualTimers(
+        holds: (duration) => duration > const Duration(minutes: 40));
+    await clock.run(client.armAvailableTimerForTest);
+
+    final sooner = _localKey('sooner', '@timersooner')
+      ..metadata.availableAt = _stillToCome();
+    await clock.run(() => client.put(sooner, 'value'));
+    await pumpEventQueue();
+
+    final armed = clock.held.where((timer) => timer.isActive).single;
+    expect(armed.duration,
+        lessThanOrEqualTo(_untilAvailable + const Duration(milliseconds: 1)));
+  });
+
+  test(
+      'Given a running client, when a sync pull stores a record whose '
+      'availableAt is still to come, then no availability timer is armed',
+      () async {
+    final storage = InMemoryAtClientStorage(atSign: '@timerpull');
+    final client = await _clientOn(storage);
+    final clock = VirtualTimers(
+        holds: (duration) => duration > const Duration(minutes: 40));
+    final key = _localKey('pulled', '@timerpull')
+      ..metadata.ttb = _untilAvailable.inMilliseconds;
+
+    await clock.run(() => client.getLocalSecondary()!.executeVerb(
+        UpdateVerbBuilder()
+          ..atKey = key
+          ..value = 'value',
+        cameFromServer: true));
+    await pumpEventQueue();
+
+    expect(await storage.keyStore.nextAvailableAt(), isNotNull,
+        reason: 'the premise: the record is stored with its start ahead');
+    expect(clock.held, isEmpty);
   });
 
   test(
@@ -368,10 +541,7 @@ void main() {
       'Given a store holding a record whose availableAt is still to come, when a '
       'client starts over it, then its availability timer is armed for that '
       'time', () async {
-    final clock = VirtualTimers(
-        holds: (duration) =>
-            duration > const Duration(minutes: 40) &&
-            duration <= _untilAvailable);
+    final clock = VirtualTimers();
     final storage = _SeededStorage(
         atSign: '@timerlater',
         seed: (store) => _plant(store, _localKey('due', '@timerlater'),
@@ -383,5 +553,8 @@ void main() {
     expect(armed, hasLength(1),
         reason: 'the start arms one timer, lasting until the record becomes '
             'available');
+    expect(armed.single.duration, greaterThan(const Duration(minutes: 40)));
+    expect(armed.single.duration,
+        lessThanOrEqualTo(_untilAvailable + const Duration(milliseconds: 1)));
   });
 }

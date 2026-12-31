@@ -18,12 +18,11 @@ import 'package:at_persistence_secondary_server/at_persistence_secondary_server.
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'test_utils/local_secondary_over.dart';
 import 'test_utils/memory_sync_queue.dart';
 import 'test_utils/recorded_logs.dart';
 
 class _MockAtClient extends Mock implements AtClient {}
-
-class _MockSyncService extends Mock implements SyncService {}
 
 class _MockRemoteSecondary extends Mock implements RemoteSecondary {}
 
@@ -91,11 +90,10 @@ void main() {
       enrolled(Map<String, String> grants, {AtSyncQueue? syncQueue}) {
     final client = _MockAtClient();
     when(() => client.getCurrentAtSign()).thenReturn(atSign);
-    when(() => client.atSign).thenReturn(atSign.toAtsign());
     when(() => client.enrollmentId).thenReturn(enrollmentId);
-    when(() => client.syncService).thenReturn(_MockSyncService());
     final store = MemoryAtKeyValueStore(atSign);
-    final local = LocalSecondary(client,
+    final local = localSecondaryAlone(atSign,
+        enrollmentId: () => enrollmentId,
         syncQueue: syncQueue ?? memorySyncQueue(),
         keyStore: store,
         onEvent: (_) {});
