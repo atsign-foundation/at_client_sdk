@@ -266,7 +266,8 @@ void main() {
       //       suite pins each in both tiers, so unprovableClauses carries it
       //       rather than a fixture here. The atServer never follows the
       //       replacement edge: a successor is its predecessor's sibling,
-      //       settled at its own first authentication. And the exclusion set is
+      //       and a retrofit leaves the predecessor approved. And the
+      //       exclusion set is
       //       the ONE revoked id, never a client-walked subtree — an exclusion
       //       set binds only the client that computes it, while approval state
       //       is consulted by every roster query on every client.
@@ -333,10 +334,9 @@ void main() {
       provenIn('packages/at_client/test/ck_manager_test.dart',
           'a resumed content key takes its age from the record, not this clock',
           proves: 'the restart clause, and the fixture is built for exactly '
-              'this: the conveyance createdAt is a fixed unmistakable date, so '
-              'an assertion that matched `now` would pass whether the age came '
-              'from the record or from the device clock',
-          clauses: ['takes its **age from that record\'s own date**']);
+              'this: the conveyance states a fixed unmistakable `cutAt` and is '
+              'dated now, so only an age taken from `cutAt` matches',
+          clauses: ['takes its **age from the `cutAt` that record states**']);
       provenIn('packages/at_client/test/ck_collection_test.dart',
           'a superseded key a record still cites is kept',
           proves: 'the half a reader is most likely to get backwards: the '

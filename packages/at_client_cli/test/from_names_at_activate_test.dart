@@ -46,7 +46,7 @@ void main() {
   Future<EnrollerSettings> settingsFrom(String atSign, String program,
       {String? cramSecret}) async {
     final keysPath = '${dir.path}/${atSign}_key.atKeys';
-    final settings = enrollerSettingsFrom(
+    final settings = await enrollerSettingsFrom(
         AuthCliArgs().createOnboardCommandParser().parse([
           '-a', atSign, '-k', keysPath, //
           '-r', '127.0.0.1:${await refusedPort()}',
@@ -54,7 +54,8 @@ void main() {
           if (cramSecret != null) ...['-c', cramSecret],
         ]),
         program: program,
-        programVersion: null);
+        programVersion: null,
+        connections: null);
     return EnrollerSettings(settings.preference,
         atKeysFilePath: keysPath, storagePath: '${dir.path}/storage');
   }
@@ -75,7 +76,7 @@ void main() {
         settings: await settingsFrom(approvingAtSign, 'at_activate'),
         app: 'wavi',
         device: 'phone',
-        otp: 'ABC123',
+        otp: () async => 'ABC123',
         namespaces: {'wavi': 'rw'},
         signingAlgo: SigningAlgoType.rsa2048,
         retryInterval: const Duration(milliseconds: 10),

@@ -4,8 +4,9 @@ import 'dart:convert';
 
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/server_mutex.dart';
-import 'package:at_client/src/crypto/crypto.dart'
-    show CryptoConfig, legacyCryptoProviderId;
+import 'package:at_client/src/crypto/crypto_seam.dart' show CryptoConfig;
+import 'package:at_client/src/crypto/legacy_crypto_provider_id.dart'
+    show legacyCryptoProviderId;
 import 'package:at_client/src/crypto/crypto_runtime.dart' show CryptoRuntime;
 import 'package:at_client/src/response/at_notification.dart';
 import 'package:at_client/src/rpc/at_rpc_types.dart';
@@ -784,7 +785,7 @@ class AtRpc {
           ? 'Request notification $key value: ${notification.value}'
           : 'Request notification $key: $notification';
       if (allowAll) {
-        logger.warning('Will handle request from atSign $from'
+        logger.info('Will handle request from atSign $from'
             ' which is not on allowList (but allowAll is true)'
             ' : $key');
         logger.finest(detail);
@@ -878,7 +879,10 @@ class AtRpc {
             arrival == null
                 ? '$requestId'
                 : _askerDigest(notification.from, arrival, requestId),
-            notification.to);
+            notification.to,
+            asker: serveAskersBeneath
+                ? _quoted(notification.from)
+                : notification.from);
     if (enableRequestMutex && !mutexAcquired) {
       return;
     }
@@ -1063,23 +1067,26 @@ class AtRpc {
       '$label.session_mutexes.$domainNameSpace.$rpcsNameSpace.$baseNameSpace'
       '$atsign';
 
-  Future<bool> _tryAcquireSessionMutex(String label, String atsign) async {
+  /// Takes the mutex labelled [label] on [atsign] for a request from
+  /// [asker], as shown in a log line.
+  Future<bool> _tryAcquireSessionMutex(String label, String atsign,
+      {required String asker}) async {
     var mutexKey = AtKey.fromString(_mutexKeyName(label, atsign));
 
     try {
       final lease =
           await atClient.tryAcquireServerMutex(mutexKey, ttl: _requestMutexTtl);
       if (lease == null) {
-        logger.shout('Will not handle request from $atsign'
+        logger.info('Will not handle request from $asker'
             '; could not acquire mutex $mutexKey');
         return false;
       }
-      logger.shout(
-          '😎 Will handle request from $atsign; acquired mutex $mutexKey');
+      logger
+          .info('😎 Will handle request from $asker; acquired mutex $mutexKey');
       return true;
     } catch (err) {
       if (err is StoppedException || atClient.isStopped) {
-        logger.warning('Not handling request from $atsign: the client stopped');
+        logger.warning('Not handling request from $asker: the client stopped');
         return false;
       }
       logger.shout(
@@ -1254,16 +1261,18 @@ class AtRpc {
   /// used directly by [AtRpc] users.
   ///
   /// Built without [serveAskersBeneath], the response goes out under the
-  /// crypto provider [notification] arrived under, when this client can seal
-  /// it to the requester with it, and under this client's default otherwise.
-  /// A response the
-  /// notification service could not seal
-  /// counts as an attempt that failed, and is retried like one the atServer
-  /// refused; where the failure was in sealing it and the client's preference
-  /// allows a legacy fallback, the retry goes out under the default. That
-  /// flag is the one place a client says reaching a peer outranks keeping the
-  /// crypto provider, so it gates this downgrade as it gates every other
-  /// write's.
+  /// crypto provider [notification] arrived under, and under this client's
+  /// default where it cannot answer under that one: a legacy request where
+  /// this client's posture refuses legacy encryption, a provider it has not
+  /// configured, or a post-quantum provider the requester has published no key
+  /// for. A request under a post-quantum provider, from a requester whose
+  /// published key this client cannot seal to, gets no response. The choice is
+  /// made before the first send.
+  /// A response the notification service could not send counts as an attempt
+  /// that failed, and is retried with the same choice. The retry has no legacy
+  /// fallback of its own: where the namespace key is unavailable, notify falls
+  /// back to legacy encryption as the client's preference allows, as it does
+  /// for any notification.
   ///
   /// With [serveAskersBeneath], the response goes under [request]'s
   /// [AtRpcReq.arrivedUnder], and throws [ArgumentError] when it has none. It
@@ -1272,6 +1281,9 @@ class AtRpc {
   /// posture allows. A send notify refuses for a reason
   /// [serveAskersBeneath] lists is logged once at warning and not sent
   /// again; any other failed send is retried.
+  ///
+  /// When [maxSendAttempts] attempts have failed, the last failure is logged
+  /// at severe and this returns normally.
   @visibleForTesting
   Future<void> sendResponse(
       AtNotification notification, AtRpcReq request, AtRpcResp response) async {
@@ -1283,20 +1295,15 @@ class AtRpc {
     final whom = arrival == null
         ? ''
         : ' to ${_quoted(notification.from)} under ${_quoted(arrival)}';
-    String? cryptoProviderId;
-    String? sealTo;
-    var schemeChosen = false;
+    (String?, String?)? under;
     bool sent = false;
     int delayMillis = 200;
     for (int attemptNumber = 1;
         attemptNumber <= maxSendAttempts && !sent;
         attemptNumber++) {
       try {
-        if (!schemeChosen) {
-          (cryptoProviderId, sealTo) =
-              await _answerUnder(notification, arrival);
-          schemeChosen = true;
-        }
+        under ??= await _answerUnder(notification, arrival);
+        final (cryptoProviderId, sealTo) = under;
         var responseAtKey = _answerKey(response.respType, request.reqId,
             notification.from, arrival ?? baseNameSpace);
 
@@ -1316,21 +1323,7 @@ class AtRpc {
         // NOTE: notify() reports a failure to seal or send in its result, not
         // by throwing.
         final failure = result.atClientException;
-        if (failure != null) {
-          // NOTE: only a failure to seal says the scheme is the problem; a
-          // timeout or a refusal from the atServer is retried as it is.
-          if (arrival == null &&
-              cryptoProviderId != null &&
-              failure is AtEncryptionException &&
-              CryptoRuntime.mayFallBackToLegacy(atClient.getPreferences())) {
-            logger.warning('Could not seal the ${response.respType.name} '
-                'response for request ${response.reqId} under '
-                '$cryptoProviderId, the scheme its request arrived in; the '
-                'next attempt answers under this client\'s default');
-            cryptoProviderId = null;
-          }
-          throw failure;
-        }
+        if (failure != null) throw failure;
         sent = true;
       } catch (e) {
         if (atClient.isStopped) {
@@ -1386,9 +1379,10 @@ class AtRpc {
   /// client cannot answer with it: legacy under a posture that refuses legacy,
   /// a provider this client has not configured, or one that cannot seal to the
   /// requester in [baseNameSpace], as a post-quantum provider cannot when the
-  /// requester has published no key there; never pinned. Throws when the
-  /// requester's readiness cannot be established, as the provider does; the
-  /// caller's retry covers that.
+  /// requester has published no key there; never pinned. Throws as the
+  /// provider does when the requester's readiness cannot be established, or
+  /// the requester advertises no algorithm this client seals to; the caller
+  /// asks again at its next attempt.
   Future<(String?, String?)> _answerUnder(
       AtNotification request, String? arrival) async {
     final scheme = request.receivedUnder;

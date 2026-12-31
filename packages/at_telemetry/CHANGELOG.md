@@ -1,5 +1,6 @@
 ## 0.1.2
 
+- chore(deps): cryptography `^2.8.0`, so an app builds for the web on Dart 3.15.
 - docs: the `at-telemetry-app-events` agent skill in `skills/`, installable
   with `dart run skills get`. It says what an app should send to the Control
   Center: `info` events for intentional actions, and `error` events carrying

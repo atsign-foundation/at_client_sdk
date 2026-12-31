@@ -7,9 +7,22 @@ import '../collections/item_locks.dart';
 import '../exceptions.dart';
 import '../log_text.dart';
 import 'session_namespace.dart';
+import 'session_queue.dart';
+
+/// The parts of a notification's key, parsed once from its text: [name] and
+/// its [namespace], the [sharedWith] recipient and the [sharedBy] owner, both
+/// canonical atSigns, and whether the key is `public:` or `cached:`.
+typedef KeyParts = ({
+  String name,
+  String? namespace,
+  String? sharedWith,
+  String sharedBy,
+  bool isPublic,
+  bool isCached,
+});
 
 /// A decrypted notification as a subscriber receives it; [operation] is
-/// `update` or `delete`.
+/// `update` or `delete`, and [keyParts] the parsed parts of [key].
 typedef ReceivedNotification = ({
   String id,
   String from,
@@ -17,6 +30,7 @@ typedef ReceivedNotification = ({
   String? value,
   int epochMillis,
   String operation,
+  KeyParts keyParts,
 });
 
 /// An enrollment request awaiting a decision, as filed: its [id], the
@@ -48,8 +62,9 @@ abstract interface class Session {
   /// [regex], except the echoes of those this session sent (a sent id coming
   /// from this session's own atSign); the returned function unsubscribes.
   /// An error on the notification stream goes to [onError] and the
-  /// subscription carries on. A notification dropped because its sender is
-  /// not the owner of its key is logged, never delivered.
+  /// subscription carries on; a callback that throws is logged and delivery
+  /// carries on too. A notification dropped because its sender is not the
+  /// owner of its key is logged, never delivered.
   void Function() subscribe(
       String regex, void Function(ReceivedNotification) onEvent,
       {required void Function(Object error) onError});
@@ -90,7 +105,9 @@ abstract interface class Session {
   /// Stops the client and every subscription. The first call starts the
   /// teardown; every later call, concurrent or sequential, returns that same
   /// future, whether it succeeded or failed, so nothing re-runs and a close
-  /// whose teardown failed stays failed and returns the same error.
+  /// whose teardown failed stays failed and returns the same error. Every step
+  /// runs even when one fails: a failed cancel is logged, and a failed client
+  /// stop is rethrown once every step has run.
   Future<void> close();
 }
 
@@ -106,7 +123,10 @@ class AtClientSession implements Session {
   /// is the item lock map every collection handle shares; by default a new one.
   /// [subscriptions] is the set that holds each live notification subscription,
   /// so a test can see one leave when its stream completes; by default a new
-  /// one.
+  /// one. [lock], when given, is the open queue key the client was opened
+  /// under: [close] runs its teardown inside that queue, so an open queued
+  /// after it starts only once the client has left it. Null leaves the
+  /// teardown unqueued, for a session a caller builds itself.
   AtClientSession(this._client,
       {required String namespace,
       void Function(String message)? warn,
@@ -114,13 +134,15 @@ class AtClientSession implements Session {
       Stream<void>? networkChanges,
       Future<void> Function()? stop,
       ItemLocks? itemLocks,
-      Set<StreamSubscription<Object?>>? subscriptions})
+      Set<StreamSubscription<Object?>>? subscriptions,
+      String? lock})
       : _namespace = normalizeSessionNamespace(namespace),
         _itemLocks = itemLocks ?? ItemLocks(),
         _subscriptions = subscriptions ?? {},
         _warn = warn ?? _logger.warning,
         _isNavigatorOnline = isNavigatorOnline ?? (() => true),
-        _stop = stop ?? _client.stop {
+        _stop = stop ?? _client.stop,
+        _lock = lock {
     _status = _statusOf(_client.connection.current) ?? 'connecting';
     _connection =
         _client.connection.changes.listen((state) => _reportStatusOf(state));
@@ -139,7 +161,7 @@ class AtClientSession implements Session {
   static final _keySegmentInvalidChars = RegExp(r'[:@\s\x00-\x1f\x7f-\x9f]');
   static final _collectionNameAllowed =
       RegExp('^(?:${Regexes.charsInEntity}|${Regexes.allowedEmoji})+\$');
-  static final _notifInvalidChars = RegExp(r'[\s\x00-\x1f\x7f-\x9f]');
+  static final _whitespace = RegExp(r'\s');
 
   final AtClient _client;
   final String _namespace;
@@ -151,6 +173,7 @@ class AtClientSession implements Session {
   final void Function(String message) _warn;
   final bool Function() _isNavigatorOnline;
   final Future<void> Function() _stop;
+  final String? _lock;
   final _statusListeners = <void Function(String)>{};
   late StreamSubscription<AtConnectionState> _connection;
   StreamSubscription<void>? _network;
@@ -167,11 +190,18 @@ class AtClientSession implements Session {
     _status = next;
     for (final listener in [..._statusListeners]) {
       if (_closed || !_statusListeners.contains(listener)) continue;
-      try {
-        listener(next);
-      } on Object catch (_) {
-        _warn('Status listener threw an error');
-      }
+      _callListener(() => listener(next), 'Status listener threw an error');
+    }
+  }
+
+  /// Runs [listener], a callback the caller supplied: whatever it throws is
+  /// logged as [warning] and stepped over, so it never escapes into the zone
+  /// and one bad callback cannot stop delivery to the rest.
+  void _callListener(void Function() listener, String warning) {
+    try {
+      listener();
+    } on Object catch (_) {
+      _warn(warning);
     }
   }
 
@@ -334,24 +364,28 @@ class AtClientSession implements Session {
   @override
   Future<bool> notify(String key, String value) async {
     _open();
-    final atKey = _atKey(key);
-    String? rememberedId;
+    final params = NotificationParams.forUpdate(_atKey(key), value: value);
+    // Remembered before the send: an echo can arrive before the atServer
+    // reports the send, and only this client knows the id it minted.
+    final id = params.id;
+    _remember(id);
+    var sent = false;
     final NotificationResult result;
     try {
       result = await _client.notificationService
-          .notify(NotificationParams.forUpdate(atKey, value: value),
-              onSentToSecondary: (sent) {
-        rememberedId = sent.notificationID;
-        _remember(sent.notificationID);
-      });
-    } on AtException catch (e) {
-      final kind = _unreached(e);
+          .notify(params, onSentToSecondary: (_) => sent = true);
+    } on Object catch (e) {
+      // at_client files an AtException from the send in the result, so what
+      // reaches here is an error that is not an AtException, thrown while
+      // the send was checked, built or sent, or any error from the awaited
+      // final-status poll. A send that reached the atServer may still be
+      // echoed, so its id stays; one that did not has no echo coming. Either
+      // way, the set is pruned to its bound.
+      if (!sent) _forget(id);
+      _pruneSent();
+      final kind = e is AtException ? _unreached(e) : null;
       if (kind == null) rethrow;
       throw NotifyFailedException(kind);
-    }
-    if (rememberedId == null && result.atClientException == null) {
-      rememberedId = result.notificationID;
-      _remember(result.notificationID);
     }
     if (result.notificationStatusEnum == NotificationStatusEnum.delivered) {
       _pruneSent();
@@ -360,12 +394,9 @@ class AtClientSession implements Session {
     // NOTE: an undelivered send's id is forgotten, so it holds no slot and
     // suppresses no later notification reusing it. That includes one still
     // queued when at_client stopped asking, whose echo reaches subscribers if
-    // it is delivered later. Any other status keeps the id.
-    if (result.notificationStatusEnum == NotificationStatusEnum.undelivered &&
-        rememberedId != null) {
-      _forget(rememberedId!);
-    }
-    _pruneSent();
+    // it is delivered later. Forgetting only removes an id, so it cannot take
+    // the set past its bound and needs no prune.
+    _forget(id);
     _open();
     if (result.atClientException != null) {
       final thrown = result.thrown;
@@ -385,8 +416,19 @@ class AtClientSession implements Session {
         _ => null,
       };
 
-  /// Remembers [id] until the send's outcome is known: an echo can arrive
-  /// before [notify] resolves, and only a delivered send is bounded.
+  /// Remembers [id], minted for the send, before the send starts, so an
+  /// echo arriving before [notify] resolves is recognised; an empty id is
+  /// not remembered. The id stays in the set, which [sentIdLimit] bounds,
+  /// after a delivered result, which [notify] reports as true, and after a
+  /// final-status poll that threw once `onSentToSecondary` had reported the
+  /// notification reached the atServer, where [notify] throws a
+  /// [NotifyFailedException] for a [SecondaryConnectException] or
+  /// [AtTimeoutException], and rethrows any other error. It is forgotten
+  /// when the result reports the send undelivered ([notify] returns false,
+  /// or throws a [NotifyFailedException] for the result's exception) and
+  /// when the send failed before reaching the atServer, where [notify]
+  /// throws too. An undelivered send may still be queued and delivered
+  /// later, and its echo then reaches subscribers.
   void _remember(String id) {
     if (id.isEmpty) return;
     _sent.add(id);
@@ -402,12 +444,22 @@ class AtClientSession implements Session {
 
   void _forget(String id) => _sent.remove(id);
 
-  /// The canonical atSign that sent [n], or null when [n.key] is malformed,
-  /// targets another recipient, or its owner does not match [n.from].
-  static String? _verifiedSender(AtNotification n, {required String own}) {
+  /// The canonical atSign that sent [n] and the parts of its key, or null when
+  /// [n.key] is malformed, targets another recipient, or its owner does not
+  /// match [n.from]. The parts are built from the one [AtKey] parsed here, so
+  /// `sharedBy` is [from]'s canonical spelling.
+  static ({String from, KeyParts keyParts})? _verified(AtNotification n,
+      {required String own}) {
     final from = _canonical(n.from);
     if (from == null) return null;
-    if (n.key.isEmpty || _notifInvalidChars.hasMatch(n.key)) return null;
+    // singleLine changes a key only when it holds a control or bidirectional
+    // formatting character, the characters the log text escapes.
+    if (n.key.isEmpty ||
+        _whitespace.hasMatch(n.key) ||
+        singleLine(n.key) != n.key) {
+      return null;
+    }
+    if (!KeyLengthValidation(n.key).doValidate().isValid) return null;
     final colonParts = n.key.split(':');
     if (colonParts.length > 3) return null;
     final String keyBody;
@@ -452,11 +504,22 @@ class AtClientSession implements Session {
     if (rawOwner == null) return null;
     final owner = _canonical(rawOwner);
     if (owner == null || owner != from) return null;
-    if (!parsed.metadata.isPublic && parsed.sharedWith != null) {
-      final recipient = _canonical(parsed.sharedWith!);
-      if (recipient != own) return null;
+    final rawRecipient = parsed.sharedWith;
+    final recipient = rawRecipient == null ? null : _canonical(rawRecipient);
+    if (!parsed.metadata.isPublic && rawRecipient != null && recipient != own) {
+      return null;
     }
-    return from;
+    return (
+      from: from,
+      keyParts: (
+        name: parsed.key.toLowerCase(),
+        namespace: parsed.namespace,
+        sharedWith: recipient,
+        sharedBy: owner,
+        isPublic: parsed.metadata.isPublic,
+        isCached: parsed.metadata.isCached,
+      ),
+    );
   }
 
   /// [atSign] trimmed, lower-cased and put in `@name` form; null when it is
@@ -489,13 +552,14 @@ class AtClientSession implements Session {
     subscription = service
         .subscribe(regex: pattern.pattern, shouldDecrypt: true)
         .map((n) {
-          final from = _verifiedSender(n, own: own);
-          if (from == null) {
+          final verified = _verified(n, own: own);
+          if (verified == null) {
             // Never the value: it is the sender's, decrypted for this client.
-            _warn('Dropped notification ${sanitizeLogText(n.id)}: its sender '
-                'is not the owner of its key');
+            _warn('Dropped notification ${sanitizeLogText(n.id)}: its key '
+                'failed the sender check');
             return null;
           }
+          final (:from, :keyParts) = verified;
           if (from == own && _sent.contains(n.id)) return null;
           return (
             id: n.id,
@@ -505,6 +569,7 @@ class AtClientSession implements Session {
             epochMillis: n.epochMillis,
             operation:
                 n.operation?.endsWith('delete') == true ? 'delete' : 'update',
+            keyParts: keyParts,
           );
         })
         .where((e) => e != null)
@@ -512,11 +577,13 @@ class AtClientSession implements Session {
         .listen(
           (event) {
             if (_closed) return;
-            onEvent(event);
+            _callListener(
+                () => onEvent(event), 'Notification listener threw an error');
           },
           onError: (Object error) {
             if (_closed) return;
-            onError(error);
+            _callListener(() => onError(error),
+                'Notification error listener threw an error');
           },
           onDone: () {
             done = true;
@@ -650,41 +717,82 @@ class AtClientSession implements Session {
   /// future, whether it succeeded or failed, so nothing re-runs and a close
   /// whose stop failed stays failed.
   ///
+  /// Every step runs (A17): a cancel step that throws an `Exception` is
+  /// logged as a warning and stepped over, and a Dart `Error` from any step,
+  /// or any failure of the client's stop, is held and rethrown once every
+  /// later step has run, so one failing step never hides another. The stop's
+  /// failure is held even when it is an `Exception`, not only an `Error`:
+  /// a passkey session's stop closes the vault and zeroes keys, so swallowing
+  /// its failure would lose data. When more than one step fails this way the
+  /// first failure is the one rethrown, and each later one is logged.
+  ///
   /// A keys session's close makes no time bound of its own: it awaits the
   /// client's `stop()`, whatever that takes. A passkey session's close is
   /// bounded by D-30's vault settle, the client's stop plus 10 seconds plus
   /// `AtServerAtKeysIo.lockWaitBound`.
+  ///
+  /// A session opened by the bridge runs its teardown inside the (atSign,
+  /// enrollment) open queue it was opened under, so an open started after
+  /// this close waits for it and never finds this client live. A session
+  /// built without a lock closes unqueued. The session is closed from the
+  /// moment [close] is called, queued or not: later calls are refused and
+  /// nothing more is delivered while the teardown waits its turn.
   @override
   Future<void> close() => _closing ??= _tearDown();
 
-  Future<void> _tearDown() async {
+  Future<void> _tearDown() {
+    // Synchronous, before the queue: a session whose teardown waits behind
+    // another open of its lock is already closed. [close] starts this once.
     _closed = true;
     _itemLocks.clear();
     _statusListeners.clear();
-    for (final cancel in [_connection.cancel, _network?.cancel]) {
+    final lock = _lock;
+    if (lock == null) return _tearDownNow();
+    // NOTE: queuedOpen registers the teardown on the lock synchronously,
+    // before _tearDownNow's first await, so a later open sees it in order.
+    return queuedOpen(lock, _tearDownNow);
+  }
+
+  Future<void> _tearDownNow() async {
+    Object? heldError;
+    StackTrace? heldStack;
+    Future<void> step(Future<void> Function() action, String what,
+        {bool holdFailures = false}) async {
       try {
-        await cancel?.call();
-      } on Object catch (_) {
-        _warn('Failed to cancel status subscription on close');
+        await action();
+      } on Object catch (error, stack) {
+        final hold = holdFailures || error is Error;
+        if (hold && heldError == null) {
+          heldError = error;
+          heldStack = stack;
+        } else {
+          // A cancel step's Exception, or a later failure while one is
+          // already held: log it, never drop it, so a second failed step is
+          // not hidden.
+          _warn('Failed to $what (${error.runtimeType})');
+        }
       }
     }
+
+    for (final cancel in [
+      _connection.cancel,
+      if (_network case final network?) network.cancel,
+    ]) {
+      await step(cancel, 'cancel status subscription on close');
+    }
     for (final subscription in [..._subscriptions]) {
-      try {
-        await subscription.cancel();
-      } on Object catch (_) {
-        _warn('Failed to cancel notification subscription on close');
-      }
+      await step(
+          subscription.cancel, 'cancel notification subscription on close');
     }
     _subscriptions.clear();
     for (final cancelWatch in [..._watchCancels]) {
-      try {
-        await cancelWatch();
-      } on Object catch (_) {
-        _warn('Failed to cancel collection watch on close');
-      }
+      await step(cancelWatch, 'cancel collection watch on close');
     }
     _watchCancels.clear();
-    await _stop();
+    await step(_stop, 'stop the client on close', holdFailures: true);
+    if (heldError case final error?) {
+      Error.throwWithStackTrace(error, heldStack!);
+    }
   }
 }
 
@@ -695,52 +803,53 @@ class SessionBoundCollection implements ItemCollection {
   final ItemCollection _inner;
 
   @override
-  Future<JsItem> create(Map<String, dynamic> data,
-      {String? id, List<String> sharedWith = const []}) async {
+  Future<CItem<Map<String, dynamic>>> create(Map<String, dynamic> data,
+      {String? id, List<Atsign> sharedWith = const []}) async {
     _session._open();
     return _inner.create(data, id: id, sharedWith: sharedWith);
   }
 
   @override
-  Future<JsItem?> get(JsItemAddress address) async {
+  Future<CItem<Map<String, dynamic>>?> get(ItemAddress address) async {
     _session._open();
     return _inner.get(address);
   }
 
   @override
-  Future<JsListing> list() async {
+  Future<ItemListing> list() async {
     _session._open();
     return _inner.list();
   }
 
   @override
-  Future<JsListing> query(List<JsWhereClause> clauses) async {
+  Future<ItemListing> query(List<WhereClause> clauses) async {
     _session._open();
     return _inner.query(clauses);
   }
 
   @override
-  Future<JsItem> update(
-      JsItemAddress address, Map<String, dynamic> data) async {
+  Future<CItem<Map<String, dynamic>>> update(
+      ItemAddress address, Map<String, dynamic> data) async {
     _session._open();
     return _inner.update(address, data);
   }
 
   @override
-  Future<JsItem> share(JsItemAddress address, List<String> atSigns) async {
+  Future<CItem<Map<String, dynamic>>> share(
+      ItemAddress address, List<Atsign> atSigns) async {
     _session._open();
     return _inner.share(address, atSigns);
   }
 
   @override
-  Future<void> remove(JsItemAddress address, {bool cascade = false}) async {
+  Future<void> remove(ItemAddress address, {bool cascade = false}) async {
     _session._open();
     return _inner.remove(address, cascade: cascade);
   }
 
   @override
   Future<void> Function() watch(
-    void Function(JsEvent event) onEvent, {
+    void Function(CEvent event) onEvent, {
     required void Function(JsCollectionsError error) onError,
   }) {
     _session._open();
@@ -748,11 +857,13 @@ class SessionBoundCollection implements ItemCollection {
     cancel = _inner.watch(
       (event) {
         if (_session.isClosed) return;
-        onEvent(event);
+        _session._callListener(
+            () => onEvent(event), 'Collection watch listener threw an error');
       },
       onError: (error) {
         if (_session.isClosed) return;
-        onError(error);
+        _session._callListener(() => onError(error),
+            'Collection watch error listener threw an error');
       },
     );
     _session._watchCancels.add(cancel);

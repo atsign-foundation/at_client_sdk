@@ -1,9 +1,19 @@
 import 'dart:async'
-    show Completer, StreamController, TimeoutException, runZonedGuarded;
+    show
+        Completer,
+        FutureOr,
+        StreamController,
+        TimeoutException,
+        Timer,
+        ZoneSpecification,
+        runZoned,
+        runZonedGuarded;
 import 'dart:convert';
+import 'dart:io' show Directory;
 import 'dart:math' show Random;
 import 'dart:typed_data';
 
+import 'package:at_auth/at_auth_io.dart' show FileAtKeysIo;
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
@@ -13,22 +23,75 @@ import 'package:at_client/src/crypto/nskey/nskey_seeding.dart'
     show NskeySeeding;
 import 'package:at_client/src/secret_sharing/envelope_addressing.dart'
     show EnvelopeAddressing;
+import 'package:at_client/src/manager/monitor.dart' show Monitor;
+import 'package:at_client/src/service/notification_service_impl.dart'
+    show NotificationServiceImpl;
+import 'package:at_client/src/secret_sharing/key_package_minting.dart'
+    show KeyPackageMinting;
+import 'package:at_client/src/secret_sharing/key_package_persistence.dart'
+    show bindKeyPackageToAtKeys;
 import 'package:at_client/src/signing/envelope_signature.dart'
-    show EnvelopeType;
+    show EnvelopeType, verifyEnvelope;
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart'
     show CommitOp;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'package:at_auth/at_auth.dart'
+    show
+        ApskSigningKey,
+        AtEnrollmentResponse,
+        CryptographicMaterial,
+        CryptographicMaterialRole,
+        WrittenAtKeysIo,
+        apskAdvertisement;
+import 'package:at_lookup/at_lookup.dart' show AtLookUp, AtLookUpException;
+
 import 'fake_enrollment_directory.dart';
+import 'test_utils/envelope_tamper.dart';
 import 'test_utils/mocks.dart';
+import 'test_utils/nskey_generation.dart';
 import 'test_utils/recorded_logs.dart';
+import 'test_utils/unsavable_at_keys_io.dart';
 import 'test_utils/test_keypairs.dart';
+import 'test_utils/transport.dart' show defaultAtDirectory;
 import 'test_utils/ml_dsa_keyfile.dart';
 
 class MockAtClient extends Mock implements AtClient {}
 
 class FakeSyncProgressListener extends Fake implements SyncProgressListener {}
+
+/// A periodic timer that is never scheduled: the test fires its callback.
+class _HeldTimer implements Timer {
+  bool _active = true;
+
+  @override
+  void cancel() => _active = false;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => 0;
+}
+
+/// A monitor whose connection is down: it delivers nothing until the test
+/// hands the service what a reconnect would replay.
+class _MonitorDown extends Fake implements Monitor {
+  @override
+  NotificationListenerState currentState =
+      NotificationListenerState.notConnected;
+  @override
+  NotificationListenerState targetState =
+      NotificationListenerState.notConnected;
+  @override
+  Future<void> start({int? lastNotificationTime}) async {}
+  @override
+  void stop() {}
+  @override
+  Stream<NotificationListenerState> get currentStateStream =>
+      const Stream.empty();
+}
 
 class TestSharer
     with
@@ -830,6 +893,65 @@ void main() {
     });
   });
 
+  group(
+      'Given a secret payload from another enrollment whose name, value or '
+      'createdAt is missing or not a string, or whose createdAt is not a date',
+      () {
+    // NOTE: a group's setUpAll runs before the outer setUp, so the sharers'
+    // loggers are built at this level.
+    setUpAll(() => logs.installOn(level: 'finest'));
+    tearDownAll(logs.installOn);
+
+    test(
+        'when it is handled, then it is discarded, a warning names the sending '
+        'enrollment and the field at fault, and no log record or exception '
+        'message holds any of the payload\'s text', () async {
+      const value = 'distinctive-plaintext-2a8f';
+      final payload = <String, dynamic>{
+        'kind': PairwiseSecretSharing.secretPayloadKind,
+        'name': 'token',
+        'value': value,
+        'createdAt': DateTime.utc(2026, 6, 11).toIso8601String(),
+        // Still in the payload when `value` itself is the field removed.
+        'note': value,
+      };
+
+      final shapes = <(Map<String, dynamic>, String)>[
+        for (final field in ['name', 'value', 'createdAt']) ...[
+          ({...payload}..remove(field), "'$field' is missing or not a string"),
+          (
+            {
+              ...payload,
+              field: [value]
+            },
+            "'$field' is missing or not a string"
+          ),
+        ],
+        (
+          {...payload, 'createdAt': '$value\nnot a date'},
+          "'createdAt' is not a date"
+        ),
+      ];
+      for (final (malformed, fault) in shapes) {
+        logs.records.clear();
+        await sharerA.sendEnvelope(sharerB.myKeyPackage, 'myapp', malformed);
+
+        expect(await sharerB.sweepOnce(), 1,
+            reason: 'the premise: the payload reached its handler');
+
+        expect(sharerB.secretStore.listSecrets(), isEmpty);
+        expect(
+            logs.at('WARNING').where(
+                (m) => m.contains('Discarding malformed secret payload')),
+            [
+              allOf(
+                  contains(sharerA.kpid), contains('enroll-a'), contains(fault))
+            ]);
+        expect(logs.records.where((r) => r.message.contains(value)), isEmpty);
+      }
+    });
+  });
+
   group('sweepOnce', () {
     test(
         'A to B round trip: B receives, envelope is deleted, second sweep '
@@ -852,6 +974,75 @@ void main() {
       expect(remoteData.keys.where((k) => k.contains('.__ssenv.')), isEmpty);
       expect(await sharerB.sweepOnce(), 0);
       await sub.cancel();
+    });
+
+    /// Makes [sharer]'s deletes refuse, as the atServer refuses a delete
+    /// its enrollment may not make, recording each one asked for.
+    List<String> refuseDeletes(TestSharer sharer) {
+      final asked = <String>[];
+      final client = sharer.atClient as MockAtClient;
+      Never refuse(Invocation inv) {
+        asked.add('${inv.positionalArguments[0]}');
+        throw AtException('Enrollment enroll-b is not authorized for delete '
+            'operation on the key');
+      }
+
+      when(() => client.delete(any(),
+              deleteRequestOptions: any(named: 'deleteRequestOptions')))
+          .thenAnswer(refuse);
+      when(() => client.delete(any())).thenAnswer(refuse);
+      return asked;
+    }
+
+    for (final grants in const [
+      {'myapp': 'r'},
+      {'*': 'r'},
+      {'*': 'rw', 'myapp': 'r'},
+    ]) {
+      test(
+          'an enrollment granted read-only access to the namespace keeps the '
+          'envelope it consumed, and logs no warning: $grants', () async {
+        stubApproverKeys(sharerB.atClient, grants: grants);
+        final deletes = refuseDeletes(sharerB);
+        await sharerA.sendEnvelope(sharerB.myKeyPackage, 'myapp', {'n': 1});
+        final received = <ReceivedEnvelope>[];
+        final sub = sharerB.receivedEnvelopes.listen(received.add);
+
+        expect(await sharerB.sweepOnce(fromRemote: true), 1);
+        await Future.delayed(Duration.zero);
+
+        expect(received, hasLength(1), reason: 'the envelope was consumed');
+        expect(deletes, isEmpty);
+        expect(remoteData.keys.where((k) => k.contains('.__ssenv.')),
+            hasLength(1));
+        expect(logs.at('WARNING').where((m) => m.contains('consumed envelope')),
+            isEmpty);
+        await sub.cancel();
+      });
+    }
+
+    test(
+        'an enrollment granted read-write access to the namespace deletes the '
+        'envelope it consumed', () async {
+      stubApproverKeys(sharerB.atClient, grants: const {'myapp': 'rw'});
+      await sharerA.sendEnvelope(sharerB.myKeyPackage, 'myapp', {'n': 1});
+
+      expect(await sharerB.sweepOnce(fromRemote: true), 1);
+
+      expect(remoteData.keys.where((k) => k.contains('.__ssenv.')), isEmpty);
+    });
+
+    test(
+        'an enrollment whose grants cannot be read tries the delete of the '
+        'envelope it consumed', () async {
+      final local = stubApproverKeys(sharerB.atClient);
+      when(() => local.getEnrollmentDetails())
+          .thenThrow(AtKeyNotFoundException('no enrollment record'));
+      await sharerA.sendEnvelope(sharerB.myKeyPackage, 'myapp', {'n': 1});
+
+      expect(await sharerB.sweepOnce(fromRemote: true), 1);
+
+      expect(remoteData.keys.where((k) => k.contains('.__ssenv.')), isEmpty);
     });
 
     test('a received secret is filed before its envelope is deleted', () async {
@@ -960,6 +1151,288 @@ void main() {
               'past the store already holding what it carries');
       expect(remoteData.keys.where((k) => k.contains('.__ssenv.')), isEmpty,
           reason: 'and the envelope goes once the filing has worked');
+    });
+
+    /// Catalogue: features/at_client/pq_conveyed_key_kept.feature
+    group('filing a conveyed key through the filers', () {
+      const rootRecordKey = 'public:pq_signing_root$atSign';
+
+      Iterable<String> envelopes() =>
+          remoteData.keys.where((k) => k.contains('.__ssenv.'));
+
+      Future<NskeyPrivateFiling> nskeyFiling(WrittenAtKeysIo io) async {
+        await io.write(atSign, AtKeys());
+        return NskeyPrivateFiling(keysIo: io, atSign: atSign);
+      }
+
+      Future<Secret> conveyNskey(({String kid, Uint8List seed}) generation,
+          {Uint8List? value}) async {
+        final secret = Secret(
+            namespace: 'myapp',
+            name: '${NskeyPrivateFiling.secretNamePrefix}${generation.kid}',
+            value: base64Encode(value ?? generation.seed));
+        await sharerA.shareSecretWith(sharerB.myKeyPackage, secret,
+            inReplyTo: EnvelopeAddressing.unsolicited);
+        return secret;
+      }
+
+      Future<Uint8List> conveyRoot() async {
+        final root = await MlDsa65PureDartAlgo().generateKeyPair();
+        remoteData[rootRecordKey] = jsonEncode(apskAdvertisement(keys: [
+          ApskSigningKey.forPublicKey(
+              alg: PqSigningRoot.rootKeyAlgo,
+              pub: base64Encode(root.publicKey),
+              status: KeyEntryStatus.active)
+        ]));
+        await sharerA.shareSecretWith(
+            sharerB.myKeyPackage,
+            Secret(
+                namespace: 'myapp',
+                name: PqSigningRoot.secretName,
+                value: base64Encode(root.secretKey)),
+            inReplyTo: EnvelopeAddressing.unsolicited);
+        return root.secretKey;
+      }
+
+      test('A conveyed namespace key the key store cannot save is kept',
+          () async {
+        final io = UnsavableAtKeysIo();
+        final filing = await nskeyFiling(io);
+        sharerB.fileReceivedSecret = filing.fileArrived;
+        await conveyNskey(await nskeyGeneration());
+
+        expect(await sharerB.sweepOnce(), 0);
+
+        expect(io.updates, 1,
+            reason: 'the premise: the filing tried to save the key');
+        expect(envelopes(), hasLength(1),
+            reason: 'the envelope is the only copy of the key outside memory');
+        expect(
+            warningsAbout('.__ssenv.'),
+            contains(allOf(contains('kept for a retry at the next start'),
+                contains('the key store could not save the nskey private'))));
+
+        Iterable<String> unsaved() => logs
+            .at('SEVERE')
+            .where((m) => m.contains('Cannot file the nskey private'));
+        expect(unsaved(), isEmpty,
+            reason: 'the sweep warns that the envelope is kept, with the '
+                'cause; the hook does not also log the failed save');
+
+        await filing.filePending(sharerB.secretStore.listSecrets());
+        expect(io.updates, 2,
+            reason: 'the premise: the start\'s second filing tried the save');
+        expect(unsaved(), hasLength(1),
+            reason: 'the failed save is severe once, from the filing that '
+                'returns false');
+      });
+
+      test('A conveyed signing root the key store cannot save is kept',
+          () async {
+        final io = UnsavableAtKeysIo();
+        await io.write(atSign, AtKeys());
+        final root = PqSigningRoot(sharerB.atClient, keysIo: io);
+        sharerB.fileReceivedSecret =
+            (secret) => root.fileArrived(atSign, secret);
+        await conveyRoot();
+
+        expect(await sharerB.sweepOnce(), 0);
+
+        expect(io.updates, 1,
+            reason: 'the premise: the root corresponded and the filing tried '
+                'to save it');
+        expect(envelopes(), hasLength(1));
+        expect(
+            warningsAbout('.__ssenv.'),
+            contains(allOf(contains('kept for a retry at the next start'),
+                contains('the key store could not save the signing root'))));
+
+        Iterable<String> unsaved() => logs
+            .at('SEVERE')
+            .where((m) => m.contains('Cannot store the signing root private'));
+        expect(unsaved(), isEmpty,
+            reason: 'the sweep warns that the envelope is kept, with the '
+                'cause; the hook does not also log the failed save');
+
+        await root.filePendingPrivate(
+            atSign, sharerB.secretStore.listSecrets());
+        expect(io.updates, 2,
+            reason: 'the premise: the start\'s second filing tried the save');
+        expect(unsaved(), hasLength(1),
+            reason: 'the failed save is severe once, from the filing that '
+                'returns false');
+      });
+
+      test('The next start files a kept key without asking another enrollment',
+          () async {
+        final generation = await nskeyGeneration();
+        final failing = UnsavableAtKeysIo();
+        sharerB.fileReceivedSecret = (await nskeyFiling(failing)).fileArrived;
+        await conveyNskey(generation);
+        expect(await sharerB.sweepOnce(), 0);
+        expect(envelopes(), hasLength(1), reason: 'the premise: it was kept');
+
+        sharerA.stopListening();
+        final restarted = buildSharer('enroll-b', seedB);
+        await restarted.register();
+        final filing = await nskeyFiling(InMemoryAtKeysIo());
+        restarted.fileReceivedSecret = filing.fileArrived;
+
+        expect(await restarted.sweepOnce(), 1);
+
+        expect(await filing.read('myapp', generation.kid), isNotNull,
+            reason: 'the key came from the kept envelope');
+        expect(envelopes(), isEmpty,
+            reason: 'the kept envelope goes once the key is filed');
+      });
+
+      test('A conveyed key the client refuses is not kept', () async {
+        final io = InMemoryAtKeysIo();
+        final filing = await nskeyFiling(io);
+        sharerB.fileReceivedSecret = filing.fileArrived;
+        final named = await nskeyGeneration();
+        final other = await nskeyGeneration();
+        await conveyNskey(named, value: other.seed);
+
+        expect(await sharerB.sweepOnce(), 1);
+
+        expect(await filing.read('myapp', named.kid), isNull);
+        expect(
+            (await io.read(atSign)).atSignKeys.where((m) =>
+                m.role == CryptographicMaterialRole.privateDecapsulation),
+            isEmpty);
+        expect(envelopes(), isEmpty,
+            reason: 'a refusal is final, so keeping the envelope would only '
+                'refuse it again at every start');
+      });
+
+      test(
+          'Given a key store whose save stops, when the client sweeps a '
+          'conveyed namespace key, then the envelope is kept and the sweep '
+          'goes on', () async {
+        final io = UnsavableAtKeysIo(
+            failure: () => StoppedException('the key store has stopped'));
+        final filing = await nskeyFiling(io);
+        sharerB.fileReceivedSecret = filing.fileArrived;
+        await conveyNskey(await nskeyGeneration());
+
+        expect(await sharerB.sweepOnce(), 0);
+
+        expect(io.updates, 1, reason: 'the premise: the save was tried');
+        expect(envelopes(), hasLength(1));
+      });
+
+      test(
+          'Given conveyed values that are not base64, when the client sweeps '
+          'them, then each is refused, its envelope goes, and no log line '
+          'carries the value', () async {
+        logs.installOn(level: 'finest');
+        addTearDown(logs.installOn);
+        final filing = await nskeyFiling(InMemoryAtKeysIo());
+        final root =
+            PqSigningRoot(sharerB.atClient, keysIo: InMemoryAtKeysIo());
+        sharerB.fileReceivedSecret = (secret) async {
+          await filing.fileArrived(secret);
+          await root.fileArrived(atSign, secret);
+        };
+        final nskeyValue = '${base64Encode(List<int>.generate(32, (i) => i))}!';
+        final rootValue =
+            '${base64Encode(List<int>.generate(4032, (i) => i % 251))}!';
+        Iterable<String> slices(String value) sync* {
+          for (var i = 0; i + 12 <= value.length - 1; i++) {
+            yield value.substring(i, i + 12);
+          }
+        }
+
+        final valueSlices = {...slices(nskeyValue), ...slices(rootValue)};
+        await sharerA.shareSecretWith(
+            sharerB.myKeyPackage,
+            Secret(
+                namespace: 'myapp',
+                name: '${NskeyPrivateFiling.secretNamePrefix}0123456789abcdef',
+                value: nskeyValue),
+            inReplyTo: EnvelopeAddressing.unsolicited);
+        await sharerA.shareSecretWith(
+            sharerB.myKeyPackage,
+            Secret(
+                namespace: 'myapp',
+                name: PqSigningRoot.secretName,
+                value: rootValue),
+            inReplyTo: EnvelopeAddressing.unsolicited);
+
+        expect(await sharerB.sweepOnce(), 2);
+
+        expect(envelopes(), isEmpty);
+        expect(logs.records.where((r) => r.message.contains('not base64')),
+            hasLength(2),
+            reason: 'the premise: both refusals were logged');
+        expect(
+            logs.records
+                .where((r) => valueSlices.any((v) => r.message.contains(v))),
+            isEmpty,
+            reason: 'a conveyed value is key material, and a log line is not '
+                'a place for it');
+      });
+
+      test(
+          'Given a published root, when an envelope conveys a key that does '
+          'not correspond to it, then the root filer refuses it and the '
+          'envelope goes', () async {
+        final io = InMemoryAtKeysIo();
+        await io.write(atSign, AtKeys());
+        final root = PqSigningRoot(sharerB.atClient, keysIo: io);
+        sharerB.fileReceivedSecret =
+            (secret) => root.fileArrived(atSign, secret);
+        await conveyRoot();
+        final other = await MlDsa65PureDartAlgo().generateKeyPair();
+        remoteData[rootRecordKey] = jsonEncode(apskAdvertisement(keys: [
+          ApskSigningKey.forPublicKey(
+              alg: PqSigningRoot.rootKeyAlgo,
+              pub: base64Encode(other.publicKey),
+              status: KeyEntryStatus.active)
+        ]));
+
+        expect(await sharerB.sweepOnce(), 1);
+
+        expect(await root.privateHalf(atSign), isNull);
+        expect(envelopes(), isEmpty,
+            reason: 'a refusal is final, so keeping the envelope would only '
+                'refuse it again at every start');
+      });
+
+      test(
+          'A conveyed signing root is kept when the published root cannot be '
+          'read', () async {
+        final io = InMemoryAtKeysIo();
+        await io.write(atSign, AtKeys());
+        final root = PqSigningRoot(sharerB.atClient, keysIo: io);
+        sharerB.fileReceivedSecret =
+            (secret) => root.fileArrived(atSign, secret);
+        await conveyRoot();
+        final client = sharerB.atClient as MockAtClient;
+        when(() => client.get(any(),
+                getRequestOptions: any(named: 'getRequestOptions')))
+            .thenAnswer((inv) async {
+          final keyString = inv.positionalArguments[0].toString();
+          if (keyString == rootRecordKey) {
+            throw AtLookUpException('AT0011', 'connection reset');
+          }
+          final value = remoteData[keyString];
+          if (value == null) {
+            throw AtKeyNotFoundException('$keyString not found');
+          }
+          return AtValue()..value = value;
+        });
+
+        expect(await sharerB.sweepOnce(), 0);
+
+        expect(await root.privateHalf(atSign), isNull);
+        expect(envelopes(), hasLength(1));
+        expect(
+            warningsAbout('.__ssenv.'),
+            contains(allOf(contains('kept for a retry at the next start'),
+                contains('could not read the published signing root'))));
+      });
     });
 
     test('a stale copy of a secret we hold is not filed', () async {
@@ -1094,8 +1567,6 @@ void main() {
   });
 
   group('a rotated client still answers at its superseded address', () {
-    // NOTE: no code path rotates an enc key, so the retired-plus-active
-    // holding is built directly here.
     late TestSharer rotated;
     late String oldKpid;
 
@@ -1240,6 +1711,181 @@ void main() {
           ],
           reason: 'refused where the ML-KEM-1024 suite meets the X-Wing key, '
               'not by anything before it');
+    });
+  });
+
+  group('A program retires a KEM key by asking', () {
+    test(
+        'The retire call retires the named algorithm\'s key in the keyfile and '
+        'the published key package', () async {
+      const enrollmentId = 'enroll-r';
+      final client = buildMockClient(enrollmentId);
+      when(() => client.getPreferences()).thenReturn(AtClientPreference(
+          keyEstablishmentAlgorithms: const [SecretSharingAlgos.mlKem1024]));
+      final keysIo = client.atKeysIo! as WrittenAtKeysIo;
+      final kids = <String, String>{};
+      for (final algorithm in SecretSharingAlgos.keyAlgos) {
+        final kem = SecretSharingAlgos.kemFor(algorithm)!;
+        final seed = kem.newSeed();
+        final publicKey = (await kem.keyPairFromSeed(seed)).publicKey;
+        final kid = PackageKey.computeKid(base64Encode(publicKey));
+        kids[algorithm] = kid;
+        await keysIo.update(atSign.toAtsign(), (keys) {
+          for (final (role, bytes) in [
+            (CryptographicMaterialRole.publicEncapsulation, publicKey),
+            (CryptographicMaterialRole.privateDecapsulation, seed),
+          ]) {
+            keys.addKey(CryptographicMaterial(
+                enrollmentId: enrollmentId,
+                keyId: kid,
+                role: role,
+                algorithm: SecretSharingAlgos.materialAlgoFor(algorithm)!,
+                bytes: AtBytes(bytes),
+                createdAt: DateTime.now().toUtc()));
+          }
+          return true;
+        });
+      }
+      final xWing = kids[SecretSharingAlgos.xWing]!;
+      final mlKem = kids[SecretSharingAlgos.mlKem1024]!;
+      final recipient = TestSharer(client)
+        ..directory = directory
+        ..requestAnswerJitter = Duration.zero;
+      bindKeyPackageToAtKeys(recipient,
+          keysIo: keysIo, atSign: atSign, enrollmentId: enrollmentId);
+      final before = await recipient.register();
+      directory.seed(enrollmentId, before);
+      Iterable<String> sealedTo(String kid) =>
+          remoteData.keys.where((k) => k.contains('.$kid.__ssenv.'));
+
+      await sharerA.sendEnvelope(before, 'myapp', {'hello': 'sealed before'});
+      expect(sealedTo(xWing), hasLength(1),
+          reason: 'the precondition: a sender sealed to the X-Wing key');
+
+      final published = <EnrollmentUpdateRequest>[];
+      final xWingFiledAtPublish = <Set<String>>[];
+      Future<Set<String>> xWingFiled() async => {
+            for (final material in (await keysIo.read(atSign)).keys)
+              if (material.keyId == xWing) material.status.toString()
+          };
+      await KeyPackageMinting(client,
+              updater: _RecordingUpdater((request) async {
+        published.add(request);
+        xWingFiledAtPublish.add(await xWingFiled());
+      }), holder: recipient)
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+
+      expect(await xWingFiled(), {'retired'},
+          reason: 'the X-Wing key is retired in the keyfile, both halves');
+      expect(
+          xWingFiledAtPublish,
+          [
+            {'retired'}
+          ],
+          reason: 'filed before it was published');
+      final envelope = SignedEnvelope.fromJson(
+          published.single.metadata!['keyPackage'] as Map<String, dynamic>);
+      await verifyEnvelope(envelope,
+          signerAtSign: atSign,
+          signerPublicKey:
+              pkamKeyPairFor(atSign, enrollmentId).atPublicKey.publicKey,
+          expecting: EnvelopeType.keyPackage);
+      final after =
+          KeyPackage.fromPayload(envelope.payload, enrollmentId: enrollmentId);
+      expect({
+        for (final key in after.keys) key.kid: key.status
+      }, {
+        xWing: 'retired',
+        mlKem: 'active'
+      }, reason: 'and in the published key package');
+      expect(recipient.heldStatuses,
+          {xWing: KeyEntryStatus.retired, mlKem: KeyEntryStatus.active},
+          reason: 'the client holds what is filed');
+
+      final received = <ReceivedEnvelope>[];
+      final sub = recipient.receivedEnvelopes.listen(received.add);
+      expect(await recipient.sweepOnce(), 1);
+      expect(received.single.payload, {'hello': 'sealed before'},
+          reason: 'an envelope already sealed to the X-Wing key still opens');
+
+      await sharerA.sendEnvelope(after, 'myapp', {'hello': 'sealed after'});
+      expect(sealedTo(mlKem), hasLength(1),
+          reason: 'a sender reading the key package afterwards seals to '
+              'ML-KEM-1024');
+      expect(sealedTo(xWing), isEmpty);
+      expect(await recipient.sweepOnce(), 1);
+      await sub.cancel();
+      expect(received.last.payload, {'hello': 'sealed after'});
+    });
+
+    test(
+        'Given a listening client whose envelope reads fail, when it retires '
+        'a key, then the call returns once the key package is published',
+        () async {
+      const enrollmentId = 'enroll-r';
+      final client = buildMockClient(enrollmentId);
+      when(() => client.getPreferences()).thenReturn(AtClientPreference(
+          keyEstablishmentAlgorithms: const [SecretSharingAlgos.mlKem1024]));
+      final keysIo = client.atKeysIo! as WrittenAtKeysIo;
+      final kids = <String, String>{};
+      for (final algorithm in SecretSharingAlgos.keyAlgos) {
+        final kem = SecretSharingAlgos.kemFor(algorithm)!;
+        final seed = kem.newSeed();
+        final publicKey = (await kem.keyPairFromSeed(seed)).publicKey;
+        final kid = PackageKey.computeKid(base64Encode(publicKey));
+        kids[algorithm] = kid;
+        await keysIo.update(atSign.toAtsign(), (keys) {
+          for (final (role, bytes) in [
+            (CryptographicMaterialRole.publicEncapsulation, publicKey),
+            (CryptographicMaterialRole.privateDecapsulation, seed),
+          ]) {
+            keys.addKey(CryptographicMaterial(
+                enrollmentId: enrollmentId,
+                keyId: kid,
+                role: role,
+                algorithm: SecretSharingAlgos.materialAlgoFor(algorithm)!,
+                bytes: AtBytes(bytes),
+                createdAt: DateTime.now().toUtc()));
+          }
+          return true;
+        });
+      }
+      final recipient = TestSharer(client)
+        ..directory = directory
+        ..requestAnswerJitter = Duration.zero;
+      bindKeyPackageToAtKeys(recipient,
+          keysIo: keysIo, atSign: atSign, enrollmentId: enrollmentId);
+      directory.seed(enrollmentId, await recipient.register());
+      await recipient.startListening();
+      addTearDown(recipient.stopListening);
+      when(() => client.getAtKeys(
+              regex: any(named: 'regex'),
+              showHiddenKeys: any(named: 'showHiddenKeys'),
+              useRemoteAtServer: any(named: 'useRemoteAtServer')))
+          .thenThrow(Exception('the atServer cannot be reached'));
+      final published = <EnrollmentUpdateRequest>[];
+
+      await KeyPackageMinting(client,
+              updater: _RecordingUpdater((request) async {
+        published.add(request);
+      }), holder: recipient)
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+
+      final after = KeyPackage.fromPayload(
+          SignedEnvelope.fromJson(published.single.metadata!['keyPackage']
+                  as Map<String, dynamic>)
+              .payload,
+          enrollmentId: enrollmentId);
+      expect({
+        for (final key in after.keys) key.kid: key.status
+      }, {
+        kids[SecretSharingAlgos.xWing]!: 'retired',
+        kids[SecretSharingAlgos.mlKem1024]!: 'active'
+      });
+      expect(recipient.heldStatuses, {
+        kids[SecretSharingAlgos.xWing]!: KeyEntryStatus.retired,
+        kids[SecretSharingAlgos.mlKem1024]!: KeyEntryStatus.active
+      });
     });
   });
 
@@ -2354,9 +3000,9 @@ void main() {
         reason: 'a background sweep failure escaped as an unhandled async '
             'error. In a test that fails whichever test happens to be running; '
             'in an app it depends on the zone and can take the isolate down. '
-            'It must be logged and swallowed — losing a sweep is not losing an '
-            'envelope, because the next trigger sweeps the same addresses '
-            'again. Escaped: $unhandled');
+            'It must be logged and swallowed; a failed read of the atServer '
+            'leaves one owed, which the next periodic sweep makes. Escaped: '
+            '$unhandled');
 
     sharerA.stopListening();
   });
@@ -2389,4 +3035,1410 @@ void main() {
               'rather than the one it held when it started listening');
     });
   });
+
+  /// Catalogue: features/at_client/late_holder_key_pickup.feature
+  group('A running program files a key a holder sends after it asked', () {
+    late bool atServerListable;
+
+    /// When set, the next listing of the atServer waits for it.
+    Completer<void>? heldListing;
+
+    setUp(() {
+      atServerListable = true;
+      heldListing = null;
+    });
+
+    /// Makes [sharer]'s client one that runs no sync, leaving
+    /// `clientRunsSync` at its default: its local store never holds an
+    /// envelope, and a scan of the atServer fails while [atServerListable] is
+    /// false. Returns what each scan read, in order: true for the atServer.
+    List<bool> runsNoSync(TestSharer sharer) {
+      final reads = <bool>[];
+      when(() => sharer.atClient.getAtKeys(
+              regex: any(named: 'regex'),
+              showHiddenKeys: any(named: 'showHiddenKeys'),
+              useRemoteAtServer: any(named: 'useRemoteAtServer')))
+          .thenAnswer((inv) async {
+        final remote = inv.namedArguments[#useRemoteAtServer] == true;
+        reads.add(remote);
+        if (!remote) return <AtKey>[];
+        final held = heldListing;
+        heldListing = null;
+        if (held != null) await held.future;
+        if (!atServerListable) {
+          throw AtLookUpException('AT0000', 'the atServer cannot be reached');
+        }
+        final regex = RegExp(inv.namedArguments[#regex] as String);
+        return remoteData.keys
+            .where(regex.hasMatch)
+            .map(AtKey.fromString)
+            .toList();
+      });
+      return reads;
+    }
+
+    /// Makes [sharer]'s gets answer with what [answer] returns for a key,
+    /// and from the stored data where that is null.
+    void getsAnswer(
+        TestSharer sharer, Future<AtValue?> Function(String key) answer) {
+      when(() => (sharer.atClient as MockAtClient).get(any(),
+          getRequestOptions: any(named: 'getRequestOptions'))).thenAnswer(
+        (inv) async {
+          final keyString = inv.positionalArguments[0].toString();
+          final answered = await answer(keyString);
+          if (answered != null) return answered;
+          final value = remoteData[keyString];
+          if (value == null) {
+            throw AtKeyNotFoundException('$keyString not found');
+          }
+          return AtValue()..value = value;
+        },
+      );
+    }
+
+    /// Starts [sharer] listening with its sweep timer held rather than
+    /// scheduled, and returns what fires it once, so no periodic sweep runs
+    /// unless the test fires one. What it returns completes once the event
+    /// queue has run past the keyfile read that precedes the sweep.
+    Future<Future<void> Function()> listenWithHeldTimer(
+        TestSharer sharer) async {
+      sharer.sweepInterval = const Duration(days: 1);
+      final held = <({Duration period, void Function() fire})>[];
+      await runZoned(sharer.startListening, zoneSpecification:
+          ZoneSpecification(
+              createPeriodicTimer: (self, parent, zone, period, callback) {
+        final timer = _HeldTimer();
+        held.add((
+          period: period,
+          fire: () {
+            if (timer.isActive) zone.runUnary(callback, timer);
+          }
+        ));
+        return timer;
+      }));
+      expect(held.map((t) => t.period), [sharer.sweepInterval],
+          reason: 'the precondition: the sweep timer is the one periodic '
+              'timer listening creates, and it is held');
+      return () async {
+        held.single.fire();
+        await pumpEventQueue();
+      };
+    }
+
+    /// Completes with each secret [sharer] files, in order.
+    List<Completer<Secret>> filings(TestSharer sharer, int count) {
+      final pending = List.generate(count, (_) => Completer<Secret>());
+      var next = 0;
+      sharer.fileReceivedSecret = (secret) async {
+        if (next < pending.length) pending[next++].complete(secret);
+      };
+      return pending;
+    }
+
+    Future<Secret> filed(Completer<Secret> filing, String what) =>
+        filing.future.timeout(const Duration(seconds: 20),
+            onTimeout: () => throw StateError('$what was never filed'));
+
+    /// Pumps the event queue until [logged] appears in a warning.
+    Future<void> untilWarned(String logged) async {
+      for (var i = 0; i < 200; i++) {
+        if (logs.at('WARNING').any((m) => m.contains(logged))) return;
+        await pumpEventQueue();
+      }
+      throw StateError('nothing warned "$logged"');
+    }
+
+    /// The wake-up for [envelopeKey], as the atServer fans it to every
+    /// monitor of the Atsign.
+    void wakeUpFor(String envelopeKey) =>
+        notificationBus.add(AtNotification.empty()
+          ..id = 'wake-$envelopeKey'
+          ..key = envelopeKey
+          ..from = atSign
+          ..to = atSign);
+
+    String envelopeTo(TestSharer sharer) => remoteData.keys
+        .singleWhere((k) => k.contains('.${sharer.kpid}.__ssenv.'));
+
+    const apskOfB = 'public:_apsk.enroll-b.a.__e@alice';
+
+    /// An envelope B stored for A, with no wake-up sent for it.
+    Future<String> storedForA() async {
+      sharerB.sendWakeUpNotification = false;
+      await sharerB.sendEnvelope(sharerA.myKeyPackage, 'myapp', {'n': 1});
+      return envelopeTo(sharerA);
+    }
+
+    /// Wakes A for [key], and expects the periodic sweep after the read that
+    /// meets it to read the local store, and that read to have warned
+    /// [warned] about it and nothing else.
+    Future<void> expectRefusedAndNotOwed(String key, String warned,
+        List<bool> readsByA, Future<void> Function() tick) async {
+      wakeUpFor(key);
+      await untilWarned(key);
+      await pumpEventQueue();
+      expect(readsByA, [false, true],
+          reason: 'the wake-up\'s read of the atServer met the envelope');
+
+      await tick();
+
+      expect(readsByA, [false, true, false],
+          reason: 'reading the atServer again would only refuse it again, '
+              'so the periodic sweep goes back to the local store');
+      expect(warningsAbout(key), [contains(warned)],
+          reason: 'the premise: the read refused the envelope, for this '
+              'reason alone');
+      expect(remoteData.containsKey(key), isTrue);
+    }
+
+    test(
+        'a program that runs no sync files the private a holder started after '
+        'its ask answers, with no new message', () async {
+      directory.authorize('myapp', 'enroll-a');
+      directory.authorize('myapp', 'enroll-b');
+      const name = '__rk.1.latehold';
+      await sharerB.secretStore.putSecret(
+          Secret(namespace: 'myapp', name: name, value: 'PRIVATE'),
+          allowReservedName: true);
+      final readsByA = runsNoSync(sharerA);
+      final [filing] = filings(sharerA, 1);
+      await listenWithHeldTimer(sharerA);
+      expect(
+          await sharerA.requestSecretsFromNamespace('myapp', names: [name]), 1,
+          reason: 'A asks B, the one other enrollment, while B is not '
+              'running');
+      await pumpEventQueue();
+      expect(filing.isCompleted, isFalse);
+
+      final sentToA = <String>[];
+      final atServerFanOut =
+          notificationBus.stream.listen((n) => sentToA.add(n.key));
+      addTearDown(atServerFanOut.cancel);
+      final notificationsOfA = sharerA.atClient.notificationService;
+      clearInteractions(sharerA.atClient);
+      clearInteractions(notificationsOfA);
+
+      // B's start-up reads the atServer once, whatever clientRunsSync says.
+      await sharerB.sweepOnce(fromRemote: true);
+
+      expect((await filed(filing, 'the private')).value, 'PRIVATE');
+      expect(readsByA, [false, true],
+          reason: 'one start-up sweep of the local store, then the read of '
+              'the atServer that B\'s wake-up started; no periodic sweep ran');
+      expect(sentToA, [contains('.${sharerA.kpid}.__ssenv.')],
+          reason: 'nothing reached A between B\'s start and the filing but '
+              'B\'s wake-up for its answer');
+      verifyNever(() => sharerA.atClient.put(any(), any(),
+          putRequestOptions: any(named: 'putRequestOptions')));
+      verifyNever(() => notificationsOfA.notify(any(),
+          waitForFinalDeliveryStatus: any(named: 'waitForFinalDeliveryStatus'),
+          checkForFinalDeliveryStatus:
+              any(named: 'checkForFinalDeliveryStatus'),
+          encryptValue: any(named: 'encryptValue')));
+    });
+
+    test('a wake-up whose read fails is retried by the next periodic sweep',
+        () async {
+      final readsByA = runsNoSync(sharerA);
+      final [filing] = filings(sharerA, 1);
+      final tick = await listenWithHeldTimer(sharerA);
+      expect(readsByA, [false],
+          reason: 'the precondition: with clientRunsSync at its default the '
+              'start-up sweep reads the local store');
+      await sharerB.secretStore
+          .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
+
+      atServerListable = false;
+      await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
+      await untilWarned('Background envelope sweep failed');
+      expect(readsByA, [false, true],
+          reason: 'the wake-up started a read of the atServer, and it failed');
+      expect(filing.isCompleted, isFalse);
+
+      atServerListable = true;
+      await tick();
+
+      expect(readsByA, [false, true, true],
+          reason: 'the wake-up left a read of the atServer owed, so the '
+              'periodic sweep reads the atServer and not the local store');
+      expect((await filed(filing, 'the private')).value, 'v1');
+    });
+
+    test(
+        'with no wake-up received, the periodic sweep reads only the local '
+        'store', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+
+      await Future.wait([tick(), tick()]);
+
+      expect(readsByA, [false, false, false],
+          reason: 'a start-up sweep and two periodic sweeps, every one of the '
+              'local store');
+    });
+
+    test(
+        'a wake-up that arrives while a read is in flight keeps the next sweep '
+        'remote when its own read fails', () async {
+      final readsByA = runsNoSync(sharerA);
+      final [first, second] = filings(sharerA, 2);
+      final tick = await listenWithHeldTimer(sharerA);
+      final client = sharerA.atClient as MockAtClient;
+      final firstFetched = Completer<String>();
+      final releaseFirst = Completer<void>();
+      when(() => client.get(any(),
+          getRequestOptions: any(named: 'getRequestOptions'))).thenAnswer(
+        (inv) async {
+          final keyString = inv.positionalArguments[0].toString();
+          if (keyString.contains('.__ssenv.') && !firstFetched.isCompleted) {
+            firstFetched.complete(keyString);
+            await releaseFirst.future;
+          }
+          final value = remoteData[keyString];
+          if (value == null) {
+            throw AtKeyNotFoundException('$keyString not found');
+          }
+          return AtValue()..value = value;
+        },
+      );
+      final one = Secret(namespace: 'myapp', name: 'one', value: 'v1');
+      final two = Secret(namespace: 'myapp', name: 'two', value: 'v2');
+
+      await sharerB.shareSecretWith(sharerA.myKeyPackage, one,
+          inReplyTo: EnvelopeAddressing.unsolicited);
+      final firstKey =
+          await firstFetched.future.timeout(const Duration(seconds: 20));
+      expect(readsByA, [false, true],
+          reason: 'the first wake-up\'s read has listed the atServer and is '
+              'fetching the one envelope it found');
+
+      atServerListable = false;
+      await sharerB.shareSecretWith(sharerA.myKeyPackage, two,
+          inReplyTo: EnvelopeAddressing.unsolicited);
+      await untilWarned('Background envelope sweep failed');
+      expect(readsByA, [false, true, true],
+          reason: 'the second wake-up started its own read, which failed');
+      atServerListable = true;
+
+      releaseFirst.complete();
+      expect((await filed(first, 'the first private')).value, 'v1');
+      for (var i = 0; i < 200 && remoteData.containsKey(firstKey); i++) {
+        await pumpEventQueue();
+      }
+      await pumpEventQueue();
+      expect(remoteData.containsKey(firstKey), isFalse,
+          reason: 'the first read has completed: it filed and deleted the one '
+              'envelope it listed');
+      expect(second.isCompleted, isFalse,
+          reason: 'it listed before the second answer was stored');
+
+      await tick();
+
+      expect(readsByA, [false, true, true, true],
+          reason: 'the first read started before the second wake-up, so its '
+              'completing does not answer that wake-up');
+      expect((await filed(second, 'the second private')).value, 'v2');
+    });
+
+    test(
+        'an envelope a read refuses does not keep the atServer read '
+        'owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      sharerB.sendWakeUpNotification = false;
+      await sharerB.sendEnvelope(sharerA.myKeyPackage, 'myapp', {'n': 1});
+      final key = envelopeTo(sharerA);
+      final signed =
+          SignedEnvelope.fromJson(jsonDecode(remoteData[key]!) as Map);
+      final body = Map<String, Object?>.from(signed.payload as Map);
+      remoteData[key] = jsonEncode(
+          signed.withPayloadJson({...body, 'suite': 'altered'}).toJson());
+
+      wakeUpFor(key);
+      await untilWarned(key);
+      await pumpEventQueue();
+      expect(readsByA, [false, true],
+          reason: 'the wake-up\'s read of the atServer met the envelope');
+
+      await tick();
+
+      expect(readsByA, [false, true, false],
+          reason: 'reading the atServer again would only refuse it again, '
+              'so the periodic sweep goes back to the local store');
+      expect(
+          warningsAbout(key),
+          [
+            allOf(contains('failed signature verification'),
+                contains('does not verify'))
+          ],
+          reason: 'the premise: the envelope is refused because its '
+              'signature does not verify');
+      expect(remoteData.containsKey(key), isTrue);
+    });
+
+    test(
+        'an envelope sealed to a key the client does not hold does not keep '
+        'the atServer read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final toA = sharerA.myKeyPackage.bestKeyFor(SecretSharingAlgos.keyAlgos)!;
+      final key = 'unheld.0.${toA.kid}.__ssenv.myapp@alice';
+      remoteData[key] = await sharerB.wrapAndSignAndJsonEncode(
+          SecretEnvelope(
+            fromKpid: sharerB.kpid,
+            fromEnrollmentId: 'enroll-b',
+            toKpid: toA.kid,
+            appNamespace: 'myapp',
+            suite: SecretSharingAlgos.xWingRfc9180,
+            kid: 'unheld',
+            sealed: base64Encode(Uint8List(64)),
+          ).toJson(),
+          type: EnvelopeType.secretEnvelope);
+
+      wakeUpFor(key);
+      await untilWarned('which this client does not hold');
+      await pumpEventQueue();
+      expect(readsByA, [false, true]);
+
+      await tick();
+
+      expect(readsByA, [false, true, false]);
+    });
+
+    test('an envelope whose handler fails does not keep the atServer read owed',
+        () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      sharerA.fileReceivedSecret =
+          (secret) async => throw Exception('the keyfile is not writable');
+      await sharerB.secretStore
+          .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
+
+      await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
+      await untilWarned('its payload handler failed');
+      await pumpEventQueue();
+      expect(readsByA, [false, true]);
+
+      await tick();
+
+      expect(readsByA, [false, true, false],
+          reason: 'the envelope is kept for the next start, which no read '
+              'of the atServer in this process changes');
+    });
+
+    test('a read that could not fetch an envelope keeps the atServer read owed',
+        () async {
+      final readsByA = runsNoSync(sharerA);
+      final [filing] = filings(sharerA, 1);
+      final tick = await listenWithHeldTimer(sharerA);
+      final client = sharerA.atClient as MockAtClient;
+      var fetchFails = true;
+      when(() => client.get(any(),
+          getRequestOptions: any(named: 'getRequestOptions'))).thenAnswer(
+        (inv) async {
+          final keyString = inv.positionalArguments[0].toString();
+          if (keyString.contains('.__ssenv.') && fetchFails) {
+            throw AtLookUpException('AT0000', 'the atServer cannot be reached');
+          }
+          final value = remoteData[keyString];
+          if (value == null) {
+            throw AtKeyNotFoundException('$keyString not found');
+          }
+          return AtValue()..value = value;
+        },
+      );
+      await sharerB.secretStore
+          .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
+
+      await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
+      await untilWarned('.${sharerA.kpid}.__ssenv.');
+      await pumpEventQueue();
+      expect(readsByA, [false, true]);
+      fetchFails = false;
+
+      await tick();
+
+      expect(readsByA, [false, true, true],
+          reason: 'a retry could fetch the envelope, so the read stays owed');
+      expect(warningsAbout('.${sharerA.kpid}.__ssenv.'),
+          [contains('Could not read envelope')],
+          reason: 'the premise: the first read could not fetch it');
+      expect((await filed(filing, 'the private')).value, 'v1');
+    });
+
+    for (final failure in <String, Exception>{
+      'FormatException': const FormatException('the response did not parse'),
+      'AtDecryptionException': AtDecryptionException('does not decrypt'),
+    }.entries) {
+      test(
+          'an envelope whose get throws ${failure.key} keeps the atServer '
+          'read owed', () async {
+        final readsByA = runsNoSync(sharerA);
+        final [filing] = filings(sharerA, 1);
+        final tick = await listenWithHeldTimer(sharerA);
+        final client = sharerA.atClient as MockAtClient;
+        var getFails = true;
+        when(() => client.get(any(),
+            getRequestOptions: any(named: 'getRequestOptions'))).thenAnswer(
+          (inv) async {
+            final keyString = inv.positionalArguments[0].toString();
+            if (keyString.contains('.__ssenv.') && getFails) {
+              throw failure.value;
+            }
+            final value = remoteData[keyString];
+            if (value == null) {
+              throw AtKeyNotFoundException('$keyString not found');
+            }
+            return AtValue()..value = value;
+          },
+        );
+        await sharerB.secretStore
+            .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
+
+        await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
+        await untilWarned('.${sharerA.kpid}.__ssenv.');
+        await pumpEventQueue();
+        expect(readsByA, [false, true]);
+        getFails = false;
+
+        await tick();
+
+        expect(readsByA, [false, true, true],
+            reason: 'the introduction of late_holder_key_pickup.feature: '
+                'only a read that could not fetch an envelope, whatever the '
+                'reason, keeps the read owed, and a retry could fetch it');
+        expect(warningsAbout('.${sharerA.kpid}.__ssenv.'),
+            [contains('Could not read envelope')],
+            reason: 'the premise: the first read could not fetch it');
+        expect((await filed(filing, 'the private')).value, 'v1');
+      });
+    }
+
+    test(
+        'a read that waits on an envelope another read could not fetch keeps '
+        'the atServer read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final [second, first] = filings(sharerA, 2);
+      final tick = await listenWithHeldTimer(sharerA);
+      final client = sharerA.atClient as MockAtClient;
+      final firstFetched = Completer<String>();
+      final failFirst = Completer<void>();
+      when(() => client.get(any(),
+          getRequestOptions: any(named: 'getRequestOptions'))).thenAnswer(
+        (inv) async {
+          final keyString = inv.positionalArguments[0].toString();
+          if (keyString.contains('.__ssenv.') && !firstFetched.isCompleted) {
+            firstFetched.complete(keyString);
+            await failFirst.future;
+            throw AtLookUpException('AT0000', 'the atServer cannot be reached');
+          }
+          final value = remoteData[keyString];
+          if (value == null) {
+            throw AtKeyNotFoundException('$keyString not found');
+          }
+          return AtValue()..value = value;
+        },
+      );
+      final one = Secret(namespace: 'myapp', name: 'one', value: 'v1');
+      final two = Secret(namespace: 'myapp', name: 'two', value: 'v2');
+
+      await sharerB.shareSecretWith(sharerA.myKeyPackage, one,
+          inReplyTo: EnvelopeAddressing.unsolicited);
+      final firstKey =
+          await firstFetched.future.timeout(const Duration(seconds: 20));
+      sharerB.sendWakeUpNotification = false;
+      await sharerB.shareSecretWith(sharerA.myKeyPackage, two,
+          inReplyTo: EnvelopeAddressing.unsolicited);
+      final secondKey = remoteData.keys.singleWhere(
+          (k) => k.contains('.${sharerA.kpid}.__ssenv.') && k != firstKey);
+      wakeUpFor(secondKey);
+      await pumpEventQueue();
+      expect(readsByA, [false, true, true],
+          reason: 'the second read, started after the latest wake-up, has '
+              'listed both envelopes, and waits on the first read for the '
+              'envelope that read is fetching');
+
+      failFirst.complete();
+      expect((await filed(second, 'the second private')).value, 'v2');
+      await pumpEventQueue();
+      expect(warningsAbout(firstKey), [contains('Could not read envelope')],
+          reason: 'the premise: the first read could not fetch it');
+      expect(remoteData.containsKey(firstKey), isTrue);
+      expect(first.isCompleted, isFalse);
+
+      await tick();
+
+      expect(readsByA, [false, true, true, true],
+          reason: 'the second read handled its own envelope but not the '
+              'first, so a read of the atServer is still owed');
+      expect((await filed(first, 'the first private')).value, 'v1');
+    });
+
+    test(
+        'an envelope whose signer has no _apsk anywhere does not keep the '
+        'atServer read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      expect(remoteData.remove(apskOfB), isNotNull,
+          reason: 'the premise: B published its _apsk, and now it is gone');
+      expect(
+          remoteData.keys.where((k) => k.startsWith('public:_apsk.enroll-b.')),
+          isEmpty,
+          reason: 'and neither revocation nor deletion moved it elsewhere');
+
+      await expectRefusedAndNotOwed(key,
+          'enroll-b has no _apsk at .a.__e, .r.__e or .d.__e', readsByA, tick);
+    });
+
+    test(
+        'an envelope whose signer\'s _apsk is not a string does not keep the '
+        'atServer read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      getsAnswer(
+          sharerA,
+          (k) async => k == apskOfB
+              ? (AtValue()..value = Uint8List.fromList([1]))
+              : null);
+
+      await expectRefusedAndNotOwed(
+          key,
+          'The _apsk of @alice enrollment enroll-b is not a string',
+          readsByA,
+          tick);
+    });
+
+    test(
+        'an envelope that is not a signed envelope does not keep the atServer '
+        'read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      remoteData[key] = 'not an envelope';
+
+      await expectRefusedAndNotOwed(
+          key, 'is not a signed envelope', readsByA, tick);
+    });
+
+    test(
+        'an envelope whose signed body is not a secret envelope does not keep '
+        'the atServer read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      remoteData[key] = await sharerB.wrapAndSignAndJsonEncode({'v': 99},
+          type: EnvelopeType.secretEnvelope);
+
+      await expectRefusedAndNotOwed(key, 'could not be opened', readsByA, tick);
+    });
+
+    test(
+        'an envelope whose signer\'s _apsk was withdrawn does not keep the '
+        'atServer read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      final apsk = remoteData.remove(apskOfB);
+      expect(apsk, isNotNull);
+      remoteData['public:_apsk.enroll-b.r.__e@alice'] = apsk!;
+
+      await expectRefusedAndNotOwed(
+          key,
+          'The signing key of @alice enrollment enroll-b was revoked or '
+          'superseded: the atServer moved its _apsk to .r.__e',
+          readsByA,
+          tick);
+    });
+
+    test(
+        'the periodic sweep of a client that sets clientRunsSync false reads '
+        'the atServer', () async {
+      final readsByA = runsNoSync(sharerA);
+      sharerA.clientRunsSync = false;
+      final tick = await listenWithHeldTimer(sharerA);
+      expect(readsByA, [true], reason: 'the start-up sweep reads the atServer');
+
+      await tick();
+
+      expect(readsByA, [true, true],
+          reason: 'with no wake-up received, the periodic sweep of a client '
+              'that runs no sync still reads the atServer');
+    });
+
+    test(
+        'an envelope gone between the listing and its read neither keeps the '
+        'atServer read owed nor is refused', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final key = await storedForA();
+      final read = Completer<void>();
+      getsAnswer(sharerA, (k) async {
+        if (k != key) return null;
+        expect(remoteData.remove(key), isNotNull,
+            reason: 'the premise: it was listed, and is gone before the get');
+        read.complete();
+        return null;
+      });
+
+      wakeUpFor(key);
+      await read.future.timeout(const Duration(seconds: 20));
+      await pumpEventQueue();
+      expect(readsByA, [false, true]);
+
+      await tick();
+
+      expect(readsByA, [false, true, false],
+          reason: 'nothing is left to read, so no read of the atServer is '
+              'owed');
+      expect(warningsAbout(key), isEmpty,
+          reason: 'an envelope another read consumed is not a refusal');
+    });
+
+    test(
+        'a read that could not fetch the signer\'s _apsk keeps the atServer '
+        'read owed', () async {
+      final readsByA = runsNoSync(sharerA);
+      final [filing] = filings(sharerA, 1);
+      final tick = await listenWithHeldTimer(sharerA);
+      var apskReachable = false;
+      var apskReads = 0;
+      getsAnswer(sharerA, (k) async {
+        if (k != apskOfB) return null;
+        apskReads++;
+        if (apskReachable) return null;
+        throw AtLookUpException('AT0000', 'the atServer cannot be reached');
+      });
+      await sharerB.secretStore
+          .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
+
+      await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
+      await untilWarned('Could not read envelope');
+      await pumpEventQueue();
+      expect(readsByA, [false, true]);
+      expect(apskReads, 1,
+          reason: 'the premise: the read fetched the envelope, and then '
+              'failed fetching its signer\'s _apsk');
+      expect(filing.isCompleted, isFalse);
+      apskReachable = true;
+
+      await tick();
+
+      expect(readsByA, [false, true, true],
+          reason: 'a retry could fetch the _apsk, so the read stays owed');
+      expect((await filed(filing, 'the private')).value, 'v1');
+    });
+
+    test('a read of the local store leaves an owed read of the atServer owed',
+        () async {
+      final readsByA = runsNoSync(sharerA);
+      final [filing] = filings(sharerA, 1);
+      final tick = await listenWithHeldTimer(sharerA);
+      await sharerB.secretStore
+          .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
+      atServerListable = false;
+      await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
+      await untilWarned('Background envelope sweep failed');
+      expect(readsByA, [false, true]);
+      atServerListable = true;
+
+      expect(await sharerA.sweepOnce(), 0,
+          reason: 'the app\'s own read of the local store completes');
+      expect(readsByA, [false, true, false]);
+
+      await tick();
+
+      expect(readsByA, [false, true, false, true],
+          reason: 'a read of the local store answers no wake-up');
+      expect((await filed(filing, 'the private')).value, 'v1');
+    });
+
+    test('an owed read of the atServer survives a stop and start of listening',
+        () async {
+      final readsByA = runsNoSync(sharerA);
+      final [filing] = filings(sharerA, 1);
+      await listenWithHeldTimer(sharerA);
+      await sharerB.secretStore
+          .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
+      atServerListable = false;
+      await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
+      await untilWarned('Background envelope sweep failed');
+      expect(readsByA, [false, true]);
+      atServerListable = true;
+
+      sharerA.stopListening();
+      final tick = await listenWithHeldTimer(sharerA);
+      expect(readsByA, [false, true, false],
+          reason: 'the start-up sweep reads where clientRunsSync says');
+
+      await tick();
+
+      expect(readsByA, [false, true, false, true],
+          reason: 'the read the wake-up left owed is still owed');
+      expect((await filed(filing, 'the private')).value, 'v1');
+    });
+
+    test(
+        'a read that completes after a later read answered every wake-up does '
+        'not owe the atServer another read', () async {
+      final readsByA = runsNoSync(sharerA);
+      final tick = await listenWithHeldTimer(sharerA);
+      final firstListing = Completer<void>();
+      heldListing = firstListing;
+
+      wakeUpFor('one.0.${sharerA.kpid}.__ssenv.myapp@alice');
+      await pumpEventQueue();
+      expect(readsByA, [false, true],
+          reason: 'the first wake-up\'s read is listing the atServer');
+      wakeUpFor('two.0.${sharerA.kpid}.__ssenv.myapp@alice');
+      await pumpEventQueue();
+      expect(readsByA, [false, true, true],
+          reason: 'the second wake-up\'s read listed nothing and completed');
+      firstListing.complete();
+      await pumpEventQueue();
+
+      await tick();
+
+      expect(readsByA, [false, true, true, false],
+          reason: 'the second read answered both wake-ups, and the first, '
+              'which started before the second wake-up, completing later '
+              'does not undo that');
+    });
+
+    test(
+        'a read waiting on an envelope another read was handling when the '
+        'client stopped ends as that read did', () async {
+      final readsByA = runsNoSync(sharerA);
+      final key = await storedForA();
+      final fetching = Completer<void>();
+      final release = Completer<void>();
+      getsAnswer(sharerA, (k) async {
+        if (k != key) return null;
+        fetching.complete();
+        await release.future;
+        throw StoppedException('the client stopped');
+      });
+
+      final claimant = sharerA.sweepOnce(fromRemote: true);
+      await fetching.future.timeout(const Duration(seconds: 20));
+      final waiter = sharerA.sweepOnce(fromRemote: true);
+      await pumpEventQueue();
+      expect(readsByA, [true, true],
+          reason: 'both reads listed the envelope; the first is fetching it '
+              'and the second waits on that');
+      sharerA.stop();
+      release.complete();
+
+      final stopped = isA<StoppedException>()
+          .having((e) => e.message, 'message', 'the client stopped');
+      await expectLater(claimant, throwsA(stopped));
+      await expectLater(waiter, throwsA(stopped),
+          reason: 'the envelope it waited on was not handled, and the client '
+              'has stopped');
+    });
+
+    test(
+        'a wake-up the atServer holds from while the program\'s monitor was '
+        'down is in the replay NotificationReplay.connect asks for, and the '
+        'read it starts files the private', () async {
+      final client = sharerA.atClient as MockAtClient;
+      when(() => client.atSign).thenReturn(atSign.toAtsign());
+      when(() => client.getPreferences()).thenReturn(AtClientPreference()
+        ..namespace = 'myapp'
+        ..monitorAutoStart = false
+        ..notificationReplay = const NotificationReplay.connect());
+      final service = await NotificationServiceImpl.create(client,
+              monitor: _MonitorDown(),
+              secondaryAddressFinder: defaultAtDirectory)
+          as NotificationServiceImpl;
+      addTearDown(service.stopAllSubscriptions);
+      when(() => client.notificationService).thenReturn(service);
+      final createdBy = DateTime.now().millisecondsSinceEpoch;
+      final readsByA = runsNoSync(sharerA);
+      final [filing] = filings(sharerA, 1);
+      await listenWithHeldTimer(sharerA);
+
+      // NOTE: the atServer stamps a notification when it takes it, and this
+      // one must be later than the service's creation, as any real one is.
+      while (DateTime.now().millisecondsSinceEpoch <= createdBy) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      final heldByAtServer = <({String key, int epochMillis})>[];
+      final atServerTakes = notificationBus.stream.listen((n) => heldByAtServer
+              .add((
+            key: n.key,
+            epochMillis: DateTime.now().millisecondsSinceEpoch
+          )));
+      addTearDown(atServerTakes.cancel);
+      await sharerB.secretStore
+          .putSecret(Secret(namespace: 'myapp', name: 'token', value: 'v1'));
+      await sharerB.shareAllSecretsWith(sharerA.myKeyPackage);
+      await pumpEventQueue();
+      expect(heldByAtServer.map((n) => n.key),
+          [contains('.${sharerA.kpid}.__ssenv.')],
+          reason: 'B answered, and its wake-up is on the atServer');
+      expect(readsByA, [false],
+          reason: 'the monitor is down, so nothing has told A to read');
+      expect(filing.isCompleted, isFalse);
+
+      // The reconnect: the monitor asks for what came after the time the
+      // service gives, and the atServer replays what it holds after it.
+      final from = (await service.getLastNotificationTime())!;
+      final replayed = heldByAtServer.where((n) => n.epochMillis > from);
+      expect(
+          replayed.map((n) => n.key), [contains('.${sharerA.kpid}.__ssenv.')],
+          reason: 'under connect, a reconnect asks from no later than the '
+              'service\'s creation, so a wake-up sent while the monitor was '
+              'down is replayed');
+      for (final n in replayed) {
+        await service.handleNotificationReceipt('notification: ${jsonEncode({
+              'id': 'replayed-${n.epochMillis}',
+              'key': n.key,
+              'from': atSign,
+              'to': atSign,
+              'epochMillis': n.epochMillis,
+              'value': null,
+              'operation': 'update',
+              'messageType': 'MessageType.key',
+              AtConstants.isEncrypted: false,
+            })}');
+      }
+
+      expect((await filed(filing, 'the private')).value, 'v1');
+      expect(readsByA, [false, true],
+          reason: 'the replayed wake-up started the read that filed it');
+    });
+  });
+
+  /// Catalogue: features/at_client/kem_keys_add_only.feature, rule "A running
+  /// client holds what another process filed".
+  group('A running client holds what another process filed', () {
+    const enrollmentId = 'enroll-r';
+    late WrittenAtKeysIo keysIo;
+
+    /// The counting keyfile the group starts on, which [keysIo] is until a
+    /// test moves it.
+    late _ReadCountingKeysIo counting;
+    late _ReloadCountingSharer running;
+
+    /// The listener [running] registered with the client's sync service.
+    SyncProgressListener? syncListener;
+
+    setUp(() async {
+      counting = _ReadCountingKeysIo();
+      keysIo = counting;
+      await keysIo.write(
+          atSign,
+          await keysHoldingApkam(
+                  atSign, enrollmentId, pkamKeyPairFor(atSign, enrollmentId))
+              .read(atSign));
+    });
+
+    tearDown(() => running.stopListening());
+
+    /// A client of the enrollment on [keysIo], or on [on], whose KEM list is
+    /// [algorithms].
+    MockAtClient clientOnKeyfile(List<String> algorithms,
+        {WrittenAtKeysIo? on}) {
+      final client = buildMockClient(enrollmentId);
+      when(() => client.atKeysIo).thenReturn(on ?? keysIo);
+      when(() => client.getPreferences()).thenReturn(
+          AtClientPreference(keyEstablishmentAlgorithms: algorithms));
+      final sync = client.syncService;
+      when(() => sync.addProgressListener(any())).thenAnswer((inv) {
+        syncListener = inv.positionalArguments[0];
+      });
+      return client;
+    }
+
+    /// Files both halves of a fresh [algorithm] keypair for the enrollment,
+    /// and returns its kid.
+    Future<String> fileKey(String algorithm) async {
+      final kem = SecretSharingAlgos.kemFor(algorithm)!;
+      final seed = kem.newSeed();
+      final publicKey = (await kem.keyPairFromSeed(seed)).publicKey;
+      final kid = PackageKey.computeKid(base64Encode(publicKey));
+      await keysIo.update(atSign.toAtsign(), (keys) {
+        for (final (role, bytes) in [
+          (CryptographicMaterialRole.publicEncapsulation, publicKey),
+          (CryptographicMaterialRole.privateDecapsulation, seed),
+        ]) {
+          keys.addKey(CryptographicMaterial(
+              enrollmentId: enrollmentId,
+              keyId: kid,
+              role: role,
+              algorithm: SecretSharingAlgos.materialAlgoFor(algorithm)!,
+              bytes: AtBytes(bytes),
+              createdAt: DateTime.now().toUtc()));
+        }
+        return true;
+      });
+      return kid;
+    }
+
+    /// Another process of the enrollment on the same keyfile, through [on]
+    /// when given, whose KEM list is [algorithms]; each key package it
+    /// publishes is added to [published].
+    KeyPackageMinting anotherProcess(
+            List<String> algorithms, List<KeyPackage> published,
+            {WrittenAtKeysIo? on}) =>
+        KeyPackageMinting(clientOnKeyfile(algorithms, on: on),
+            updater: _RecordingUpdater((request) async => published.add(
+                KeyPackage.fromPayload(
+                    SignedEnvelope.fromJson(request.metadata!['keyPackage']
+                            as Map<String, dynamic>)
+                        .payload,
+                    enrollmentId: enrollmentId))),
+            directory: directory);
+
+    /// Every periodic sweep timer [running] has created, in order: one per
+    /// time it began listening.
+    late List<({_HeldTimer timer, void Function() fire})> held;
+
+    /// Starts [running] on the keyfile, listening with its sweep timers held
+    /// rather than scheduled, and returns what fires the live one. Its keys
+    /// come from the keyfile, or from [loadApkamKeys] when given.
+    Future<void Function()> startRunning(
+        {Future<PersistedApkamKeys?> Function()? loadApkamKeys}) async {
+      running = _ReloadCountingSharer(
+          clientOnKeyfile(const [SecretSharingAlgos.mlKem1024]))
+        ..directory = directory
+        ..requestAnswerJitter = Duration.zero
+        ..sweepInterval = const Duration(days: 1)
+        ..loadApkamKeys = loadApkamKeys;
+      bindKeyPackageToAtKeys(running,
+          keysIo: keysIo, atSign: atSign, enrollmentId: enrollmentId);
+      directory.seed(enrollmentId, await running.register());
+      held = [];
+      await runZoned(running.startListening, zoneSpecification:
+          ZoneSpecification(
+              createPeriodicTimer: (self, parent, zone, period, callback) {
+        final timer = _HeldTimer();
+        held.add((
+          timer: timer,
+          fire: () {
+            if (timer.isActive) zone.runUnary(callback, timer);
+          }
+        ));
+        return timer;
+      }));
+      return () => held.lastWhere((t) => t.timer.isActive).fire();
+    }
+
+    /// Fires the periodic sweep through [tick], and returns once that sweep,
+    /// or the reload ahead of it, has listed the envelopes it reads.
+    Future<void> backgroundSweep(void Function() tick) async {
+      final listings = scanRoutedRemote.length;
+      tick();
+      for (var i = 0; i < 200 && scanRoutedRemote.length == listings; i++) {
+        await pumpEventQueue();
+      }
+      expect(scanRoutedRemote.length, greaterThan(listings),
+          reason: 'the precondition: the background sweep listed envelopes');
+    }
+
+    test(
+        'A running client holds a key another process added, at its next '
+        'periodic sweep', () async {
+      final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      expect(running.heldStatuses, {mlKem: KeyEntryStatus.active},
+          reason: 'the precondition: it holds the ML-KEM-1024 key alone');
+      final published = <KeyPackage>[];
+      await anotherProcess(
+              const [SecretSharingAlgos.mlKem1024, SecretSharingAlgos.xWing],
+              published)
+          .reconcileKeyPackage();
+      final xWing = published.single.keys
+          .singleWhere((key) => key.alg == SecretSharingAlgos.xWing)
+          .kid;
+      expect(running.heldKpids, isNot(contains(xWing)),
+          reason: 'the precondition: the other process filed and advertised '
+              'an X-Wing key this client does not hold yet');
+
+      await backgroundSweep(tick);
+
+      expect(running.heldStatuses,
+          {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.active},
+          reason: 'it holds the X-Wing key');
+      expect(running.reloads, 1,
+          reason: 'the control for "reloads nothing": a changed keyfile is '
+              'reloaded once');
+      expect(held, hasLength(2),
+          reason: 'and listened at again, now at the new key\'s address too');
+      final arrived =
+          running.receivedEnvelopes.first.timeout(const Duration(seconds: 5));
+      await sharerA.sendEnvelope(published.single, 'myapp', {'x': 'new key'});
+      expect(remoteData.keys.where((k) => k.contains('.$xWing.__ssenv.')),
+          hasLength(1),
+          reason: 'the precondition: the sender sealed to the X-Wing key');
+      expect((await arrived).payload, {'x': 'new key'},
+          reason: 'it opens an envelope sealed to that key, without a '
+              'restart: the wake-up reaches it at the address it now holds');
+    });
+
+    test(
+        'A running client holds as retired a key another process retired, at '
+        'its next periodic sweep', () async {
+      final xWing = await fileKey(SecretSharingAlgos.xWing);
+      final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      sharerA.sendWakeUpNotification = false;
+      await sharerA
+          .sendEnvelope(running.myKeyPackage, 'myapp', {'x': 'sealed before'});
+      expect(remoteData.keys.where((k) => k.contains('.$xWing.__ssenv.')),
+          hasLength(1),
+          reason: 'the precondition: an envelope sealed to the X-Wing key '
+              'waits for the next sweep');
+      await anotherProcess(const [SecretSharingAlgos.mlKem1024], [])
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+      expect(running.heldStatuses[xWing], KeyEntryStatus.active,
+          reason: 'the precondition: another process retired the key this '
+              'client holds active');
+      final opened = <({Object? payload, KeyEntryStatus? xWingHeldAs})>[];
+      final sub = running.receivedEnvelopes.listen((received) => opened.add((
+            payload: received.payload,
+            xWingHeldAs: running.heldStatuses[xWing]
+          )));
+      addTearDown(sub.cancel);
+
+      await backgroundSweep(tick);
+      for (var i = 0; i < 200 && opened.isEmpty; i++) {
+        await pumpEventQueue();
+      }
+
+      expect(running.heldStatuses,
+          {xWing: KeyEntryStatus.retired, mlKem: KeyEntryStatus.active},
+          reason: 'it holds that key as retired');
+      expect(
+          opened.map((o) => o.payload),
+          [
+            {'x': 'sealed before'}
+          ],
+          reason: 'and still opens what was sealed to it');
+      expect(opened.single.xWingHeldAs, KeyEntryStatus.retired,
+          reason: 'holding it retired as it opens it');
+    });
+
+    test(
+        'A running client on a keyfile in a file holds, at each periodic '
+        'sweep, what another handle on that file added and then retired',
+        () async {
+      final dir = await Directory.systemTemp.createTemp('keyfile_');
+      addTearDown(() => dir.delete(recursive: true));
+      final path = '${dir.path}/running.atKeys';
+      final own = FileAtKeysIo(filePath: (_) => path);
+      await own.write(atSign, await keysIo.read(atSign));
+      keysIo = own;
+      final other = FileAtKeysIo(filePath: (_) => path);
+      final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      expect(running.heldStatuses, {mlKem: KeyEntryStatus.active},
+          reason: 'the precondition: it holds the ML-KEM-1024 key alone');
+
+      final published = <KeyPackage>[];
+      await anotherProcess(const [
+        SecretSharingAlgos.mlKem1024,
+        SecretSharingAlgos.xWing
+      ], published, on: other)
+          .reconcileKeyPackage();
+      final xWing = published.single.keys
+          .singleWhere((key) => key.alg == SecretSharingAlgos.xWing)
+          .kid;
+      expect(running.heldKpids, isNot(contains(xWing)),
+          reason: 'the precondition: the other handle filed an X-Wing key '
+              'this client does not hold yet');
+      await backgroundSweep(tick);
+
+      expect(running.heldStatuses,
+          {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.active},
+          reason: 'it holds the key the other handle added');
+
+      await anotherProcess(const [SecretSharingAlgos.mlKem1024], [], on: other)
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+      expect(running.heldStatuses[xWing], KeyEntryStatus.active,
+          reason: 'the precondition: the other handle retired the key this '
+              'client holds active');
+      await backgroundSweep(tick);
+
+      expect(running.heldStatuses,
+          {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.retired},
+          reason: 'it holds the key as retired');
+    });
+
+    test('A running client whose keyfile has not changed reloads nothing',
+        () async {
+      await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      final reads = counting.reads;
+
+      await backgroundSweep(tick);
+
+      expect(running.reloads, 0, reason: 'nothing is reloaded');
+      expect(held, hasLength(1), reason: 'nor is its listener restarted');
+      expect(counting.reads - reads, 1,
+          reason: 'an unchanged keyfile costs one read of it per sweep');
+    });
+
+    test(
+        'A running client does not read its keyfile on a wake-up or sync sweep',
+        () async {
+      final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      expect(syncListener, isNotNull,
+          reason: 'the precondition: the client listens to sync');
+      final published = <KeyPackage>[];
+      await anotherProcess(
+              const [SecretSharingAlgos.mlKem1024, SecretSharingAlgos.xWing],
+              published)
+          .reconcileKeyPackage();
+      final xWing = published.single.keys
+          .singleWhere((key) => key.alg == SecretSharingAlgos.xWing)
+          .kid;
+      final reads = counting.reads;
+      final listings = scanRoutedRemote.length;
+      const bursts = 20;
+      final envelopeKey = 'x.$mlKem.__ssenv.myapp$atSign';
+
+      for (var i = 0; i < bursts; i++) {
+        notificationBus.add(AtNotification.empty()
+          ..id = 'wake-$i'
+          ..key = envelopeKey
+          ..from = atSign
+          ..to = atSign);
+        syncListener!.onSyncProgressEvent(SyncProgress()
+          ..keyInfoList = [
+            KeyInfo(envelopeKey, SyncDirection.remoteToLocal, CommitOp.UPDATE)
+          ]);
+      }
+      for (var i = 0;
+          i < 2000 && scanRoutedRemote.length < listings + 2 * bursts;
+          i++) {
+        await pumpEventQueue();
+      }
+
+      expect(counting.reads - reads, 0, reason: 'the keyfile is not read');
+      expect(scanRoutedRemote.length - listings, 2 * bursts,
+          reason: 'the precondition: every wake-up and every sync progress '
+              'event started a sweep that listed envelopes');
+      expect(running.heldKpids, isNot(contains(xWing)),
+          reason: 'and the key another process added is not yet held');
+
+      await backgroundSweep(tick);
+
+      expect(running.heldStatuses,
+          {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.active},
+          reason: 'the key is held from the next periodic sweep');
+      expect(counting.reads - reads, 1, reason: 'which reads the keyfile once');
+    });
+
+    test(
+        'Given a running client whose reload is still running, when the next '
+        'periodic sweep arrives, then it starts no second reload and still '
+        'sweeps', () async {
+      await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      final reads = counting.reads;
+      final listings = scanRoutedRemote.length;
+      final gate = Completer<void>();
+      counting.gate = gate;
+
+      tick();
+      await pumpEventQueue();
+      tick();
+      for (var i = 0; i < 200 && scanRoutedRemote.length == listings; i++) {
+        await pumpEventQueue();
+      }
+
+      expect(counting.reads - reads, 1,
+          reason: 'the first tick\'s reload is waiting on the keyfile, and '
+              'the second tick starts no reload of its own');
+      expect(scanRoutedRemote.length - listings, 1,
+          reason: 'the second tick still swept, with the keys held');
+
+      gate.complete();
+      for (var i = 0; i < 200 && scanRoutedRemote.length - listings < 2; i++) {
+        await pumpEventQueue();
+      }
+      counting.gate = null;
+      expect(scanRoutedRemote.length - listings, 2,
+          reason: 'the precondition: the first tick swept once its reload '
+              'finished');
+      await backgroundSweep(tick);
+
+      expect(counting.reads - reads, 2,
+          reason: 'a tick after the reload finished reloads again');
+    });
+
+    test(
+        'Given a running client whose keys come from its own loadApkamKeys, '
+        'when the keyfile files other keys, then its background sweeps reload '
+        'nothing and its listener keeps listening', () async {
+      await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning(
+          loadApkamKeys: () async =>
+              PersistedApkamKeys.single(encSeed: base64Encode(seedC)));
+      final holding = running.heldStatuses;
+
+      await backgroundSweep(tick);
+      await backgroundSweep(tick);
+
+      expect(running.heldStatuses, holding,
+          reason: 'it holds what its own loadApkamKeys answers');
+      expect(running.reloads, 0,
+          reason: 'a client compares what it holds with its own source of '
+              'keys, so a keyfile it does not load from changes nothing');
+      expect(held, hasLength(1),
+          reason: 'and its listener is never torn down and set up again, '
+              'which would miss what arrives while it is unsubscribed');
+    });
+
+    test(
+        'Given a running client, when another process retires one of its '
+        'keys, then its next periodic sweep holds it retired without '
+        'restarting its listener', () async {
+      final xWing = await fileKey(SecretSharingAlgos.xWing);
+      final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      await anotherProcess(const [SecretSharingAlgos.mlKem1024], [])
+          .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+
+      await backgroundSweep(tick);
+
+      expect(running.heldStatuses,
+          {xWing: KeyEntryStatus.retired, mlKem: KeyEntryStatus.active},
+          reason: 'the precondition: it holds the key as retired');
+      expect(held, hasLength(1),
+          reason: 'a retirement changes a status, not an address, so it '
+              'goes on listening where it listened');
+    });
+
+    test(
+        'Given a running client whose envelope reads fail, when another '
+        'process adds a key, then its next periodic sweep holds the key and '
+        'warns only that the sweep failed', () async {
+      final mlKem = await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      final published = <KeyPackage>[];
+      await anotherProcess(
+              const [SecretSharingAlgos.mlKem1024, SecretSharingAlgos.xWing],
+              published)
+          .reconcileKeyPackage();
+      final xWing = published.single.keys
+          .singleWhere((key) => key.alg == SecretSharingAlgos.xWing)
+          .kid;
+      when(() => running.atClient.getAtKeys(
+              regex: any(named: 'regex'),
+              showHiddenKeys: any(named: 'showHiddenKeys'),
+              useRemoteAtServer: any(named: 'useRemoteAtServer')))
+          .thenThrow(Exception('the atServer cannot be reached'));
+      logs.records.clear();
+      bool sweepFailed() => logs
+          .at('WARNING')
+          .any((m) => m.startsWith('Background envelope sweep failed'));
+
+      tick();
+      for (var i = 0; i < 200 && !sweepFailed(); i++) {
+        await pumpEventQueue();
+      }
+
+      expect(running.heldStatuses,
+          {mlKem: KeyEntryStatus.active, xWing: KeyEntryStatus.active},
+          reason: 'it holds the key the other process added');
+      expect(
+          logs.at('WARNING'),
+          [
+            startsWith('Background envelope sweep failed'),
+          ],
+          reason: 'the one warning says the sweep failed; holding the key '
+              'did not, so nothing says it could not');
+    });
+
+    test(
+        'Given a running client whose keyfile cannot be read, then its '
+        'background sweeps warn once while it stays unreadable, and again '
+        'once it has been read', () async {
+      await fileKey(SecretSharingAlgos.mlKem1024);
+      final tick = await startRunning();
+      Iterable<String> unread() => logs
+          .at('WARNING')
+          .where((m) => m.contains('the passphrase no longer opens it'));
+      logs.records.clear();
+
+      counting.failure = Exception('the passphrase no longer opens it');
+      await backgroundSweep(tick);
+      await backgroundSweep(tick);
+      expect(unread(), hasLength(1),
+          reason: 'a keyfile that stays unreadable is warned about once, '
+              'not at every sweep');
+
+      counting.failure = null;
+      await backgroundSweep(tick);
+      counting.failure = Exception('the passphrase no longer opens it');
+      await backgroundSweep(tick);
+      expect(unread(), hasLength(2),
+          reason: 'once a sweep has read it, failing again is warned about '
+              'again');
+    });
+  });
+}
+
+/// An atServer accepting every `enroll:update`, handing each to [onUpdate]
+/// first.
+class _RecordingUpdater extends Fake implements EnrollmentUpdater {
+  _RecordingUpdater(this.onUpdate);
+
+  final Future<void> Function(EnrollmentUpdateRequest request) onUpdate;
+
+  @override
+  Future<AtEnrollmentResponse> update(
+      EnrollmentUpdateRequest request, AtLookUp atLookUp) async {
+    await onUpdate(request);
+    return AtEnrollmentResponse(
+        request.enrollmentId, EnrollmentStatus.approved);
+  }
+}
+
+/// An in-memory keyfile that counts every read of it, each of which throws
+/// [failure] while it is set.
+class _ReadCountingKeysIo extends InMemoryAtKeysIo {
+  int reads = 0;
+  Object? failure;
+
+  /// While set, a read waits for it to complete.
+  Completer<void>? gate;
+
+  @override
+  FutureOr<AtKeys> read(String atsign) {
+    reads++;
+    if (failure != null) throw failure!;
+    final waiting = gate;
+    if (waiting != null) return waiting.future.then((_) => super.read(atsign));
+    return super.read(atsign);
+  }
+}
+
+/// A [TestSharer] that counts how often a reload replaced the keys it holds:
+/// a held key whose decapsulation key is not the same object as before was
+/// expanded again.
+class _ReloadCountingSharer extends TestSharer {
+  _ReloadCountingSharer(super.atClient);
+
+  int reloads = 0;
+
+  List<Uint8List?> get _heldSecretKeys =>
+      [for (final kid in heldKpids) encKeyFor(kid)?.secretKey];
+
+  @override
+  Future<void> reloadApkamKeys() async {
+    final before = _heldSecretKeys;
+    await super.reloadApkamKeys();
+    final after = _heldSecretKeys;
+    if (before.length != after.length ||
+        [for (var i = 0; i < before.length; i++) identical(before[i], after[i])]
+            .contains(false)) {
+      reloads++;
+    }
+  }
 }

@@ -206,7 +206,7 @@ class AtLookupImpl implements AtLookUp, AtCommandExecutor, AtLookupMuxable {
   @override
   Future<String> executeVerb(VerbBuilder builder) async {
     _throwIfStopped();
-    String verbResult = '';
+    String? verbResult;
     try {
       if (builder is UpdateVerbBuilder) {
         verbResult = await _update(builder);
@@ -230,7 +230,9 @@ class AtLookupImpl implements AtLookUp, AtCommandExecutor, AtLookupMuxable {
         verbResult = await _notifyStatus(builder);
       } else if (builder is NotifyListVerbBuilder) {
         verbResult = await _notifyList(builder);
-      } else if (builder is NotifyAllVerbBuilder) {
+      } else if (
+          // ignore: deprecated_member_use
+          builder is NotifyAllVerbBuilder) {
         verbResult = await _notifyAll(builder);
       } else if (builder is SyncVerbBuilder) {
         verbResult = await _sync(builder);
@@ -253,6 +255,10 @@ class AtLookupImpl implements AtLookUp, AtCommandExecutor, AtLookupMuxable {
       logger.severe('Error in remote verb execution ${e.toString()}');
       var errorCode = AtLookUpExceptionUtil.getErrorCode(e);
       throw AtLookUpException(errorCode, e.toString(), cause: e);
+    }
+    if (verbResult == null) {
+      throw AtLookUpException(
+          'AT0022', 'executeVerb cannot send a ${builder.runtimeType}');
     }
     return _verbResponseHandler(verbResult);
   }
@@ -325,6 +331,7 @@ class AtLookupImpl implements AtLookUp, AtCommandExecutor, AtLookupMuxable {
     return await _process(command, auth: true);
   }
 
+  // ignore: deprecated_member_use
   Future<String> _notifyAll(NotifyAllVerbBuilder builder) async {
     var command = builder.buildCommand();
     return await _process(command, auth: true);

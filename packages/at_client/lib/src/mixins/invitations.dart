@@ -6,7 +6,7 @@ import 'package:at_client/src/client/at_client_spec.dart' show AtClient;
 import 'package:at_client/src/client/request_options.dart'
     show DeleteRequestOptions, GetRequestOptions, PutRequestOptions;
 import 'package:at_client/src/collections/collections.dart'
-    show AtCollection, CItem;
+    show AtCollection, CItem, CItemReadException;
 import 'package:at_client/src/invitations/invitation_key.dart';
 import 'package:at_client/src/invitations/invitation_link.dart';
 import 'package:at_client/src/invitations/models.dart';
@@ -237,6 +237,9 @@ mixin Invitations {
   /// A record it cannot read, or an acceptance it cannot handle, is logged
   /// and skipped, so it cannot hold up the others.
   ///
+  /// Throws when a listing loses its connection, before it handles any
+  /// acceptance.
+  ///
   /// An acceptance is judged against the invitation's expiry when it is
   /// handled, not when it was sent, since only the invitee vouches for when
   /// that was. An invitation that should confirm promptly wants a client of
@@ -255,6 +258,7 @@ mixin Invitations {
       for (final a in await _readable(await acceptances))
         if (a.owner != me) a
     ];
+    final sent = await _readable(await sentInvitations, owner: me);
     for (final acceptance in received) {
       try {
         final outcome = await _process(acceptance);
@@ -270,7 +274,13 @@ mixin Invitations {
         );
       }
     }
-    await _finishDecided(received);
+    final decidedHere = {
+      for (final r in results)
+        if (r.outcome == InvitationOutcome.accepted ||
+            r.outcome == InvitationOutcome.burned)
+          r.acceptance.obj.invitationId.toLowerCase()
+    };
+    await _finishDecided(sent, received, decidedHere);
     return results;
   }
 
@@ -334,12 +344,19 @@ mixin Invitations {
   /// Finishes invitations whose outcome is recorded but whose record still
   /// says pending: the client that decided them stopped part way, or this
   /// client has not caught up yet.
+  ///
+  /// [sent] was listed before this pass decided anything, so an invitation in
+  /// [decidedHere] still reads pending and is already finished.
   Future<void> _finishDecided(
+    List<CItem<SentInvitation>> sent,
     List<CItem<InvitationAcceptance>> received,
+    Set<String> decidedHere,
   ) async {
-    for (final invitation
-        in await _readable(await sentInvitations, owner: me)) {
-      if (invitation.obj.status != SentInvitationStatus.pending) continue;
+    for (final invitation in sent) {
+      if (invitation.obj.status != SentInvitationStatus.pending ||
+          decidedHere.contains(invitation.id.toLowerCase())) {
+        continue;
+      }
       try {
         await _finishRecorded(invitation, received);
       } on StoppedException {
@@ -507,6 +524,9 @@ mixin Invitations {
   /// Declining before accepting tells the inviter nothing, so they never
   /// learn this atSign. After accepting, the inviter may already have seen
   /// the acceptance, or decided on it.
+  ///
+  /// Throws, and withdraws and forgets nothing, when listing the acceptances
+  /// loses its connection.
   Future<void> decline(String id) async {
     final sent = await acceptances;
     for (final acceptance in await _readable(sent, owner: me)) {
@@ -525,6 +545,9 @@ mixin Invitations {
   ///
   /// A record it cannot read, or a confirmation it cannot complete, is logged
   /// and skipped, so it cannot hold up the others.
+  ///
+  /// Throws, and completes nothing, when listing the confirmations loses its
+  /// connection.
   Future<List<CItem<ReceivedInvitation>>> processConnections() async {
     final connected = <CItem<ReceivedInvitation>>[];
     for (final connection in await _readable(await connections)) {
@@ -670,7 +693,7 @@ mixin Invitations {
               'Skipping a record in ${collection.namespace} that cannot be '
               'read: ${'$e'.split('\n').first}',
             ),
-            test: (e) => e is! StoppedException,
+            test: (e) => e is CItemReadException,
           )
           .toList();
 

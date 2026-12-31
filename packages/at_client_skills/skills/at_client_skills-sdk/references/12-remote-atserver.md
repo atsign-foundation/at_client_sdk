@@ -124,6 +124,12 @@ A request-options object overrides the preference only when it sets
 to `false`, it runs locally even on a `remoteOnly` client. A `local:` key
 never leaves the device, whatever the preference or option says.
 
+A `get` set to `false` that local storage answers also fetches no content key or
+namespace key from an atServer, so it can throw
+`ContentKeyUnavailableException` or `NskeyPrivateUnavailableException` until
+sync brings the key. The shared key of a value under legacy encryption is looked
+up as for any other read.
+
 ---
 
 ## When to reach for remote operations
@@ -140,6 +146,17 @@ never leaves the device, whatever the preference or option says.
 > a network round-trip on every call and fail when the atServer is unreachable —
 > so scope them to the few operations that genuinely need server-side truth, and
 > leave the rest on the default synced path.
+
+An encrypted `put` with `useRemoteAtServer = true` can also fail before it
+sends its value, in two ways:
+
+- it reuses a content key whose record a local-first put left for sync, so
+  it writes that record to the atServer first, and throws an
+  `AtClientException` when it cannot; sending it again writes the record
+  again;
+- it throws an `AtEncryptionException` when a rotation deleting that
+  content key retired it, or this client no longer holds it; sending it
+  again chooses a new key.
 
 ## AtCollection-first boundary
 

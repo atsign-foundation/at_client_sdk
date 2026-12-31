@@ -1,6 +1,7 @@
-import 'package:at_chops/src/key/keys.dart';
-import 'package:encrypt/encrypt.dart';
 import 'dart:convert';
+
+import 'package:at_chops/src/algorithm/encryption/aes_sic_pkcs7.dart';
+import 'package:at_chops/src/key/keys.dart';
 
 /// Represents an AES key for symmetric encryption.
 class AESKey extends SymmetricKey {
@@ -12,8 +13,7 @@ class AESKey extends SymmetricKey {
   /// Generates an AES key for symmetric encryption with a given length.
   /// Key is created with a list of [length] with non negative values randomly generated from >=0 and < 256 and converted to base64 string
   static AESKey generate(int length) {
-    var aesKey = AES(Key.fromSecureRandom(length));
-    return AESKey(aesKey.key.base64);
+    return AESKey(base64Encode(secureRandomBytes(length)));
   }
 
   /// Returns the key length in bytes.

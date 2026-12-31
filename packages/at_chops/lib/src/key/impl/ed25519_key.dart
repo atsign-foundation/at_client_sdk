@@ -1,7 +1,7 @@
 import 'dart:convert';
 
+import 'package:at_chops/src/algorithm/encryption/aes_sic_pkcs7.dart';
 import 'package:at_chops/src/key/keys.dart';
-import 'package:encrypt/encrypt.dart';
 
 /// Represents an ED25519 key for symmetric encryption.
 class Ed25519Key extends SymmetricKey {
@@ -13,8 +13,7 @@ class Ed25519Key extends SymmetricKey {
   /// Generates an AES key for symmetric encryption with a given length.
   /// Key is created with a list of [length] with non negative values randomly generated from >=0 and < 256 and converted to base64 string
   static Ed25519Key generate(int length) {
-    var aesKey = AES(Key.fromSecureRandom(length));
-    return Ed25519Key(aesKey.key.base64);
+    return Ed25519Key(base64Encode(secureRandomBytes(length)));
   }
 
   /// Returns the key length in bytes.

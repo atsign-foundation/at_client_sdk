@@ -254,8 +254,9 @@ the first `llookup` of an expired enrollment's data moves it to `.d.__e`
 `.a.__e`; the expiry sweep is the backstop for data nobody looks up.
 
 The approver's secret-sharing envelope can't serve instead. `__ssenv`
-envelopes are deleted once consumed (`pairwise_secret_sharing.dart`), including
-one a device addressed to itself.
+envelopes are deleted once consumed by an enrollment that may write in their
+namespace (`pairwise_secret_sharing.dart`), including one a device addressed to
+itself.
 
 The document is written on activate, when an enrollment completes, and on
 every key rotation. The device's keychain keeps only public halves, hardware

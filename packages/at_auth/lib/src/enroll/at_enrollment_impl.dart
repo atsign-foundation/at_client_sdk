@@ -62,6 +62,7 @@ class AtEnrollmentImpl implements AtEnrollment {
     int maxRetries = AtEnrollment.defaultMaxRetries,
     required AtLookupMuxable atLookup,
     Future<void>? cancelled,
+    Duration? approvalTimeout,
   }) =>
       _handshake.waitForApproval(
         enrollmentResponse,
@@ -70,5 +71,6 @@ class AtEnrollmentImpl implements AtEnrollment {
         maxRetries: maxRetries,
         atLookup: atLookup,
         cancelled: cancelled,
+        approvalTimeout: approvalTimeout,
       );
 }

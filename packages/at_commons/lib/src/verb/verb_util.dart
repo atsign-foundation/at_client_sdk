@@ -1,5 +1,8 @@
 import 'dart:collection';
 
+import 'package:at_commons/src/exception/at_exceptions.dart';
+import 'package:at_commons/src/verb/update_expect.dart';
+
 class VerbUtil {
   static const String newLineReplacePattern = '~NL~';
   static Iterable<RegExpMatch> _getMatches(RegExp regex, String command) {
@@ -30,6 +33,108 @@ class VerbUtil {
     var verbParams = _processMatches(regexMatches);
 
     return verbParams;
+  }
+
+  /// Splits a `batch` [command], `batch[:abortOnFailure]:<list>`, into whether
+  /// it carries the flag and the JSON text of its list.
+  ///
+  /// The flag is read in any letter case; `batch:` itself is not. The JSON
+  /// is not decoded:
+  /// `entriesJson` is whatever follows, so `batch:other:[]` gives `other:[]`,
+  /// which is not a list. Throws [InvalidSyntaxException] when [command] does
+  /// not start with `batch:`.
+  static ({bool abortOnFailure, String entriesJson}) parseBatch(
+      String command) {
+    const verb = 'batch:';
+    const flag = 'abortonfailure:';
+    if (!command.startsWith(verb)) {
+      throw InvalidSyntaxException('a batch command starts with batch:');
+    }
+    final abortOnFailure = _matchesAsciiFolded(command, verb.length, flag);
+    final start = abortOnFailure ? verb.length + flag.length : verb.length;
+    return (
+      abortOnFailure: abortOnFailure,
+      entriesJson: command.substring(start)
+    );
+  }
+
+  /// Splits an `update` [command] into what it expects of the record, null
+  /// when it carries no `expect`, and the command with that token taken out.
+  ///
+  /// `expect` is read only straight after `update:` or `update:nc:`, so one
+  /// further on stays in the returned command, and `update:meta:` carries
+  /// none. `expect`, `none` and `nc:` are read in any letter case; `update:`
+  /// is not. Throws [InvalidSyntaxException] when [command] does not start
+  /// with `update:`, when the token is neither `none` nor a version followed
+  /// by `:`, or when `json:`, `meta:`, `nc:` or `expect:`, in any letter
+  /// case, follows it.
+  ///
+  /// It reads the token's position and no key, so a reader that does not
+  /// store a key under its own name (an atServer, for
+  /// `privatekey:at_pkam_publickey`) refuses `expect` on it where it reads
+  /// the key.
+  static ({UpdateExpect? expect, String command}) parseUpdateExpect(
+      String command) {
+    const verb = 'update:';
+    const noCommit = 'nc:';
+    const token = 'expect:';
+    if (!command.startsWith(verb)) {
+      throw InvalidSyntaxException('an update command starts with update:');
+    }
+    final start = _matchesAsciiFolded(command, verb.length, noCommit)
+        ? verb.length + noCommit.length
+        : verb.length;
+    if (!_matchesAsciiFolded(command, start, token)) {
+      return (expect: null, command: command);
+    }
+    final valueStart = start + token.length;
+    final valueEnd = command.indexOf(':', valueStart);
+    if (valueEnd < 0) {
+      throw InvalidSyntaxException('expect takes a value followed by a colon');
+    }
+    final expect = _readExpect(command.substring(valueStart, valueEnd));
+    if (const ['json:', 'meta:', noCommit, token]
+        .any((next) => _matchesAsciiFolded(command, valueEnd + 1, next))) {
+      throw InvalidSyntaxException(
+          'expect cannot be followed by json:, meta:, nc: or expect:');
+    }
+    return (
+      expect: expect,
+      command:
+          command.substring(0, start) + command.substring(valueEnd + 1)
+    );
+  }
+
+  static UpdateExpect _readExpect(String value) {
+    if (value.length == 4 && _matchesAsciiFolded(value, 0, 'none')) {
+      return const UpdateExpect.none();
+    }
+    if (value.isEmpty ||
+        value.length > '${UpdateExpect.maxVersion}'.length ||
+        (value.length > 1 && value.startsWith('0')) ||
+        !value.codeUnits.every((unit) => unit >= 0x30 && unit <= 0x39)) {
+      throw InvalidSyntaxException(
+          'expect takes none, or a version from 0 to '
+          '${UpdateExpect.maxVersion} with no leading zero');
+    }
+    return UpdateExpect.version(int.parse(value));
+  }
+
+  /// Folds only `A` to `Z`; [lowerCase] must hold no upper-case ASCII letter.
+  static bool _matchesAsciiFolded(String text, int start, String lowerCase) {
+    if (text.length - start < lowerCase.length) {
+      return false;
+    }
+    for (var i = 0; i < lowerCase.length; i++) {
+      var unit = text.codeUnitAt(start + i);
+      if (unit >= 0x41 && unit <= 0x5A) {
+        unit += 0x20;
+      }
+      if (unit != lowerCase.codeUnitAt(i)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   static String? formatAtSign(String? atSign) {

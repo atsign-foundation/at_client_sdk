@@ -1,3 +1,185 @@
+## 4.9.0
+
+- fix: **Behaviour change** a `get` with `useRemoteAtServer` set to false that
+  local storage answers no longer asks an atServer for the value's keys; it
+  throws when a key is not held locally. Legacy-encrypted values are unaffected.
+- feat: `CryptoContext.keepKeyLookupsLocal` tells a crypto provider when a
+  read is one of those.
+- fix: a client whose stored last-received notification record cannot be
+  decoded starts notification replay as a new install does, and replaces the
+  record.
+- chore: a client last run on at_client 3.0.43 or earlier starts notification
+  replay as a new install does: its old record is no longer copied.
+- fix: a malformed `Secret` is reported by the name of the field at fault, and
+  reading back a legacy-encrypted value you shared writes no `finer` log line.
+- fix: sync carries a record's times both ways. A write that waited to sync
+  reaches the atServer with the expiry and start it was given, and a synced
+  copy keeps the atServer's times: it is no longer hidden again after a sync,
+  and no longer outlives its expiry.
+- fix: a remote call refused before it is sent, such as one whose key name
+  holds a line feed, no longer reports the client online. Nor does a proxy's
+  error reply to the opening `from:`: opening such a client ends offline.
+- fix: of two `buildAtClient` calls for one Atsign and enrollment started
+  together on different storages, one now throws a `StateError`; both used to
+  return a client.
+
+## 4.8.0
+
+- fix: an old content key whose record arrived by sync no longer looks newly
+  cut, which put off its rotation.
+- fix: removing a recipient from a collection item, or scheduling an item for
+  later, no longer makes an open sub-collection delete the sub-items under it.
+  Sub-items also stay when the client cannot confirm that their parent is
+  gone, for example because the atServer did not answer.
+- fix: `cleanupOrphans()` and the `cleanupOrphansOnCreation` option now remove
+  nothing, and both are deprecated. Sub-items left after their parent is gone
+  stay until they expire.
+- fix: `delete` now removes a collection item that is not yet available, with
+  its recipients' copies, and `update` and `upsert` remove the copy of a
+  recipient taken off such an item.
+- fix: `getKeys` and `getAtKeys` list only the keys shared with `sharedWith`, on
+  device and atServer; text that is not an Atsign lists nothing.
+- fix: with another Atsign's `sharedBy`, a `sharedWith` not yours lists nothing.
+- fix: a `subscribeFiltered` stream ends when the client stops or `stopAllSubscriptions` is called.
+- fix: `subscribeFiltered` matches its namespace literally, never as a regular expression.
+- build: requires at_commons 5.29.0, and the local store refuses its `UpdateVerbBuilder.expect` with an `ArgumentError`.
+- fix: an envelope's store and wake-up are sent with `abortOnFailure` to an
+  atServer that lists `batch.abortOnFailure`, so that atServer runs no wake-up
+  after refusing the store.
+- chore: `LocalSecondary`'s constructor takes named parameters for the things
+  it uses, not an `AtClient`. Only code that constructs or extends it, through
+  a `src/` import, has to change.
+- fix: a write through `LocalSecondary`, or a record pulled by sync, with a new
+  key longer than the maximum key length is refused with a `DataStoreException`
+  on the in-memory and SQLite stores, as it already was on Hive. `AtClient.put`
+  already refuses such a key with an `AtKeyException`.
+- fix: on Hive, a put that fails writing to disk throws a `DataStoreException`
+  where it threw a `FileSystemException`.
+- deprecated: `AtClient.putMeta`; use `put`. A key you built yourself, written
+  with `putMeta` over an encrypted record, leaves its value unreadable.
+- fix: every attempt to send an `AtRpc` response asks for the crypto provider
+  chosen before the first. A response that provider cannot seal is not sent,
+  unless `notify`'s own legacy fallback applies.
+- feat: `CryptoRuntime.advertisesKeyAt` says whether an Atsign has published a namespace key at exactly one namespace, and throws when it cannot tell.
+- chore: `PublishedNskeyKeyRing` is deprecated for application code, which asks `CryptoRuntime.advertisesKeyAt`; apps cannot import the class from 5.0.0.
+- fix: an ephemeral notification is no longer lost when the sending device's clock is slow. Its lifetime is sent as a duration that the atServer times.
+- **Behaviour change**: the client no longer asks the atServer whether it supports ephemeral notifications and explicit expiry, so sending a notification needs an atServer from p3.17.0. An older one refuses every notification.
+- fix: `put` and `putMeta` carry a key's `expiresAt` and `availableAt` to local storage and to the atServer on every route. A local or encrypted write dropped them, so a stated expiry never happened.
+- fix: a `ttl` counts from the call of `put`, or from the start time when the key names one, and `updatedAt` is the time of the call. The device's clock sets these times, so a wrong clock states wrong times.
+- **Behaviour change:** putting a key that `get` returned keeps the record's expiry and start time; it restarted both. To change them, call `Metadata.expireAt`, `availableFrom` or `neverExpire`: setting `ttl` or `ttb` on such a key changes nothing.
+- **Behaviour change:** `put` and `putMeta` throw an `AtKeyException` for a key whose `expiresAt` has passed or is not after its own start, or whose times fall after the year 9999.
+- fix: a collection item created with a start time and an expiry expires at its stated time; it outlived it by the delay.
+- fix: a record this client writes to local storage with a start time ahead is scheduled to be announced on `dataEvents` at that time.
+- fix: a scheduled announcement is no longer lost when another record is written or deleted just as it falls due, or when its timer fires a fraction early.
+- build: every `put` sends `updatedAt`, which needs atServer 3.13.0 or later.
+- fix: a content key record carrying a key that is not 32 bytes is refused with `AtDecryptionException`, where it used to throw `ArgumentError` or read as "not yet available"
+
+## 4.7.2
+
+- fix: code outside a test directory that passes the test-only
+  `pqStartupGates` to `AtClientPreference` gets an analyzer warning.
+- fix: a client whose posture configures no post-quantum providers, as
+  `PqPosture.legacy` does, runs no post-quantum start-up step even when a test
+  names `pqStartupGates`.
+
+## 4.7.1
+
+- fix: a client whose signing-root publish gets no reply keeps the key pair,
+  and uses it from its next start once the root record lists it as active.
+- fix: the root signing key is used only while the record can be read and
+  lists it as active.
+
+## 4.7.0
+
+- feat: `Atsign.grantsHeldBy` reads the grants a keyfile's credential holds
+  without building a client; it writes nothing.
+
+## 4.6.1
+
+- fix: closing an in-memory store, or stopping a client that closes one, no
+  longer waits for listeners on the keystore's changes, so a paused one
+  cannot hold it.
+
+## 4.6.0
+
+- feat: a program can retire its enrollment's KEM key of one algorithm with
+  `AtClientSecretSharing.retireKeyEstablishmentAlgorithm`. The key stays
+  listed as retired, so nothing new is sealed to it, and what was sealed to
+  it still opens.
+- fix: a client's start-up no longer retires a KEM key its
+  `keyEstablishmentAlgorithms` omits; it only adds keys. The key stays in
+  the enrollment's key package, and peers can go on sealing to it.
+- fix: a running client picks up a KEM key that another program on the same
+  file or keychain keyfile adds or retires, so it opens envelopes sealed to a
+  new key without a restart, within a minute, at its periodic sweep. An
+  app's own `loadApkamKeys` is now called before each periodic sweep.
+- fix: a client whose enrollment may only read a namespace no longer tries
+  to delete the envelopes it receives there, nor warns at every start that it
+  could not; they stay until they expire.
+
+## 4.5.1
+
+- fix: requires `at_chops` 3.10.0 or later.
+- fix: a read whose connection drops or times out is reported as the
+  atServer being unreachable. Needs at_commons 5.27.0.
+- fix: a collection listing whose read loses its connection or times out ends
+  with that error; it no longer reports the item as unreadable and carries on.
+- fix: `CItem.readBy`, `wasMarkedReadByMe` and `markReadByMe` throw when a read
+  fails, a lost connection or timeout included, and read again on the next call.
+- fix: invitations calls throw when a listing loses its connection or times
+  out; they no longer act on a short list.
+
+## 4.5.0
+
+- chore: no longer depends on `crypton` or `encrypt`. Needs `at_chops` 3.9.0
+  and `at_auth` 4.2.0.
+- deprecated: `AtClientUtil.signChallenge`; sign with at_chops'
+  `RsaSignatureAlgo` instead.
+- removed: `AESCodec`, `AESEncrypter`, `AESDecrypter` and their sinks, and
+  `EncryptionUtil.encryptBytes` and `decryptBytes`, none of them exported;
+  `EncryptionUtil.getIV` returns at_chops' `InitialisationVector`.
+- feat: a wait for an enrollment's approval can be given a limit,
+  `approvalTimeout`; when it passes, `AtEnrollmentApprovalTimeoutException` is
+  thrown and the request stays pending, to be waited on again.
+- fix: `Atsign.enroll` refusing a keys store that already holds live keys
+  names the enrollment, app, device and namespaces they were recorded under.
+- fix: `PendingEnrollment.stop()` and `cancel()` end every wait running on
+  that pending enrollment at once, even one in the middle of a poll, when
+  the pending enrollment built its connection.
+
+Post-quantum only.
+
+- fix: when a client that runs no sync is notified that another enrollment
+  has sent it a key and cannot read the atServer, it reads again within a
+  minute instead of waiting for a restart.
+- fix: `sweepOnce` throws `StoppedException`, rather than returning, when
+  the client stops while it waits on an envelope another sweep is handling.
+
+## 4.4.0
+
+- fix: `AtClient.collection` throws `ArgumentError` when an open collection is
+  reopened with another `defaultExpiration`.
+- fix: `AtCollection.create` with an id can create an item again after it was
+  deleted elsewhere or expired.
+- fix: `AtCollection.create` with an id throws, without writing, when it
+  cannot check whether the item exists, as happens offline.
+- fix: a collection read that cannot reach an atServer throws the original
+  exception, not `CItemReadException`.
+- feat: `isTransportFailure` tells a connection failure from an unreadable
+  record.
+- fix: a `typeTag` or `writeTypeTag` over 128 characters or with a line break
+  throws `ArgumentError`.
+- fix: `AtRpc` logs routine requests at info and names the Atsign that sent
+  them.
+
+Post-quantum only.
+
+- fix: a mint lock refusal says when to retry.
+- fix: a key-sharing envelope sent by this version reaches a recipient that
+  runs no sync, whatever the sender's client namespace.
+- fix: a key another enrollment conveys is kept, not lost, when it cannot be
+  filed at once.
+
 ## 4.3.1
 
 Replaces 4.3.0, which was retracted.

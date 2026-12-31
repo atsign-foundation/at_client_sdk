@@ -1,8 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:at_auth/at_auth.dart';
-import 'package:at_chops/at_chops.dart' show XWingKeyPair;
+import 'package:at_chops/at_chops.dart' show MlDsa65PureDartAlgo, XWingKeyPair;
 import 'package:at_client/at_client.dart';
 import 'package:at_client/at_client_mixins.dart';
 import 'package:at_client/src/crypto/nskey/nskey_seeding.dart'
@@ -20,6 +19,7 @@ import 'package:at_client/src/signing/envelope_signature.dart'
 
 import 'test_utils/envelope_tamper.dart';
 import 'test_utils/mocks.dart';
+import 'test_utils/recorded_logs.dart';
 import 'test_utils/remote_backed_client.dart';
 import 'test_utils/test_keypairs.dart';
 
@@ -56,8 +56,12 @@ void main() {
   const atSign = '@alice';
   const enrolleeId = 'enrollee-1';
   late Map<String, String> remoteData;
+  final logs = RecordedLogs();
 
-  setUpAll(() => registerFallbackValue(AtKey()));
+  setUpAll(() {
+    logs.installOn();
+    registerFallbackValue(AtKey());
+  });
   setUp(() => remoteData = {});
 
   MockAtClient buildMockClient(String enrollmentId, {PqPosture? posture}) {
@@ -597,32 +601,33 @@ void main() {
   group('the signing root private', () {
     /// An approver that genuinely holds a published root's private, so a test
     /// of the privilege gate cannot pass merely because there was nothing to
-    /// convey.
-    Future<MockAtClient> rootHoldingApprover() async {
+    /// convey; with [holdsRoot] false, its keyfile holds no root private.
+    Future<MockAtClient> rootHoldingApprover({bool holdsRoot = true}) async {
       final approver = buildMockClient('approver-1');
+      final root = await MlDsa65PureDartAlgo().generateKeyPair();
       remoteData['public:${PqSigningRoot.recordName}$atSign'] =
           jsonEncode(apskAdvertisement(keys: [
         ApskSigningKey.forPublicKey(
-            alg: PqSigningRoot.rootKeyAlgo,
-            pub: base64Encode(List<int>.filled(32, 8)))
+            alg: PqSigningRoot.rootKeyAlgo, pub: base64Encode(root.publicKey))
       ]));
       final authentication = pkamKeyPairFor(atSign, 'approver-1');
+      final keys = AtKeys();
+      if (holdsRoot) {
+        keys.addKey(CryptographicMaterial(
+          keyId: rootSlot1,
+          role: CryptographicMaterialRole.privateSigning,
+          algorithm: CryptographicMaterialAlgorithm.mlDsa65,
+          bytes: AtBytes(root.secretKey),
+          createdAt: DateTime.now().toUtc(),
+        ));
+      }
+      keys.fileApkamMaterial(
+          enrollmentId: 'approver-1',
+          algorithm: CryptographicMaterialAlgorithm.rsa2048,
+          publicKey: authentication.atPublicKey.publicKey,
+          privateKey: authentication.atPrivateKey.privateKey);
       final io = InMemoryAtKeysIo();
-      await io.write(
-          atSign,
-          AtKeys()
-            ..addKey(CryptographicMaterial(
-              keyId: rootSlot1,
-              role: CryptographicMaterialRole.privateSigning,
-              algorithm: CryptographicMaterialAlgorithm.mlDsa65,
-              bytes: AtBytes(Uint8List.fromList(List<int>.filled(32, 7))),
-              createdAt: DateTime.now().toUtc(),
-            ))
-            ..fileApkamMaterial(
-                enrollmentId: 'approver-1',
-                algorithm: CryptographicMaterialAlgorithm.rsa2048,
-                publicKey: authentication.atPublicKey.publicKey,
-                privateKey: authentication.atPrivateKey.privateKey));
+      await io.write(atSign, keys);
       when(() => approver.atKeysIo).thenReturn(io);
       await AtClientSecretSharing.forClient(approver).register();
       return approver;
@@ -630,9 +635,13 @@ void main() {
 
     /// Approves an enrollment granted [namespaces] and returns how many
     /// envelopes were sealed to it.
-    Future<int> envelopeCountFor(Map<String, String> namespaces) async {
+    Future<int> envelopeCountFor(Map<String, String> namespaces,
+        {bool recordPublished = true, bool holdsRoot = true}) async {
       remoteData.clear();
-      final approver = await rootHoldingApprover();
+      final approver = await rootHoldingApprover(holdsRoot: holdsRoot);
+      if (!recordPublished) {
+        remoteData.remove('public:${PqSigningRoot.recordName}$atSign');
+      }
       final key = '$enrolleeId.new.enrollments.__manage$atSign';
       // NOTE: built once — `enroll:list` is read twice per approval, and a
       // fresh enrollee each time would publish a different `_apsk` and sign
@@ -671,6 +680,37 @@ void main() {
               'namespace-scoped one must never hold it — and the approver '
               'held a private in both runs, so the difference is the privilege '
               'gate rather than there having been nothing to send');
+    });
+
+    test('is reported as not sent when no active root is listed', () async {
+      const privileged = {'*': 'rw', '__manage': 'rw', 'buzz': 'rw'};
+      Iterable<String> unsent() => logs
+          .at('WARNING')
+          .where((m) => m.startsWith('Did not convey the signing root'));
+      logs.records.clear();
+      final withRecord = await envelopeCountFor(privileged);
+      expect(unsent(), isEmpty,
+          reason: 'the control: the record lists the root, so the private '
+              'is sent and nothing is reported');
+
+      final withoutRecord =
+          await envelopeCountFor(privileged, recordPublished: false);
+
+      expect(withoutRecord, withRecord - 1,
+          reason: 'the root private is the envelope that is not sent');
+      expect(unsent(), hasLength(1),
+          reason: 'the approver holds a root private and sent none, so it '
+              'says so');
+      expect(unsent().single, contains('at its next start'));
+
+      logs.records.clear();
+      final holdingNone = await envelopeCountFor(privileged,
+          recordPublished: false, holdsRoot: false);
+      expect(holdingNone, withoutRecord,
+          reason: 'the same approval ran, conveying everything but the root');
+      expect(unsent(), isEmpty,
+          reason: 'an approver holding no root private has nothing it could '
+              'have sent, so it reports nothing');
     });
 
     test('classifies privilege from the granted namespaces', () {

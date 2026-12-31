@@ -539,6 +539,9 @@ recipient has never used or authorised the namespace.
   answers true only when the recipient advertises a verified key at exactly that namespace; it
   never throws, answering false with a warning when it cannot tell
   ([ruling 161](detail/decisions.md#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02)).
+  `CryptoRuntime.advertisesKeyAt(atSign, namespace)`, asked of another Atsign, answers false
+  only where no key is published there, and throws when it cannot tell; asked of the client's
+  own Atsign, an advertisement that does not verify also answers false.
 - **The one escape is opt-in.** `AtClientPreference.allowLegacyCryptoFallback` is off by
   default, because a silent downgrade to RSA is what this design exists to stop. It applies
   per write, so it is forward-only. Once the recipient publishes, shares are post-quantum again:
@@ -569,6 +572,12 @@ in the key name.
   - `cutBy` and `cutAt` name the enrollment that cut the CK and when. Only that enrollment
     collects the key, and its grace counts from `cutAt`
     ([section 1.7](#17-forward-secrecy--rotation-levers-ck-rotation-vs-nskey-keypair-rotation)).
+    The age a resumed key is handed to the rotation policy with is read from `cutAt` too. The
+    write that resumes a key does not ask the policy; the next write under it does, so a process
+    that writes to a destination once per run never has that key replaced by the policy.
+    Neither the age nor the grace reads the record's `createdAt`. A conveyance with `cutBy` and no `cutAt` is never
+    collected, and a current key whose conveyance states no `cutAt` is not resumed after a
+    restart: the next write cuts a fresh one.
 
   The `<ckKid>` in the record's name equals `appMetadata.ckKid`. The value is the `pqSeal`
   envelope around the CK, with no separate `iv` or `kemCt`.
@@ -667,10 +676,10 @@ conveyance notification, and `getKeys` lists conveyances only with `showHiddenKe
 `public:__nskey.<ns>@<recipient>` by `plookup` and verifies it
 ([section 1.3.1](#131-the-advertisements-signed-envelope)). No failed decapsulation is ever
 reported back: the sender never decapsulates, and the recipient fails on its own device. So the
-sender keeps a time-bounded cache of the advertisement, and `CkManager.ensureCurrent` compares
+sender keeps a time-bounded cache of the advertisement, and `CkManager.ensureCurrentKey` compares
 the advertised kid with the one its current CK was conveyed under. A mismatch cuts a fresh CK.
 
-- **Why a cache.** It keeps the network off the write path, since `ensureCurrent` runs on every
+- **Why a cache.** It keeps the network off the write path, since `ensureCurrentKey` runs on every
   write and fetching each time would break offline writes.
 - **How long it holds.** An advertisement is trusted for `advertisementTtl` (15 minutes). After
   that, a re-fetch that fails for any reason but a not-found keeps serving it for up to
@@ -795,7 +804,9 @@ separate self copy of the value, as AtCollection does, still writes one.
 2. **On a miss** it reads the conveyance (`SymmetricAesGcmProvider._resolveFromConveyance`).
    For a value shared with this client that means its own atServer's cached copy first, then
    the original; for a value this Atsign shared, its sibling copy. Each is read from local
-   storage first, then from the atServer. Reading the conveyance runs `at/nskey/*`, which opens
+   storage first, then from the atServer, except for a get that set `useRemoteAtServer` to
+   false and was answered by local storage, which reads local storage alone and so never asks
+   for another Atsign's original. Reading the conveyance runs `at/nskey/*`, which opens
    the CK with this client's own private for the `nskeyKid` the record names, never the record
    owner's, and caches it under the level the record is filed at: the level in its name, which
    is the value's `ckNs`. A record other than a sibling copy that is filed at a level that is
@@ -808,14 +819,15 @@ separate self copy of the value, as AtCollection does, still writes one.
    A conveyance that is there but will not open raises `AtDecryptionException`.
 4. **A missing private.** When the client does not hold the private the record names, the key
    ring fetches the conveyance records addressed to its enrollment and asks the Atsign's other
-   enrollments (`PublishedNskeyKeyRing.privateHalf`). The read meanwhile throws
+   enrollments (`PublishedNskeyKeyRing.privateHalf`), except on a get kept to local storage
+   (step 2), which does neither. The read meanwhile throws
    `NskeyPrivateUnavailableException`. A notification that meets it is parked until the
    private is filed, and dropped with a warning after `parkTtl`
    ([ruling 106.5](detail/decisions.md#1065-ruled-park-and-re-drive-not-readiness-at-the-hand-back-2026-08-17)).
 
 **Cold start.** When the walk finds no nskey for the destination, the write fails. There is
 nothing to seal to, because the signing root cannot receive an encapsulation
-([section 1.4](#14-the-nskey-and-the-signing-root)). `CkManager.ensureCurrent` raises
+([section 1.4](#14-the-nskey-and-the-signing-root)). `CkManager.ensureCurrentKey` raises
 `NamespaceKeyUnavailableException`, naming the Atsign and the namespace, in the pre-pass,
 before anything is in flight, which leaves the caller free to reroute. The recipient's first use
 of the namespace mints and publishes its nskey, and the sender's next resolution finds it. A
@@ -845,6 +857,7 @@ CK is one record that every client opens with the shared nskey private.
   the cut of the successor, or of the key itself when nothing replaced it, as `cutAt` records,
   so a recipient can still open a notification sent under it
   ([ruling 142.3](detail/decisions.md#1423-a-superseded-key-goes-once-no-record-cites-it-and-its-grace-is-over)).
+  A conveyance that records no `cutAt` is never collected.
 - **The bound.** A client that already opened a CK holds it until it observes the deletion, so
   this forward secrecy is bounded by when each client next syncs. Deletion discipline is what
   the property rests on.
@@ -876,7 +889,7 @@ write.
 
 **Senders must notice.** Rotation is the revocation lever, so a peer still sealing to the
 superseded generation hands the revoked enrollment a key it can open. Nothing tells a sender, so
-it re-resolves the advertisement at every `ensureCurrent`, from its cache while that is fresh,
+it re-resolves the advertisement at every `ensureCurrentKey`, from its cache while that is fresh,
 and cuts a fresh CK when the kid has changed
 ([section 1.5](#15-the-ck-model-cache-ckkid--appmetadata-encoding)).
 
@@ -887,7 +900,7 @@ A shared CK is conveyed twice, to the recipient and as the sibling copy sealed t
 own nskey. A revocation on the sender's Atsign rotates its own namespace keys just as one on the
 recipient's rotates the recipient's.
 
-- **What it compares.** `ensureCurrent` compares the own generation the sibling copy was sealed
+- **What it compares.** `ensureCurrentKey` compares the own generation the sibling copy was sealed
   to (`ownNskeyKid`) with the newest own generation this enrollment both sees advertised and
   holds the private for. It cuts a fresh CK when they differ, unconditionally, before the
   rotation policy is asked.
@@ -1305,14 +1318,29 @@ as removing the need to trust the atServers.
   grants `rw` on both `*` and `__manage`".
 - **Transport.** `atClient.put` of the `__ssenv` key, plus a **sync** delivery
   path: a sync-progress listener, and a sweep every `sweepInterval` (1 minute),
-  feeding `receivedSecrets`. Each put is followed by an optional, value-less
+  feeding `receivedSecrets`. Each put is accompanied by an optional, value-less
   **wake-up `notify`** (`sendWakeUpNotification`, default on) addressed to the
   Atsign itself, so a client that does not run sync wakes on its notification
   monitor and sweeps the atServer. This applies to requests and shares alike.
+  - The wake-up's key is the stored envelope's own name, whatever namespace the
+    sender's client names, so it ends in the namespace the recipient is
+    granted for the envelope. A client hands the `forClient` instance a hook
+    (`storeWithWakeUp`), as it hands it the gate and `fileReceivedSecret`,
+    and the client sends the put and the wake-up to the atServer as **one
+    `batch:` request**, the put first. To an atServer that lists
+    `batch.abortOnFailure` the request is `batch:abortOnFailure:`, and that
+    atServer does not run the wake-up after refusing the put. Any other
+    atServer answers each entry on its own, and a wake-up it accepts after
+    refusing the put still reaches recipients, whose sweep finds nothing. A
+    refused put fails the send; a refused wake-up, or one that cannot be built
+    and so is not sent, is logged and the send succeeds. An instance without
+    the hook, one whose client has a notification service other than the
+    SDK's, and one whose batch is too long for the client's or the atServer's
+    limit send the put and then the wake-up as two requests.
   - The envelope put is **remote-first** (`useRemoteAtServer = true`). The
-    wake-up is a direct remote call and is one-shot, so a local-first envelope
-    could still be waiting on a sync cycle when a sync-less recipient swept the
-    atServer, and that client would then fall back to the pull path.
+    wake-up goes to the atServer at once and is one-shot, so a local-first
+    envelope could still be waiting on a sync cycle when a sync-less recipient
+    swept the atServer, and that client would then fall back to the pull path.
   - Remote-first costs the *sender's* offline tolerance on this write: an offline
     sender fails rather than queueing. Delivery stays offline-tolerant for the
     **recipient**, which is what the property is for, and `requestSecret` remains
@@ -1323,12 +1351,37 @@ as removing the need to trust the atServers.
     [#2117](https://github.com/atsign-foundation/at_client_sdk/issues/2117) is the
     broader intent-based framing). Both are outside this project.
   - On the read side the mirror is `clientRunsSync` (default true). The
-    start-up and periodic sweeps read the local store when sync fills it, and the
-    atServer when nothing does, so a sync-less client that misses a wake-up still
-    picks the envelope up rather than only through `requestSecret`.
+    start-up and periodic sweeps read the local store while it is true, and the
+    atServer when an app that runs no sync sets it false, so such a client that
+    misses a wake-up still picks the envelope up rather than only through
+    `requestSecret`.
+  - A wake-up also marks a read of the atServer as owed. While one is owed the
+    periodic sweep reads the atServer whatever `clientRunsSync` says, until a
+    read that started after the latest wake-up has read every envelope it
+    listed and each one's signer's `_apsk`, so a client that runs no sync and
+    leaves `clientRunsSync` true retries a wake-up whose own read failed within
+    a `sweepInterval`. Only a failure to read keeps the read owed: an envelope
+    that is refused (its signature does not verify, its signer's `_apsk` is
+    withdrawn or at none of `.a.__e`, `.r.__e` and `.d.__e`, or it or the
+    `_apsk` is malformed), that cannot be opened, whose handler fails, or that
+    is gone by the time it is read does not.
+    With no wake-up received, that client's periodic sweep reads only its
+    local store.
+  - Rejected: a periodic read of the atServer for every client that runs no
+    sync, by setting `clientRunsSync` false wherever the no-op sync service is
+    installed. It would also cover a wake-up that never arrives, but costs one
+    scan of the atServer a minute per such client for as long as it runs.
+    Rulings (2026-12-11 and 2026-12-13): the wake-up is the route, and a
+    failed wake-up read is retried on the tick, rather than the tick reading
+    the atServer until a wake-up is answered.
   - The wake-up carries the **same expiry as the envelope**, so a nudge the
     atServer replays later never points at a value that has already expired.
     Missed wake-ups are partly covered by that replay of stored notifications.
+  - A notification about a key whose name holds `.__ssenv.`, in any case and
+    from any sender, reaches only a subscription whose regex contains
+    `__ssenv`, in any case, as the envelope listener's does; an application
+    subscription with no regex, or one over a whole namespace, never receives
+    it. The rule does not apply to a text message, whatever its body holds.
 - **Responder authorisation = namespace authorisation.** A holder serves a
   namespaced secret to requester `R` only if `R`'s key package is listed for that
   namespace by the server-sourced discovery verb
@@ -1375,7 +1428,7 @@ can answer the pulls its start-up sweep picks up.
 
 **`pushSecretToNamespaceMembers(secret, {excludeEnrollmentIds})` (push).** List
 the namespace's members through the verb, seal once per key package, `put` the
-envelope, then send the wake-up. This is the steady-state convergence that keeps
+envelope with its wake-up. This is the steady-state convergence that keeps
 reads fast, because the secret is on-device before a client needs it. Minting and
 rotating an nskey both use it, through `PrePublishConveyance`, and both push
 **before** the new generation is published, so publishing is the commit point. A
@@ -1508,11 +1561,15 @@ list, and derives the `pqSeal` version from the winner. Three rules apply:
 enrollment's own self-only `enroll:update` can reach it
 ([plan 14.6](https://github.com/atsign-foundation/at_client_sdk/blob/8cfd1f4e7247ce15573dfc707ebf822d4da8ba04/docs/projects/pq/detail/implementation-plan.md#146-the-enrollment-records-metadatakeypackage-is-a-one-way-door)).
 `KeyPackageMinting` republishes the package at start-up when the configured
-`keyEstablishmentAlgorithms` have changed, or when the published package does not
+`keyEstablishmentAlgorithms` name an algorithm the enrollment has no active key
+for, which it adds (it retires nothing), or when the published package does not
 match the keys the keyfile holds. So an overstatement is repairable by its own
 holder at its next start. It is still nobody else's to repair, which is why an
 overstatement is a defect and not a cosmetic one
 ([`decisions.md` 50.5](detail/decisions.md#505-the-defect-a-widened-list-planted-before-anything-read-it)).
+A key is retired only when a program asks, with
+`AtClientSecretSharing.retireKeyEstablishmentAlgorithm`, which retires it in the
+keyfile and then publishes the package with it listed as retired.
 
 ### 2.4 The atServer enrollment record + ML-DSA APKAM auth
 
@@ -1905,17 +1962,25 @@ abstract class CryptoProvider {
 }
 ```
 
-These live in `lib/src/crypto/crypto.dart`.
+These live in `lib/src/crypto/crypto_seam.dart`, which
+`lib/src/crypto/crypto.dart` exports.
 
-- **Providers are stateless.** `CryptoContext` carries the `atClient` and the
-  client's `atKeysIo`.
+- **What a provider is given.** `CryptoContext` carries the `atClient`, the
+  client's `atKeysIo` and `keepKeyLookupsLocal`, true when the value being
+  decrypted came from a get that set `useRemoteAtServer` to false and was
+  answered by local storage. One provider instance serves every client whose config
+  holds it. The built-in `NskeyProvider` and `SymmetricAesGcmProvider` hold a
+  `ContentKeyCache`, which is per-client state, so each client needs a set of
+  its own.
 - **Routing.** `CryptoRuntime` routes each put, get, notify and sync to the
   provider named by the key's `appMetadata.providerId`, looked up in the client's
   `CryptoConfig` (`CryptoConfig.forClient`). That config is the one the app set
   on `AtClientPreference.crypto`. When the app left the default,
   `CryptoConfig.eraDefault()`, it is the era default the client adopted from its
   `PqPosture`: `CryptoConfig.legacy`, `CryptoConfig.readsNskeyWritesLegacy` or
-  `CryptoConfig.nskey`.
+  `CryptoConfig.nskey`. On a write the id is the one the SDK has stamped from
+  the request's options or the config's `defaultProviderId`; on a read it is
+  the one the record carries.
 - **The legacy fallback.** A record with no provider id routes to the built-in
   `LegacyCryptoProvider`, which no config needs to list.
 - **`CryptoConfig`** holds `defaultProviderId`, `providers`, `keyRing`,
@@ -2072,9 +2137,13 @@ dart2wasm build reaches:
 
 Within `packages/at_client/lib/src/`:
 
-- `crypto/crypto.dart`: the seam (`CryptoProvider`, `CryptoConfig`,
+- `crypto/crypto_seam.dart`: the seam (`CryptoProvider`, `CryptoConfig`,
   `CryptoContext`).
+- `crypto/crypto.dart`: the export list the barrel takes, the seam's types
+  among them.
 - `crypto/crypto_runtime.dart`: routing.
+- `crypto/record_encryption.dart`: the choice of a record's provider, the put
+  encryption, and the stamping of an encrypted key.
 - `crypto/legacy/`: the legacy provider.
 - `crypto/nskey/`: the nskey data path (providers, key ring, CK manager, signing
   root and chain).

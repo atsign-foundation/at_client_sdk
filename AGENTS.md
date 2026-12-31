@@ -26,6 +26,7 @@ existing mechanism fell short. A guard change goes first, in a small PR of its o
 | Platform code | a `*_io.dart` or `*_web.dart` library, or a platform package | `dart:io` reachable from a neutral barrel |
 | Something from another package | that package's barrel | `package:<other>/src/...` |
 | A collaborator or a client | a required constructor parameter | a new singleton, static field or `AtClientManager.getInstance()` |
+| Something from the client, in a part the client is built from (A29 in `docs/architecture/invariants.md`) | a required constructor parameter for each thing used | the whole `AtClient` |
 | To compare Atsigns or key a cache | `.toAtsign()` on both sides; (`atSign`, `enrollmentId`) | the raw string, or the Atsign alone |
 | A public type others extend or implement | `abstract class`, new members with default bodies | `abstract interface class` with no stated reason |
 | Behaviour that differs by store | a dartdoc naming the stores, as `NotificationReplay`'s does | a silent difference |

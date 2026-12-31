@@ -850,10 +850,41 @@ void main() {
             allOf(
                 startsWith('Give a new enrollment an AtKeys store of its own: '
                     '$atSign already holds live keys in the AtKeys store '
-                    '($path), and enrolling again'),
+                    '($path), those of enrollment "e-live", and enrolling '
+                    'again'),
                 isNot(contains('remove'))))),
         reason: 'the refusal starts with what to do, then names the keyfile '
             'holding the live keys, by its path in brackets');
+    expectNoConnection();
+  });
+
+  test(
+      'Enrolling into a store that holds live keys names the app, device and '
+      'namespaces recorded for them', () async {
+    await FileAtKeysIo(filePath: (_) => path).write(
+        atSign,
+        liveKeys()
+          ..recordEnrollmentSnapshot('e-live',
+              appName: 'chat',
+              deviceName: 'laptop',
+              namespaces: const {'chat': 'rw', 'wavi': 'r'}));
+    final pref = await preference();
+
+    await expectLater(
+        Atsign(atSign).enroll(
+            otp: 'ABC123',
+            app: 'wavi',
+            device: 'phone',
+            namespaces: const {'wavi': 'rw'},
+            keys: FileAtKeysIo(filePath: (_) => path),
+            preference: pref,
+            lookUps: recordingLookUps,
+            secondaryAddressFinder: atDirectory),
+        throwsA(isA<AtEnrollmentException>().having(
+            (e) => e.message,
+            'message',
+            contains('those of enrollment "e-live" for "chat" on "laptop" '
+                'with namespaces "chat:rw,wavi:r", and enrolling again'))));
     expectNoConnection();
   });
 

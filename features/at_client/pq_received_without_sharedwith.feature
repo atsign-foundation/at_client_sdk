@@ -21,7 +21,9 @@ Feature: A value read from another atSign without naming the reader opens as one
   Races: none new; the reader is decided from the key and this client's
   atSign before the value is opened.
   Replay: nothing new crosses the wire.
-  DoS: none new; the read makes the lookups it made before.
+  DoS: the read makes the lookups a read naming alice as recipient makes:
+  up to four for its content key, two local and two at the atServer, where
+  it made two before.
   Forgery and impersonation: every record of another atSign that alice's
   atServer holds is shared with alice, @alice:... or cached:@alice:..., so
   treating such a key as shared with alice reads the record the atServer

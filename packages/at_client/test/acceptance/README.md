@@ -121,8 +121,9 @@ catalogue executable-but-skipped turns an 800-line document into a count.
 
 ## The catalogue
 
-**130 rows** — one scenario per catalogue use case (UC-A5.1 splits, and
-UC-C1.3 and UC-G3.4 are withdrawn), plus the cross-cutting invariants.
+**128 rows** — one scenario per catalogue use case (UC-A5.1 splits, and
+UC-B2.1, UC-B2.2, UC-C1.3 and UC-G3.4 are withdrawn), plus the cross-cutting
+invariants.
 
 ⚠️ **This said "the catalogue's 53 use cases become 53 scenarios" until
 2026-08-26, when there were 73.** The row total was checked by a rail and the
@@ -145,7 +146,7 @@ git grep -cP '^#{2,4} +(?:[\d.]+ +)?UC-[ABCG]\d+\.\d+[a-z]? +— ' \
 | A5 · rotation & revocation    | A5.1(a) ✅, A5.1(b) ✅, A5.2 ✅, A5.3 ✅, A5.4 ✅, A5.5 ✅, A5.6 ✅, A5.7 ✅ | — |
 | B0 · atServer prerequisite    | B0.1 ✅                           | —            |
 | B1 · retrofit                 | B1.1 ✅, B1.2 ✅, B1.3 ✅, B1.4 ✅, B1.5 ✅, B1.6 ✅, B1.7 ✅ | — |
-| B2 · retirement & lockout     | B2.1 ✅, B2.2 ✅                    | —            |
+| B2 · retirement & lockout     | — (B2.1, B2.2 withdrawn)         | —            |
 | B3 · mixed-PQ intra-atSign    | B3.1 ✅, B3.2 ✅                    | —            |
 | B4 · mixed-PQ cross-atSign    | B4.1 ✅, B4.2 ✅, B4.3 ✅, B4.4 ✅   | —            |
 | B5 · edge cases               | B5.1 ✅, B5.2 ✅, B5.3 ✅, B5.4 ✅, B5.5 ✅, B5.6 ✅, B5.7 ✅, B5.8 ✅, B5.9 ✅, B5.10 ✅, B5.11 ✅, B5.12 ✅ | — |
@@ -174,7 +175,7 @@ the 45** rows as the catalogue stood then, and no data-path row could go green u
 centre. Both have now landed, their rows were re-labelled from "waiting on a project"
 to "waiting on a test", and that backlog has since been **worked to zero**.
 
-**0 of the 130** rows are skipped. The per-key links ruling withdrew UC-G3.4,
+**0 of the 128** rows are skipped. The per-key links ruling withdrew UC-G3.4,
 rewrote UC-G3.5 and added UC-G3.12 to UC-G3.30, and the twenty rows sat skipped
 against a `perKeyLinks` blocker until at_client's half landed and each was
 cited to the tests that prove it. The burn-down went above zero the same

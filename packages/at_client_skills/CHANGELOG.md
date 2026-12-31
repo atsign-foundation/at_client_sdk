@@ -2,9 +2,42 @@
 
 ## 1.4.0
 
+- The `pqReady` advice asks `CryptoRuntime.advertisesKeyAt` (at_client 4.8.0), which says whether an Atsign has published a namespace key at exactly one namespace, and throws when it cannot tell (`SKILL.md`).
+- `cleanupOrphans()` and `cleanupOrphansOnCreation` (at_client 4.8.0) are
+  deprecated and remove nothing (`SKILL.md`,
+  `references/02-atcollection-api.md`).
+- To unshare, pass `updateSharedWith` a new set. The deprecation guide
+  showed `item.sharedWith..remove(...)`, which leaves the recipient's copy
+  in place (`references/01-deprecation-guide.md`; why, in
+  `references/02-atcollection-api.md`).
+- The `shareWith` example in `references/07-common-pitfalls.md` now adds a
+  recipient without removing the others.
+- `AtEnrollmentApprovalTimeoutException` (at_client 4.5.0): a wait for an
+  approval given `approvalTimeout` gave up, and can wait again
+  (`references/15`).
+- `isTransportFailure` is true for a read whose connection went away before
+  its answer, however it is rethrown; a listing, `CItem.readBy` and the
+  invitations calls throw when a read loses its connection or times out
+  (`references/02-atcollection-api.md`, `references/07-common-pitfalls.md`).
+- A write to the client's own Atsign from a narrower grant files its
+  content key as a share does, and is refused the same way (`SKILL.md`,
+  `references/02-atcollection-api.md`).
+- A remote-first `put` can fail before it sends its value, in two ways
+  (`references/12-remote-atserver.md`).
 - A put or notify to the client's own Atsign can require one namespace
   with `sealToNamespace`, as a share can, and is sealed to that key whether
   or not the client holds its private (`SKILL.md`).
+- Collections (at_client 4.4.0): reopening a cached collection with another
+  `defaultExpiration` throws `ArgumentError`; `create` with an `id` asks the
+  store on every call and, when that check fails, throws the lookup's own
+  exception and writes nothing; a read that fails in transit surfaces as its
+  original exception, unwrapped, not `CItemReadException`, and
+  `isTransportFailure` tells them apart; an item whose stored `type` is not a
+  string is unreadable, while one whose stored string tag is over 128
+  characters or holds a line break is read by raw cast with one warning; a
+  supplied `typeTag` or `writeTypeTag` over 128 characters or holding a line
+  break is refused with `ArgumentError` at create/open and in
+  `registerFactory` (`SKILL.md`; `references/02`, `07`).
 - A `notify` stops asking for a final status after 5 minutes and reports it
   not known, without throwing, and `onError` is called once then; a result
   whose `atClientException` is an `AtTimeoutException` is that stop, as

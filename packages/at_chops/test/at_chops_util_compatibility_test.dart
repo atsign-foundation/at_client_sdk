@@ -3,7 +3,6 @@ import 'dart:math';
 
 import 'package:collection/collection.dart';
 import 'package:at_chops/src/util/at_chops_util.dart';
-import 'package:encrypt/encrypt.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -16,7 +15,7 @@ void main() {
     test('Test generate randomIV - two different IVs', () {
       var iv1 = AtChopsUtil.generateRandomIV(16);
       var iv2 = AtChopsUtil.generateRandomIV(16);
-      expect(IV(iv1.ivBytes).base64 != IV(iv2.ivBytes).base64, true);
+      expect(base64Encode(iv1.ivBytes) != base64Encode(iv2.ivBytes), true);
     });
 
     test('Test generate legacy IV length', () {

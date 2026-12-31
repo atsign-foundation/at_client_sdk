@@ -4,6 +4,7 @@ library;
 import 'package:at_client/passkey.dart';
 import 'package:at_client_web/at_client_web_web.dart';
 import 'package:at_client_web/src/session/passkey_wiring.dart';
+import 'package:at_client_web/src/session/session_queue.dart' show openLock;
 import 'package:at_lookup/at_lookup_web.dart';
 import 'package:test/test.dart';
 
@@ -13,13 +14,41 @@ import '../test_utils.dart';
 LookupEnrollmentPointerReader _reader(PasskeyServerSide s) =>
     s.pointerReader as LookupEnrollmentPointerReader;
 
-PasskeyServerSide _wire(SessionTransportOptions? options) =>
-    passkeyServerSide(options: options, app: 'wavi', device: 'browser');
+PasskeyServerSide _wire(SessionTransportOptions? options,
+        {void Function(String lock)? onOpenLock}) =>
+    passkeyServerSide(
+        options: options,
+        app: 'wavi',
+        device: 'browser',
+        onOpenLock: onOpenLock);
 
 /// Where [finder] sends [atSign].
 Future<(String, int)> _address(SecondaryAddressFinder finder) async {
   final a = await finder.findSecondary('@bob');
   return (a.host, a.port);
+}
+
+/// Opens `@alice`'s client, enrollment `eid1`, through [s]'s gateway and
+/// stops every client the test opened when it ends.
+Future<AtClient> _openThroughGateway(PasskeyServerSide s) async {
+  final lookUp = Wire().lookUps(
+      atSign: '@alice',
+      rootDomain: s.transport.root,
+      authenticator: null,
+      secondaryAddressFinder: s.transport.finder);
+  addTearDown(() async {
+    for (final c
+        in List<AtClient>.from(AtClientImpl.atClientInstanceMap.values)) {
+      await c.stop();
+    }
+    AtClientImpl.atClientInstanceMap.clear();
+    AtClientManager.getInstance().reset();
+  });
+  return s.gateway.clientOpener(
+      lookUp: lookUp,
+      atSign: '@alice',
+      enrollmentId: 'eid1',
+      keysIo: SessionKeysIo('@alice', classicalAtKeys(enrollmentId: 'eid1')));
 }
 
 void main() {
@@ -72,33 +101,25 @@ void main() {
     });
 
     test('the client the gateway opens takes the options\' root', () async {
-      final wire = Wire();
-      final s = _wire(
-          SessionTransportOptions(proxyHost: 'proxy.example', proxyPort: 443));
-      final lookUp = wire.lookUps(
-          atSign: '@alice',
-          rootDomain: s.transport.root,
-          authenticator: null,
-          secondaryAddressFinder: s.transport.finder);
-      addTearDown(() async {
-        for (final c
-            in List<AtClient>.from(AtClientImpl.atClientInstanceMap.values)) {
-          await c.stop();
-        }
-        AtClientImpl.atClientInstanceMap.clear();
-        AtClientManager.getInstance().reset();
-      });
-
-      final client = await s.gateway.clientOpener(
-          lookUp: lookUp,
-          atSign: '@alice',
-          enrollmentId: 'eid1',
-          keysIo:
-              SessionKeysIo('@alice', classicalAtKeys(enrollmentId: 'eid1')));
+      final client = await _openThroughGateway(_wire(
+          SessionTransportOptions(proxyHost: 'proxy.example', proxyPort: 443)));
 
       final prefs = client.getPreferences()!;
       expect((prefs.rootDomain, prefs.rootPort), ('proxy:proxy.example', 443));
       expect(prefs.namespace, 'wavi');
+    });
+
+    test(
+        'the open queue key of the client the gateway opens reaches onOpenLock',
+        () async {
+      final heard = <String>[];
+      final s = _wire(
+          SessionTransportOptions(proxyHost: 'proxy.example', proxyPort: 443),
+          onOpenLock: heard.add);
+
+      await _openThroughGateway(s);
+
+      expect(heard, [openLock('@alice', 'eid1')]);
     });
   });
 }

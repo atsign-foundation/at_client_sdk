@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data' show Uint8List;
 
 import 'package:crypto/crypto.dart' show sha256;
-import 'package:crypton/crypton.dart' as crypton;
 
 import 'package:at_auth/at_auth.dart'
     show ApskSigningKey, KeyEntryStatus, apskAdvertisement;
@@ -856,10 +855,7 @@ void main() {
           int keyTag = 0x03,
           int unusedBits = 0,
           bool exponentContent = false}) {
-        final modulus = _magnitude(
-            crypton.RSAPublicKey.fromString(rsaPair.atPublicKey.publicKey)
-                .asPointyCastle
-                .modulus!);
+        final modulus = _modulusMagnitude(rsaPair.atPublicKey.publicKey);
         final rsaKey = _der(0x30, [
           ..._derInteger(modulus),
           ...exponentContent ? _der(0x02, exponent) : _derInteger(exponent),
@@ -1370,6 +1366,30 @@ List<int> _der(int tag, List<int> content) {
     ...lengthBytes,
     ...content
   ];
+}
+
+/// The big-endian magnitude of the modulus in [spki], a base64 X.509
+/// SubjectPublicKeyInfo holding an RSA key.
+Uint8List _modulusMagnitude(String spki) {
+  (Uint8List, int) read(Uint8List der, int offset) {
+    var at = offset + 1;
+    var length = der[at++];
+    if (length & 0x80 != 0) {
+      final count = length & 0x7f;
+      length = 0;
+      for (var i = 0; i < count; i++) {
+        length = (length << 8) | der[at++];
+      }
+    }
+    return (Uint8List.sublistView(der, at, at + length), at + length);
+  }
+
+  final (spkiContent, _) = read(base64Decode(spki), 0);
+  final (_, algorithmEnd) = read(spkiContent, 0);
+  final (keyBits, _) = read(spkiContent, algorithmEnd);
+  final (rsaKey, _) = read(Uint8List.sublistView(keyBits, 1), 0);
+  final (modulus, _) = read(rsaKey, 0);
+  return modulus.first == 0 ? Uint8List.sublistView(modulus, 1) : modulus;
 }
 
 /// A DER INTEGER holding the non-negative [magnitude].

@@ -21,8 +21,8 @@ class ScriptedAtLookUp implements AtLookupMuxable {
   /// Sends what [builder] builds, authenticated or not as `AtLookupImpl`
   /// decides from the builder: a lookup or a scan as its own `auth` says, an
   /// enroll request unauthenticated, any other verb it handles authenticated.
-  /// A builder it does not handle sends nothing and fails, as `AtLookupImpl`
-  /// reports it timed out. The reply is handled as `AtLookupImpl` handles
+  /// A builder it does not handle sends nothing and is refused with `AT0022`,
+  /// as `AtLookupImpl` refuses it. The reply is handled as `AtLookupImpl` handles
   /// it: an empty one throws `AT0014`, and an `error:` one throws the
   /// [AtLookUpException] it names, marked as an error reply when it names a
   /// code; any other is returned.
@@ -40,13 +40,15 @@ class ScriptedAtLookUp implements AtLookupMuxable {
       NotifyVerbBuilder() ||
       NotifyStatusVerbBuilder() ||
       NotifyListVerbBuilder() ||
+      // ignore: deprecated_member_use
       NotifyAllVerbBuilder() ||
       SyncVerbBuilder() ||
       NotifyRemoveVerbBuilder() ||
       NotifyFetchVerbBuilder() ||
       EnrollVerbBuilder() =>
         true,
-      _ => throw AtLookUpException('AT0014', 'Request timed out'),
+      _ => throw AtLookUpException(
+          'AT0022', 'executeVerb cannot send a ${builder.runtimeType}'),
     };
     final command = builder is UpdateVerbBuilder &&
             builder.operation == AtConstants.updateMeta

@@ -10,7 +10,6 @@ import 'package:at_chops/at_chops.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_lookup/at_lookup.dart';
-import 'package:crypton/crypton.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -751,9 +750,11 @@ void main() {
       String? selfEncryptionKey = aesKeyMap[atSign]!;
       String? apkamSymmetricKey = apkamSymmetricKeyMap[atSign]!;
 
-      String encryptedAPKAMSymmetricKey = RSAPublicKey.fromString(
-        encryptionPublicKey,
-      ).encrypt(apkamSymmetricKey);
+      String encryptedAPKAMSymmetricKey = base64Encode(
+        (RsaEncryptionAlgo()
+              ..atPublicKey = AtPublicKey.fromString(encryptionPublicKey))
+            .encrypt(utf8.encode(apkamSymmetricKey)),
+      );
 
       AtLookUp mockAtLookUp = MockAtLookUp();
 

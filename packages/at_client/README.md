@@ -36,7 +36,7 @@ Upgrading from 3.x: see
 The `AtClient` interface ([`lib/src/client/at_client_spec.dart`](lib/src/client/at_client_spec.dart))
 is the main entry point once authentication is complete.
 
-- `collection<T>(namespace, defaultExpiration, {fromJson, typeTag, writeTypeTag, eventSource, cleanupOrphansOnCreation})` —
+- `collection<T>(namespace, defaultExpiration, {fromJson, typeTag, writeTypeTag, eventSource})` —
   returns a `Future<AtCollection<T>>`. `fromJson` and `typeTag` travel
   together; pass either both or neither. `writeTypeTag` can be passed
   without a factory to stamp the items an untyped collection writes; it must
@@ -64,7 +64,10 @@ is the main entry point once authentication is complete.
   default) or the atServer (`remoteOnly`). Set, `useRemoteAtServer` is
   enforced, except that a `local:` key stays on the device and an uncached
   key another Atsign owns is looked up on the atServer. Unset reads as
-  false, so copying it into another options object sets the copy.
+  false, so copying it into another options object sets the copy. A get set
+  to false that local storage answers fetches no content key or namespace key
+  from an atServer; the shared key of a value under legacy encryption is
+  looked up as for any other read.
 - `AtRpc` and `AtRpcClient` — requests and answers over notifications
   ([`lib/src/rpc/at_rpc.dart`](lib/src/rpc/at_rpc.dart)). A service can
   answer askers that each hold only a namespace one label beneath its own,
@@ -82,12 +85,13 @@ is the main entry point once authentication is complete.
 
 **atServer version for the server mutex.** It needs an atServer from p3.13.0
 (at_commons 5.10.0), the first to parse `:nc`; an older one refuses every
-lock, so `tryAcquireServerMutex` throws and an `AtRpc` responder with
-`enableRequestMutex` handles no requests. A lock stays out of the commit log
+lock, so `tryAcquireServerMutex` throws. A lock stays out of the commit log
 from c3.16.3 and p3.16.5; between p3.13.0 and those, the atServer records the
 commit anyway. An expired lock stops blocking at once from c3.16.2 and
 p3.16.5; before that it blocks until the atServer's expiry sweep, up to about
-ten and a half minutes. The client doesn't check the version.
+ten and a half minutes. `AtRpc` needs more: its requests and responses are
+notifications, which need an atServer from p3.17.0; an older one refuses
+every one. The client doesn't check the version.
 
 
 
@@ -274,13 +278,16 @@ When a verb cannot go on, it says why:
   `noCredential` (thrown as `AtNoCredentialException`, as a denial, a cancel
   or an expiry leaves the keys).
 - **An enrollment that ends.** `pending.client` waits for the manager's
-  decision with no time limit. A denial or the request's expiry removes the
-  request from `keys` and throws `AtEnrollmentDeniedException` or
-  `AtEnrollmentExpiredException`. If another wait removed the pending keys
-  first, the approval files nothing and this one throws
-  `AtEnrollmentCancelledException`. `resumeEnrollment` returns the one
-  request a keys store holds, whatever app and device it was filed under, or
-  null.
+  decision with no time limit unless given `approvalTimeout`; a wait that
+  sees no approval within it throws `AtEnrollmentApprovalTimeoutException`,
+  whose `lastPoll` says what the last poll found, and leaves the request
+  pending, to be waited on again. A denial or the
+  request's expiry removes the request from `keys` and throws
+  `AtEnrollmentDeniedException` or `AtEnrollmentExpiredException`. If
+  another wait removed the pending keys first, the approval files nothing
+  and this one throws `AtEnrollmentCancelledException`. `resumeEnrollment`
+  returns the one request a keys store holds, whatever app and device it was
+  filed under, or null.
 - **A connection it cannot make.** `connection.current.cause` says why a
   client is not online: `unattempted` before any verb has gone out; offline
   because the atServer is `unreachable` or the atDirectory has `noAtServer`
@@ -298,7 +305,9 @@ When a verb cannot go on, it says why:
 
 `Atsign.authenticatesAs(keys: ..., rootDomain: ..., lookUps: ...,
 secondaryAddressFinder: ..., particulars: ...)` answers which enrollment a
-keys store authenticates as without building a client.
+keys store authenticates as without building a client, and
+`Atsign.grantsHeldBy(...)`, taking the same arguments, answers the grants its
+credential holds as `client.ownGrants()` does, writing nothing.
 Flutter apps get the same verbs behind dialogs in
 [`at_client_flutter`](../at_client_flutter); CLI apps get them behind
 [`at_client_cli`](../at_client_cli)'s `CLIBase` and `at_activate` commands.
@@ -659,10 +668,13 @@ provider. Apps that need their own encryption configure
 provider. `appMetadata` is the wire field for this: the SDK owns `providerId`
 (routing) and `isEncrypted`; any entries a provider adds to
 `appMetadata.additional` are provider-owned, opaque to the SDK, and visible to
-the atServer as plaintext metadata.
+the atServer as plaintext metadata. No such entry may be named `providerId`,
+the key the routing id is written under.
 
-A `CryptoProvider` is stateless and implements three members — everything it
-needs arrives per call via `CryptoContext` (the client) and the `AtKey`:
+A `CryptoProvider` implements three members. Everything the one below needs
+arrives per call via `CryptoContext` (the client) and the `AtKey`; a provider
+that keeps per-client state needs an instance per client, since one instance
+serves every client whose config holds it:
 
 ```dart
 class DemoCryptoProvider extends CryptoProvider {
@@ -700,8 +712,8 @@ final preference = AtClientPreference()
 `plaintext`/`ciphertext` are opaque strings — for binary records (`putBinary`)
 a `Base2e15`-encoded string, so treat them as bytes, not text. Throw an
 `AtException` subclass (`AtEncryptionException` / `AtDecryptionException`) on
-failure. Supply a fresh provider instance per atSign only if your provider
-holds per-atSign state.
+failure. Supply a fresh provider instance per client only if your provider
+holds per-client state.
 
 Per-write provider overrides use `PutRequestOptions.cryptoProviderId`;
 notification overrides use `NotificationService.send(..., cryptoProviderId:)`
@@ -828,7 +840,9 @@ What each posture switches on:
   key of its own, derived from the content key and a fresh salt. A write to
   the client's own Atsign is sealed to the published namespace key, verified
   as a share's is, whether or not this client holds its private, so programs
-  enrolled for different namespaces on one Atsign can write to each other. A
+  enrolled for different namespaces on one Atsign can write to each other.
+  Own post-quantum data therefore rests, as a share does, on the
+  advertisement the atServer serves. A
   client without that private cannot read back what it wrote after a
   restart (within the same process it still can, from memory, so a read-back
   test there proves nothing), and a program that needs a value back later
@@ -856,27 +870,36 @@ What each posture switches on:
   not asked about again for 30 seconds. `PutRequestOptions.sealToNamespace`,
   or `sealToNamespace` on a notification, requires one namespace instead,
   and `CryptoRuntime(atClient).canSealTo(recipient, namespace)` says whether
-  the recipient advertises a key there, answering false with a warning when
-  it cannot tell. When nothing fits, the share throws
-  `NamespaceKeyUnavailableException`, or uses legacy encryption where
-  `allowLegacyCryptoFallback` allows; it is never sealed to a broader key
-  than a required namespace. A program serving a mixed fleet, such as
-  daemons only some of which advertise `<device>.sshnp`, runs
+  a share can be sealed to the recipient's key there, answering false with a
+  warning when it cannot tell. To ask whether an Atsign advertises a key at a
+  namespace, application code calls
+  `CryptoRuntime(atClient).advertisesKeyAt(atSign, namespace)`, which asks
+  the atServer each time. For another Atsign it answers false only where no
+  key is published there, and throws when it cannot tell; for the client's
+  own, an advertisement that does not verify also answers false. When nothing
+  fits, the share throws `NamespaceKeyUnavailableException`, or uses legacy
+  encryption where `allowLegacyCryptoFallback` allows; it is never sealed to
+  a broader key than a required namespace. A program serving a mixed fleet,
+  such as daemons only some of which advertise `<device>.sshnp`, runs
   `PqPosture.pqActive.copyWith(disallowLegacyEncryption: false)` with
   `allowLegacyCryptoFallback` and requires each daemon's namespace. It can
-  instead run `pqReady` with `allowLegacyCryptoFallback`, ask `canSealTo`,
-  and send with `sealToNamespace` where the answer is true. A share with
-  `sealToNamespace` and no `cryptoProviderId` is sealed with the
-  namespace-key provider, `symmetricAesGcmCryptoProviderId`, wherever the
-  client's config registers it, as `pqReady` and above do, and is refused,
-  naming the posture or the config, where it does not.
-- **Sharing from a narrower grant.** At `pqActive`, a client that seeds
-  namespace keys but may not write at the level of its recipient's key,
+  instead run `pqReady` with `allowLegacyCryptoFallback`, ask
+  `advertisesKeyAt`, and send with `sealToNamespace` where the answer is
+  true; true says a key is published there, not that this client's
+  `sealsToKeyAlgorithms` can use it. Where the call throws, it holds the send
+  and asks again; a failure to verify lasts until the recipient publishes
+  again. A share with `sealToNamespace` and no `cryptoProviderId` is sealed
+  with the namespace-key provider, `symmetricAesGcmCryptoProviderId`,
+  wherever the client's config registers it, as `pqReady` and above do, and
+  is refused, naming the posture or the config, where it does not.
+- **Writing from a narrower grant.** At `pqActive`, a client that seeds
+  namespace keys but may not write at the level of the key it seals to,
   such as one holding `pump.dev.x.atsc:rw` sharing with a service keyed at
-  `dev.x.atsc`, files the content key at its own level instead. A share no
-  grant lets it file throws `ContentKeyFilingRefusedException`, which no
-  legacy fallback takes. Upgrade readers first: a recipient on 4.1.0-rc.1 or
-  earlier cannot open such a value.
+  `dev.x.atsc`, files the content key at its own grant instead, for a share
+  and for a write to its own Atsign alike. A write no grant lets it file
+  throws `ContentKeyFilingRefusedException`, which no legacy fallback takes.
+  Upgrade readers first: a reader on 4.1.0-rc.1 or earlier cannot open such
+  a value.
 - **What a client's own grants cover.** `await client.ownGrants()` gives
   the grants of the credential a client authenticates with: `isPrimary` for
   its Atsign's own keys, which answer `*: rw` and `__manage: rw`, and the
@@ -907,14 +930,19 @@ What each posture switches on:
   and `ensureReachable` answers `AtReachability.noKeyPackage`.
 - **Rotation.** A content key is replaced once it is a year old, and a
   namespace key once its generation is a year old; `CryptoConfig`'s
-  `ckRotationPolicy` and `nskeyRotationPolicy` change that. A revocation
-  rotates the namespace keys the revoked enrollment held, and a content key a
-  client shares is replaced by a fresh one on its first write after it holds
-  the new generation.
+  `ckRotationPolicy` and `nskeyRotationPolicy` change that. The first write
+  under a content key after a restart does not ask its policy, so a program
+  that writes to a destination once per run keeps its content key.
+  `CryptoConfig.nskey` and `CryptoConfig.readsNskeyWritesLegacy` hand
+  `ckRotationPolicy` to their `CkManager`; on a hand-built config the SDK does
+  not read it. A revocation rotates the namespace keys the revoked enrollment
+  held, and a content key a client shares is replaced by a fresh one on its
+  first write after it holds the new generation.
 - **OpenSSL.** On macOS (Homebrew) and Linux, where OpenSSL 3's libcrypto is
-  installed, or wherever `AT_CHOPS_LIBCRYPTO_PATH` points, value AES-256-GCM
-  runs through it, and X-Wing does too with OpenSSL 3.5.1 or later. Elsewhere
-  both are pure Dart, and each opens what the other wrote.
+  installed, wherever `AT_CHOPS_LIBCRYPTO_PATH` points, or on the platforms
+  `openssl3` supports when the app depends on it (at_chops 3.11.0 or later), value
+  AES-256-GCM runs through it, and X-Wing does too with OpenSSL 3.5.1 or later.
+  Elsewhere both are pure Dart, and each opens what the other wrote.
 - **Post-quantum enrollment.** Under `pqReady` or `pqActive`,
   `Atsign.enroll` submits a request that advertises a key package, and the
   approving client (`client.enrollments.approve`) seals the atSign's secrets
@@ -1048,14 +1076,45 @@ final preference = AtClientPreference(
   enrollment of this Atsign whose key package offers only X-Wing, and a
   warning names it. Keeping X-Wing second in `sealsToKeyAlgorithms` reaches
   all of these instead.
-- On an Atsign that already has X-Wing keys, the client's next start retires
-  the X-Wing key in its key package. A retired key stays listed, so nothing
-  new is sealed to it, and its private half is kept, so what was sealed to it
-  still opens. The namespace keys it seeds gain an ML-KEM-1024 key but keep
-  offering X-Wing until a client whose list omits X-Wing rotates each (see
-  **Rotation** above), so a peer on the default settings goes on sealing to
-  X-Wing until then. A rotation mints only the rotating client's list, and
-  keeps the earlier generation's private halves.
+- On an Atsign that already has X-Wing keys, the client's next start adds
+  an ML-KEM-1024 key to its key package and leaves the X-Wing key active and
+  offered, so a peer on the default settings goes on sealing to it under
+  X-Wing: narrowing the list does not retire a key. The namespace keys it
+  seeds gain an ML-KEM-1024 key but keep offering X-Wing until a client whose
+  list omits X-Wing rotates each (see **Rotation** above), so a peer on the
+  default settings goes on sealing to them under X-Wing until then. A
+  rotation mints only the rotating client's list, and keeps the earlier
+  generation's private halves.
+- To stop this enrollment's key package offering X-Wing, ask for its X-Wing
+  key to be retired:
+
+  ```dart
+  import 'package:at_client/at_client_mixins.dart' show AtClientSecretSharing;
+
+  await AtClientSecretSharing.forClient(atClient)
+      .retireKeyEstablishmentAlgorithm(SecretSharingAlgos.xWing);
+  ```
+
+  It waits for the client's start-up to finish, then retires the key in the
+  keyfile and in the published key package. Start-up adds the ML-KEM-1024
+  key first, so the X-Wing key is not the enrollment's last active one by
+  then. The wait has no bound of its own: a timeout on the call does not
+  stop the retirement, which still happens once start-up finishes, and
+  asking again is safe. The key stays listed as retired, so nothing new is
+  sealed to it, and its private half is kept, so what was sealed to it
+  still opens. It throws `StateError` while this client's
+  `keyEstablishmentAlgorithms` names X-Wing, and for the enrollment's last
+  active key. Any program on the same keyfile whose list names X-Wing adds an
+  X-Wing key again at its next start, so the key stays retired only while
+  every program on the keyfile omits X-Wing. A client already running on the
+  same file or keychain keyfile holds a key another program retires or adds
+  there within a minute, at its periodic sweep, without a restart; a client
+  whose keys the atServer holds (`AtServerAtKeysIo`) holds it once it next
+  changes its own keys, or at its next start. Until it holds the change,
+  when the change moves the key the published key package is addressed at,
+  its kpid, which is the first active key in algorithm order (X-Wing, then
+  ML-KEM-1024), the client's secret requests still name its old key, and
+  responders ignore them.
 - To stop offering X-Wing before a namespace key's year is up, rotate it
   from a client with these lists, once every enrollment of the Atsign has
   started with them, since a namespace key's private reaches none whose key

@@ -78,6 +78,14 @@ collection
 final items = await collection.getItems();
 ```
 
+Test for `CItemReadException` only. A read that gets no answer from an
+atServer, such as a timeout, an unreachable atServer or an atSign with no
+atServer, arrives as its original exception, unwrapped: it says nothing about
+the item, so retry rather than skip or delete it (`isTransportFailure(e)` tells
+them apart, including when `AtClient.get` rethrows it as a plain
+`AtClientException`). A listing ends with that error, and `readBy` throws it;
+the invitations calls throw when a listing does.
+
 ---
 
 ## 5. Deriving `typeTag` from `T.toString()` or `runtimeType`
@@ -233,7 +241,7 @@ import 'package:at_client_cli/at_client_cli.dart'; // or at_client_flutter; both
 
 // ✓ In your own APIs — use Atsign, not String
 Future<void> shareWith(Atsign recipient) async {
-  await collection.updateSharedWith(item, {recipient});
+  await collection.updateSharedWith(item, {...item.sharedWith, recipient});
 }
 
 // ✓ Converting user input or an external string

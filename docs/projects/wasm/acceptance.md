@@ -319,7 +319,7 @@ knob to reach for, and `Uri.base` throws under dart2wasm on Node.
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
 | T2.1 | `dart test -p node -c dart2wasm` green in `at_utils`.                                                                                                                                                              | All tests pass. |
 | T2.2 | Same in `at_lookup` (protocol/verb-builder/response-parser tests; socket tests excluded as `_io`).                                                                                                                 | All tests pass. |
-| T2.3 | Same in `at_chops` — the pure-Dart barrel only, `--exclude-tags ffi`. Executes `cryptography`, `pqcrypto` and `better_cryptography` rather than merely building them, closing open questions C1–C3 by measurement. | All tests pass. |
+| T2.3 | Same in `at_chops` — the pure-Dart barrel only, `--exclude-tags ffi`. Executes `cryptography` and `pqcrypto` rather than merely building them, closing open questions C1–C3 by measurement. | All tests pass. |
 | T2.4 | Same in `at_client` for every suite not requiring local storage or a socket.                                                                                                                                       | All tests pass. |
 
 **Cost note.** T2 is close to free *once the toolchain pair is pinned*: the suites

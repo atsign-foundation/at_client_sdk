@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/src/util/encryption_util.dart';
-import 'package:crypton/crypton.dart';
 import 'package:test/test.dart';
 
 bool wrappedDecryptSucceeds(
@@ -70,12 +69,12 @@ void main() {
 
     test('RSA encrypt/decrypt test', () {
       var aesKey = EncryptionUtil.generateAESKey();
-      var rsaKeyPair = RSAKeypair.fromRandom();
+      var rsaKeyPair = RsaKeyPair.generate();
       var encryptedKey =
-          EncryptionUtil.encryptKey(aesKey, rsaKeyPair.publicKey.toString());
+          EncryptionUtil.encryptKey(aesKey, rsaKeyPair.atPublicKey.publicKey);
       var decryptedKey = utf8.decode((RsaEncryptionAlgo()
             ..atPrivateKey =
-                AtPrivateKey.fromString(rsaKeyPair.privateKey.toString()))
+                AtPrivateKey.fromString(rsaKeyPair.atPrivateKey.privateKey))
           .decrypt(base64Decode(encryptedKey)));
       expect(decryptedKey, aesKey);
     });

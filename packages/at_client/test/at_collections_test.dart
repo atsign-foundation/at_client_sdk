@@ -35,9 +35,38 @@ class Widget {
   int get hashCode => name.hashCode;
 }
 
+/// Type tags that must be refused: over 128 characters, or holding a line
+/// break (CR, LF, U+2028, U+2029).
+final _lineBreakTags = <String>[
+  't' * 129,
+  'a\rb',
+  'a\nb',
+  'a\u2028b',
+  'a\u2029b',
+];
+
+/// Asserts that [call] refuses every tag in [_lineBreakTags] with an
+/// [ArgumentError] whose `name` is [name] and whose message names the 128
+/// character limit.
+void _expectTagRefused(
+  void Function(String tag) call, {
+  required String name,
+}) {
+  for (final tag in _lineBreakTags) {
+    expect(
+      () => call(tag),
+      throwsA(isA<ArgumentError>()
+          .having((e) => e.name, 'name', name)
+          .having((e) => e.message, 'message', contains('128'))),
+      reason: 'tag ${jsonEncode(tag)}',
+    );
+  }
+}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(FakeAtKey());
+    registerFallbackValue(GetRequestOptions());
   });
 
   late MockAtClient atClient;
@@ -53,6 +82,11 @@ void main() {
     atClient = MockAtClient();
     notifStream = StreamController<AtNotification>.broadcast();
     when(() => atClient.atSign).thenReturn(selfAtSign);
+    // create probes an explicit id with getMeta; these fixtures use fresh
+    // ids, so nothing is held unless a test overrides this.
+    when(() => atClient.getMeta(any(),
+            getRequestOptions: any(named: 'getRequestOptions')))
+        .thenThrow(KeyNotFoundException('no such key'));
   });
 
   tearDown(() async {
@@ -120,6 +154,27 @@ void main() {
       expect(
         () => buildCollection<String>(writeTypeTag: '  '),
         throwsArgumentError,
+      );
+    });
+
+    test(
+        'Given a writeTypeTag over 128 characters or holding a line break, when a collection is built, then ArgumentError names writeTypeTag',
+        () {
+      _expectTagRefused(
+        (tag) => buildCollection<String>(writeTypeTag: tag),
+        name: 'writeTypeTag',
+      );
+    });
+
+    test(
+        'Given a typeTag over 128 characters or holding a line break, when a collection is built, then ArgumentError names typeTag',
+        () {
+      _expectTagRefused(
+        (tag) => buildCollection<Widget>(
+          fromJson: Widget.fromJson,
+          typeTag: tag,
+        ),
+        name: 'typeTag',
       );
     });
 
@@ -331,6 +386,19 @@ void main() {
           typeTag: '   ',
         ),
         throwsArgumentError,
+      );
+    });
+
+    test(
+        'Given a registerFactory typeTag over 128 characters or holding a line break, when the factory is registered, then ArgumentError names typeTag',
+        () {
+      clearFactoriesForTest();
+      _expectTagRefused(
+        (tag) => AtCollection.registerFactory<Widget>(
+          Widget.fromJson,
+          typeTag: tag,
+        ),
+        name: 'typeTag',
       );
     });
 
@@ -1019,6 +1087,11 @@ void main() {
           ..expiresAt = DateTime.now().add(const Duration(days: 1));
         return v;
       });
+      when(() => atClient.getMeta(any(),
+              getRequestOptions: any(named: 'getRequestOptions')))
+          .thenAnswer((_) async => Metadata()
+            ..createdAt = DateTime.now().toUtc()
+            ..expiresAt = DateTime.now().add(const Duration(days: 1)));
       when(() => atClient.put(any(), any())).thenAnswer((_) async => true);
       when(
         () => atClient.getAtKeys(regex: any(named: 'regex')),
@@ -1572,14 +1645,10 @@ void main() {
   group('namespace scan regex (issue #1942)', () {
     // These tests intercept the regex string AtCollection passes to
     // atClient.getAtKeys, then exercise it against curated wire-form
-    // keys. The #1942 fix has two complementary parts: (a) the
-    // migration in NotificationServiceImpl deletes legacy bare-form
-    // bookkeeping keys at startup (the primary defence — exercised
-    // separately in notification_service_test.dart), and (b) the
-    // scan regex here adds a negative lookahead for `local:` so the
-    // canonical (post-migration) form can never be matched, and
-    // dot-escapes the namespace so adjacent characters can't
-    // accidentally satisfy a dot in a multi-segment namespace.
+    // keys. The scan regex refuses every `local:` name with a negative
+    // lookahead, and dot-escapes the namespace so adjacent characters
+    // can't accidentally satisfy a dot in a multi-segment namespace.
+    // Nothing deletes a last-received record stored under an older name.
 
     /// Captures the most recent regex passed to getAtKeys and returns
     /// keys from [universe] that the regex matches.

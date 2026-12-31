@@ -20,6 +20,12 @@ import 'package:at_lookup/at_lookup.dart';
 import 'package:at_utils/at_utils.dart';
 import 'package:meta/meta.dart';
 
+/// The exception [e], which a command threw as an `AtLookUpException`, is
+/// reported as: the one its code stands for, with [e] as its original error.
+@internal
+AtException atExceptionOf(AtLookUpException e) =>
+    AtExceptionUtils.get(e.errorCode, e.errorMessage)..originalError = e;
+
 /// Contains methods used to execute verbs on remote secondary server of the atSign.
 class RemoteSecondary implements Secondary {
   late final AtSignLogger logger;
@@ -162,7 +168,8 @@ class RemoteSecondary implements Secondary {
   /// What [e] is thrown to this secondary's callers as: the
   /// [UnAuthenticatedException] it wraps, as the authenticator threw it; when
   /// [typedReply], the atServer's reply naming a code as an
-  /// [AtNotifyErrorReplyException]; or the exception [e]'s code stands for.
+  /// [AtNotifyErrorReplyException]; or the exception [e]'s code stands for,
+  /// with [e] as its original error.
   AtException _thrownFor(AtLookUpException e, {required bool typedReply}) {
     final cause = e.cause;
     if (cause is UnAuthenticatedException) return cause;
@@ -171,7 +178,7 @@ class RemoteSecondary implements Secondary {
           ? _KeyNotFoundReply(e.errorMessage)
           : AtNotifyErrorReplyException(e.errorMessage, errorCode: e.errorCode);
     }
-    return AtExceptionUtils.get(e.errorCode, e.errorMessage);
+    return atExceptionOf(e);
   }
 
   Future<String> executeAndParse(VerbBuilder builder) async {
@@ -186,6 +193,32 @@ class RemoteSecondary implements Secondary {
             ExceptionScenario.remoteVerbExecutionFailed, e.message));
     }
     return verbResult;
+  }
+
+  /// Sends the commands [builders] build to the atServer as one authenticated
+  /// `batch:` request, in order, and returns its answer to each, in the order
+  /// sent.
+  ///
+  /// With [abortOnFailure] the atServer is asked to run no command after the
+  /// first that fails, and each command it did not run is `skipped`, with no
+  /// response. A caller sets it only for an atServer that lists
+  /// `InfoFeature.batchAbortOnFailure`: one that does not refuses a batch that
+  /// carries the flag. Without it, the atServer answers each command on its
+  /// own.
+  ///
+  /// A caller tests `response.isError` to find a command that failed.
+  ///
+  /// Throws what [executeCommand] throws when the batch itself fails, and
+  /// [InvalidResponseException] when the reply cannot be read. When the reply
+  /// does not arrive or cannot be read, the atServer may have run the commands.
+  /// Throws [IllegalArgumentException], sending nothing, when a command holds a
+  /// line feed before its end.
+  @internal
+  Future<List<BatchResponse>> executeBatch(List<VerbBuilder> builders,
+      {bool abortOnFailure = false}) async {
+    final batch = BatchVerbBuilder(builders, abortOnFailure: abortOnFailure);
+    final reply = await executeCommand(batch.buildCommand(), auth: true);
+    return BatchResponse.listFromReply(reply ?? '', sent: builders.length);
   }
 
   Future<String?> executeCommand(String atCommand, {bool auth = false}) async {
@@ -209,7 +242,7 @@ class RemoteSecondary implements Secondary {
       rethrow;
     } on AtLookUpException catch (e) {
       _reportFailure(e);
-      final exception = AtExceptionUtils.get(e.errorCode, e.errorMessage);
+      final exception = atExceptionOf(e);
       throw exception
         ..stack(AtChainedException(Intent.fetchData,
             ExceptionScenario.remoteVerbExecutionFailed, exception.message));
@@ -275,9 +308,9 @@ class RemoteSecondary implements Secondary {
 }
 
 /// The authenticator a client's connections share, built from the first of
-/// its credentials it holds: a keystore [atKeysIo], a bare PKAM [privateKey],
-/// a CRAM [cramSecret]. Null when it holds none, which is a real mode: an
-/// OTP enrollment's submit runs unauthenticated.
+/// the credentials the caller passes: a keystore [atKeysIo], a bare PKAM
+/// [privateKey], a CRAM [cramSecret]. Null when none is passed, which is a
+/// real mode: an OTP enrollment's submit runs unauthenticated.
 ///
 /// Its `from:` carries [clientConfig], as at_auth completes it.
 AtAuthenticator? clientAuthenticator(

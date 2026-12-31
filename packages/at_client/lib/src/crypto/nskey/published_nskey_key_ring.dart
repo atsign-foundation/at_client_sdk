@@ -1,10 +1,10 @@
 import 'dart:async' show Completer, StreamSubscription, unawaited;
-import 'dart:convert' show jsonDecode, jsonEncode;
+import 'dart:convert' show jsonDecode;
 import 'dart:typed_data' show Uint8List;
 
 import 'package:at_auth/at_auth.dart'
     show AtKeys, AtKeysIo, AtKeysSourceAbsentException;
-import 'package:at_client/src/crypto/crypto.dart'
+import 'package:at_client/src/crypto/crypto_seam.dart'
     show FiledNskeyPrivate, SignalsPrivateFiling;
 import 'package:at_client/src/enroll/at_sign_credential.dart'
     show isAtSignCredential;
@@ -255,12 +255,19 @@ typedef NskeyAfterPublish = Future<NskeyAdvertisement?> Function(
 /// Own privates are held in memory here; conveying them per-APKAM over the
 /// secret-sharing substrate is what supplies them to an enrollment that did
 /// not run [mintAndPublish] itself.
+///
+/// Deprecated for application code, which asks
+/// `CryptoRuntime.advertisesKeyAt` whether an Atsign advertises a namespace
+/// key; apps cannot import this class from at_client 5.0.0.
+@Deprecated('To ask whether an Atsign advertises a namespace key, use '
+    'CryptoRuntime.advertisesKeyAt. Apps cannot import this class from 5.0.0.')
 class PublishedNskeyKeyRing
     implements
         NskeyKeyRing,
         LooksUpLevelsTogether,
         SignalsPrivateFiling,
-        AwaitsStartUpAsk {
+        AwaitsStartUpAsk,
+        ReadsHeldPrivates {
   final AtClient _atClient;
   final AdvertisedKeyVerifier verifier;
 
@@ -590,14 +597,17 @@ class PublishedNskeyKeyRing
 
     final unverified = read.unverified;
     throw StateError(unverified == null
-        ? 'another client of this atSign holds the mint lock for '
-            '$owner:$namespace and has published no advertisement yet, so this '
-            'client has no namespace key to seal to and must not mint a second '
-            'one; retry after the lock\'s ttl elapses'
-        : 'another client of this atSign holds the mint lock for '
-            '$owner:$namespace, and the advertisement published there does not '
-            'verify ($unverified), so this client has no namespace key to seal '
-            'to; a new one can be minted once the lock\'s ttl elapses');
+        ? 'a client of this atSign holds the mint lock for $owner:$namespace '
+            '(another client, or an earlier attempt by this one) and has '
+            'published no advertisement yet, so this client has no namespace '
+            'key to seal to and must not mint a second one; retry once the '
+            'lock is released, at the latest when its ttl elapses'
+        : 'a client of this atSign holds the mint lock for $owner:$namespace '
+            '(another client, or an earlier attempt by this one), and the '
+            'advertisement published there does not verify ($unverified), so '
+            'this client has no namespace key to seal to; a new one can be '
+            'minted once the lock is released, at the latest when its ttl '
+            'elapses');
   }
 
   /// Says so when this client adopts an advertisement it cannot open with.
@@ -684,10 +694,10 @@ class PublishedNskeyKeyRing
                 'published there in a form that verifies'
             : current.createdAt.isAtSameMomentAs(superseded.createdAt)
                 ? 'generation it meant to replace, ${superseded.nskeyKid}, '
-                    'had its key set changed: another client published first'
+                    'had its key set changed: it was published again first'
                 : 'key it meant to replace, ${superseded.nskeyKid}, was '
-                    'already replaced: another client published '
-                    '${current.nskeyKid} first';
+                    'already replaced: ${current.nskeyKid} was published '
+                    'first';
         return null;
       }
       return _mint(owner, namespace, lease, prepared,
@@ -699,10 +709,12 @@ class PublishedNskeyKeyRing
           'mint lock');
     }
     if (rotated == null) {
-      throw StateError('another client of this atSign holds the mint lock for '
-          '$owner:$namespace, so this rotation did not happen; retry once its '
-          'ttl elapses. Reporting success here would leave the excluded '
-          'enrollment holding the live generation');
+      throw StateError('a client of this atSign holds the mint lock for '
+          '$owner:$namespace (another client, or an earlier attempt by this '
+          'one), so this rotation did not happen; retry once the lock is '
+          'released, at the latest when its ttl elapses. Reporting success '
+          'here would leave the excluded enrollment holding the live '
+          'generation');
     }
     _logger.info('Rotated $owner:$namespace from ${superseded.nskeyKid} to '
         '${rotated.nskeyKid}; the superseded private is retained so records '
@@ -1160,73 +1172,49 @@ class PublishedNskeyKeyRing
       return failingAll(
           SecondaryConnectException('this client has no atServer connection'));
     }
-    final requests = [
-      for (var i = 0; i < namespaces.length; i++)
-        BatchRequest(
-            i,
-            (PLookupVerbBuilder()
-                  ..atKey = (AtKey()
-                    ..key = '$nskeyAdvertisementRecordName.${namespaces[i]}'
-                    ..sharedBy = owner)
-                  ..operation = 'all'
-                  ..bypassCache = true)
-                .buildCommand()
-                .trim())
+    final lookups = [
+      for (final namespace in namespaces)
+        PLookupVerbBuilder()
+          ..atKey = (AtKey()
+            ..key = '$nskeyAdvertisementRecordName.$namespace'
+            ..sharedBy = owner)
+          ..operation = 'all'
+          ..bypassCache = true
     ];
-    final Object? entries;
+    final List<BatchResponse> answers;
     try {
-      final answer = await remote
-          .executeCommand('batch:${jsonEncode(requests)}\n', auth: true);
-      entries = jsonDecode((answer ?? '').replaceFirst(RegExp('^data:'), ''));
+      answers = await remote.executeBatch(lookups);
     } on StoppedException {
       rethrow;
     } on Exception catch (e, stack) {
       return failingAll(e, stack);
     }
-    if (entries is! List) {
-      return failingAll(AtException('the batch of lookups of $owner\'s '
-          'namespace keys was answered with something other than a list'));
-    }
     final published =
         <String, ({String? payload, Object? failure, StackTrace? stack})>{};
-    for (final entry in entries) {
-      final id = entry is Map ? entry['id'] : null;
-      final response = entry is Map ? entry['response'] : null;
-      if (id is! int || id < 0 || id >= namespaces.length || response is! Map) {
-        continue;
-      }
-      final data = response['data'];
-      final code = response['error_code'];
+    for (final (i, namespace) in namespaces.indexed) {
+      final response = answers[i].response;
+      final data = response?.data;
+      final code = response?.errorCode;
+      final message = response?.errorMessage;
       Object? record;
       try {
-        record = data is String ? jsonDecode(data) : null;
+        record = data == null ? null : jsonDecode(data);
       } on FormatException {
         record = null;
       }
       final value = record is Map ? record['data'] : null;
-      published[namespaces[id]] = value is String
+      published[namespace] = value is String
           ? (payload: value, failure: null, stack: null)
           : code == 'AT0015'
               ? (payload: null, failure: null, stack: null)
               : (
                   payload: null,
-                  failure: code is String
-                      ? AtExceptionUtils.get(
-                          code, '${response['error_message'] ?? code}')
+                  failure: code != null
+                      ? AtExceptionUtils.get(code, message ?? code)
                       : AtException('the lookup of $owner\'s namespace key '
-                          'at ${namespaces[id]} was answered with no data'),
+                          'at $namespace was answered with no data'),
                   stack: null
                 );
-    }
-    for (final namespace in namespaces) {
-      published.putIfAbsent(
-          namespace,
-          () => (
-                payload: null,
-                failure: AtException('the batch gave no answer for the '
-                    'lookup of $owner\'s namespace key at $namespace'),
-                stack: null
-              ));
     }
     return published;
   }
@@ -1331,7 +1319,8 @@ class PublishedNskeyKeyRing
   /// Files a value this client just fetched from the atServer into local
   /// storage, with the metadata the atServer answered with, unless local
   /// storage holds one by then — a copy sync landed, which sync keeps current,
-  /// and which writing over could put back a generation sync has moved past.
+  /// and which writing over could put back a generation sync has moved past. A
+  /// fetched record whose expiry has passed is not filed.
   ///
   /// `cameFromServer: true` is what keeps the write out of the client→server
   /// sync queue: a queued entry carries the key's *name*, so a later drain
@@ -1567,6 +1556,7 @@ class PublishedNskeyKeyRing
 
   /// What [privateHalf] answers, without asking the atSign's other enrollments
   /// for a private this client does not hold.
+  @override
   Future<NskeyDecapsulationKey?> heldPrivateHalf(
       String owner, String namespace, String nskeyKid) async {
     final held = _ownPrivates[_generation(owner, namespace, nskeyKid)];

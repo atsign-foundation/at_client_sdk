@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:at_chops/at_chops.dart' show AESKey, RsaKeyPair;
+import 'package:at_chops/at_chops.dart' show AESKey;
 import 'package:at_client/at_client.dart';
 import 'package:at_client_web/at_client_web.dart';
 import 'package:at_client_web/src/exceptions.dart';
@@ -14,6 +14,7 @@ import 'package:at_client_web/src/js/error_codes.dart';
 import 'package:at_client_web/src/js/bridge.dart';
 import 'package:at_client_web/src/session/at_client_session.dart';
 import 'package:at_client_web/src/session/session_options.dart';
+import 'package:at_client_web/src/session/session_queue.dart';
 import 'package:test/test.dart';
 
 import '../session/wire_fakes.dart';
@@ -24,9 +25,10 @@ void main() {
   late Wire wire;
   late AtClient client;
   late JSObject bridge;
+  Object? openFailure;
 
   AtKeys cryptoReadyKeys() {
-    final pair = RsaKeyPair.generate();
+    final pair = rsaEncryptionPair;
     return classicalAtKeys()
       ..fileLegacyMaterial(
           selfEncryptionKey: AESKey.generate(32).key,
@@ -35,6 +37,7 @@ void main() {
   }
 
   setUp(() {
+    openFailure = null;
     wire = Wire()
       ..answer = (cmd) {
         if (cmd.startsWith('enroll:fetch:')) {
@@ -48,6 +51,9 @@ void main() {
         if (cmd.startsWith('stats:')) {
           return 'data:[{"id":"3","name":"lastCommitID","value":"-1"}]';
         }
+        if (cmd.startsWith('llookup:meta:')) {
+          return 'error:AT0015-key not found : $cmd';
+        }
         if (cmd.startsWith('sync:')) {
           return 'data:[]';
         }
@@ -56,6 +62,7 @@ void main() {
     bridge = createJSInteropWrapper(BridgeEntry(
       isSecureContext: () => true,
       open: (o) async {
+        if (openFailure case final error?) throw error;
         final keys = (o as KeysSessionOptions).keys;
         final root = o.rootDomain ?? AtRootDomain.atsignDomain;
         client = await portalSession(
@@ -200,6 +207,61 @@ void main() {
     expect(watchAfterClose['code'].dartify(), 'closed');
   });
 
+  group('a second create', () {
+    // The real opener over fake wires needs no crypto material, which
+    // would cost a slow RSA pair per key set in the browser.
+    Map<String, Object?> options([String? enrollmentId]) => {
+          'atSign': '@alice',
+          'namespace': 'myapp',
+          'keys': jsonEncode((enrollmentId == null
+                  ? classicalAtKeys()
+                  : classicalAtKeys(enrollmentId: enrollmentId))
+              .toJson()),
+        };
+    final first = options();
+    final other = options('another-enrollment');
+
+    test(
+        'A second create for an atSign and enrollment with a live session is refused with already_open',
+        () async {
+      await resolved(invoke(bridge, 'create', [jsObject(first)]));
+
+      final r = await rejected(invoke(bridge, 'create', [jsObject(first)]));
+
+      expect(r.code, 'already_open');
+      expect(r.message, 'the session for this atSign is already open');
+    });
+
+    test('after the first session is closed opens again', () async {
+      final session =
+          (await resolved(invoke(bridge, 'create', [jsObject(first)])))!
+              as JSObject;
+      await resolved(invoke(session, 'close'));
+
+      await resolved(invoke(bridge, 'create', [jsObject(first)]));
+    });
+
+    test('an unrelated StateError with another enrollment live stays internal',
+        () async {
+      await resolved(invoke(bridge, 'create', [jsObject(first)]));
+      openFailure = StateError('a key store was used after close');
+
+      final r = await rejected(invoke(bridge, 'create', [jsObject(other)]));
+
+      expect(r.code, 'internal');
+      expect(r.message, 'internal error');
+    });
+
+    test('for another enrollment of the atSign opens beside the first',
+        () async {
+      await resolved(invoke(bridge, 'create', [jsObject(first)]));
+
+      await resolved(invoke(bridge, 'create', [jsObject(other)]));
+
+      expect(AtClientImpl.liveClientsFor('@alice'), hasLength(2));
+    });
+  });
+
   test('opening a keys session records the stop that close awaits', () async {
     final wire = Wire();
     final options = KeysSessionOptions(
@@ -223,6 +285,32 @@ void main() {
     final stops = wire.stops;
     await session.close();
     expect(wire.stops, greaterThan(stops));
+  });
+
+  test('a keys session queues its close behind the open lock of its keys',
+      () async {
+    final options = KeysSessionOptions(
+        atSign: '@alice',
+        namespace: 'wavi',
+        keys: classicalAtKeys().toJson(),
+        rootDomain: 'root.example');
+    final session = await openJsSession(options, keysTransport: (
+      lookUps: wire.lookUps,
+      finder: FixedSecondaryAddressFinder('atserver.test', 1),
+      root: options.rootDomain!,
+    ));
+    final stopsBefore = wire.stops;
+
+    final closing = session.close();
+    int? stopsWhenOpenRan;
+    final behind = queuedOpen(keysOpenLock('@alice', options.keys),
+        () async => stopsWhenOpenRan = wire.stops);
+    await Future.wait([closing, behind]);
+
+    expect(wire.stops, greaterThan(stopsBefore));
+    expect(stopsWhenOpenRan, wire.stops,
+        reason: 'an open on the same keys waits for the close to stop the '
+            'client');
   });
 
   test('opening a passkey session records the stop that close awaits',

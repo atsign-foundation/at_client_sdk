@@ -50,9 +50,8 @@ class TodosService {
     colors = AtsignColors(atClient.atSign);
   }
 
-  /// Must be called before [init]. Creates the todos collection with
-  /// orphan sweep. Notes live as per-todo sub-collections, built
-  /// lazily by [_notesSubFor].
+  /// Must be called before [init]. Creates the todos collection. Notes
+  /// live as per-todo sub-collections, built lazily by [_notesSubFor].
   Future<void> setUpCollections() async {
     final ns = atClient.getPreferences()!.namespace!;
     collection = await atClient.collection<Todo>(
@@ -61,7 +60,6 @@ class TodosService {
       eventSource: EventSource.both,
       fromJson: Todo.fromJson,
       typeTag: 'Todo',
-      cleanupOrphansOnCreation: true,
     );
     // Legacy notes probe — pre-subcollection versions of this app
     // stored notes under a sibling `notes.$ns` namespace. Report any
@@ -163,10 +161,14 @@ class TodosService {
   /// one todo.
   Stream<List<CItem<TodoNote>>> watchNotes(CItem<Todo> todo) =>
       _notesSubFor(todo).query().watch().asyncMap((notes) async {
-        for (final n in notes) {
-          if (!(await n.wasMarkedReadByMe())) {
-            await n.markReadByMe();
+        try {
+          for (final n in notes) {
+            if (!(await n.wasMarkedReadByMe())) {
+              await n.markReadByMe();
+            }
           }
+        } catch (e) {
+          _log('could not update read receipts: $e');
         }
         return notes;
       });
@@ -179,17 +181,21 @@ class TodosService {
     List<TodoWithNotes> rows,
   ) async {
     for (final r in rows) {
-      if (!(await r.parent.wasMarkedReadByMe())) {
-        await r.parent.markReadByMe();
-        _log(
-          'sent read receipt to ${r.parent.owner} for "${r.parent.obj.title}"',
-        );
-      }
-      await r.parent.readBy;
-      for (final note in r.children) {
-        if (!(await note.wasMarkedReadByMe())) {
-          await note.markReadByMe();
+      try {
+        if (!(await r.parent.wasMarkedReadByMe())) {
+          await r.parent.markReadByMe();
+          _log(
+            'sent read receipt to ${r.parent.owner} for "${r.parent.obj.title}"',
+          );
         }
+        await r.parent.readBy;
+        for (final note in r.children) {
+          if (!(await note.wasMarkedReadByMe())) {
+            await note.markReadByMe();
+          }
+        }
+      } catch (e) {
+        _log('could not update read receipts: $e');
       }
     }
     return rows;

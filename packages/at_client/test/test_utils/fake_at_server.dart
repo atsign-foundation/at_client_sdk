@@ -178,8 +178,12 @@ class FakeAtServer {
   /// the socket open and says nothing.
   bool answerHeartbeat = true;
 
+  /// What [answerVerb] returns to leave a verb unanswered, as an atServer that
+  /// holds the socket open and says nothing.
+  static const String silence = 'no answer';
+
   /// What a verb this server has no answer of its own for is answered with
-  /// in place of `data:ok`, when it returns an answer.
+  /// in place of `data:ok`, when it returns an answer, or [silence].
   String? Function(String command)? answerVerb;
 
   /// The atDirectory answer for every lookup: this server, wherever it is
@@ -302,6 +306,7 @@ class FakeAtServer {
       return;
     }
     final answer = answerVerb?.call(command);
+    if (answer == silence) return;
     if (answer != null) {
       unawaited(socket.serverSends('$answer\n$atSign@'));
       return;

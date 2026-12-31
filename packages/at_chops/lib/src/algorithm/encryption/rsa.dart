@@ -1,10 +1,10 @@
 import 'dart:typed_data';
 
 import 'package:at_chops/src/algorithm/at_algorithm.dart';
+import 'package:at_chops/src/algorithm/rsa_core.dart';
 import 'package:at_chops/src/key/impl/rsa_key_pair.dart';
 import 'package:at_chops/src/key/keys.dart';
 import 'package:at_commons/at_commons.dart';
-import 'package:crypton/crypton.dart';
 
 class RsaEncryptionAlgo implements ASymmetricEncryptionAlgorithm {
   RsaKeyPair? _encryptionKeypair;
@@ -19,8 +19,7 @@ class RsaEncryptionAlgo implements ASymmetricEncryptionAlgorithm {
     }
     var publicKeyString = atPublicKey?.publicKey;
     publicKeyString ??= _encryptionKeypair!.atPublicKey.publicKey;
-    final rsaPublicKey = RSAPublicKey.fromString(publicKeyString);
-    return rsaPublicKey.encryptData(plainData);
+    return rsaEncrypt(rsaPublicKeyFromBase64(publicKeyString), plainData);
   }
 
   @override
@@ -32,8 +31,7 @@ class RsaEncryptionAlgo implements ASymmetricEncryptionAlgorithm {
     }
     var privateKeyString = atPrivateKey?.privateKey;
     privateKeyString ??= _encryptionKeypair!.atPrivateKey.privateKey;
-    final rsaPrivateKey = RSAPrivateKey.fromString(privateKeyString);
-    return rsaPrivateKey.decryptData(encryptedData);
+    return rsaDecrypt(rsaPrivateKeyFromBase64(privateKeyString), encryptedData);
   }
 
   @override

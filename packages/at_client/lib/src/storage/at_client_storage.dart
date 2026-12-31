@@ -51,6 +51,10 @@ abstract class AtClientStorage {
   Future<void> clear();
 
   /// Closes the backend. Idempotent.
+  ///
+  /// `InMemoryAtClientStorage` ends its keystore's `changes` stream, without
+  /// waiting for a listener to take the end. The Hive and SQLite storages
+  /// leave theirs open: a listener on either is never told the stream ended.
   Future<void> close();
 
   /// Whether the client that attaches to this storage closes it on [AtClient.stop].

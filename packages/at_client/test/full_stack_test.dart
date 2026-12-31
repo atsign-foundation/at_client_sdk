@@ -5,7 +5,6 @@ import 'package:at_client/src/util/encryption_util.dart';
 import 'package:at_client/src/crypto/legacy/legacy_encryption.dart';
 import 'package:at_commons/at_builders.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart';
-import 'package:crypton/crypton.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -46,15 +45,15 @@ void main() {
 
     var clearText = 'Some clear text';
 
-    RSAKeypair alicesRSAKeyPair = RSAKeypair.fromRandom();
-    RSAKeypair bobsRSAKeyPair = RSAKeypair.fromRandom();
-    RSAKeypair victorsRSAKeyPair = RSAKeypair.fromRandom();
+    RsaKeyPair alicesRSAKeyPair = RsaKeyPair.generate();
+    RsaKeyPair bobsRSAKeyPair = RsaKeyPair.generate();
+    RsaKeyPair victorsRSAKeyPair = RsaKeyPair.generate();
 
     var selfEncryptionKey = EncryptionUtil.generateAESKey();
 
     var bobSharedKey = EncryptionUtil.generateAESKey();
     var myEncryptedBobSharedKey = EncryptionUtil.encryptKey(
-        bobSharedKey, alicesRSAKeyPair.publicKey.toString());
+        bobSharedKey, alicesRSAKeyPair.atPublicKey.publicKey);
     var llookupMySharedKeyForBob = LLookupVerbBuilder()
       ..atKey = (AtKey()
         ..key = '${AtConstants.atEncryptionSharedKey}.bob'
@@ -62,7 +61,7 @@ void main() {
 
     var victorSymKey = EncryptionUtil.generateAESKey();
     var myEncryptedVicSymKey = EncryptionUtil.encryptKey(
-        victorSymKey, alicesRSAKeyPair.publicKey.toString());
+        victorSymKey, alicesRSAKeyPair.atPublicKey.publicKey);
 
     late Map<String, dynamic> remoteLLookupMap;
     late Map<String, dynamic> remotePLookupMap;
@@ -89,8 +88,8 @@ void main() {
           remoteSecondary: mockRemoteSecondary,
           atKeysIo: await keyfileHolding('@alice',
               encryptionKeyPair: RsaKeyPair.create(
-                  alicesRSAKeyPair.publicKey.toString(),
-                  alicesRSAKeyPair.privateKey.toString()),
+                  alicesRSAKeyPair.atPublicKey.publicKey,
+                  alicesRSAKeyPair.atPrivateKey.privateKey),
               selfEncryptionKey: selfEncryptionKey),
           storage: hiveStoreFor('@alice', fullStackPrefs))) as AtClientImpl;
       localStore = atClient.getLocalSecondary()!.keyStore!;
@@ -103,7 +102,7 @@ void main() {
           .putValue(AtConstants.atEncryptionSelfKey, selfEncryptionKey);
 
       await atClient.getLocalSecondary()!.putValue(
-          'public:publickey@alice', alicesRSAKeyPair.publicKey.toString());
+          'public:publickey@alice', alicesRSAKeyPair.atPublicKey.publicKey);
       // Create our symmetric encryption key for sharing with @bob
       await atClient
           .getLocalSecondary()!
@@ -122,9 +121,9 @@ void main() {
 
       remotePLookupMap = {};
       remotePLookupRequestCount = 0;
-      remotePLookupMap['publickey@bob'] = bobsRSAKeyPair.publicKey.toString();
+      remotePLookupMap['publickey@bob'] = bobsRSAKeyPair.atPublicKey.publicKey;
       remotePLookupMap['publickey@victor'] =
-          victorsRSAKeyPair.publicKey.toString();
+          victorsRSAKeyPair.atPublicKey.publicKey;
       when(() => mockRemoteSecondary.executeVerb(
           any(that: isA<PLookupVerbBuilder>()))).thenAnswer((invocation) async {
         remotePLookupRequestCount++;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -21,6 +22,18 @@ class _FakeListParams extends Fake implements EnrollmentListRequestParam {}
 
 class _FakeDecision extends Fake implements EnrollmentRequestDecision {}
 
+/// What the client throws once the atServer has approved a request whose key
+/// package does not verify.
+class _ApprovedUnconveyed extends Fake
+    implements EnrollmentConveyanceException {
+  @override
+  String get message =>
+      'Enrollment a0a0a0a0-1a2e-43e4-93bd-378f1d366ea7 is approved, but the '
+      'key package it advertised does not verify against its _apsk, so no '
+      'secrets were shared with it and it will be unable to decrypt '
+      'anything. Revoke it unless this is understood.';
+}
+
 /// Collects what `at_activate` prints.
 class _CapturedStdout extends Fake implements Stdout {
   final List<String> written = [];
@@ -36,6 +49,7 @@ class _CapturedStdout extends Fake implements Stdout {
 
 /// Catalogue: features/enrollment/approver_sees_expiry.feature
 /// Catalogue: features/at_client_cli/auto_approve_keeps_listening.feature
+/// Catalogue: features/at_client_cli/auto_approve_limit.feature
 /// Catalogue: features/enrollment/auto_approve_from_own_atsign.feature
 /// Catalogue: features/enrollment/approver_sees_names_escaped.feature
 void main() {
@@ -281,22 +295,22 @@ void main() {
     expect(approvals, [b]);
   }, timeout: const Timeout(Duration(seconds: 5)));
 
+  const a = 'a0a0a0a0-1a2e-43e4-93bd-378f1d366ea7';
+
+  AtNotification announcing(String enrollmentId, String? value) =>
+      AtNotification(
+          'n-$enrollmentId',
+          '$enrollmentId.new.enrollments.__manage@alice',
+          '@alice',
+          '@alice',
+          DateTime.now().millisecondsSinceEpoch,
+          'key',
+          false)
+        ..value = value;
+
+  final request = jsonEncode({'appName': 'wavi', 'deviceName': 'phone'});
+
   group('auto_approve keeps listening past what it cannot act on', () {
-    const a = 'a0a0a0a0-1a2e-43e4-93bd-378f1d366ea7';
-
-    AtNotification announcing(String enrollmentId, String? value) =>
-        AtNotification(
-            'n-$enrollmentId',
-            '$enrollmentId.new.enrollments.__manage@alice',
-            '@alice',
-            '@alice',
-            DateTime.now().millisecondsSinceEpoch,
-            'key',
-            false)
-          ..value = value;
-
-    final request = jsonEncode({'appName': 'wavi', 'deviceName': 'phone'});
-
     test('A notification that is not an enrollment request is passed over',
         () async {
       serveB();
@@ -321,6 +335,178 @@ void main() {
       expect(out.text, contains('Approved 1 requests - limit was 1 - done.'));
       expect(err.text, contains('$a.new.enrollments.__manage@alice'),
           reason: 'the failed approval is reported');
+    }, timeout: const Timeout(Duration(seconds: 5)));
+  });
+
+  group('at_activate auto keeps its limit', () {
+    const c = 'c0c0c0c0-1a2e-43e4-93bd-378f1d366ea7';
+    late List<String> started;
+
+    /// Serves every request in [ids] as pending until it is approved. An
+    /// approval is [started] when it is asked for, and is made once
+    /// [release] completes, or at once when [release] is null. Approving a
+    /// request in [unconveyed] is made and then throws.
+    void servePending(List<String> ids,
+        {Future<void>? release, Set<String> unconveyed = const {}}) {
+      client = _MockAtClient();
+      service = _MockEnrollmentService();
+      approvals = [];
+      started = [];
+      when(() => client.getCurrentAtSign()).thenReturn('@alice');
+      when(() => client.enrollmentService).thenReturn(service);
+      when(() => service.fetchEnrollmentRequests(
+              enrollmentListParams: any(named: 'enrollmentListParams')))
+          .thenAnswer((_) async => [
+                for (final id in ids)
+                  Enrollment.fromJSON({
+                    'appName': 'wavi',
+                    'deviceName': 'phone',
+                    'namespace': {'wavi': 'rw'},
+                    'status': approvals.contains(id) ? 'approved' : 'pending',
+                    'apkamKeysExpiryInMillis': 3600000,
+                  })
+                    ..enrollmentId = id
+              ]);
+      when(() => service.approve(any())).thenAnswer((invocation) async {
+        final EnrollmentRequestDecision decision =
+            invocation.positionalArguments.first;
+        started.add(decision.enrollmentId);
+        if (release != null) await release;
+        approvals.add(decision.enrollmentId);
+        if (unconveyed.contains(decision.enrollmentId)) {
+          throw _ApprovedUnconveyed();
+        }
+        return AtEnrollmentResponse(
+            decision.enrollmentId, EnrollmentStatus.approved);
+      });
+    }
+
+    /// Starts `at_activate auto` with [limit] over [arriving], and hands back
+    /// the run and what it prints to stdout, or to [err] when one is given.
+    (Future<int>, _CapturedStdout) autoWithLimit(
+        int limit, List<AtNotification> arriving,
+        {_CapturedStdout? err, bool approveExisting = false}) {
+      final notifications = _MockNotificationService();
+      when(() => client.notificationService).thenReturn(notifications);
+      when(() => notifications.subscribe(
+              regex: any(named: 'regex'),
+              shouldDecrypt: any(named: 'shouldDecrypt')))
+          .thenAnswer((_) => Stream.fromIterable(arriving));
+      final args = AuthCliArgs().createAutoApproveCommandParser().parse([
+        ...aliceOnLoopback,
+        '--${AuthCliArgs.argNameAppNameRegex}',
+        'wavi',
+        '--${AuthCliArgs.argNameDeviceNameRegex}',
+        'phone',
+        '--${AuthCliArgs.argNameLimit}',
+        '$limit',
+        if (approveExisting) '--${AuthCliArgs.argNameAutoApproveExisting}',
+      ]);
+      final out = _CapturedStdout();
+      final run = IOOverrides.runZoned(() => auth_cli.autoApprove(args, client),
+          stdout: () => out, stderr: () => err ?? _CapturedStdout());
+      return (run, out);
+    }
+
+    test(
+        'A second matching request arrives while the first is being approved',
+        () async {
+      final release = Completer<void>();
+      servePending([a, b], release: release.future);
+
+      final (run, out) =
+          autoWithLimit(1, [announcing(a, request), announcing(b, request)]);
+      await pumpEventQueue();
+
+      expect(started, [a],
+          reason: 'while the first approval is in flight, the second request '
+              'has arrived and its approval has not been asked for');
+
+      release.complete();
+      expect(await run, 1, reason: 'the command ends having approved 1');
+      await pumpEventQueue();
+
+      expect(approvals, [a], reason: 'only the first is approved');
+      expect(started, [a], reason: 'the second is left pending');
+      expect(out.text, contains('Approved 1 requests - limit was 1 - done.'));
+    }, timeout: const Timeout(Duration(seconds: 5)));
+
+    test('More matching requests than the limit arrive together', () async {
+      servePending([a, b, c]);
+
+      final (run, out) = autoWithLimit(2, [
+        announcing(a, request),
+        announcing(b, request),
+        announcing(c, request),
+      ]);
+
+      expect(await run, 2, reason: 'the command ends having approved 2');
+      await pumpEventQueue();
+
+      expect(approvals, [a, b],
+          reason: 'the first two are approved in the order they arrived');
+      expect(started, [a, b], reason: 'the third is left pending');
+      expect(out.text, contains('Approved 2 requests - limit was 2 - done.'));
+    }, timeout: const Timeout(Duration(seconds: 5)));
+
+    test(
+        'An approved request whose key package does not verify counts '
+        'towards the limit', () async {
+      servePending([a, b], unconveyed: {a});
+      final err = _CapturedStdout();
+
+      final (run, out) = autoWithLimit(
+          1, [announcing(a, request), announcing(b, request)],
+          err: err);
+
+      expect(await run, 1, reason: 'the command ends having approved 1');
+      await pumpEventQueue();
+
+      expect(approvals, [a], reason: 'the atServer approved the first');
+      expect(started, [a], reason: 'the next matching request is left pending');
+      expect(
+          err.text,
+          allOf(contains('Approved $a, with a problem: '),
+              contains('Revoke it unless this is understood.')),
+          reason: 'the problem is reported on stderr, whole, naming the '
+              'request');
+      expect(out.text, contains('Approved 1 requests - limit was 1 - done.'));
+    }, timeout: const Timeout(Duration(seconds: 5)));
+
+    test(
+        'An existing request whose key package does not verify does not end '
+        'the run', () async {
+      servePending([a, b], unconveyed: {a});
+      final err = _CapturedStdout();
+
+      final (run, _) = autoWithLimit(2, [], err: err, approveExisting: true);
+
+      expect(await run, 2, reason: 'the approval with a problem counts');
+      expect(approvals, [a, b],
+          reason: 'the other existing request is still approved');
+      expect(err.text, contains('Approved $a, with a problem: '),
+          reason: 'the problem is reported on stderr');
+    }, timeout: const Timeout(Duration(seconds: 5)));
+
+    test(
+        'at_activate approve still approves the rest, then fails, when a key '
+        'package does not verify', () async {
+      servePending([a, b], unconveyed: {a});
+      final err = _CapturedStdout();
+      final args = AuthCliArgs().createApproveCommandParser().parse([
+        ...aliceOnLoopback,
+        '--${AuthCliArgs.argNameAppNameRegex}',
+        'wavi',
+      ]);
+
+      final run = IOOverrides.runZoned(() => auth_cli.approve(args, client),
+          stdout: () => _CapturedStdout(), stderr: () => err);
+
+      await expectLater(run, throwsA(isA<EnrollmentConveyanceException>()),
+          reason: 'the command still fails, as it did');
+      expect(approvals, [a, b],
+          reason: 'the request after the problem is still approved');
+      expect(err.text, contains('Approved $a, with a problem: '));
     }, timeout: const Timeout(Duration(seconds: 5)));
   });
 

@@ -4,7 +4,22 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:at_client/at_client.dart'
-    show AtClient, AtSignLogger, Atsign, InvalidAtSignException;
+    show
+        AtClient,
+        AtSignLogger,
+        Atsign,
+        CAncestor,
+        CEvent,
+        CItem,
+        CItemAvailable,
+        CItemDeleted,
+        CItemExpiringSoon,
+        CItemUpdated,
+        CReadReceipt,
+        CSubItemDeleted,
+        CSubItemUpdated,
+        InvalidAtSignException,
+        PredicateOp;
 import 'package:at_client/passkey.dart' show PasskeySession;
 import 'package:web/web.dart' as web;
 
@@ -12,6 +27,7 @@ import '../collections/js_collections_adapter.dart';
 import '../exceptions.dart';
 import '../session/portal_session.dart';
 import '../session/session_options.dart';
+import '../session/session_queue.dart';
 import '../session/session_transport.dart';
 import '../session/session_transport_options.dart';
 import '../session/web_passkey_entry.dart';
@@ -21,8 +37,9 @@ import '../session/at_client_session.dart';
 /// Opens the session of a caller's [SessionOptions].
 typedef OpenJsSession = Future<Session> Function(SessionOptions options);
 
-/// Opens the passkey session [options] describes over [transport].
-typedef OpenPasskeySession = Future<PasskeySession> Function(
+/// Opens the passkey session [options] describes over [transport], returning
+/// the session and the open queue key its client was opened under.
+typedef OpenPasskeySession = Future<(PasskeySession, String)> Function(
     PasskeySessionOptions options, SessionTransportOptions transport);
 
 final _logger = AtSignLogger('BridgeEntry');
@@ -34,11 +51,12 @@ final _logger = AtSignLogger('BridgeEntry');
 /// closes its vault, for a passkey.
 Future<Session> _openSession(SessionOptions options,
     {SessionTransport? keysTransport, OpenPasskeySession? passkeyOpen}) async {
-  final (AtClient client, Future<void> Function() stop) = switch (options) {
+  final (AtClient client, Future<void> Function() stop, String lock) =
+      switch (options) {
     KeysSessionOptions() => await _openKeys(options, keysTransport),
     PasskeySessionOptions() => await _openPasskey(options, passkeyOpen),
   };
-  return sessionOver(client, stop, options);
+  return sessionOver(client, stop, options, lock: lock);
 }
 
 /// [_openSession] with the keys transport and the passkey login left to the
@@ -49,19 +67,22 @@ final Future<Session> Function(SessionOptions options,
     OpenPasskeySession? passkeyOpen}) openJsSession = _openSession;
 
 /// The [Session] [options] describes over [client], whose [stop] ends what
-/// opened it. A construction that throws awaits [stop] before rethrowing, so
+/// opened it, queued on [lock] if given. A construction that throws awaits
+/// [stop] before rethrowing, queued on [lock] like the session's own close, so
 /// an opened client or passkey session is never left running.
-Future<Session> sessionOver(AtClient client, Future<void> Function() stop,
-    SessionOptions options) async {
+Future<Session> sessionOver(
+    AtClient client, Future<void> Function() stop, SessionOptions options,
+    {String? lock}) async {
   try {
     return AtClientSession(client,
         namespace: options.namespace,
         isNavigatorOnline: () => web.window.navigator.onLine,
         networkChanges: networkChanges(),
         warn: _logger.warning,
-        stop: stop);
+        stop: stop,
+        lock: lock);
   } on Object {
-    await stop();
+    await (lock == null ? stop() : queuedOpen(lock, stop));
     rethrow;
   }
 }
@@ -71,35 +92,57 @@ Future<Session> sessionOver(AtClient client, Future<void> Function() stop,
 SessionTransport keysTransport(KeysSessionOptions options) =>
     sessionTransport(SessionTransportOptions(root: options.rootDomain));
 
-Future<(AtClient, Future<void> Function())> _openKeys(
+Future<(AtClient, Future<void> Function(), String)> _openKeys(
     KeysSessionOptions options,
     [SessionTransport? transport]) async {
+  final lock = keysOpenLock(options.atSign, options.keys);
   final client = await portalSession(
       atSign: options.atSign,
       app: options.namespace,
       keys: options.keys,
       transport: transport ?? keysTransport(options));
-  return (client, client.stop);
+  return (client, client.stop, lock);
 }
 
-Future<(AtClient, Future<void> Function())> _openPasskey(
+Future<(AtClient, Future<void> Function(), String)> _openPasskey(
     PasskeySessionOptions options,
     [OpenPasskeySession? login]) async {
-  final session = await (login ?? browserPasskeyOpener)(
+  final (session, lock) = await (login ?? browserPasskeyOpener)(
       options, SessionTransportOptions(root: options.rootDomain));
-  return (session.client, session.stop);
+  return (session.client, session.stop, lock);
 }
 
+/// The shape of [passkeyLogin], which [browserPasskeyOpener] calls.
+typedef PasskeyLogin = Future<PasskeySession> Function(
+    {required String atSign,
+    required String app,
+    required String rpId,
+    required String rpName,
+    SessionTransportOptions? transport,
+    void Function(String lock)? onOpenLock});
+
 /// The browser's passkey login, and the default a passkey session opens with:
-/// [passkeyLogin] over [transport] for [options].
-Future<PasskeySession> browserPasskeyOpener(
-        PasskeySessionOptions options, SessionTransportOptions transport) =>
-    passkeyLogin(
-        atSign: options.atSign,
-        app: options.namespace,
-        rpId: options.rpId,
-        rpName: options.rpName,
-        transport: transport);
+/// [passkeyLogin] over [transport] for [options], also returning the open
+/// queue key the client it opened ran under. A login that returns without
+/// reporting that key has its session stopped and is refused with a
+/// [StateError]. [login] is for tests, to see what it is called with; no caller
+/// outside them passes it.
+Future<(PasskeySession, String)> browserPasskeyOpener(
+    PasskeySessionOptions options, SessionTransportOptions transport,
+    {PasskeyLogin login = passkeyLogin}) async {
+  String? lock;
+  final session = await login(
+      atSign: options.atSign,
+      app: options.namespace,
+      rpId: options.rpId,
+      rpName: options.rpName,
+      transport: transport,
+      onOpenLock: (opened) => lock = opened);
+  if (lock case final opened?) return (session, opened);
+  // The login reported no open lock, so there is nothing to queue the stop on.
+  await session.stop();
+  throw StateError('the passkey login did not report its open lock');
+}
 
 /// An event each time the browser goes online or offline, so a session's
 /// `waiting:network` and `waiting:server` follow it. The session [sessionOver]
@@ -192,13 +235,60 @@ Never _rejectOption(ArgumentError e) => throw switch (e.name) {
 final JSObject _objectClass = globalContext['Object']! as JSObject;
 final JSAny _objectPrototype = _objectClass['prototype']!;
 final JSObject _arrayClass = globalContext['Array']! as JSObject;
+final JSObject _reflect = globalContext['Reflect']! as JSObject;
+
+/// `Object.is`, called from JS so its second argument can stay `undefined`.
+final JSFunction _objectIs = _objectClass['is']! as JSFunction;
+
+/// Whether [entry], an `Object.entries` pair, holds JS `undefined`. Only a
+/// pair whose value reached Dart as null is asked: dart2wasm cannot tell
+/// `undefined` from `null` once a value crosses, so the pair is sliced to
+/// `[value]` in JS and handed to `Object.is(value)`, whose second argument is
+/// then `undefined`, and which is true only for an undefined value.
+bool _isUndefinedMember(JSArray<JSAny?> entry, JSAny? value) =>
+    value.isUndefinedOrNull &&
+    (_reflect.callMethodVarArgs('apply'.toJS, [
+      _objectIs,
+      null,
+      entry.callMethod('slice'.toJS, 1.toJS)
+    ])! as JSBoolean)
+        .toDart;
+
+/// The JS `Object.prototype.hasOwnProperty`, called with the object it is
+/// asked about as its `this`: `Object.hasOwn` is missing on engines older than
+/// ES2022, and `callMethod` on the prototype would bind the prototype itself.
+final JSFunction _hasOwnProperty =
+    (_objectPrototype as JSObject)['hasOwnProperty']! as JSFunction;
 
 bool _hasOwn(JSObject object, String name) =>
-    (_objectClass.callMethod('hasOwn'.toJS, object, name.toJS)! as JSBoolean)
-        .toDart;
+    (_hasOwnProperty.callAsFunction(object, name.toJS)! as JSBoolean).toDart;
 
 JSAny? _own(JSObject object, String name) =>
     _hasOwn(object, name) ? object[name] : null;
+
+/// The JS `Reflect.get`, for [_ownMember] to bind to one member.
+final JSFunction _reflectGet = _reflect['get']! as JSFunction;
+
+/// The own member [name] of [object] (enumerable or not), read once, and
+/// whether it holds JS `undefined`; null when [object] has no such own member.
+/// As in [_isUndefinedMember], a value that reached Dart as null cannot be told
+/// from `undefined` there, so the member is read JS-side into a one-element
+/// array, which `Object.is(value)` then asks.
+({JSAny? value, bool isUndefined})? _ownMember(JSObject object, String name) {
+  if (!_hasOwn(object, name)) return null;
+  final read = _reflectGet
+      .callMethodVarArgs('bind'.toJS, [null, object, name.toJS]) as JSFunction;
+  final box =
+      <JSAny?>[object].toJS.callMethod('map'.toJS, read)! as JSArray<JSAny?>;
+  final value = box.toDart[0];
+  return (
+    value: value,
+    isUndefined: value.isUndefinedOrNull &&
+        (_reflect.callMethodVarArgs('apply'.toJS, [_objectIs, null, box])!
+                as JSBoolean)
+            .toDart,
+  );
+}
 
 bool _isArray(JSAny value) =>
     (_arrayClass.callMethod('isArray'.toJS, value)! as JSBoolean).toDart;
@@ -220,6 +310,17 @@ String? _optionalString(JSAny? value, String name) {
 
 String _string(JSAny? value, String name) =>
     _optionalString(value, name) ?? (throw _missingArgument(name));
+
+/// The `type` option: a non-empty string. The bound at_client puts on a
+/// written type tag is at_client's to enforce; a tag over it or holding a line
+/// break is passed through and refused when the collection opens.
+String _typeTag(JSAny? value) {
+  final tag = _string(value, 'type');
+  if (tag.trim().isEmpty) {
+    throw _invalidArgument('type', 'a non-empty string');
+  }
+  return tag;
+}
 
 String? _field(JSObject object, String name) =>
     _optionalString(_own(object, name), name);
@@ -265,14 +366,30 @@ List<String> _strings(JSAny? value, String name) {
   ];
 }
 
+/// The atSigns [value] names. A string that is not an atSign is refused as
+/// the collection refusal it was before the adapter took typed atSigns,
+/// carrying [id] and [owner] when the caller knows the item.
+List<Atsign> _recipients(JSAny? value, String name,
+    {String? id, String? owner}) {
+  final raw = _strings(value, name);
+  try {
+    return [for (final atSign in raw) Atsign(atSign)];
+  } on InvalidAtSignException {
+    throw JsCollectionsError(CollectionFailure.invalidArgument,
+        refusal: CollectionRefusal.atSign, id: id, owner: owner);
+  }
+}
+
 /// The deepest nesting [_toDart] accepts and [_toJs] returns. A cyclic
 /// page object reaches it instead of recursing until the stack overflows.
 const _maxJsDepth = maxItemDataDepth;
 
 /// The JS value [value] as plain Dart values: strings, bools, numbers
-/// (integral ones as `int`), lists and string-keyed maps. Anything else —
-/// a function, bigint, Date, Map, Set, RegExp, or typed array — is refused
-/// naming [name].
+/// (integral ones as `int`), lists and string-keyed maps. An object member
+/// whose value is JS `undefined` is dropped, as `JSON.stringify` drops it,
+/// while an `undefined` array element or top-level value is null. Anything
+/// else — a function, bigint, Date, Map, Set, RegExp, or typed array — is
+/// refused naming [name].
 Object? _toDart(JSAny? value, String name, [int depth = 0]) {
   if (value == null || value.isUndefinedOrNull) return null;
   if (value.isA<JSString>()) return (value as JSString).toDart;
@@ -304,12 +421,15 @@ Object? _toDart(JSAny? value, String name, [int depth = 0]) {
     if (depth >= _maxJsDepth) {
       throw _invalidArgument(name, 'at most $_maxJsDepth levels deep');
     }
-    final keys =
-        (_objectClass.callMethod('keys'.toJS, object)! as JSArray<JSString>)
-            .toDart;
+    // One pass: each own enumerable member is read once, by `Object.entries`,
+    // and an undefined member is dropped.
+    final entries = _objectClass.callMethod('entries'.toJS, object)!
+        as JSArray<JSArray<JSAny?>>;
     return <String, dynamic>{
-      for (final key in keys)
-        key.toDart: _toDart(_own(object, key.toDart), name, depth + 1)
+      for (final entry in entries.toDart)
+        if (entry.toDart case [final key, final value]
+            when !_isUndefinedMember(entry, value))
+          (key! as JSString).toDart: _toDart(value, name, depth + 1)
     };
   }
   throw _invalidArgument(name, 'plain JSON values');
@@ -348,30 +468,75 @@ JSObject _envelope(Map<String, Object?> map) {
   return object;
 }
 
-/// [event] with its peer-chosen label fields bounded like the subscribe
-/// envelope's: `id`, `owner` and `from`, and each ancestry entry's
-/// `subName`, are one line and at most [maxErrorMessageLength] long. Every
-/// other field, the payload included, is delivered as received.
-JsEvent _boundedEvent(JsEvent event) => {
-      for (final MapEntry(:key, :value) in event.entries)
-        key: switch (key) {
-          'id' || 'owner' || 'from' => _boundedText(value),
-          'ancestry' when value is List => [
-              for (final ancestor in value)
-                ancestor is Map<String, Object?>
-                    ? {
-                        for (final MapEntry(:key, :value) in ancestor.entries)
-                          key: key == 'subName' ? _boundedText(value) : value,
-                      }
-                    : ancestor,
-            ],
-          _ => value,
-        },
-    };
+/// [event] as the JS object the caller sees. Its `id`, `owner` and `from`
+/// are peer-chosen, and so are each ancestry entry's `id`, `subName` and
+/// `owner` (see [_ancestry]), so all take the rejection bound: one line, at
+/// most [maxErrorMessageLength] long. Every other field, the payload
+/// included, is delivered as received. A [CEvent] subclass this bridge does
+/// not know arrives as `unknown`.
+JSObject _eventObject(CEvent event) {
+  final id = boundedRejectionText(event.id);
+  final owner = boundedRejectionText(event.owner.toString());
+  return _envelope(switch (event) {
+    CItemUpdated() => {
+        'type': 'updated',
+        'id': id,
+        'owner': owner,
+      },
+    CItemDeleted(:final wasExpired) => {
+        'type': 'deleted',
+        'id': id,
+        'owner': owner,
+        'wasExpired': wasExpired,
+      },
+    CItemAvailable(:final availableAt) => {
+        'type': 'available',
+        'id': id,
+        'owner': owner,
+        'availableAt': availableAt.millisecondsSinceEpoch,
+      },
+    CItemExpiringSoon(:final expiresAt, :final leadTime) => {
+        'type': 'expiringSoon',
+        'id': id,
+        'owner': owner,
+        'expiresAt': expiresAt.millisecondsSinceEpoch,
+        'leadTimeMs': leadTime.inMilliseconds,
+      },
+    CReadReceipt(:final from, :final readAt) => {
+        'type': 'readReceipt',
+        'id': id,
+        'owner': owner,
+        'from': boundedRejectionText(from.toString()),
+        'readAt': readAt.millisecondsSinceEpoch,
+      },
+    CSubItemUpdated(:final ancestry) || CSubItemDeleted(:final ancestry) => {
+        'type': event is CSubItemUpdated ? 'subItemUpdated' : 'subItemDeleted',
+        'id': id,
+        'owner': owner,
+        'ancestry': _ancestry(ancestry),
+      },
+    _ => {
+        'type': 'unknown',
+        'id': id,
+        'owner': owner,
+      },
+  });
+}
 
-/// [value] as the text [boundedRejectionText] bounds, so a peer-chosen field
-/// that reaches the event as an `Atsign` is bounded too.
-String _boundedText(Object? value) => boundedRejectionText('$value');
+/// [ancestry] as JS objects. Each entry's `id`, `subName` and `owner` are
+/// peer-chosen and bounded like the event's own fields: one line, at most
+/// [maxErrorMessageLength] long. An absent `owner` stays `null`.
+List<Map<String, Object?>> _ancestry(List<CAncestor> ancestry) => [
+      for (final ancestor in ancestry)
+        {
+          'id': boundedRejectionText(ancestor.id),
+          'subName': boundedRejectionText(ancestor.subName),
+          'owner': switch (ancestor.owner) {
+            final owner? => boundedRejectionText(owner.toString()),
+            null => null,
+          },
+        }
+    ];
 
 void _reportStreamError(JSFunction? report, Object error, String source) {
   if (report != null) {
@@ -410,15 +575,18 @@ class BridgeSession {
       (await _session.notify(_jsKey(key), _string(value, 'value'))).toJS);
 
   /// Calls [callback] with each notification matching [regex] as
-  /// `{id, from, key, value, epochMillis, operation}`, and [onError], when
-  /// given, with the `{code, message}` of each error on the stream (without
-  /// it the error is logged); returns the function that unsubscribes, or,
-  /// when it cannot subscribe, the `{code, message}` object the promises
-  /// reject with. It does not throw: a Dart `throw` reaches JS wrapped, with
-  /// no `code` for the caller to read. `id` and `key` are peer-chosen, so
-  /// both take the rejection bound: one line, at most
-  /// [maxErrorMessageLength] long. `from` is the verified key owner, and
-  /// `value` is the notification's payload, delivered as received.
+  /// `{id, from, key, keyParts, value, epochMillis, operation}`, and
+  /// [onError], when given, with the `{code, message}` of each error on the
+  /// stream (without it the error is logged); returns the function that
+  /// unsubscribes, or, when it cannot subscribe, the `{code, message}` object
+  /// the promises reject with. It does not throw: a Dart `throw` reaches JS
+  /// wrapped, with no `code` for the caller to read. `id` and `key` are
+  /// peer-chosen, so both take the rejection bound: one line, at most
+  /// [maxErrorMessageLength] long. `from` is the verified key owner,
+  /// `keyParts` carries the key's parsed `name`, `namespace`, `sharedWith`
+  /// and `sharedBy` (a null `namespace` or `sharedWith` stays null) and its
+  /// `isPublic` and `isCached` flags, and `value` is the notification's
+  /// payload, delivered as received.
   @JSExport()
   JSAny subscribe([JSAny? regex, JSAny? callback, JSAny? onError]) {
     try {
@@ -434,6 +602,14 @@ class BridgeSession {
                 'id': boundedRejectionText(n.id),
                 'from': n.from,
                 'key': boundedRejectionText(n.key),
+                'keyParts': {
+                  'name': n.keyParts.name,
+                  'namespace': n.keyParts.namespace,
+                  'sharedWith': n.keyParts.sharedWith,
+                  'sharedBy': n.keyParts.sharedBy,
+                  'isPublic': n.keyParts.isPublic,
+                  'isCached': n.keyParts.isCached,
+                },
                 'value': n.value,
                 'epochMillis': n.epochMillis,
                 'operation': n.operation,
@@ -448,6 +624,13 @@ class BridgeSession {
       return _toRejection(error);
     }
   }
+
+  /// The session's atSign, in `@name` form, lower case and without dots: the
+  /// canonical form to compose keys with. It is a read of what the session
+  /// already holds, so it still answers once the session is closed and never
+  /// calls the atServer.
+  @JSExport()
+  JSString atSign() => _session.atSign.toJS;
 
   /// The connection status: `connecting`, `connected`, `waiting:network`,
   /// `waiting:server` or `waiting:auth`.
@@ -477,7 +660,7 @@ class BridgeSession {
         final options = _object(opts, 'opts');
         final expiration = _own(options, 'expiration');
         final adapter = await _session.collection(_string(name, 'name'),
-            type: _string(_own(options, 'type'), 'type'),
+            type: _typeTag(_own(options, 'type')),
             eventSource: _field(options, 'eventSource'),
             expirationMs: expiration == null || expiration.isUndefinedOrNull
                 ? null
@@ -536,6 +719,17 @@ int _wholeNumber(JSAny? value, String name) {
   return n;
 }
 
+/// The where-clause ops that compare against their `value`; `isNull` and
+/// `isNotNull` read none.
+const _comparisonOps = {
+  PredicateOp.eq,
+  PredicateOp.neq,
+  PredicateOp.lt,
+  PredicateOp.lte,
+  PredicateOp.gt,
+  PredicateOp.gte,
+};
+
 /// The JS surface of one collection: the adapter's eight operations on JS
 /// values. Items are addressed `{id, owner}`, `owner` being this session's
 /// atSign when left out. Only the members carrying a member-level `@JSExport`
@@ -546,7 +740,7 @@ class BridgeCollection {
   final ItemCollection _adapter;
   final String _self;
 
-  JsItemAddress _address(JSAny? value) {
+  ItemAddress _address(JSAny? value) {
     final object = _object(value, 'address');
     final id = _string(_own(object, 'id'), 'id');
     final rawOwner = _field(object, 'owner');
@@ -564,16 +758,30 @@ class BridgeCollection {
   }
 
   /// The item as an object whose `data` is converted from depth 0, so the
-  /// cap counts the data's own levels and not the envelope around it.
-  JSObject _item(JsItem item) {
+  /// cap counts the data's own levels and not the envelope around it. Every
+  /// identifier field — `id`, `owner` and each `sharedWith` entry — passes as
+  /// the adapter gives it, because a caller addresses the item by them. The
+  /// `type` is a peer-chosen tag: it reaches JS as one line of at most 128
+  /// characters, clipped with `...` when longer, as an event's or an unreadable
+  /// entry's text does ([boundedRejectionText]).
+  JSObject _item(CItem<Map<String, dynamic>> item) {
     try {
-      return _envelope(item);
+      return _envelope({
+        'id': item.id,
+        'owner': item.owner.toString(),
+        'type': boundedRejectionText(item.type),
+        'data': item.obj,
+        'sharedWith': [for (final owner in item.sharedWith) owner.toString()],
+        'createdAt': item.createdAt.millisecondsSinceEpoch,
+        'expiresAt': item.expiresAt.millisecondsSinceEpoch,
+        'availableAt': item.availableAt?.millisecondsSinceEpoch,
+      });
     } on JsCollectionsError catch (e) {
       if (e.kind == CollectionFailure.tooDeep &&
           (e.id == null || e.owner == null)) {
         throw itemTooDeep(
-          id: e.id ?? item['id'] as String?,
-          owner: e.owner ?? item['owner']?.toString(),
+          id: e.id ?? item.id,
+          owner: e.owner ?? item.owner.toString(),
         );
       }
       rethrow;
@@ -583,7 +791,7 @@ class BridgeCollection {
   /// `{items, unreadable}`: the unreadable records carry a peer-chosen id and
   /// owner, so both take the rejection bound: one line, at most
   /// [maxErrorMessageLength] long.
-  JSObject _listing(JsListing listing) => JSObject()
+  JSObject _listing(ItemListing listing) => JSObject()
     ..['items'] = [for (final item in listing.items) _item(item)].toJS
     ..['unreadable'] = _toJs([
       for (final u in listing.unreadable)
@@ -599,11 +807,13 @@ class BridgeCollection {
   @JSExport()
   JSPromise<JSObject> create(JSAny? data, [JSAny? opts]) => _promise(() async {
         final options = _optionalObject(opts, 'opts');
+        final id = options == null ? null : _field(options, 'id');
         return _item(await _adapter.create(_data(data),
-            id: options == null ? null : _field(options, 'id'),
+            id: id,
             sharedWith: options == null
                 ? const []
-                : _strings(_own(options, 'sharedWith'), 'sharedWith')));
+                : _recipients(_own(options, 'sharedWith'), 'sharedWith',
+                    id: id, owner: _self)));
       });
 
   /// The item at `address`, or null.
@@ -630,10 +840,26 @@ class BridgeCollection {
           for (final raw in (where as JSArray<JSAny?>).toDart)
             () {
               final clause = _object(raw, 'where');
+              final rawOp = _own(clause, 'op');
+              final rawPath = _own(clause, 'path');
+              final member = _ownMember(clause, 'value');
+              final hasValue = member != null && !member.isUndefined;
+              final rawValue = hasValue ? member.value : null;
+              final rawOpStr = _string(rawOp, 'op');
+              final op = whereOps[rawOpStr];
+              if (op == null) {
+                throw JsCollectionsError(CollectionFailure.invalidArgument,
+                    refusal: CollectionRefusal.whereOperator,
+                    subject: rawOpStr);
+              }
+              if (_comparisonOps.contains(op) && !hasValue) {
+                throw _invalidArgument(
+                    'value', 'a value; use isNull to match a missing field');
+              }
               return (
-                path: _string(_own(clause, 'path'), 'path'),
-                op: _string(_own(clause, 'op'), 'op'),
-                value: _toDart(_own(clause, 'value'), 'value'),
+                path: _string(rawPath, 'path'),
+                op: op,
+                value: _toDart(rawValue, 'value'),
               );
             }()
         ];
@@ -650,8 +876,11 @@ class BridgeCollection {
   @JSExport()
   JSPromise<JSObject> share(JSAny? address, JSAny? atSigns) =>
       _promise(() async {
+        final item = _address(address);
         return _item(await _adapter.share(
-            _address(address), _strings(atSigns, 'atSigns')));
+            item,
+            _recipients(atSigns, 'atSigns',
+                id: item.id, owner: item.owner.toString())));
       });
 
   /// Deletes the item at `address`; `opts.cascade` removes its sub-items too.
@@ -666,10 +895,10 @@ class BridgeCollection {
   /// Calls `onEvent` with each event of the collection and `onError`, when
   /// given, with the `{code, message}` of each error on the stream; returns
   /// the function that stops watching, or the rejection object when it
-  /// cannot start. `id`, `owner` and `from` are peer-chosen, and so is each
-  /// ancestry entry's `subName`, so all take the rejection bound: one line,
-  /// at most [maxErrorMessageLength] long. Every other field, the payload
-  /// included, is delivered as received.
+  /// cannot start. `id`, `owner` and `from` are peer-chosen, and so are each
+  /// ancestry entry's `id`, `subName` and `owner`, so all take the rejection
+  /// bound: one line, at most [maxErrorMessageLength] long. Every other field,
+  /// the payload included, is delivered as received.
   @JSExport()
   JSAny watch(JSAny? onEvent, [JSAny? onError]) {
     try {
@@ -677,7 +906,7 @@ class BridgeCollection {
       final report = _optionalFunction(onError, 'onError');
       final cancel = _adapter.watch(
         (event) {
-          deliver.callAsFunction(null, _envelope(_boundedEvent(event)));
+          deliver.callAsFunction(null, _eventObject(event));
         },
         onError: (error) {
           _reportStreamError(report, error, 'watch');
@@ -697,8 +926,8 @@ class BridgeCollection {
 /// The JS surface of the package: what `AtClient.create` calls.
 ///
 /// The opener and the secure-context check are injectable; they default to
-/// this browser's. Only the members carrying a member-level `@JSExport` reach
-/// JS.
+/// this browser's.
+/// Only the members carrying a member-level `@JSExport` reach JS.
 class BridgeEntry {
   BridgeEntry({OpenJsSession? open, bool Function()? isSecureContext})
       : _open = open ?? _openSession,
@@ -722,7 +951,12 @@ class BridgeEntry {
           throw UnsupportedOperationException(
               UnsupportedOperation.secureContext);
         }
-        final session = await _open(_options(opts));
+        final options = _options(opts);
+        // A second open of an atSign as an enrollment that is already open
+        // throws `AlreadyOpenSessionError`, and a store held open by another
+        // process `AtStorageInUseException`; `error_codes.dart` maps both to
+        // `already_open`. Every other StateError stays `internal`.
+        final session = await _open(options);
         return createJSInteropWrapper(BridgeSession(session));
       });
 
@@ -767,9 +1001,12 @@ class BridgeEntry {
       } on FormatException {
         throw InvalidKeyException(KeyRefusal.keysJson);
       }
-    } else {
-      document = _toDart(_object(value, 'keys'), 'keys');
+      if (document is! Map<String, dynamic>) {
+        throw InvalidKeyException(KeyRefusal.keysDocument);
+      }
+      return document;
     }
+    document = _toDart(_object(value, 'keys'), 'keys');
     if (document is! Map<String, dynamic>) {
       throw _invalidArgument('keys', 'an .atKeys JSON object or its text');
     }

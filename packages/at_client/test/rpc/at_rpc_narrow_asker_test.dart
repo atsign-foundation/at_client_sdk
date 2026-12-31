@@ -259,8 +259,6 @@ void main() {
   const r20 = 'A request sent again and refused keeps the place its first send '
       'holds';
   const r21 = 'An answer no scheme can seal is not sent again';
-  const r22 = 'An answer no scheme can seal is still retried under the default '
-      'by a half built without serveAskersBeneath';
 
   /// Every line either RPC logger emits at warning or above.
   final warnings = <String>[];
@@ -1052,6 +1050,28 @@ void main() {
     expect(locks, hasLength(1));
   });
 
+  test('$r4: the request mutex log lines name the asker, quoted and escaped',
+      () async {
+    final first = answerer(policy, enableRequestMutex: true);
+    final second =
+        answerer(_Side(_alice, locks: locks), enableRequestMutex: true);
+
+    AtRpc.logger.level = 'info';
+    try {
+      await first.handleRequestNotification(requestTo(17));
+      await second.handleRequestNotification(requestTo(17));
+    } finally {
+      AtRpc.logger.level = 'warning';
+    }
+
+    expect(warningsNaming('😎 Will handle request from "@plant"; acquired '),
+        hasLength(1));
+    expect(
+        warningsNaming('Will not handle request from "@plant"; could not '
+            'acquire mutex'),
+        hasLength(1));
+  });
+
   test('$r5: when @carol sends success.17, request 17 is not completed by it',
       () async {
     final rpc = await askedAliceAndCarol();
@@ -1719,8 +1739,13 @@ void main() {
         isClient: false,
         isServer: true,
         serveAskersBeneath: true);
-    await open.handleRequestNotification(
-        requestTo(18, from: '@dave', under: 'pu\u0007mp.$_role'));
+    AtRpc.logger.level = 'info';
+    try {
+      await open.handleRequestNotification(
+          requestTo(18, from: '@dave', under: 'pu\u0007mp.$_role'));
+    } finally {
+      AtRpc.logger.level = 'warning';
+    }
     expect(
         warningsNaming(r'Will handle request from atSign "@dave" which is not '
             r'on allowList (but allowAll is true) : '
@@ -2341,35 +2366,6 @@ void main() {
         reason: 'an answer too long to send is tried once');
     expect(warningsNaming('will retry'), isEmpty,
         reason: 'nothing more is tried for request 17');
-  });
-
-  test(r22, () async {
-    final fallback = _Side(_alice,
-        posture: PqPosture.pqActive.copyWith(disallowLegacyEncryption: false));
-    fallback.client.getPreferences().allowLegacyCryptoFallback = true;
-    await fallback.ring.publish(_plant, _role);
-    notifyReports(
-        fallback, [SealingSchemeMismatchException('no scheme seals it')]);
-    final plain = AtRpc(
-        atClient: fallback.client,
-        baseNameSpace: _role,
-        domainNameSpace: _domain,
-        callbacks: handler,
-        allowList: {_plant},
-        isClient: false,
-        isServer: true)
-      ..maxSendAttempts = 2;
-
-    await plain.sendResponse(
-        requestTo(17, under: _role, scheme: symmetricAesGcmCryptoProviderId),
-        AtRpcReq(reqId: 17, payload: {}),
-        AtRpcResp(
-            reqId: 17, respType: AtRpcRespType.success, payload: const {}));
-
-    expect(fallback.sent.map((p) => p.cryptoProviderId),
-        [symmetricAesGcmCryptoProviderId, null],
-        reason: 'the second try answers under the default');
-    expect(warningsNaming("under this client's default"), hasLength(1));
   });
 
   /// Three of the refusals notify can give a request: no key at the

@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2.2.1
+
+- fix: the dialog for a read whose connection dropped says the atServer could
+  not be reached, and for one that timed out shows the dialog's timed-out text,
+  instead of that something went wrong. Needs `at_client` 4.5.1.
+
+## 2.2.0
+
+- chore: no longer depends on `encrypt`. Needs `at_client` 4.5.0, `at_auth`
+  4.2.0 and `at_chops` 3.9.0.
+
 ## 2.1.0
 
 What changes for an app upgrading from 2.0.0. The 2.1.0-rc.1 section below

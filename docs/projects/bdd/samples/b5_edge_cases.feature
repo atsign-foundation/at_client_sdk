@@ -12,7 +12,7 @@
     When "alice1" asks to rotate "cool.my_apps"
     Then the rotation is refused
     And the refusal says the mint lock is held
-    And the refusal says to retry once the ttl elapses
+    And the refusal says to retry once the lock is released, at the latest when its ttl elapses
     When the mint lock ttl has elapsed
     And "alice1" asks to rotate "cool.my_apps" again
     Then the rotation succeeds

@@ -869,6 +869,63 @@ void main() {
     expect(item.id, matches(RegExp(r'^[a-z0-9]{8}$')));
   });
 
+  test(
+      'Given a client whose preference reads from the atServer only, when create is called with an explicit id, then exactly one lookup is made, on the atServer',
+      () async {
+    atClient.getPreferences().remoteLocalPref = RemoteLocalPref.remoteOnly;
+    final c = await todos();
+    var atServerLookups = 0;
+    var localLookups = 0;
+    stubLookups(
+      pref: RemoteLocalPref.remoteOnly,
+      local: (k) {
+        localLookups++;
+        return metaInStore(k);
+      },
+      remote: (_) {
+        atServerLookups++;
+        return Metadata();
+      },
+    );
+
+    await expectLater(
+        c.create(obj: 'v', id: 'todo-1'), throwsA(isA<StateError>()));
+
+    expect(atServerLookups, 1,
+        reason: 'a remoteOnly client makes one lookup, on the atServer');
+    expect(localLookups, 0, reason: 'no lookup reached local storage');
+    expectNothingWritten();
+    expect(store, isEmpty);
+  });
+
+  test(
+      'Given a client whose preference reads from the atServer only and no item under the id on the atServer, when create is called with that id, then the item is created and written',
+      () async {
+    atClient.getPreferences().remoteLocalPref = RemoteLocalPref.remoteOnly;
+    final c = await todos();
+    var atServerLookups = 0;
+    var localLookups = 0;
+    stubLookups(
+      pref: RemoteLocalPref.remoteOnly,
+      local: (k) {
+        localLookups++;
+        return metaInStore(k);
+      },
+      remote: (k) {
+        atServerLookups++;
+        throw asGetThrows(KeyNotFoundException('no record for $k'));
+      },
+    );
+
+    final item = await c.create(obj: 'v', id: 'todo-1');
+
+    expect(item.id, 'todo-1');
+    expect(atServerLookups, 1,
+        reason: 'a remoteOnly client makes one lookup, on the atServer');
+    expect(localLookups, 0, reason: 'no lookup reached local storage');
+    expect(jsonDecode(store['todo-1.$namespace@alice']!.value)['obj'], 'v');
+  });
+
   // Upper case
 
   test(
@@ -1201,23 +1258,6 @@ void main() {
     await sub('a*').create(obj: 'in a*', id: 'c3');
 
     expect([for (final item in await sub('a*').getItems()) item.id], ['c3']);
-  });
-
-  test(
-      'Given an item with no parents in its envelope, two levels under the sub-collection "a*" of "p1", whose ancestors are stored, when cleanupOrphans is called, then the item is not deleted',
-      () async {
-    seed('p1.$namespace@alice', 'root');
-    seed('b1.a*.p1.$namespace@alice', 'mid');
-    seed('c1.x.b1.a*.p1.$namespace@alice', 'legacy leaf');
-    seed('c2.x.b2.a*.p1.$namespace@alice', 'orphan leaf');
-    final c = await todos();
-
-    await c.cleanupOrphans();
-
-    expect(store.keys, contains('c1.x.b1.a*.p1.$namespace@alice'),
-        reason: 'its ancestors are stored');
-    expect(store.keys, isNot(contains('c2.x.b2.a*.p1.$namespace@alice')),
-        reason: 'control: the leaf whose parent b2 is absent is swept');
   });
 
   // Ids that arrive in events

@@ -10,7 +10,6 @@ final collection = await atClient.collection<T>(
   defaultExpiration,               // Duration: default TTL for new items
   fromJson: T.fromJson,            // T Function(Map<String,dynamic>)? — auto-registers factory
   typeTag: 'T',                    // String? — required when fromJson is supplied
-  cleanupOrphansOnCreation: false, // bool: run orphan sweep at startup (default: false)
   eventSource: EventSource.both,   // EventSource: default EventSource.both
 );
 ```
@@ -19,6 +18,14 @@ The call is **cached per `(namespace, eventSource)` pair** — subsequent calls
 with the same namespace AND the same `eventSource` return the same
 `AtCollection<T>` instance. Different `eventSource` values for the same
 namespace produce separate instances.
+
+A collection's `defaultExpiration` is final once it is built. Reopening a
+cached `(namespace, eventSource)` pair with **another** `defaultExpiration`
+throws `ArgumentError` naming `defaultExpiration`, and the cached collection
+is left as it was; reopening with the same one returns the cached instance.
+Open a collection with one expiration everywhere in the app, or use another
+namespace. A reopen that would stamp a different type tag is refused with
+`ArgumentError` too.
 
 ---
 
@@ -29,6 +36,8 @@ namespace produce separate instances.
 - `fromJson` and `typeTag` must be supplied together → throws `ArgumentError`
   if one is given without the other
 - `typeTag` must be non-empty / non-whitespace → throws `ArgumentError`
+- `typeTag` and `writeTypeTag` must be at most 128 characters with no CR, LF,
+  U+2028 or U+2029 → throws `ArgumentError` naming the parameter
 
 ---
 
@@ -92,7 +101,14 @@ awaits local emission so `watch()` listeners see the update before
 - A supplied `id` is folded to lower case and must then be 1 to 64
   characters of `a-z`, `0-9`, `-` and `_`, starting with a letter or digit;
   otherwise `ArgumentError` before any read or write
-- Throws `StateError` if `id` is supplied and already exists on the atServer
+- With a supplied `id`, every call asks the store whether an item with that
+  id is held, instead of trusting the ids this process has written, so an
+  item deleted or expired elsewhere can be created again. Throws `StateError`
+  if one is held. A check that fails, in local storage or at the atServer,
+  refuses the create, writes nothing, and throws the lookup's own exception
+  (a `StateError` from the lookup arrives as an `AtClientException`), so a
+  failed check never overwrites an item and never reads as "exists". A
+  `remoteOnly` client asks the atServer alone
 - If `id` omitted: retries on collision (astronomically unlikely); throws
   `StateError` after 10 attempts
 - Throws `CollectionOpException` on any key-level write failure. When the
@@ -107,9 +123,10 @@ awaits local emission so `watch()` listeners see the update before
   the namespace; one that has not fails the write with a
   `NamespaceKeyUnavailableException` naming them.
   `CryptoRuntime(atClient).isReadyFor(recipient, namespace)` asks first
-- At `pqActive`, an enrollment with no grant that lets it file the share's
-  content key, at the recipient's key level or at its own grant beneath
-  it, fails the write with `ContentKeyFilingRefusedException`
+- At `pqActive`, an enrollment with no grant that lets it file the write's
+  content key, at the level of the key it is sealed to or at its own grant
+  beneath it, fails the write with `ContentKeyFilingRefusedException`. That
+  holds for a share and for a write to its own Atsign
 
 ### `Future<CItem<T>> upsert({required String id, required T obj, Set<Atsign>? sharedWith, DateTime? expiresAt, DateTime? availableAt})`
 
@@ -120,9 +137,11 @@ Use for re-runnable publishers that may restart within the TTL window.
   the atServer holds an item with it, it must also meet `create`'s rule for a
   new id; a `remoteOnly` client asks the atServer alone, so an item only
   local storage holds does not count; whether an item is held is decided
-  from its metadata, so one this
-  client cannot decrypt counts as held, and an atServer lookup that fails
-  for any reason but the item's absence counts as holding none
+  from its metadata, so one this client cannot decrypt counts as held. A
+  local lookup that fails for any reason but the item's absence counts as
+  held; an atServer lookup that fails for any reason but the item's absence
+  does not, so an id that does not meet `create`'s rule is still refused with
+  an `ArgumentError` saying the atServer could not be checked
 
 ### `Future<void> update(CItem<T> item, {bool unshareWithOthers = true})`
 
@@ -137,6 +156,12 @@ recipient copies for atsigns removed from `item.sharedWith`.
 Changes the recipient set **without rewriting the self-key**. Delta-only: adds
 new recipients, removes dropped ones (when `unshareWithOthers: true`), leaves
 unchanged recipients untouched.
+
+Pass a new set:
+`await collection.updateSharedWith(item, {...item.sharedWith}..remove('@bob'.toAtsign()))`.
+The delta is taken against `item.sharedWith`, so removing from that set first
+and passing it leaves nothing to change, and the dropped recipient keeps
+their copy.
 
 Does NOT emit a local `CItemUpdated` on this collection (value unchanged).
 
@@ -181,7 +206,9 @@ failures.
 
 Returns all matching items as a list. One item this device cannot read, such
 as one sealed to a namespace key it does not hold yet, fails the list with a
-`CItemReadException` naming it.
+`CItemReadException` naming it. A read that fails in transit, such as a
+timeout or an atServer that cannot be reached, fails the list with its original
+exception, unwrapped (see Read failures below).
 
 ### `Stream<CItem<T>> getItemsAsStream({String? id, Atsign? owner})`
 
@@ -189,6 +216,42 @@ Yields each item as it is fetched. **An item this device cannot read is
 yielded as a `CItemReadException` stream error** (not swallowed), and the
 stream goes on. Listen with `onError`, or chain `.handleError(...)`, to list
 the rest.
+
+### Read failures
+
+Two different failures come out of a read, and they are told apart by type:
+
+| What failed | What you get | What it says |
+|---|---|---|
+| The record this device holds cannot be read: it does not decode, is sealed to a key this device lacks, carries a non-string `type`, or the read is refused | `CItemReadException` (`key`, `cause`) | The record is unreadable |
+| The read itself failed in transit: an `AtTimeoutException`, a `TimeoutException`, or an atServer that cannot be reached | Its original exception (an `AtTimeoutException`, a `TimeoutException` or the like), **not** wrapped | Nothing is known about the record; retry |
+
+This holds for `getItemsAsStream` and for `get`, `getOrNull` and `getItems`
+over it. A listener that treats every stream error as `CItemReadException`
+therefore skips a record that was never read: handle
+`CItemReadException` as above and let other exceptions through.
+`isTransportFailure(Object failure)` (exported by
+`package:at_client/at_client.dart`) answers whether an exception is a
+transport failure, a read that got no answer from an atServer: true for
+`AtTimeoutException`, `TimeoutException` and an exception that
+`classifyConnectionFailure` reads as an unreachable atServer or no atServer
+(an atSign with no atServer), including the plain `AtClientException`
+`AtClient.get` throws when its connection goes away or times out; false for a
+refusal, which the atServer answered.
+
+A listing whose read loses its connection or times out ends with that error,
+not a `CItemReadException` for the item. `CItem.readBy`, `wasMarkedReadByMe`
+and `markReadByMe` throw it too and keep nothing, so the next call reads again;
+the invitations calls throw when a listing does.
+
+A stored item's `type` must be a string; one whose stored `type` is not a
+string is unreadable: `CItemReadException`, like any record that does not
+decode. A stored string tag over 128 characters or holding CR, LF, U+2028 or
+U+2029 is not refused: no factory can be registered for it, so the read
+raw-casts it and logs one warning naming it escaped and clipped to 80
+characters. On the write side, a supplied
+`typeTag` or `writeTypeTag` over 128 characters or holding one of those line
+breaks throws `ArgumentError` at create/open and in `registerFactory`.
 
 ### `Future<bool> exists(String id, Atsign owner)`
 
@@ -225,13 +288,15 @@ fetches the leaf item. Returns `null` if any ancestor is unavailable/expired.
   happens on `CSubItemDeleted` events — cache the last `CSubItemUpdated`
   ancestry instead).
 
-### `Future<List<OpResult>> cleanupOrphans()`
+### `cleanupOrphans()` and `cleanupOrphansOnCreation` (deprecated)
 
-Sweeps the local keystore and removes sub-collection items whose parent chain
-is broken (parent has been deleted or expired). Returns a list of `OpResult`
-entries — inspect them to see which keys were removed and whether any
-deletions failed. Runs asynchronously in the background when
-`cleanupOrphansOnCreation: true` is passed to `atClient.collection()`.
+From at_client 4.8.0 both remove nothing and are not needed:
+`cleanupOrphans()` returns an empty list, and the `cleanupOrphansOnCreation`
+option of `atClient.collection()` is ignored. This Atsign's sub-items are
+removed by `delete(item, cascade: true)`, by an open sub-collection when the
+parent is deleted, and by expiry. A sub-item left behind is listed again under
+a new item created with the same id by the same owner, so do not reuse the id
+of a deleted or expired item that had sub-items.
 
 ---
 

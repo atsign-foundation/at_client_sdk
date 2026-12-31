@@ -1,0 +1,1443 @@
+{
+  "rsaEncrypt": [
+    {
+      "key": "rsa1024",
+      "case": "empty plaintext",
+      "plaintext": "",
+      "outcome": {
+        "result": "returned",
+        "length": 128,
+        "ciphertext": "HKOr71qYoDNd04glcA+uW5KV0RpfQr76mH5OJC2kd8HRUNfSr0AxQpF1DhMR5Q9lSJkVpkGsRsN06/LlENe/PojDFuTB63ZsZP9r+fDziqsA5hpfOMdfgZf1cHt3+vWiljGgBGU61gpIxU94l2lkuG2I7Hl2/GcWXrUyoHBi01Y=",
+        "decrypts": {
+          "result": "returned",
+          "value": ""
+        }
+      }
+    },
+    {
+      "key": "rsa1024",
+      "case": "longest plaintext that fits one block",
+      "plaintext": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xN",
+      "outcome": {
+        "result": "returned",
+        "length": 128,
+        "ciphertext": "W7A4Oo0pX683GFeoUHrveEKmUkxjtued9PHfBRA/+UYRypkN5Lp7lj8pSUrH8zNRWduolvpW0aTdAvQ44rNpvBoozCuTwHuKBY7EQ62IwPLjRjwtTWe46QII8UgKIzNbVmkiWjM8eNdyG6Atn1nMR+FHiDWl36+h24aheOv+j3E=",
+        "decrypts": {
+          "result": "returned",
+          "value": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xN"
+        }
+      }
+    },
+    {
+      "key": "rsa1024",
+      "case": "one byte more than fits one block",
+      "plaintext": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTg==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa2048-a",
+      "case": "empty plaintext",
+      "plaintext": "",
+      "outcome": {
+        "result": "returned",
+        "length": 256,
+        "ciphertext": "NEl43Rm+vc4Jmmbp/00UeHXy1MOy1ldAQhbBBevuIajd7spdmQcKhK/QU/AQRJPcwNWnYDYng+Ql/7GB84awaKaUd8YH3r912brR5teZToZGfpbdoJiBTaY7gTGjWfzFoeCU6D15DrRdGlhv+brGA910ChnYKRhwRbjZBGYbx7zDht2WW/VH/0O5Snl+A1gYUUMuvZts0T6TpSztQFoc/EqfmuVkSwxhLzRweW1gdVIqj24nOCgx1i8/on9+px8wczYJQCqzFBpuwnahqNxH7bPENp/aZTg+tZwnd03s4/L8sI8gY0sZEdHXj0VM99YWMFFfabkNhUh2kR6+WhWQnA==",
+        "decrypts": {
+          "result": "returned",
+          "value": ""
+        }
+      }
+    },
+    {
+      "key": "rsa2048-a",
+      "case": "longest plaintext that fits one block",
+      "plaintext": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSks=",
+      "outcome": {
+        "result": "returned",
+        "length": 256,
+        "ciphertext": "O1mISOJ4XKoHFmCnnkaJPDBkf7+2tCieFtwloLVD5WbTiziWhhA3SKoh27vr9isFcRF7QZl8k1LCghyHFhP7owIo3UHrovoa3pXbz4gsBhoUzywPIZKmtSmBD/FHejvOwPy6HDS355cQ3Pr4tDIpzeTZV9CVIefpOBPCz2FUHvRbwyNUtJXOvL5YCFoDmnRsiU+1H2kTYq54gljPRc71bMhUeCO0qFcLugLsHZdHi+nF1CqBa/mUPu9OsPEbd47sCdqFJZidDD7i8qRfsmyl5+MzNRRuR3YwhkV6X2hlRMygsYldkTCsKHm9MQ3ZX5koaDhfDAjzDOEUOGqBz6/AQw==",
+        "decrypts": {
+          "result": "returned",
+          "value": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSks="
+        }
+      }
+    },
+    {
+      "key": "rsa2048-a",
+      "case": "one byte more than fits one block",
+      "plaintext": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktM",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa2048-b",
+      "case": "empty plaintext",
+      "plaintext": "",
+      "outcome": {
+        "result": "returned",
+        "length": 256,
+        "ciphertext": "pbjTVM3WcNyjyZckRSIDGZHN+7sdjvpnIpq/0DtvSt5EevOflEQWkbMsiP662kCS/DcCAN5cNywyU1F/0XdiOBZJHkaS2ZRcNGARiDYzs4amGcPv8RVGSX0cX8rqMtvkse0bH5s3xOO45HmoH2Y0Bthkif3nESZaFV+tzQanLhD4xFWIMrxAKbzoLmcfrZLwTqCJ/U5RFBiMrR6QzE/kEXpPRn94RcrhcYDfoMSqh3s+u8a7PBomFuAufd6tJwqqNcY4qhKP8eCVKsZk7lqmeiZsfJQ5iK2mTVt2D8csIdNBSbYwxKjh+RcPmLK9hxp5wYajflVzPKJA0FLBU0I/vw==",
+        "decrypts": {
+          "result": "returned",
+          "value": ""
+        }
+      }
+    },
+    {
+      "key": "rsa2048-b",
+      "case": "longest plaintext that fits one block",
+      "plaintext": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSks=",
+      "outcome": {
+        "result": "returned",
+        "length": 256,
+        "ciphertext": "C4Sdt6HRGZ+DdbM3quiz2Dl0ZckeaO1yU/xpNbEuQ7TiC1klb7frHDo/sZ1TfZsa0o0Piy6uZzAJ7uuhi07Hjuwn6v+wV1tXNQcdM+FW5LW3qLOSAnf/Lg19t0ulCA9XTvYX5rdewjNt4VRWWofYtUU25El8kDgF/UZB4P9VTwZnwiuf/zDWZQPHRWw59xkXfohesbeGQyTqXw0QgTUl8n8TPl60Ck3Qi/a3/CAdg4gw4mPHG/Isq99o49M8KkM8KJa9dXoSEhViTJ9AZUKwlVBjuGUpPOPPv0GeEZQqtAMLs4gyeTMFhs4frHWxPI8IuoxobNUjVJ7KHVxq4UyyUw==",
+        "decrypts": {
+          "result": "returned",
+          "value": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSks="
+        }
+      }
+    },
+    {
+      "key": "rsa2048-b",
+      "case": "one byte more than fits one block",
+      "plaintext": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktM",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa4096",
+      "case": "empty plaintext",
+      "plaintext": "",
+      "outcome": {
+        "result": "returned",
+        "length": 512,
+        "ciphertext": "LgBve7QXtZ3pTR+P76p2GOjRvNZGZGH1Y5RmIaasZ3LIhhERPzW8Vg9QX2ChGZRkm4SGTogyhiaf9PnnUtDIpjtIDFf/ni+KkXq57knDBJkXkzqoS5XIjbK4wxT7Tlj/2slVnwm0OSNcVznVBGhrazlrUy070aMUAUk7wenVVC6LdFS0fkfhCwn8KPaK+Q6U3X5RYyj8liiox86kSLGVs9Ebw5KQZRr4UQFDP+4nbsSf4NVHIR3sZ6IjjQGBcwM8y0j3bqBkBZmwk/EpiMGeO3ya/8m1p/xvep4c+H79dlw6uSTX0v6wZgO5Um9ilpDfvIKLn7Cm5GUU53Z/HG52nph1zB/h+aRQrLYXaBnJKogBjvUBa2kr+kDkoLFrETU0CvzoFtqfUJlR4L/BrU8uclIF9ejLS+brElRxZl14NJy6cWc2xA2esZkv2vnsWMMSBJXBu/I7xYsGQiRNBx3+kD58WrrcJAjeWVY7sxzFCf7452IA32qN3+/GY3mTpgvoy9CYBBVS12zKoNjLcb7DcgP2HNFAlM5N06iv4OhfcLBbi2ez0XtBNhcumlmusg06jsrtbsXk2JCTY3Vtw5eH9vZyrk1sWJ6vxd20eE4pOZHC/z5zK7G0WgELcTmvO7Kc9VsmqRCoReXmlPhU7eAmwvBml2inMZzJtaRNmN07Dwo=",
+        "decrypts": {
+          "result": "returned",
+          "value": ""
+        }
+      }
+    },
+    {
+      "key": "rsa4096",
+      "case": "longest plaintext that fits one block",
+      "plaintext": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZH",
+      "outcome": {
+        "result": "returned",
+        "length": 512,
+        "ciphertext": "bSCsgolr5BItQvvCiysRgltES6dcjA+i6jNkM3CVz1aMrX9G3qBuE5T2JySxhr46utUGWGuF59xOvp33NTCcCZNahEiLZrEJrxbvRhW7leuPXN40goNg/8E/wtT867rxrywi6ij9w64EB0DYe7nEYEcdUPNgpw1aOIqG3ESYZJGm14u9PElCrdy5DGsPktXDBw8JruiLU34aM1U8TD9qcoXSMLEIVcvKOo2lky2ziHmEe6pDJCDWqtpS2p9Vrd13RBBoummHm869WUHbVsqxBnXu4EWuhJtmoO+ufF7z5oEy4LqxsS+fWE+P9BfkU/q3bI+6Ba1Fr+TK79Sns6qjiI6J2kZ4QDG4quBaw2xAtmo50bZcO3xEpE5xp+Q9k5xXaJzCX2HbZaUs5kGWel8u1ES02REE0M3s+iflh76kgrTPhbmj0FMslrzoBbiCzKWrV3EL5OxUFD5rY5OdVq3tKXNrG0emNzS0QYEIlmLy3WQHAkI3uJPw0ooP6GTXoezsnKRxZF/Sklp/ZuGjRmcN7TKypd6ukWtUw91FbnmOFWQkwzmSaG1dGgWR7d+LNI1n0rUGIjXHifcHYXm+crJJy8QJ7o6BALF8EZc7x96idQjS/HNLuCYG4Csf6SdAx5xUrQovHAvSx5OmKUpjMZjOkC+KV/f6swecGj1gW8BozG4=",
+        "decrypts": {
+          "result": "returned",
+          "value": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZH"
+        }
+      }
+    },
+    {
+      "key": "rsa4096",
+      "case": "one byte more than fits one block",
+      "plaintext": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWkFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpBQkNERUZHSA==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    }
+  ],
+  "rsaDecrypt": [
+    {
+      "key": "rsa1024",
+      "case": "empty ciphertext",
+      "ciphertext": "",
+      "outcome": {
+        "result": "returned",
+        "value": ""
+      }
+    },
+    {
+      "key": "rsa1024",
+      "case": "valid ciphertext",
+      "ciphertext": "c3IcU2zPqRMYm8wj8urzAc0LtjUHIr83561GBZe9+Df8zKnWY25laEN7gQXomvVGu99879Q7mo+8TZhjwDHulRQ0cBXEDDmv7daa+8+FMc5N0x+TqqDTUO5JYs6hH2+NCL26/YGoB/frGNlQahZA3ovSPF0R8woOU/IXW6RYw2E=",
+      "outcome": {
+        "result": "returned",
+        "value": "VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZw=="
+      }
+    },
+    {
+      "key": "rsa1024",
+      "case": "valid ciphertext minus its last byte",
+      "ciphertext": "c3IcU2zPqRMYm8wj8urzAc0LtjUHIr83561GBZe9+Df8zKnWY25laEN7gQXomvVGu99879Q7mo+8TZhjwDHulRQ0cBXEDDmv7daa+8+FMc5N0x+TqqDTUO5JYs6hH2+NCL26/YGoB/frGNlQahZA3ovSPF0R8woOU/IXW6RYww==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa1024",
+      "case": "valid ciphertext plus one byte",
+      "ciphertext": "c3IcU2zPqRMYm8wj8urzAc0LtjUHIr83561GBZe9+Df8zKnWY25laEN7gQXomvVGu99879Q7mo+8TZhjwDHulRQ0cBXEDDmv7daa+8+FMc5N0x+TqqDTUO5JYs6hH2+NCL26/YGoB/frGNlQahZA3ovSPF0R8woOU/IXW6RYw2Fa",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa1024",
+      "case": "two valid ciphertexts concatenated",
+      "ciphertext": "c3IcU2zPqRMYm8wj8urzAc0LtjUHIr83561GBZe9+Df8zKnWY25laEN7gQXomvVGu99879Q7mo+8TZhjwDHulRQ0cBXEDDmv7daa+8+FMc5N0x+TqqDTUO5JYs6hH2+NCL26/YGoB/frGNlQahZA3ovSPF0R8woOU/IXW6RYw2E5NmXf1+fjYyndGheKVNP+6CT6lqnDTHejGd8qfMfWURUlG9YbmDbh69v5RSGQXwtVyKJlxDk9s9tv+MpaoHsCMUMHQlcASk+MFvZg6NzbfkuI0b9s6tzLUAACvzBo9wFPbhNTTI8pJGzE/R7m/7L6dRn9cOYwinOaKNFhka7XkA==",
+      "outcome": {
+        "result": "returned",
+        "value": "VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZ1RoZSBxdWljayBicm93biBmb3gganVtcHMgb3ZlciB0aGUgbGF6eSBkb2c="
+      }
+    },
+    {
+      "key": "rsa1024",
+      "case": "ciphertext made for rsa2048-a",
+      "ciphertext": "mNNm0zsSqE0bhSYYFY+Gn315JNp948WhcGGMg6WQcElfxUPes9uQ/d6xnAoBL8glDSV7UtcI8tkGPcPCPHhuJsYOmHKb8yp2n1Mdt0/+/jLoUHDkhpnYR9GlUZ6Fz1WPHgvAaOVLv1Lf5sIz/aWzcZIdB3XiGqITWBhdVMiBuChPjlwBsslt8Q9kEdd5U80izn7ZLVDYIcHcSguDMBQM4MPwC4nGnr2IpS+0R007owKQcYpWRl1R4Z1T25B2FsaUSPqsQSUZkglgFKFoB9MVynjRlstqoS0uoHanIcmFoG2HoiNvUisc232r7lzCGN/vecwdAlZPD77eb/sfdBiGkg==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa1024",
+      "case": "ciphertext made for rsa2048-b",
+      "ciphertext": "AEAPDK3UkEeLvouQ2zLc6Blu/Krw1n1XL9V0tU8mxY7La02+HJ4Cs5FRtrujIjHGL6lhet/K+5ZLeeImcYNiwSZUxqDDOHdflgWXrT3ug4ycvGxHQJMJFUKeMrl+vPtAbKPw0/dMxbaLQhLUOBTlIR7SmtlGrdlLeq1L/2eaUdecmozVXTagZRyFAX1wshrzwbMAyNDTHBUSyc0ZV4fL0MmpZlzJDIY4e9+qL6CX5Jg8+vrXtdXZF2YECRf0w4VD5IdgxTRWvgnBy9szBxVq5Cao8odP0+oG/f+A5h3HDrRYXqTPD+EM0N/YbVTxHwR9ynAWvxjarH9egPctlpXLfQ==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa1024",
+      "case": "ciphertext made for rsa4096",
+      "ciphertext": "YMK9waWaufaWVxHuWEy6//WovIybux+treXgfGEWvQOlR/dGrkRCxURdj6o8kzjaKG/OAJ0+0Ju/hC94O44C7vjc4Up5q73JHwwxlFdiCPp/g2N+rmm9ExtA1b91HMhz39kuK+iYlG7KzDmDaeEwbD+yBlZaxOwT3iupjcE41JWOBSEuDs/Q4LGgAndWEF2Tc2KylV742jTf58QjjTXn0rjfQGfiqxk+Fqutqj2qCS8D361GIqcYkoLQdvy+ttVMm/oHwO2CMtdqugKq/lG76Xhj8G54nm2ULDtu5fMWErHlsM20/kX1qsEe5YT3ckJZYN26xo2q3Kx1RtLImFCUaRccCT5pFEAKo2AzHqP+IcbeFrEZVO4l4TdRJIcDTfkNw1gVbIU6tkRyMadRAfTThUoXXrakjSgF0PFyUDlviwNJAonyPg8K37zYPwRBsUTUPBKT4/KdSdqyDcT7MSFj7xa7RLdanAxDbv3NmhvY+PQoOlWTx1Vix4T1Fqd/dEacj0RUbVOX3E0Z20LSDalADzJLXbSIE6eN2rekOJWUHr9gKdMcHI3riLjSFhbDFcjAkXE5zij4oo6OHCyV+89jfcu8OD35molnUx4sbXsvaSjRlauFb++3LJjJW5dAbaMW59yRvEUOL/9HXeUfdpIqQXETclaqdEaDF9Ypdl9MRE0=",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa2048-a",
+      "case": "empty ciphertext",
+      "ciphertext": "",
+      "outcome": {
+        "result": "returned",
+        "value": ""
+      }
+    },
+    {
+      "key": "rsa2048-a",
+      "case": "valid ciphertext",
+      "ciphertext": "pdunir/ejO4DY6Xb84E9W2OV1bDwdZLlNI0toyNr20rl5J53ElnXr5zN1AbjGUSwXJ4/rQ8BCeJxdwPTO4V1IyQGWLr+UIqMT4y6RpYaJqxuUEqny7k3ExVElTMP8nyrpJinmR4MnqP7UiAsenWujrsuRU2yeNJYeKRWetnSHw8kVBq2FtAc1EtPqZc4MOKdp79x6El4URPJtviEDZObfX0Y8ioq+7CEELJpOL6G91HvkfN46ihkyiIwmh9Ay1xlg2cA5lWVv9ijOESkWBBNymWExVlfemC1MDrbaxolHKn/PJMmGXCH9cJ98ffZNPQ9MeLAt8wTTJHr5D99KbOY8w==",
+      "outcome": {
+        "result": "returned",
+        "value": "VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZw=="
+      }
+    },
+    {
+      "key": "rsa2048-a",
+      "case": "valid ciphertext minus its last byte",
+      "ciphertext": "pdunir/ejO4DY6Xb84E9W2OV1bDwdZLlNI0toyNr20rl5J53ElnXr5zN1AbjGUSwXJ4/rQ8BCeJxdwPTO4V1IyQGWLr+UIqMT4y6RpYaJqxuUEqny7k3ExVElTMP8nyrpJinmR4MnqP7UiAsenWujrsuRU2yeNJYeKRWetnSHw8kVBq2FtAc1EtPqZc4MOKdp79x6El4URPJtviEDZObfX0Y8ioq+7CEELJpOL6G91HvkfN46ihkyiIwmh9Ay1xlg2cA5lWVv9ijOESkWBBNymWExVlfemC1MDrbaxolHKn/PJMmGXCH9cJ98ffZNPQ9MeLAt8wTTJHr5D99KbOY",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa2048-a",
+      "case": "valid ciphertext plus one byte",
+      "ciphertext": "pdunir/ejO4DY6Xb84E9W2OV1bDwdZLlNI0toyNr20rl5J53ElnXr5zN1AbjGUSwXJ4/rQ8BCeJxdwPTO4V1IyQGWLr+UIqMT4y6RpYaJqxuUEqny7k3ExVElTMP8nyrpJinmR4MnqP7UiAsenWujrsuRU2yeNJYeKRWetnSHw8kVBq2FtAc1EtPqZc4MOKdp79x6El4URPJtviEDZObfX0Y8ioq+7CEELJpOL6G91HvkfN46ihkyiIwmh9Ay1xlg2cA5lWVv9ijOESkWBBNymWExVlfemC1MDrbaxolHKn/PJMmGXCH9cJ98ffZNPQ9MeLAt8wTTJHr5D99KbOY81o=",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa2048-a",
+      "case": "two valid ciphertexts concatenated",
+      "ciphertext": "pdunir/ejO4DY6Xb84E9W2OV1bDwdZLlNI0toyNr20rl5J53ElnXr5zN1AbjGUSwXJ4/rQ8BCeJxdwPTO4V1IyQGWLr+UIqMT4y6RpYaJqxuUEqny7k3ExVElTMP8nyrpJinmR4MnqP7UiAsenWujrsuRU2yeNJYeKRWetnSHw8kVBq2FtAc1EtPqZc4MOKdp79x6El4URPJtviEDZObfX0Y8ioq+7CEELJpOL6G91HvkfN46ihkyiIwmh9Ay1xlg2cA5lWVv9ijOESkWBBNymWExVlfemC1MDrbaxolHKn/PJMmGXCH9cJ98ffZNPQ9MeLAt8wTTJHr5D99KbOY82NGERXs4su61sC9D1+aEIKckAzhzPKBIOWRtRJEcUaUF/pe+VfffrjFy6wTL8zJEPU4yRgpbmbkeMyLrwnlkR/W/lYiuCXPFxGcHW7MhfgsAGLBsDNmyTzD7WhOwrw8Qwrt3kkaJWJmDtSWqxPlcU3Ovg89YqsREeK/elB7XXhHxMv6JGhi893tJa0f1crAZZGjrONo+1VrmWSG0DMT+yYGKS2ABESLvbkZU+/ZQpFf5yNPlYT/u4xC3Zo5+AFyg3wLlQ0l6RQhcF163oWS0lPA6Ti+P+mDLp0rLXq5V+ypw3ITeOaEv479x3i31KSi7tD+oYkOE9IDwtpiLBGnKxU=",
+      "outcome": {
+        "result": "returned",
+        "value": "VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZ1RoZSBxdWljayBicm93biBmb3gganVtcHMgb3ZlciB0aGUgbGF6eSBkb2c="
+      }
+    },
+    {
+      "key": "rsa2048-a",
+      "case": "ciphertext made for rsa1024",
+      "ciphertext": "M0klJ4hIT0DxuzfRHlowmz6HtBFxW2/ifxzKSFmfWlqTUjeTz5qCZfUhmUaD4scp5rO3GHMo6mok24V6eU0/6wH6+6zynerc8WO7mfRF+3Mtla8VAuirpRrewqCk2bBSs5nWgZa9jwCAdTxNfUQWAGc2O9zhSQ/aTswSvF3ajPc=",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa2048-a",
+      "case": "ciphertext made for rsa2048-b",
+      "ciphertext": "gW6xJwU4KxvLnWfIN1ABSRAH94+TeZToLsx+qebxCE6yynWfK1Vaun2XVyDet5VpQQ4r9iNCuoU7eSren24HfMFWBzV6eGCgqYVpSqVAZQnQljPc6T5bfjXglG1dJS+fF9n/AkBow3xARpBl6kNHU7D4/vxESNCBGtM0gfVNeeTLYP/czrKU3/mw/0sTmWZDIXfy4aZxH/jM5rZhiP8CZYHcIZzkTgfYcfmT5F+vKPi9vrXMNkFLmDQZrQCcGhcdfrA+zPDZ1eGTYGzuZNt/PpH1m+zq7L37M8FyynkYdrMZOoKOBdzMYCpBpejnyj513MIuOTNlX0MBlGp2sC6oWA==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa2048-a",
+      "case": "ciphertext made for rsa4096",
+      "ciphertext": "Tb+4lsfUvnPmCWVFn+/bePUYTBgWWPezOpyrUndWK+VYriZobrDeXZfcVJu301Iu4qUFSJn1ghBfvsD/6bJ1YaJ32M/ryDbxt9wCF5nliixU52VH1VfQ/p8KYF1oIpc+pw1byrsCxLGoy8qdHUa1hN+OiTP5oebgMwMkEjSf9tHcWbiLzNe/Wni3iGfM6oNslbKbl4yeDhuj2CE/pU0KLGucGq4BC4jZIEYuv2UIp7PcNonZZRfHBjQ6FymasUjDyF2mCZPm70/ggC/6RdXC6Or6QPgNIn1C+EM/RgSRfdvMRhYTizRa0SQko3whOudBlGFUGWuKwSpcaBUPaJIdijhn967U9cYbya/18pH+hJ4vhq7A2GQblgXJzTzTPvWRGNxzqdeciaTcAFZQKtBk1mTGxNzPG45jSnT1cAmT2BUUp51ygN5kBW/sKx/o1W/YodCLjt1ANize+PfmTZOtMCuznr+VUyHiHKe6qUXQxp+Ne5iCmwo9sXku70z9FF/PsTOi8smsZdstSOPufzjdScZh6ZuVpdFq7Nv2iUhaaKVYSVwAvgs27VaAFuHCC6KSp+tEN0ZkRDn4AldrEy2enqvtDycMUdKGgFg4ff0TDGKXonEXmyGfatYtotHk+wq2TFGt1XQZeepFcS+AAewp6b8uW76Lxe2awasyVWsChy4=",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa2048-b",
+      "case": "empty ciphertext",
+      "ciphertext": "",
+      "outcome": {
+        "result": "returned",
+        "value": ""
+      }
+    },
+    {
+      "key": "rsa2048-b",
+      "case": "valid ciphertext",
+      "ciphertext": "AVts09J/8QPmiOlfzgLCTp1l4HVXBTtBoK8d4jaEHWeVBwQeSS0YiSJ4KigfHlBAirIOrgqPAvOLlNIDlIilPku0LkC0MZ2p5XTE00umNFjxcWED7mBm5Jgy0njUXW3AlkFRiw6cAlM9GCvaT5Ah1vADmGazhsGzY9jOU2iNBO9FYjYhm0UPmarqKpmbkYhyeK0twUzq4kEcu8SVF38+vngi8LxVW/w5uYzy8HsQS6jkmNCCNbpU4I9WXNI/JuyuKsaeyuUg5LD1hjSa2zRfEjlP3JBgrzqYgaxjXqWTBqnTIYgN8oe9RI1lsnIS9YZBRUh8jydSQkYW64zAVkNX1w==",
+      "outcome": {
+        "result": "returned",
+        "value": "VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZw=="
+      }
+    },
+    {
+      "key": "rsa2048-b",
+      "case": "valid ciphertext minus its last byte",
+      "ciphertext": "AVts09J/8QPmiOlfzgLCTp1l4HVXBTtBoK8d4jaEHWeVBwQeSS0YiSJ4KigfHlBAirIOrgqPAvOLlNIDlIilPku0LkC0MZ2p5XTE00umNFjxcWED7mBm5Jgy0njUXW3AlkFRiw6cAlM9GCvaT5Ah1vADmGazhsGzY9jOU2iNBO9FYjYhm0UPmarqKpmbkYhyeK0twUzq4kEcu8SVF38+vngi8LxVW/w5uYzy8HsQS6jkmNCCNbpU4I9WXNI/JuyuKsaeyuUg5LD1hjSa2zRfEjlP3JBgrzqYgaxjXqWTBqnTIYgN8oe9RI1lsnIS9YZBRUh8jydSQkYW64zAVkNX",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa2048-b",
+      "case": "valid ciphertext plus one byte",
+      "ciphertext": "AVts09J/8QPmiOlfzgLCTp1l4HVXBTtBoK8d4jaEHWeVBwQeSS0YiSJ4KigfHlBAirIOrgqPAvOLlNIDlIilPku0LkC0MZ2p5XTE00umNFjxcWED7mBm5Jgy0njUXW3AlkFRiw6cAlM9GCvaT5Ah1vADmGazhsGzY9jOU2iNBO9FYjYhm0UPmarqKpmbkYhyeK0twUzq4kEcu8SVF38+vngi8LxVW/w5uYzy8HsQS6jkmNCCNbpU4I9WXNI/JuyuKsaeyuUg5LD1hjSa2zRfEjlP3JBgrzqYgaxjXqWTBqnTIYgN8oe9RI1lsnIS9YZBRUh8jydSQkYW64zAVkNX11o=",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa2048-b",
+      "case": "two valid ciphertexts concatenated",
+      "ciphertext": "AVts09J/8QPmiOlfzgLCTp1l4HVXBTtBoK8d4jaEHWeVBwQeSS0YiSJ4KigfHlBAirIOrgqPAvOLlNIDlIilPku0LkC0MZ2p5XTE00umNFjxcWED7mBm5Jgy0njUXW3AlkFRiw6cAlM9GCvaT5Ah1vADmGazhsGzY9jOU2iNBO9FYjYhm0UPmarqKpmbkYhyeK0twUzq4kEcu8SVF38+vngi8LxVW/w5uYzy8HsQS6jkmNCCNbpU4I9WXNI/JuyuKsaeyuUg5LD1hjSa2zRfEjlP3JBgrzqYgaxjXqWTBqnTIYgN8oe9RI1lsnIS9YZBRUh8jydSQkYW64zAVkNX17CTWo4y1SLGLcNkjC4V+aQ5Wf3vZkI39YPaQRb9nVa1fTr7rr4xrwd/ynuSYsmntp7VdxKqyuaO9QKM2H39KYLNAMttM/92lXVbBZL9P/nJGAuN7G8VSDWrFz61h/Qxoi1GJmtia3+X4SBeDNaw6mlqZrqyvr7/4j8N6juBUAgEo+sBdo/+bBtG8mvAv2dkQZcYKtLeKXmWQ5guq3SwLB5+KGlMiOrYp59zU2hgFRl70H+d9vI7j+zdgatJ+CfWmJUvbqX1JuSeoPev+jv/nDR2MOLNhbxJ9rljteABt8ecbrjRpVfJ2Vlvwg32pIWW1Hkp7JhH8cdTHGS9IBWs0bc=",
+      "outcome": {
+        "result": "returned",
+        "value": "VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZ1RoZSBxdWljayBicm93biBmb3gganVtcHMgb3ZlciB0aGUgbGF6eSBkb2c="
+      }
+    },
+    {
+      "key": "rsa2048-b",
+      "case": "ciphertext made for rsa1024",
+      "ciphertext": "BkVnCaIkVhpUwrR0Jyg9cTlwAqZv4ZGKNr7BdCm1sPGHH33KN1gLDUtz79i8dWLmnMj0NQ+t+NvDI4AmEITe3tHRLZaa8rK3qZ4pflShBrK0khrU5I+brL/PRRZ9nan7J4I2Ri4OqsThTGEIKg9E6fJ8pa4VAHXTKq0gpF0veNY=",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa2048-b",
+      "case": "ciphertext made for rsa2048-a",
+      "ciphertext": "i2kKcYzNZmo8bH/5gIq+cwwqoYxhRtSihDfnrsSsP8nHtcS+vbqnce6jmLsTKZDL2hA95bP4l8TFbJqrM3+x+t677mibgaC2AjtRExpSzDnES881B2RZEAKfxm9o84YmkHd7YV1OjwAC64j4AJWaIs6dN0693zrI6dFIhGxsWkBWUNo0S5+uXZkeuGwAnoW4tl1YNbTBoK0acyx4WVOXQZOHbr2cCltk0WQJXrJZEFFExCO6KmqODG2rJdl0M8FzYnh/wfaN8Zcm52227iiBQwiYumK8o37CxyExtR70kcBCj0R+3PBvnMLSAcHHY9KfIE+8E3v6FR6Sxoz6d9kLxw==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa2048-b",
+      "case": "ciphertext made for rsa4096",
+      "ciphertext": "DFNDBn596RAGuS4ZrJJMxzdP3n2a2PPCCfsrmtrUPney6rU0e3lqu03OmADqGjUwfq6p85aS3R6FhQjbISNutyuF0b0T+y5DAIax3Bs3BEsKKKISyo5KGhXwiup6E2cFB58dpti+hKuji4AjCElCJjbTvgobMpBKm3s18A1Xasjk5cz5obuWM9ya2X4FhaizrTqrQTlPrtHt7jkD80v0RHNd5DaFGVrmA1NFCuahdh/sTSdbSEeDAEdKT0o6m9QSSueAjK/6MQSoUYKCzef082ZIkQUHUSnKBq1bKWnAmggaI8R+4VS/jTntFpYOdhjuHgoLYUTaKzFFL1WnjBsBf//qriVK5yycCYFsHUb813cJCb/wLWB+ctWWtVUdG9AZWcllRd/m5vDZ2PtgUC9ATxRZZIdnJn96vTOStsM3U4y3xC/pWh2a29ZPKe+NQfTxxjzDDRN3Aql8Z0BxYoSKgUekwFR1dqS0grtFD6VsRBWioJE+BY8zFSDmG21opDgy/f6PqAmc1DJYGgf2MJkw71W495sg3YrvkVuLE1yMwqCpF5ddGi7gyZK9LQksuZstPZ/6aXawMt7jzWYTD77fujI/3wB0f/xD/tA0wMAa/4HXyGdwmAMzIp8HpHOF4iQFnzEiXTbkPF3AuFHPOllNI80H53n3sgE6EQUJNvmpTPk=",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa4096",
+      "case": "empty ciphertext",
+      "ciphertext": "",
+      "outcome": {
+        "result": "returned",
+        "value": ""
+      }
+    },
+    {
+      "key": "rsa4096",
+      "case": "valid ciphertext",
+      "ciphertext": "D/7f064F84Q/gAcXRjiU3ymVxJ6+LD5sVKJPZJFmCqmqzh4T78jCE+y2wwTo/6X5HTugWTRydgjeITnbAjvYGd2h2e1Ln/KGK2KS68cGW8OV8FzZu8RAJEfss6H5QMw0Hua8NgDv5+J4lsOrnawt9H7ULwCbVrQimnLOIGpjJvK3qsc3RpLwh98yU2DrsAfV8Ph9LTeQYOr7wNwpvBGlq25McxRtci4DVQEvwV0dLGhrcMBvYNNr7sSXpPdhPtf9ndPTGozZKpWjDm1n8nBz+i2OhTizPTb+EhrjkTEMuxTsRfVSUERtin21QXm7dC7OiK5P/lcBxbCD5yEDAJJuhdm0oy05yDuWcRvdLyEnAHvB+5wKgNOcvX2rVAMW9d15v5lGjS908Wtn0/bUbrqv7pmcv+r87SySjiSF69plFsjGzE1BlkF72DBmqUvUDqDah7MyD3sd2HWJitjDHNPQ9JRhBEJRaHxZhW8I4BR/gpjYwYMNm/T+Nl2kQL9mEk2ft3bpcDEpbifiMGv1uk+ciM+dRtFi3lUJLgRJzxJl/fruZnAVJmSy13Jg8KDWhmn8LsvW4Wy+Xsh4GK3958ltmwkfX3cl+pcJIcaXhrg4P9fMA4Kj4YUSn/4lD0eZnJdcBAwJazdAtBBzjalo9RwwagNRxxogvu1dSC7AG8JDqN8=",
+      "outcome": {
+        "result": "returned",
+        "value": "VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZw=="
+      }
+    },
+    {
+      "key": "rsa4096",
+      "case": "valid ciphertext minus its last byte",
+      "ciphertext": "D/7f064F84Q/gAcXRjiU3ymVxJ6+LD5sVKJPZJFmCqmqzh4T78jCE+y2wwTo/6X5HTugWTRydgjeITnbAjvYGd2h2e1Ln/KGK2KS68cGW8OV8FzZu8RAJEfss6H5QMw0Hua8NgDv5+J4lsOrnawt9H7ULwCbVrQimnLOIGpjJvK3qsc3RpLwh98yU2DrsAfV8Ph9LTeQYOr7wNwpvBGlq25McxRtci4DVQEvwV0dLGhrcMBvYNNr7sSXpPdhPtf9ndPTGozZKpWjDm1n8nBz+i2OhTizPTb+EhrjkTEMuxTsRfVSUERtin21QXm7dC7OiK5P/lcBxbCD5yEDAJJuhdm0oy05yDuWcRvdLyEnAHvB+5wKgNOcvX2rVAMW9d15v5lGjS908Wtn0/bUbrqv7pmcv+r87SySjiSF69plFsjGzE1BlkF72DBmqUvUDqDah7MyD3sd2HWJitjDHNPQ9JRhBEJRaHxZhW8I4BR/gpjYwYMNm/T+Nl2kQL9mEk2ft3bpcDEpbifiMGv1uk+ciM+dRtFi3lUJLgRJzxJl/fruZnAVJmSy13Jg8KDWhmn8LsvW4Wy+Xsh4GK3958ltmwkfX3cl+pcJIcaXhrg4P9fMA4Kj4YUSn/4lD0eZnJdcBAwJazdAtBBzjalo9RwwagNRxxogvu1dSC7AG8JDqA==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa4096",
+      "case": "valid ciphertext plus one byte",
+      "ciphertext": "D/7f064F84Q/gAcXRjiU3ymVxJ6+LD5sVKJPZJFmCqmqzh4T78jCE+y2wwTo/6X5HTugWTRydgjeITnbAjvYGd2h2e1Ln/KGK2KS68cGW8OV8FzZu8RAJEfss6H5QMw0Hua8NgDv5+J4lsOrnawt9H7ULwCbVrQimnLOIGpjJvK3qsc3RpLwh98yU2DrsAfV8Ph9LTeQYOr7wNwpvBGlq25McxRtci4DVQEvwV0dLGhrcMBvYNNr7sSXpPdhPtf9ndPTGozZKpWjDm1n8nBz+i2OhTizPTb+EhrjkTEMuxTsRfVSUERtin21QXm7dC7OiK5P/lcBxbCD5yEDAJJuhdm0oy05yDuWcRvdLyEnAHvB+5wKgNOcvX2rVAMW9d15v5lGjS908Wtn0/bUbrqv7pmcv+r87SySjiSF69plFsjGzE1BlkF72DBmqUvUDqDah7MyD3sd2HWJitjDHNPQ9JRhBEJRaHxZhW8I4BR/gpjYwYMNm/T+Nl2kQL9mEk2ft3bpcDEpbifiMGv1uk+ciM+dRtFi3lUJLgRJzxJl/fruZnAVJmSy13Jg8KDWhmn8LsvW4Wy+Xsh4GK3958ltmwkfX3cl+pcJIcaXhrg4P9fMA4Kj4YUSn/4lD0eZnJdcBAwJazdAtBBzjalo9RwwagNRxxogvu1dSC7AG8JDqN9a",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa4096",
+      "case": "two valid ciphertexts concatenated",
+      "ciphertext": "D/7f064F84Q/gAcXRjiU3ymVxJ6+LD5sVKJPZJFmCqmqzh4T78jCE+y2wwTo/6X5HTugWTRydgjeITnbAjvYGd2h2e1Ln/KGK2KS68cGW8OV8FzZu8RAJEfss6H5QMw0Hua8NgDv5+J4lsOrnawt9H7ULwCbVrQimnLOIGpjJvK3qsc3RpLwh98yU2DrsAfV8Ph9LTeQYOr7wNwpvBGlq25McxRtci4DVQEvwV0dLGhrcMBvYNNr7sSXpPdhPtf9ndPTGozZKpWjDm1n8nBz+i2OhTizPTb+EhrjkTEMuxTsRfVSUERtin21QXm7dC7OiK5P/lcBxbCD5yEDAJJuhdm0oy05yDuWcRvdLyEnAHvB+5wKgNOcvX2rVAMW9d15v5lGjS908Wtn0/bUbrqv7pmcv+r87SySjiSF69plFsjGzE1BlkF72DBmqUvUDqDah7MyD3sd2HWJitjDHNPQ9JRhBEJRaHxZhW8I4BR/gpjYwYMNm/T+Nl2kQL9mEk2ft3bpcDEpbifiMGv1uk+ciM+dRtFi3lUJLgRJzxJl/fruZnAVJmSy13Jg8KDWhmn8LsvW4Wy+Xsh4GK3958ltmwkfX3cl+pcJIcaXhrg4P9fMA4Kj4YUSn/4lD0eZnJdcBAwJazdAtBBzjalo9RwwagNRxxogvu1dSC7AG8JDqN9KWLQbihGCpAdXret66FFPDOhTwHPldq2qPvvMy5s9upOSOaWPBnIpSLv0vWM4bS2ccz5Uwpi9e10vXqyEW4q/na2Kf0IsOGLaRD3ndtODEY7xAbO6/M4ilAIG/+I+sFN+bbytOWfC40zQ9pIvgGQPlhGzi4alz2rS1uxQ9OvKZAS6UcDO7oPjalMoffZiWLAMjkDqUL7nKb5tE+UJT8er5DDo1p0yP6KTzbt831+LZ4puTlMW/rg/Wj+PIxcyW/SZZxEj1sxLWvTVzu0SNdDOTIq38gygiU8dr5WF69BycsMmlgEU6KEBCkDlDydsZBNMqfu0JtI/Ancd+k5Xo/GTwr4uSaPrOj2J0ttdZ9VmIjO2tjyWGaJ5bWoAYOj4aNqiRXi8YIS09SWqutQRlKTSV5tzlbNgrMck/RkVqHBCLtkUfCpFfKyhV+EfDoATj8JrFMt6+h2HEH6e+/n+cJvSCj/GFaRgjsZrw+04HKOy6zP79SE39OH0dfhsokZu0QGKW/8jpYz8Xrh8M231HGys4KLHfvVvNO9sQedfJtywPFHUoxGmIS0Sbtliu9qrufgC5hLoajG0Rbk9ZrTnt18K8PQlIWltzFN/6mJI0jJOXqGHJPohYFiFiOEd2Z+QDjDyZLTZPXRQe1h99FIZzYYGao6aJjYMIomLtKDvmcud4Q==",
+      "outcome": {
+        "result": "returned",
+        "value": "VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZ1RoZSBxdWljayBicm93biBmb3gganVtcHMgb3ZlciB0aGUgbGF6eSBkb2c="
+      }
+    },
+    {
+      "key": "rsa4096",
+      "case": "ciphertext made for rsa1024",
+      "ciphertext": "aBSloOYzOey+qIJ3VY+xhG8Rb1wFrGSiQ8lWLRTPKhxLP37+Wcj2nlExytTrGbBTaROMiTOuUsuwSXTvwCRTnn7pLDWOWyxojFbJ6SsMkQpSjL5iK1BgkuWWSwHgujBH02UIoVM+dpqKQIpghIXHZSBKRBh3zgvWJlfwHza0Hlo=",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa4096",
+      "case": "ciphertext made for rsa2048-a",
+      "ciphertext": "HUBZC+taywCo37iSiY8YUU3mVE2ZxVFWqIL/eLUJLZSKhyTGWCc1KX1hsDdaeYJrnahUjbpX0WHnzEtC7EDAJGCjTtsVrv79CT3yzu5axBqamuPrURa2q2t4pU0si1SzyB2wIMvH7mZaMeQnCYzvsrogDmJToc7mSkYmTocdh9SptKv20X1PsmbXoQobXkmP7mbw7apN0iIcUKbjJmI2x1PvaCTJlt8cn9EmA8AWoVtwq0JWcdu0q3Jp3sM0QqcjWf0JTp+Djy3Xg7jkG3uUN1DU6AUNL2R3xj1jHG4Tvlc0T0ImquMRCdDV1Ouu0mF5UABvw45EUonmdYfj1gWcrw==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "key": "rsa4096",
+      "case": "ciphertext made for rsa2048-b",
+      "ciphertext": "qkc97c/IqAGlrTGob/l6zZpU2imx7wfIU4iBZkBzzYu9JEfDeeRyXA5PDF5jFXM58EhMHdJQg69h7F8UgDVFfa1+ipgfYN8KHXU6LeyfSxsxzscc+8rQ3eU8LzemVp/q2n+Kwp92E4NP5tWfNQ3Ff7WOb/uz7urQtpZCbFtQBlvCvn7CQAfIddzIrjLuPVs9n7ABivuepCeXrrKvbvzuLbe2mskLLmfi5YIN+wBug4KBta6mxOY5cDpXbTX2yZ6huF9/gPXp9Nz6c+1maiF3vUO+CSQWr6Zr36BjfLx5NhCD0AugMxNUhXSyuqUX4qUJ1PUFwRBkj0MXIqW0+YURfg==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    }
+  ],
+  "aesEncrypt": [
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "text": "seventeen bytes!!",
+      "outcome": {
+        "result": "returned",
+        "value": "gPRaP3hd7j5Yp8ypySeWhWeuE92gz36q/WgNmuNn+/U="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "random",
+      "text": "seventeen bytes!!",
+      "outcome": {
+        "result": "returned",
+        "value": "gPRaP3hd7j5Yp8ypySeWhWeuE92gz36q/WgNmuNn+/U="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "text": "seventeen bytes!!",
+      "outcome": {
+        "result": "returned",
+        "value": "EwW0ee9y6xW2HdhvL131xEGZoElY5QVQFDJdw5YOChg="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-a",
+      "iv": "legacy",
+      "text": "seventeen bytes!!",
+      "outcome": {
+        "result": "returned",
+        "value": "EwW0ee9y6xW2HdhvL131xEGZoElY5QVQFDJdw5YOChg="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "text": "seventeen bytes!!",
+      "outcome": {
+        "result": "returned",
+        "value": "bk7hhUF1Kr4VJNRAjoFU6cMq9rKvj/wllKIyUswNILo="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "random",
+      "text": "seventeen bytes!!",
+      "outcome": {
+        "result": "returned",
+        "value": "bk7hhUF1Kr4VJNRAjoFU6cMq9rKvj/wllKIyUswNILo="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "text": "seventeen bytes!!",
+      "outcome": {
+        "result": "returned",
+        "value": "Kcb+h7igz4dkZClJ0rYUdMgi7U7gXI1mtFEaRUQ2Fsw="
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.encrypt",
+      "key": "aes-b",
+      "iv": "legacy",
+      "text": "seventeen bytes!!",
+      "outcome": {
+        "result": "returned",
+        "value": "Kcb+h7igz4dkZClJ0rYUdMgi7U7gXI1mtFEaRUQ2Fsw="
+      }
+    }
+  ],
+  "aesDecrypt": [
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a pad count above the block size",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "kp4jVRkmhFQ5iKHfsk3qWw==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a pad count above the block size",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "kp4jVRkmhFQ5iKHfsk3qWw==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a pad count of zero",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "kp4jVRkmhFQ5iKHfsk3qpA==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a pad count of zero",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "kp4jVRkmhFQ5iKHfsk3qpA==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "pad bytes that disagree with the pad count",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "kp4jVRknhFQ5iKHfsk3qqw==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "pad bytes that disagree with the pad count",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "kp4jVRknhFQ5iKHfsk3qqw==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a valid pad around malformed UTF-8",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "MLnTpBolh1c6i6LcsU7pqA==",
+      "outcome": {
+        "result": "returned",
+        "value": "�(��"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a valid pad around malformed UTF-8",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "MLnTpBolh1c6i6LcsU7pqA==",
+      "outcome": {
+        "result": "returned",
+        "value": "wyj//g=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a key of 15 bytes",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjB",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "kp4jVRkmhFQ5iKHfsk3qqw==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a key of 15 bytes",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjB",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "kp4jVRkmhFQ5iKHfsk3qqw==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtEncryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "an initialisation vector of 15 bytes",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rd",
+      "input": "kp4jVRkmhFQ5iKHfsk3qqw==",
+      "outcome": {
+        "result": "returned",
+        "value": "a"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "an initialisation vector of 15 bytes",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rd",
+      "input": "kp4jVRkmhFQ5iKHfsk3qqw==",
+      "outcome": {
+        "result": "returned",
+        "value": "YQ=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "an initialisation vector of 15 bytes that dropped a last byte of 7",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rd",
+      "input": "X6zzAubU9sIe/pjMb5YQkg==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "an initialisation vector of 15 bytes that dropped a last byte of 7",
+      "key": "aes-a",
+      "iv": "random",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rd",
+      "input": "X6zzAubU9sIe/pjMb5YQkg==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a pad count above the block size",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "AW/NE44JgX/XMrUZVDeJGg==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a pad count above the block size",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "AW/NE44JgX/XMrUZVDeJGg==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a pad count of zero",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "AW/NE44JgX/XMrUZVDeJ5Q==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a pad count of zero",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "AW/NE44JgX/XMrUZVDeJ5Q==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "pad bytes that disagree with the pad count",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "AW/NE44IgX/XMrUZVDeJ6g==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "pad bytes that disagree with the pad count",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "AW/NE44IgX/XMrUZVDeJ6g==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a valid pad around malformed UTF-8",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "o0g94o0KgnzUMbYaVzSK6Q==",
+      "outcome": {
+        "result": "returned",
+        "value": "�(��"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a valid pad around malformed UTF-8",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "o0g94o0KgnzUMbYaVzSK6Q==",
+      "outcome": {
+        "result": "returned",
+        "value": "wyj//g=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a key of 15 bytes",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjB",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "AW/NE44JgX/XMrUZVDeJ6g==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a key of 15 bytes",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjB",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "AW/NE44JgX/XMrUZVDeJ6g==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtEncryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "an initialisation vector of 15 bytes",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAA",
+      "input": "AW/NE44JgX/XMrUZVDeJ6g==",
+      "outcome": {
+        "result": "returned",
+        "value": "a"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "an initialisation vector of 15 bytes",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAA",
+      "input": "AW/NE44JgX/XMrUZVDeJ6g==",
+      "outcome": {
+        "result": "returned",
+        "value": "YQ=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "an initialisation vector of 15 bytes that dropped a last byte of 7",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAA",
+      "input": "VZV3JhnD4yji4nSuavfRQQ==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "an initialisation vector of 15 bytes that dropped a last byte of 7",
+      "key": "aes-a",
+      "iv": "legacy",
+      "keyBase64": "RsaGPeRl3ZNheQyjDDjBzaMLUy8hz4VvonChQs8ZJio=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAA",
+      "input": "VZV3JhnD4yji4nSuavfRQQ==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a pad count above the block size",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "fCSY7yAOQNR0C7k29esoNw==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a pad count above the block size",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "fCSY7yAOQNR0C7k29esoNw==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a pad count of zero",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "fCSY7yAOQNR0C7k29esoyA==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a pad count of zero",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "fCSY7yAOQNR0C7k29esoyA==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "pad bytes that disagree with the pad count",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "fCSY7yAPQNR0C7k29esoxw==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "pad bytes that disagree with the pad count",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "fCSY7yAPQNR0C7k29esoxw==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a valid pad around malformed UTF-8",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "3gNoHiMNQ9d3CLo19ugrxA==",
+      "outcome": {
+        "result": "returned",
+        "value": "�(��"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a valid pad around malformed UTF-8",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "3gNoHiMNQ9d3CLo19ugrxA==",
+      "outcome": {
+        "result": "returned",
+        "value": "wyj//g=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a key of 15 bytes",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "fCSY7yAOQNR0C7k29esoxw==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a key of 15 bytes",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q",
+      "ivBase64": "u80AsxR5wskHqc9eT1rdAA==",
+      "input": "fCSY7yAOQNR0C7k29esoxw==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtEncryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "an initialisation vector of 15 bytes",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rd",
+      "input": "fCSY7yAOQNR0C7k29esoxw==",
+      "outcome": {
+        "result": "returned",
+        "value": "a"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "an initialisation vector of 15 bytes",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rd",
+      "input": "fCSY7yAOQNR0C7k29esoxw==",
+      "outcome": {
+        "result": "returned",
+        "value": "YQ=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "an initialisation vector of 15 bytes that dropped a last byte of 7",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rd",
+      "input": "qXFogF1bxiXMUKZhuG68IQ==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "an initialisation vector of 15 bytes that dropped a last byte of 7",
+      "key": "aes-b",
+      "iv": "random",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "u80AsxR5wskHqc9eT1rd",
+      "input": "qXFogF1bxiXMUKZhuG68IQ==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a pad count above the block size",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "O6yH7dnbpe0FS0Q/qdxoqg==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a pad count above the block size",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "O6yH7dnbpe0FS0Q/qdxoqg==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a pad count of zero",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "O6yH7dnbpe0FS0Q/qdxoVQ==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a pad count of zero",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "O6yH7dnbpe0FS0Q/qdxoVQ==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "pad bytes that disagree with the pad count",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "O6yH7dnape0FS0Q/qdxoWg==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "pad bytes that disagree with the pad count",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "O6yH7dnape0FS0Q/qdxoWg==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a valid pad around malformed UTF-8",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "mYt3HNrYpu4GSEc8qt9rWQ==",
+      "outcome": {
+        "result": "returned",
+        "value": "�(��"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a valid pad around malformed UTF-8",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "mYt3HNrYpu4GSEc8qt9rWQ==",
+      "outcome": {
+        "result": "returned",
+        "value": "wyj//g=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "a key of 15 bytes",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "O6yH7dnbpe0FS0Q/qdxoWg==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "a key of 15 bytes",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAAAA==",
+      "input": "O6yH7dnbpe0FS0Q/qdxoWg==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtEncryptionException"
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "an initialisation vector of 15 bytes",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAA",
+      "input": "O6yH7dnbpe0FS0Q/qdxoWg==",
+      "outcome": {
+        "result": "returned",
+        "value": "a"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "an initialisation vector of 15 bytes",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAA",
+      "input": "O6yH7dnbpe0FS0Q/qdxoWg==",
+      "outcome": {
+        "result": "returned",
+        "value": "YQ=="
+      }
+    },
+    {
+      "path": "StringAESEncryptor.decrypt",
+      "case": "an initialisation vector of 15 bytes that dropped a last byte of 7",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAA",
+      "input": "Uz5+pR6HUV8LIv2UdkQ7+Q==",
+      "outcome": {
+        "result": "threw",
+        "type": "ArgumentError"
+      }
+    },
+    {
+      "path": "AESEncryptionAlgo.decrypt",
+      "case": "an initialisation vector of 15 bytes that dropped a last byte of 7",
+      "key": "aes-b",
+      "iv": "legacy",
+      "keyBase64": "hasmolut0nfQHLTnpI8Q7t5OkbRAmS9/UaCM8bj6rUU=",
+      "ivBase64": "AAAAAAAAAAAAAAAAAAAA",
+      "input": "Uz5+pR6HUV8LIv2UdkQ7+Q==",
+      "outcome": {
+        "result": "threw",
+        "type": "AtDecryptionException"
+      }
+    }
+  ],
+  "keyStructures": {
+    "key": {
+      "id": "rsa2048-a",
+      "bits": 2048,
+      "publicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv/OS3LoAKAK2iLWs3jgQgZTu0IRNH9Sjfm48n9T5BkyffYnuDrLFIDONrOpm7MoMBEhnslSPhlTapFs+YAN1iiU7U6BUdU0fN+NQI9nc5OOGtpP4TFU3tIMoutZZWSeNTuWDcPE+1wtc7c0p2zvHkbaELknCIoG3vI+IC/4QgqsfXcD8fAcaoWstuNcO+INX6SXAh9vNhXlb6XtSHhVpTETjXlq/LR5Erb8oeQWjqFhxx4rAIMc5pCw8lZ5J+UCCgeKtl9JzZxbBz9sfUKPuk6fUeQxzdEIgRaiDlxXPMyaowtuYgcWXuo2Qcv550/deycMbBewbZLcEvsqzlvuKfwIDAQAB",
+      "privateKey": "MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQC/85LcugAoAraItazeOBCBlO7QhE0f1KN+bjyf1PkGTJ99ie4OssUgM42s6mbsygwESGeyVI+GVNqkWz5gA3WKJTtToFR1TR8341Aj2dzk44a2k/hMVTe0gyi61llZJ41O5YNw8T7XC1ztzSnbO8eRtoQuScIigbe8j4gL/hCCqx9dwPx8Bxqhay241w74g1fpJcCH282FeVvpe1IeFWlMRONeWr8tHkStvyh5BaOoWHHHisAgxzmkLDyVnkn5QIKB4q2X0nNnFsHP2x9Qo+6Tp9R5DHN0QiBFqIOXFc8zJqjC25iBxZe6jZBy/nnT917JwxsF7BtktwS+yrOW+4p/AgMBAAECggEAWtEEGBiMgGGgORgznMPL03NCdjdSQhAZ9nRzjG94Dqnr/7plfmDIcU7S5g/U+I0zmEclgLMPYM/+zio5XbXlQ6IP6qX9r634ajnLLdsi7sxTbUie/oaHH4m6mINXrJ3Q9pYSVTper+G5au1Zs1caOe+vpDLTff3/j2AdTwc6iodXT8XykfHt5lZhf2vWQrcRtzBN3jAt1tAYf7ZOtkaJuCGIabmoLCJ/KH0A5P1p86NmkoQPdeL+cjDGHMu0UsbGMIYb5ApdnhqIrovB14TILLvJSblkZJ15q9zu5w7iQ52ERKCmL87ul1WhVloPwQk0R9vw9XWGBy0quhkSa4k7sQKBgQDzvyUaSW6r80MxKm3B7f64yiHA5M/T94NA4aYo9mlt8yFltfkB2hRKKCb2sC++RrtrZcPIwsuwczW+U9vpHU358MhPolJasb7rWH+4bjCRu5tcoi6agHBu7lL6xuvTKAM+wJVlzlkXHQgUrGVxQHVf0l3WSNGHhzYuxt6wyXif+QKBgQDJmdwF7m2Zt7kKhOfax2rNBgQDvpKTT1BX4WB7CxyOHxQ2Xx+7aSCGHAvA2zP51NvYOOMlFyP/Ldk0uPKC0jqimJ0ZvJzwMPp8lq1sjebpJULRienG1pffSLtvM9WpS7Y+SoZgAdLgQMC/zHstnve+R04138z3HZHcY7uoin2MNwKBgHG9wpyPo7tNmw84U1tpqbGlcTbID0tEdtUx9w2qXuxVxkHmNrpsf4dTUUtQUBckfpTROhlW/SHrwSp9i2Mur5Jwj6jJgFCeHQ9JjuALW1LGDuudKs4iHVVGlSY86RLx2wHPcGe/cMdeXsT25aeBgsQiMHOsK0ppCBmv537rpQRRAoGAOEmHDvjlDPgo5/D3szPec+PsFweMcSjB6+d3QqN1k5DF2fBxMahGdms6NNx/BJAT2aj4cpClckfgz0GcJD6CNIebxWXOA5oJNeP0A80S3aGTqGFzLhsYSDVMb93vF9eVyIqSPhgEQqyRpHt5IOGzliLeiVg1KAHPidMmwAX6y70CgYAHxD2LOEKzsVihOenm8+zQdiW1r8AjhzfbsF/3Ef4N1VMatCFvSuAN2kUSViji58M6yaRKmAeVCaXdZvKZp70CZSKx8AfjAHZ7kEz/l+2WZhksvFMXVkHzLG6NJeGtX4yiJuLwAQ0sOYgu4/FRmI2tJhw90bxnq2LUKTBrS+Ferg=="
+    },
+    "message": "YSBtZXNzYWdlIHRvIHNpZ24=",
+    "signature": "PQ0fo3/qIG6BHEmlnB0BlEkTVEq+Jl6h4fMOIoY+FnIWbKB4E8ar8h6bv9FHF+jHF81WsaP9lCyGgziDYZKjMJMo1SZBUlV5O+FUiR3EjvzOoM3bgj/WWUPrBN3si/VBfO9tEL8199GvmMwZ2iIy+Kf2grX0qvHitoi37PRWKyYvsLBKaLHP4STfMackTiLRQHquSlRXzCzq8AaemZhpatAWMcOMY9StqNMVcvpDLKMT34GUOCwpUUhQxA3VplnCBPvxdaZ3BcZriPKRT5n2JnoXk32Whp8lezt87ZptgpVakvN6L4pjy/Z79xz5Zxq9NBwHtt9PMow93P19FDZBgw==",
+    "plaintext": "The quick brown fox jumps over the lazy dog",
+    "ciphertext": "dcnDR1hdYKxxF3+/FPR6y4gvqt8aischTjHxbZTw6fZld7/ZifSs4Faxv4DMPyctBF1DdN5Te0Iz6REnBOohBhdQNEXoh8zClJ/Th5IMWdLiHDjFQZxFcaGhYfQ8Y8Dv1zswcsDsC7PtDxQN/s+SZ4ytQmCvakg1pbcexiQCsIxcwUIWYIm1MyzEAVtnqwWZJSydHt9pk4h2JCO9KT/ICsEkUm4+JetPG641LtoVTyYSnEhmTcFxMIy0UQ54R4c74+O5riLUAjIux27ipBqw4T+ucMssbvUyDK/xC25NgR90tm6C5XluRjOd/FTBJSj0lQzdfRZqDnRMZUR5ZxJ3Dg==",
+    "shapes": {
+      "an SPKI whose second element is an OCTET STRING": {
+        "side": "public",
+        "der": "MIIBITANBgkqhkiG9w0BAQEFAASCAQ4wggEKAoIBAQC/85LcugAoAraItazeOBCBlO7QhE0f1KN+bjyf1PkGTJ99ie4OssUgM42s6mbsygwESGeyVI+GVNqkWz5gA3WKJTtToFR1TR8341Aj2dzk44a2k/hMVTe0gyi61llZJ41O5YNw8T7XC1ztzSnbO8eRtoQuScIigbe8j4gL/hCCqx9dwPx8Bxqhay241w74g1fpJcCH282FeVvpe1IeFWlMRONeWr8tHkStvyh5BaOoWHHHisAgxzmkLDyVnkn5QIKB4q2X0nNnFsHP2x9Qo+6Tp9R5DHN0QiBFqIOXFc8zJqjC25iBxZe6jZBy/nnT917JwxsF7BtktwS+yrOW+4p/AgMBAAE="
+      },
+      "a PKCS#8 whose third element is an INTEGER": {
+        "side": "private",
+        "der": "MBUCAQAwDQYJKoZIhvcNAQEBBQACAQU="
+      },
+      "an RSAPrivateKey of four elements": {
+        "side": "private",
+        "der": "MIICKwIBADANBgkqhkiG9w0BAQEFAASCAhUwggIRAgEAAoIBAQC/85LcugAoAraItazeOBCBlO7QhE0f1KN+bjyf1PkGTJ99ie4OssUgM42s6mbsygwESGeyVI+GVNqkWz5gA3WKJTtToFR1TR8341Aj2dzk44a2k/hMVTe0gyi61llZJ41O5YNw8T7XC1ztzSnbO8eRtoQuScIigbe8j4gL/hCCqx9dwPx8Bxqhay241w74g1fpJcCH282FeVvpe1IeFWlMRONeWr8tHkStvyh5BaOoWHHHisAgxzmkLDyVnkn5QIKB4q2X0nNnFsHP2x9Qo+6Tp9R5DHN0QiBFqIOXFc8zJqjC25iBxZe6jZBy/nnT917JwxsF7BtktwS+yrOW+4p/AgMBAAECggEAWtEEGBiMgGGgORgznMPL03NCdjdSQhAZ9nRzjG94Dqnr/7plfmDIcU7S5g/U+I0zmEclgLMPYM/+zio5XbXlQ6IP6qX9r634ajnLLdsi7sxTbUie/oaHH4m6mINXrJ3Q9pYSVTper+G5au1Zs1caOe+vpDLTff3/j2AdTwc6iodXT8XykfHt5lZhf2vWQrcRtzBN3jAt1tAYf7ZOtkaJuCGIabmoLCJ/KH0A5P1p86NmkoQPdeL+cjDGHMu0UsbGMIYb5ApdnhqIrovB14TILLvJSblkZJ15q9zu5w7iQ52ERKCmL87ul1WhVloPwQk0R9vw9XWGBy0quhkSa4k7sQ=="
+      },
+      "an RSAPrivateKey whose p times q is not the modulus": {
+        "side": "private",
+        "der": "MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQC/85LcugAoAraItazeOBCBlO7QhE0f1KN+bjyf1PkGTJ99ie4OssUgM42s6mbsygwESGeyVI+GVNqkWz5gA3WKJTtToFR1TR8341Aj2dzk44a2k/hMVTe0gyi61llZJ41O5YNw8T7XC1ztzSnbO8eRtoQuScIigbe8j4gL/hCCqx9dwPx8Bxqhay241w74g1fpJcCH282FeVvpe1IeFWlMRONeWr8tHkStvyh5BaOoWHHHisAgxzmkLDyVnkn5QIKB4q2X0nNnFsHP2x9Qo+6Tp9R5DHN0QiBFqIOXFc8zJqjC25iBxZe6jZBy/nnT917JwxsF7BtktwS+yrOW+4p/AgMBAAECggEAWtEEGBiMgGGgORgznMPL03NCdjdSQhAZ9nRzjG94Dqnr/7plfmDIcU7S5g/U+I0zmEclgLMPYM/+zio5XbXlQ6IP6qX9r634ajnLLdsi7sxTbUie/oaHH4m6mINXrJ3Q9pYSVTper+G5au1Zs1caOe+vpDLTff3/j2AdTwc6iodXT8XykfHt5lZhf2vWQrcRtzBN3jAt1tAYf7ZOtkaJuCGIabmoLCJ/KH0A5P1p86NmkoQPdeL+cjDGHMu0UsbGMIYb5ApdnhqIrovB14TILLvJSblkZJ15q9zu5w7iQ52ERKCmL87ul1WhVloPwQk0R9vw9XWGBy0quhkSa4k7sQKBgQDzvyUaSW6r80MxKm3B7f64yiHA5M/T94NA4aYo9mlt8yFltfkB2hRKKCb2sC++RrtrZcPIwsuwczW+U9vpHU358MhPolJasb7rWH+4bjCRu5tcoi6agHBu7lL6xuvTKAM+wJVlzlkXHQgUrGVxQHVf0l3WSNGHhzYuxt6wyXif+wKBgQDJmdwF7m2Zt7kKhOfax2rNBgQDvpKTT1BX4WB7CxyOHxQ2Xx+7aSCGHAvA2zP51NvYOOMlFyP/Ldk0uPKC0jqimJ0ZvJzwMPp8lq1sjebpJULRienG1pffSLtvM9WpS7Y+SoZgAdLgQMC/zHstnve+R04138z3HZHcY7uoin2MNwKBgHG9wpyPo7tNmw84U1tpqbGlcTbID0tEdtUx9w2qXuxVxkHmNrpsf4dTUUtQUBckfpTROhlW/SHrwSp9i2Mur5Jwj6jJgFCeHQ9JjuALW1LGDuudKs4iHVVGlSY86RLx2wHPcGe/cMdeXsT25aeBgsQiMHOsK0ppCBmv537rpQRRAoGAOEmHDvjlDPgo5/D3szPec+PsFweMcSjB6+d3QqN1k5DF2fBxMahGdms6NNx/BJAT2aj4cpClckfgz0GcJD6CNIebxWXOA5oJNeP0A80S3aGTqGFzLhsYSDVMb93vF9eVyIqSPhgEQqyRpHt5IOGzliLeiVg1KAHPidMmwAX6y70CgYAHxD2LOEKzsVihOenm8+zQdiW1r8AjhzfbsF/3Ef4N1VMatCFvSuAN2kUSViji58M6yaRKmAeVCaXdZvKZp70CZSKx8AfjAHZ7kEz/l+2WZhksvFMXVkHzLG6NJeGtX4yiJuLwAQ0sOYgu4/FRmI2tJhw90bxnq2LUKTBrS+Ferg=="
+      }
+    },
+    "outcomes": [
+      {
+        "entryPoint": "RsaSignatureAlgo.verifyBytes",
+        "shape": "an SPKI whose second element is an OCTET STRING",
+        "outcome": {
+          "result": "returned",
+          "value": true
+        }
+      },
+      {
+        "entryPoint": "RsaSigningAlgo.verify",
+        "shape": "an SPKI whose second element is an OCTET STRING",
+        "outcome": {
+          "result": "returned",
+          "value": true
+        }
+      },
+      {
+        "entryPoint": "PkamSigningAlgo.verify",
+        "shape": "an SPKI whose second element is an OCTET STRING",
+        "outcome": {
+          "result": "returned",
+          "value": true
+        }
+      },
+      {
+        "entryPoint": "RsaEncryptionAlgo.encrypt",
+        "shape": "an SPKI whose second element is an OCTET STRING",
+        "outcome": {
+          "result": "returned",
+          "length": 256,
+          "ciphertext": "eF/9ACAH8RKGAOfPGGaXkGXMcoJQHx6GWOnju36UE2u3qZ+VKE9jobnreD3iVw/Kav4In6WTJZOKqnFmjWTSk7aBTMNDGyX8xCAQFz4fhWm5nyrgdCam31YDoj8ZP38iyEYa6XjPsR5Y3WoYmwWDug/8rrLPG2yBNRxPG5d/J6fjbvl4KpRs412Tnk9VGKfXWx7ugRN0BNKSjkrypyXSnDcvw0W0n2jdAGw0GzQSYVSFRmvUudsJHPQz/Cd8gMl1sv/P3HmIjFTcwz6gXr2ark0mKKpH/JN8CkYpPzBb95QeWAveLKfbTMU4M8cdNWcjKFF3ydJIcd51K5uPRCk+mA==",
+          "decrypts": {
+            "result": "returned",
+            "value": "VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZw=="
+          }
+        }
+      },
+      {
+        "entryPoint": "RsaSignatureAlgo.signBytes",
+        "shape": "a PKCS#8 whose third element is an INTEGER",
+        "outcome": {
+          "result": "threw",
+          "type": "AtSigningException"
+        }
+      },
+      {
+        "entryPoint": "RsaSignatureAlgo.signBytesSync",
+        "shape": "a PKCS#8 whose third element is an INTEGER",
+        "outcome": {
+          "result": "threw",
+          "type": "AtSigningException"
+        }
+      },
+      {
+        "entryPoint": "RsaSigningAlgo.sign",
+        "shape": "a PKCS#8 whose third element is an INTEGER",
+        "outcome": {
+          "result": "threw",
+          "type": "ASN1Exception"
+        }
+      },
+      {
+        "entryPoint": "PkamSigningAlgo.sign",
+        "shape": "a PKCS#8 whose third element is an INTEGER",
+        "outcome": {
+          "result": "threw",
+          "type": "ASN1Exception"
+        }
+      },
+      {
+        "entryPoint": "RsaEncryptionAlgo.decrypt",
+        "shape": "a PKCS#8 whose third element is an INTEGER",
+        "outcome": {
+          "result": "threw",
+          "type": "ASN1Exception"
+        }
+      },
+      {
+        "entryPoint": "RsaSignatureAlgo.signBytes",
+        "shape": "an RSAPrivateKey of four elements",
+        "outcome": {
+          "result": "threw",
+          "type": "AtSigningException"
+        }
+      },
+      {
+        "entryPoint": "RsaSignatureAlgo.signBytesSync",
+        "shape": "an RSAPrivateKey of four elements",
+        "outcome": {
+          "result": "threw",
+          "type": "AtSigningException"
+        }
+      },
+      {
+        "entryPoint": "RsaSigningAlgo.sign",
+        "shape": "an RSAPrivateKey of four elements",
+        "outcome": {
+          "result": "threw",
+          "type": "RangeError"
+        }
+      },
+      {
+        "entryPoint": "PkamSigningAlgo.sign",
+        "shape": "an RSAPrivateKey of four elements",
+        "outcome": {
+          "result": "threw",
+          "type": "RangeError"
+        }
+      },
+      {
+        "entryPoint": "RsaEncryptionAlgo.decrypt",
+        "shape": "an RSAPrivateKey of four elements",
+        "outcome": {
+          "result": "threw",
+          "type": "RangeError"
+        }
+      },
+      {
+        "entryPoint": "RsaSignatureAlgo.signBytes",
+        "shape": "an RSAPrivateKey whose p times q is not the modulus",
+        "outcome": {
+          "result": "threw",
+          "type": "AtSigningException"
+        }
+      },
+      {
+        "entryPoint": "RsaSignatureAlgo.signBytesSync",
+        "shape": "an RSAPrivateKey whose p times q is not the modulus",
+        "outcome": {
+          "result": "threw",
+          "type": "AtSigningException"
+        }
+      },
+      {
+        "entryPoint": "RsaSigningAlgo.sign",
+        "shape": "an RSAPrivateKey whose p times q is not the modulus",
+        "outcome": {
+          "result": "threw",
+          "type": "ArgumentError"
+        }
+      },
+      {
+        "entryPoint": "PkamSigningAlgo.sign",
+        "shape": "an RSAPrivateKey whose p times q is not the modulus",
+        "outcome": {
+          "result": "threw",
+          "type": "ArgumentError"
+        }
+      },
+      {
+        "entryPoint": "RsaEncryptionAlgo.decrypt",
+        "shape": "an RSAPrivateKey whose p times q is not the modulus",
+        "outcome": {
+          "result": "threw",
+          "type": "ArgumentError"
+        }
+      }
+    ]
+  }
+}

@@ -115,9 +115,8 @@ Keyboard shortcuts (from the list pane):
 | q             | Quit                                                        |
 
 The command menu (`m`) lists every shortcut and also includes
-`Cleanup orphans` (wraps `collection.cleanupOrphans()`) and `Stats`
-(composes `.count` / `.any` / `.firstOrNull` / `.groupBy` terminals
-on the active query). Presets (`All` / `Mine` / `Shared with me` /
+`Stats` (composes `.count` / `.any` / `.firstOrNull` / `.groupBy`
+terminals on the active query). Presets (`All` / `Mine` / `Shared with me` /
 `Open` / `Done` / `Overdue`) are live `Query<Todo>` values — tapping
 one swaps the stream source; the list re-narrows live as shared
 todos come in.
@@ -167,7 +166,7 @@ restarted subscriber starts from the next live sample rather than
 replaying the ones it missed; start it before a publisher whose samples
 it counts with `--expect`. A subscriber that stays running and reconnects
 still receives the samples it missed, as long as they are within their
-5-minute expiry (`ttln`).
+5-minute expiry.
 
 The subscriber is the CLI counterpart to the Flutter dashboard —
 prints one line per arriving sample, useful for verifying

@@ -50,3 +50,10 @@ Feature: at_register's exit code says how registration ended
     Then it says the maximum number of verification attempts was reached
     And it asks for no fourth code
     And it exits 5
+
+  Scenario: Input that ends at the verification code prompt exits 6
+    Given a registrar that has emailed a verification code
+    When at_register is given no input
+    Then it says the input ended before the verification code was entered
+    And it prints no stack trace
+    And it exits 6

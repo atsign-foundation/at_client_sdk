@@ -27,6 +27,8 @@ pubspec_overrides.yaml
 !/tests/keyfile_capture/released/*/pubspec.lock
 # The released envelope reader is pinned the same way.
 !/tests/released_envelope/*/pubspec.lock
+# So is the RSA and AES vector capture.
+!/tests/at_chops_vectors/released/*/pubspec.lock
 
 # Avoid committing generated Javascript files:
 *.dart.js

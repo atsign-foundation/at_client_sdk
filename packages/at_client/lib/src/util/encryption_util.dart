@@ -1,45 +1,41 @@
-import 'dart:typed_data';
 import 'dart:convert';
 
+import 'package:at_chops/at_chops.dart';
 import 'package:at_commons/at_commons.dart';
-import 'package:crypton/crypton.dart';
-import 'package:encrypt/encrypt.dart';
 import 'package:crypto/crypto.dart';
 import 'package:at_utils/at_logger.dart';
 
 class EncryptionUtil {
   static final _logger = AtSignLogger('EncryptionUtil');
 
-  static IV getIV(String? ivBase64) {
+  static InitialisationVector getIV(String? ivBase64) {
     if (ivBase64 == null) {
       // From the bad old days when we weren't setting IVs
-      return IV(Uint8List(16));
+      return InitialisationVector.legacy();
     } else {
-      return IV.fromBase64(ivBase64);
+      return InitialisationVector.fromBase64(ivBase64);
     }
   }
 
   static String generateAESKey() {
-    return AES(Key.fromSecureRandom(32)).key.base64;
+    return AESKey.generate(32).key;
   }
 
   static String generateIV({int length = 16}) {
-    return IV.fromSecureRandom(length).base64;
+    return base64Encode(InitialisationVector.random(length).ivBytes);
   }
 
   static String encryptValue(String value, String encryptionKey,
       {String? ivBase64}) {
-    var aesEncrypter = Encrypter(AES(Key.fromBase64(encryptionKey)));
-    var encryptedValue = aesEncrypter.encrypt(value, iv: getIV(ivBase64));
-    return encryptedValue.base64;
+    return StringAESEncryptor(AESKey(encryptionKey))
+        .encrypt(value, iv: getIV(ivBase64));
   }
 
   static String decryptValue(String encryptedValue, String decryptionKey,
       {String? ivBase64}) {
     try {
-      var aesKey = AES(Key.fromBase64(decryptionKey));
-      var decrypter = Encrypter(aesKey);
-      return decrypter.decrypt64(encryptedValue, iv: getIV(ivBase64));
+      return StringAESEncryptor(AESKey(decryptionKey))
+          .decrypt(encryptedValue, iv: getIV(ivBase64));
     } on Exception catch (e, trace) {
       _logger
           .severe('Exception while decrypting value: ${e.toString()} $trace');
@@ -54,23 +50,9 @@ class EncryptionUtil {
   }
 
   static String encryptKey(String aesKey, String publicKey) {
-    var rsaPublicKey = RSAPublicKey.fromString(publicKey);
-    return rsaPublicKey.encrypt(aesKey);
-  }
-
-  static List<int> encryptBytes(List<int> value, String encryptionKey,
-      {String? ivBase64}) {
-    var aesEncrypter = Encrypter(AES(Key.fromBase64(encryptionKey)));
-    var encryptedValue = aesEncrypter.encryptBytes(value, iv: getIV(ivBase64));
-    return encryptedValue.bytes;
-  }
-
-  static List<int> decryptBytes(List<int> encryptedValue, String decryptionKey,
-      {String? ivBase64}) {
-    var aesKey = AES(Key.fromBase64(decryptionKey));
-    var decrypter = Encrypter(aesKey);
-    return decrypter.decryptBytes(Encrypted(encryptedValue as Uint8List),
-        iv: getIV(ivBase64));
+    final rsaPublicKey = RsaEncryptionAlgo()
+      ..atPublicKey = AtPublicKey.fromString(publicKey);
+    return base64Encode(rsaPublicKey.encrypt(utf8.encode(aesKey)));
   }
 
   static String md5CheckSum(String data) {

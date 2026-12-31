@@ -86,6 +86,38 @@ void main() {
       expect(visited, contains(adapter.toFilePath()));
     });
 
+    test('Every error kind the adapter can name is in the documented set',
+        () async {
+      final adapter = (await Isolate.resolvePackageUri(Uri.parse(
+          'package:at_client_web/src/collections/js_collections_adapter.dart')))!;
+      final source = File.fromUri(adapter).readAsStringSync();
+      final kindOf = source.substring(source.indexOf('static String _kindOf'));
+      final named = <String>{
+        for (final m in RegExp(r"causeType:\s*'(\w+)'").allMatches(source))
+          m.group(1)!,
+        for (final m in RegExp(r"\(\) => '(\w+)',")
+            .allMatches(kindOf.substring(0, kindOf.indexOf(';'))))
+          m.group(1)!,
+        'Unknown',
+      };
+      expect(named, containsAll(['CollectionOpException', 'StateError']));
+
+      final docs = File.fromUri(
+              adapter.resolve('../../../../../docs/projects/wasm/js-api.md'))
+          .readAsStringSync();
+      final start = docs.indexOf('### 6.1 Collection error codes');
+      final from = docs.indexOf('`causeType` names', start);
+      final section =
+          docs.substring(from, docs.indexOf('`failures` lists', from));
+      final documented = {
+        for (final m
+            in RegExp(r'`(\w+(?:Exception|Error))`').allMatches(section))
+          m.group(1)!,
+        'Unknown',
+      };
+      expect(named.difference(documented), isEmpty);
+    });
+
     group('the export check', () {
       late Directory lib;
 

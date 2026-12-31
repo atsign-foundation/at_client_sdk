@@ -185,14 +185,12 @@ that here rather than letting it erode silently.
 2. **"No `dart:html` / `dart:js`" becomes self-imposed.** Under dart2wasm it was
    compiler-enforced. Under dart2js it is a policy kept in order to leave dart2wasm open
    — so it moves into [`acceptance.md`](acceptance.md) T0.1 as an explicit rule.
-3. **The Web Crypto path becomes reachable — for `better_cryptography`, not
-   `cryptography`.** *(Corrected 2026-08-30; the original claim here misattributed the
-   dependency.)* `cryptography` uses `dart:js_interop` and a **runtime**
-   `window.isSecureContext` probe, so its branch is selected under *both* web targets and
-   the compiler does not decide it. The package that genuinely requires `dart:html` is
-   **`better_cryptography`**, which backs the **default AES path** and selects its backend
-   at compile time via `dart.library.html`. So under dart2js, AES becomes Web
-   Crypto-backed; under dart2wasm it stays pure Dart.
+3. **The Web Crypto path is reachable under both web targets, for `cryptography`.**
+   `cryptography` uses `dart:js_interop` and a **runtime** `window.isSecureContext`
+   probe, so its branch is selected under *both* web targets and the compiler does not
+   decide it. It backs the **default AES path**, and no at_chops dependency requires
+   `dart:html`. So under dart2js and dart2wasm alike, AES-CTR with a 16- or 32-byte key
+   is Web Crypto-backed in a secure context and pure Dart otherwise.
    Argon2id is **not** affected either way: `cryptography` 2.9.0 has no Argon2id override
    and Argon2id is absent from the WebCrypto spec, so the deferred Argon2id work stands.
    See [`design.md`](design.md) §C1 and [§11](#11-open-questions).
@@ -250,9 +248,11 @@ as `packages/at_client_web` (`@atsign/at_client_web`), to be published only unde
 to `dart2js`) from `trunk`. It resolves the workspace's dependencies at dispatch time
 (`dart pub get` in `packages/at_client_web`) and attaches the declared target's files to a
 prerelease of this repository: `at_client_web.js` and `at_client_web.js.sha256` under
-`at_client_web-bridge-<first 12 characters of the commit SHA>` for `dart2js` (the tag is
-unchanged), or `at_client_web.wasm` and `at_client_web.mjs` under
-`at_client_web-bridge-wasm-<sha12>` for `dart2wasm` (advisory, OQ-16). Both targets also attach
+`at_client_web-bridge-<version>` for `dart2js`, or `at_client_web.wasm` and `at_client_web.mjs`
+under `at_client_web-bridge-wasm-<version>` for `dart2wasm` (advisory, OQ-16). The `<version>` is the
+`version:` in `packages/at_client_web/pubspec.yaml`: bump it, and make its heading the first one in
+the package `CHANGELOG.md`, before dispatch; a re-dispatch of a version already released fails. The
+release notes and `targetCommitish` name the commit. Both targets also attach
 `bridge-manifest.json`. One `SHA256SUMS` covers the target's compiled files plus the manifest —
 the dart2js `.sha256` sidecar is a copy of the js digest and is not hashed itself — and each
 published file plus `SHA256SUMS` carries a build provenance attestation. The bundle is built
@@ -279,13 +279,13 @@ traceable.
 
 ```mermaid
 flowchart LR
-  A["dispatch from trunk: target dart2js or dart2wasm"] --> B{"tag or release already published?"}
-  B -- yes --> N["notice: nothing published"]
-  B -- no --> C["build: contents read"]
+  A["dispatch from trunk: target dart2js or dart2wasm"] --> B{"pubspec version valid, first CHANGELOG heading is that version, tag and release not yet published?"}
+  B -- no --> N["fail: error names the cause, nothing published"]
+  B -- yes --> C["build: contents read"]
   C --> C1["tool/build.sh --target, then its manifest bytes compared with the committed bridge-manifest.json"]
   C1 --> D["one artifact"]
   D --> E["release: contents, id-token, attestations write"]
-  E --> E1["tag and asset list derived from target and commit"]
+  E --> E1["tag from the package version, asset list from the target; the commit stays in the notes, --target and the attestation"]
   E1 --> F{"bundle and SHA256SUMS exactly the expected set, manifest included?"}
   F -- no --> X["fail: nothing published"]
   F -- yes --> G["sha256sum --strict, attest"]
@@ -383,6 +383,15 @@ adapter; until then the gap above holds for them.
 **Status, 2026-11-24.** The §5.5 adapter passes `writeTypeTag` and `BridgeCollection`
 exposes the adapter to JS, so JS writes carry the declared tag.
 
+**Status, 2026-12-09.** at_client 4.4.0 owns the bound on a written item type tag: it
+refuses a `typeTag` or `writeTypeTag` over 128 characters or holding a CR, LF, U+2028 or
+U+2029, with an `ArgumentError` when the collection is built. The bridge does not repeat
+that bound: it checks only that `type` is a non-empty string and passes it through,
+rejecting `invalid_argument` naming `type` for a non-string or blank one. The adapter
+words at_client's `ArgumentError` naming `writeTypeTag` as the type-bound message and one
+naming `typeTag` (the reopen refusal) as "collection is already open with a different
+type".
+
 ### 5.3 The surface
 
 Facade method names below are the ergonomic (Layer B) names, not upstream's — see the
@@ -401,7 +410,7 @@ const at = await AtClient.create({
 
 // the sole data plane
 const todos = await at.collection<Todo>('todos', {
-  type: 'Todo',                // the wire typeTag — mandatory (TS erases T)
+  type: 'Todo',                // the wire typeTag — mandatory (TS erases T); at_client bounds it to 128 chars, no line break
   expiration: 7 * 24 * 3600_000,  // ms; defaulted if omitted
   eventSource: 'data',         // 'data' | 'notifs' | 'both', default 'data'
 });
@@ -479,26 +488,35 @@ paragraph as the code above, not buried in §10:**
 ### 5.5 The Dart-side collections adapter
 
 `packages/at_client_web/lib/src/collections/js_collections_adapter.dart` is the layer the
-`@JSExport` facade calls. No library directly under `lib/` exports it. It is plain Dart with no
+JS bridge calls. No library directly under `lib/` exports it. It is plain Dart with no
 interop imports, so it runs under `dart test` on the VM, and `web/at_client_web_entry.dart`
 reaches every operation so both dart2js and dart2wasm compile it.
 
-It **only translates**: plain values in, `AtCollection` calls, plain values out. It adds no
-behaviour of its own. In particular it does **not** do the facade conveniences in §5.3:
+It **translates**, across a typed seam: it takes `ItemAddress`
+(`({String id, Atsign owner})`), `WhereClause`
+(`({String path, PredicateOp op, Object? value})`) and `Atsign` values, calls
+`AtCollection`, and returns `CItem<Map<String, dynamic>>`, `ItemListing`
+(`({items, unreadable})`) or `CEvent`s, rejecting with a `JsCollectionsError`. What it
+adds is per-item write ordering (`ItemLocks`, one lock map shared by every adapter of a
+session, so a write to one `(namespace, id, owner)` runs after the writes before it) and
+the checks a write needs (owner, closed state, the type tag on `update`, and
+unreadable-record handling). It builds no JS object shapes or messages: the bridge
+(`lib/src/js/bridge.dart`) turns those typed values into the JS objects and error codes
+callers see. In particular it does **not** do the facade conveniences in §5.3:
 namespace auto-qualification, defaulting `expiration` or `eventSource`, `orderByPath` and
 `limit`, a type filter, or a `(name, type)` registry. Where §5.3 shows them, that layer
 does not exist yet.
 
 | Operation | `AtCollection` call | Rule |
 | --- | --- | --- |
-| `open(client, namespace, type, expirationMs, eventSource?)` | `AtClient.collection(namespace, Duration(ms), eventSource, writeTypeTag: type)` | namespace verbatim; an omitted `eventSource` leaves upstream's default; `type` must be non-blank and `expirationMs` must be positive, else `COLLECTION_INVALID_ARGUMENT` |
-| `create(data, {id, sharedWith})` | `create` | a given `id` must match the item-id rule below |
+| `open(client, namespace, type, expirationMs, eventSource?)` | `AtClient.collection(namespace, Duration(ms), eventSource, writeTypeTag: type)` | namespace verbatim; an omitted `eventSource` leaves upstream's default; a non-string or blank `type` is `invalid_argument` naming `type`, raised by the bridge before the adapter runs. These are `COLLECTION_INVALID_ARGUMENT`: the `type` `binary` (at_client's tag for byte items, which no JS value is), a `type` past at_client's 128-character, no-line-break bound (the type message; at_client owns that bound), a non-positive `expirationMs`, and a reopen of an open collection with another `type` or `expirationMs` than it was opened with |
+| `create(data, {id, sharedWith})` | `create` | a given `id` must match the item-id rule below; a given `id` is looked up first, and a lookup that fails, at the atServer or in local storage, rejects `COLLECTION_FAILED` and writes nothing |
 | `get({id, owner})` | `getOrNull(id, owner)` | items are addressed by id **and** owner; null when absent; an unreadable item rejects `COLLECTION_ITEM_UNREADABLE` |
 | `list()` | `getItemsAsStream()` with a per-item error handler | resolves `{items, unreadable}` (below); upstream order; never re-sorted |
 | `query([{path, op, value}])` | `getItemsAsStream()` with a per-item error handler, then each clause's `Predicate` applied to the readable items | clauses AND together; resolves `{items, unreadable}`; upstream order |
 | `update({id, owner}, data)` | re-read `get`, then `update(draft, unshareWithOthers: false)` | the draft keeps the re-read `sharedWith`, `expiresAt`, `availableAt` |
 | `share({id, owner}, atSigns)` | re-read `get`, then `updateSharedWith(item, reread ∪ atSigns, unshareWithOthers: false)` | add-only; never `update` with a stale `sharedWith` |
-| `remove({id, owner}, {cascade})` | re-read `get`, then `delete` | |
+| `remove({id, owner}, {cascade})` | re-read `get`, then `delete`; an own item that cannot be read is kept and rejects `COLLECTION_ITEM_UNREADABLE` (a stored value that cannot be decoded, a read the atServer refuses), and a read that fails in transit rejects `COLLECTION_FAILED` | an unreadable item of another atSign rejects `COLLECTION_ITEM_NOT_OWNER` |
 | `watch(onEvent, {onError}) → cancel` | `watch().listen` | callbacks (D-9); `cancel()` returns a Future that completes once the subscription is cancelled |
 
 **Item ids.** AtCollection checks every id. It folds the id to lower case, and the call
@@ -507,14 +525,14 @@ rejects with `COLLECTION_INVALID_ARGUMENT` before any write when the id is empty
 starting with `_`, and a new item's id must match `^[a-z0-9][a-z0-9_-]{0,63}$`. When
 `create` is given no id, `AtCollection` generates one.
 
-**Item data.** `data` for `create` and `update` must be a plain object (no arrays or non-plain built-in objects such as `Date`, `Map`, `Set`, `RegExp`, or typed arrays), at most 64 levels deep and free of cycles; otherwise the call rejects with code `invalid_argument`, naming `data`. Arrays nested inside `data` are valid. Optional object parameters such as `opts` also require plain objects, and bridge reads inspect own properties only. JsItem data returned to JS nests at most 64 levels, the data object being the first. An item nested deeper (another client can write one) is reported as unreadable with `COLLECTION_ITEM_TOO_DEEP`: `list` and `query` add an `unreadable` entry and return every other item; `get` and `share` of it reject with that code (carrying `id` and `owner`), and `share` writes nothing; `update` replaces its data and resolves; `remove` deletes it and resolves.
+**Item data.** `data` for `create` and `update` must be a plain object (no arrays or non-plain built-in objects such as `Date`, `Map`, `Set`, `RegExp`, or typed arrays), at most 64 levels deep and free of cycles; otherwise the call rejects with code `invalid_argument`, naming `data`. Arrays nested inside `data` are valid. Optional object parameters such as `opts` also require plain objects, and bridge reads inspect own properties only. `CItem` data returned to JS nests at most 64 levels, the data object being the first. An item nested deeper (another client can write one) is reported as unreadable with `COLLECTION_ITEM_TOO_DEEP`: `list` and `query` add an `unreadable` entry and return every other item; `get` and `share` of it reject with that code (carrying `id` and `owner`), and `share` writes nothing; `update` replaces its data and resolves; `remove` deletes it and resolves.
 
 **List and query results.** `list()` and `query()` resolve to
 `{items, unreadable}`. `items` holds every readable item, in upstream order.
 `unreadable` holds one `{id, owner, code}` per record this device cannot read, where `code`
 is `COLLECTION_ITEM_UNREADABLE` or `COLLECTION_ITEM_TOO_DEEP`; an unreadable record does not fail the call. A record whose key
 names no Atsign is left out of both, and a warning names its key. `get()` of an unreadable item
-still rejects with `COLLECTION_ITEM_UNREADABLE`, and `get()` of an over-deep item rejects with `COLLECTION_ITEM_TOO_DEEP`.
+still rejects with `COLLECTION_ITEM_UNREADABLE`, and `get()` of an over-deep item rejects with `COLLECTION_ITEM_TOO_DEEP`. A read that fails in transit, as a timeout or an unreachable atServer does, rejects the call with `COLLECTION_FAILED` and is not reported as unreadable.
 
 **Concurrency and limits.**
 
@@ -525,7 +543,9 @@ still rejects with `COLLECTION_ITEM_UNREADABLE`, and `get()` of an over-deep ite
 - Opening a collection whose `eventSource` is `'notifs'` or `'both'` (default) starts
   notification listening on the session's `notificationService`.
 - Closing the session cancels active collection watches and rejects subsequent collection
-  calls or `watch` registrations with `closed`.
+  calls or `watch` registrations with `closed`. A call whose arguments the bridge refuses is
+  answered with that refusal, also on a closed session; the `closed` error is reported for a
+  call that reaches the session.
 
 A write to an item whose owner is not the client's atSign rejects with `COLLECTION_ITEM_NOT_OWNER` before
 any `AtCollection` call.
@@ -535,11 +555,18 @@ reads as null. `==`/`!=` map to `eq`/`neq`, `isNull`/`isNotNull` to the nullable
 `<`/`<=`/`>`/`>=` to `isNotNull.and(lt|lte|gt|gte)` with a number or string value. The five
 reserved `PredicateOp`s are not accepted.
 
-Events map to `{type, id, owner, ...}` with `type` one of `updated`, `deleted`
-(`wasExpired`), `available` (`availableAt`), `expiringSoon` (`expiresAt`, `leadTimeMs`),
-`readReceipt` (`from`, `readAt`), `subItemUpdated`/`subItemDeleted` (`ancestry`), and
-`unknown` for a subtype the adapter does not know (T6.8). The adapter reads no item for an
-event, so an unreadable item's event still arrives with its id and owner. Times are
+The adapter yields at_client's `CEvent` subclasses: `CItemUpdated`, `CItemDeleted`
+(`wasExpired`), `CItemAvailable` (`availableAt`), `CItemExpiringSoon` (`expiresAt`,
+`leadTime`), `CReadReceipt` (`from`, `readAt`), `CSubItemUpdated`/`CSubItemDeleted`
+(`ancestry`), and any other subclass it does not know. The bridge maps each to
+`{type, id, owner, ...}`, with `type` one of `updated`, `deleted` (`wasExpired`),
+`available` (`availableAt`), `expiringSoon` (`expiresAt`, `leadTimeMs`), `readReceipt`
+(`from`, `readAt`), `subItemUpdated`/`subItemDeleted` (`ancestry`), and `unknown` for a
+subtype the bridge does not know (T6.8). Neither the adapter nor the bridge reads an item
+for an event, so an unreadable item's event still arrives with its id and owner. The `id`,
+`owner` and `from` of an event, and the `id`, `subName` and `owner` of each ancestry
+entry, are peer-chosen: each arrives on one line, at most the 128-character message
+bound long (an ancestry entry without an owner keeps a `null` owner). Times are
 milliseconds since the epoch.
 
 ---
@@ -578,12 +605,13 @@ value.
 
 | Area | In the alpha |
 | --- | --- |
-| Session | `create` opens a keys-file session (`portalSession`) or, with `passkey: true`, a passkey session (`passkeyLogin`); `close` stops the client and every subscription, with no time bound of its own beyond the client's `stop()`, and a close whose stop failed is final: every later `close` rejects with that same failure; secure context required |
+| Session | `create` opens a keys-file session (`portalSession`) or, with `passkey: true`, a passkey session (`passkeyLogin`); `close` stops the client and every subscription, with no time bound of its own beyond the client's `stop()`, and a close whose stop failed is final: every later `close` rejects with that same failure; an open uses the network default (30 s) as the budget of its first connect and its authentication when the client is opened, and a passkey sign-in authenticates once before the client is opened, under the per-operation timeouts; JS `create` takes no option to change the budget, while a Dart `portalSession` caller can set a preference `networkTimeout` instead, capped at 60 s, which also becomes the process-wide default for later opens; secure context required |
 | Collections | `collection<T>(name, { type, eventSource, expiration })` returns `Collection<T>` with `create`, `get`, `list`, `query`, `update`, `share`, `remove`, `watch`. `query` takes a `{ path, op, value }[]`; there is no fluent builder, `orderByPath` or `limit` |
 | `watch` | `AsyncIterable<JsEvent<T>>`; `updated` carries `type`, `id`, `owner` only; an unrecognised kind arrives as `unknown`; a stream error rejects one `next()` and the stream continues (`overflow` if buffered events exceed the queue limit) |
-| Notifications | `notify`, `subscribe(regex?)` returns an `AsyncIterable<AtNotification>`; a stream error rejects one `next()` (`overflow` if buffered events exceed the queue limit) |
+| Notifications | `notify`, `subscribe(regex?)` returns an `AsyncIterable<AtNotification>`; each notification carries `id`, `from`, `key`, `value`, `epochMillis`, `operation` and `keyParts` (`name`, `namespace`, `sharedWith`, `sharedBy`, `isPublic`, `isCached`: the key parsed once, `name` and `namespace` in lower case, `sharedBy` the canonical owner, an absent `namespace` or `sharedWith` `null`); a notification whose key holds a whitespace, control or bidirectional formatting character, or is over 248 characters (255 with a `cached:` prefix), is dropped; a stream error rejects one `next()` (`overflow` if buffered events exceed the queue limit); a delivered send's echo is dropped, including one that arrives before the send reports its id (an undelivered send's id is forgotten, so its late echo is delivered) |
 | Pairing | `otp`, `pendingEnrollments`, `approve`, `deny`, only on a session whose enrollment holds `__manage` rw |
 | Status | `status` and `onStatus(cb) => off` |
+| Session atSign | `atSign()` returns the session's atSign in `@name` form, lower case and without dots, whatever spelling `create` was given; a read, it answers on a closed session too |
 | Notify key | `notify(key, value)` takes the atKey as text, for example `@bob:note.wavi@alice`: the recipient, the key with its namespace, and the owner. The session parses it once with `AtKey.fromString` and checks it with `AtKeyValidators`; the text carries its own namespace, so the session's is not applied. `public:`, `cached:public:` and `cached:` text rejects with `bad_key`, as does a recipient not written with `@`, text the parsers refuse or a key that is not a string. A failed `notify` rejects `notify_failed`, `offline` or `timeout` |
 | Not in the alpha | `storage`, `waitUntilCaughtUp`, `isInSync`, `notificationStatus`, `retry`, onboarding and enrollment of new browsers |
 
@@ -601,7 +629,13 @@ The client reconnects by itself and exposes no retry.
 **Keys.** The plaintext `.atKeys` JSON, or the flat shape `AtKeys.fromJson` accepts, opens a
 session. Documents whose key fields are self-encrypted are not decrypted in the browser.
 With `passkey: true`, `create` opens the passkey the browser holds for the atSign instead,
-and `keys` is not read.
+and `keys` is not read. On the keys path, `create` parses the document into one in-memory
+`AtKeys` copy, in plaintext, and the bridge session owns it through the client's key store
+(`SessionKeysIo`) for the life of the session. The key store takes no writes, so no copy
+goes to IndexedDB or any other storage. `close` stops the client but does not clear or zero
+the copy: it stays in memory until nothing references the closed session and the page
+reclaims it. The caller's own string or object is the caller's to discard; the bridge reads it
+once and does not zero it.
 
 **Lost notifications.** A notification sent while the tab is closed or reloading is never
 delivered to it.
@@ -642,9 +676,9 @@ In the alpha, a rejection is a plain object `{code, message}`; a collection fail
 not the alpha.
 
 **Collections introduce a second result shape upstream, and it folds into this one.**
-`AtCollection`'s batch write paths (`delete(cascade: true)`, sub-collection sweeps) can
+`AtCollection`'s batch write paths (such as `delete(cascade: true)`) can
 partially fail, and upstream represents that as `CollectionOpException` carrying a
-`List<OpResult>` of `OpSuccess`/`OpFailure` values (`collections.dart:5010-5052`) rather
+`List<OpResult>` of `OpSuccess`/`OpFailure` values (`collections.dart`) rather
 than throwing a single exception. **This must not become a second error-handling model on
 the boundary.** The facade catches `CollectionOpException`, and rethrows a single
 `AtError` whose `code` identifies it as a partial-failure case and whose `cause` (or an
@@ -662,8 +696,9 @@ detail fields `refusal?`, `subject?`, `collectionOwner?`, `foundType?` and `expe
 bridge (`error_codes.dart`) chooses the code from `kind` and turns the exception into an `AtError`
 with that `COLLECTION_*` code. `id` and `owner` name the item when known. `causeType` names the
 underlying error from a fixed set (`AtKeyNotFoundException`, `InvalidAtSignException`,
-`CItemReadException`, `AtClientException`, `AtException`, `StateError`, `ArgumentError`,
-`TimeoutException`, `FormatException`), or is `Unknown`; it is never read from the runtime
+`CItemReadException`, `CollectionOpException` (a partial failure), `AtClientException`,
+`AtException`, `StateError`, `ArgumentError`, `TimeoutException`, `FormatException`), or is
+`Unknown`; it is never read from the runtime
 type, which dart2js minifies. `failures` lists one `{op, recipient, kind}` per failed key-level
 write of a partial failure. A watch reports stream errors to `onError` in the
 same shape. The codes are a registry of their own, not the at_commons `AT00xx` codes: those
@@ -675,17 +710,17 @@ collection, which is why the item codes carry `ITEM`. On the Dart side `JsCollec
 
 | Code | Raised for | Upstream source |
 | --- | --- | --- |
-| `COLLECTION_INVALID_ARGUMENT` | unknown `eventSource` or operator, non-positive `expirationMs`, blank `type` (empty or whitespace-only) or path segment, an ordering operator without a number or string value, an invalid collection `name`, or an item id AtCollection refuses | `JsCollectionsError` of kind `invalidArgument`, raised by the adapter (malformed JS shapes such as non-object `data`, non-array `where`/`atSigns`, non-integer `expiration`, or non-plain `opts`, and an invalid `address.owner`, reject at the bridge boundary with `invalid_argument` naming the parameter) |
+| `COLLECTION_INVALID_ARGUMENT` | unknown `eventSource` or operator, non-positive `expirationMs`, a type at_client refuses past its bound (over 128 characters or holding a CR, LF, U+2028 or U+2029; the type message), the `type` `binary`, a reopen of an open collection with another `type` (the reopen message) or another `expirationMs`, a blank path segment, an ordering operator without a number or string value, an `==` or `!=` whose value is an object or an array, an invalid recipient atSign, an invalid collection `name`, or an item id AtCollection refuses | `JsCollectionsError` of kind `invalidArgument`, raised by the bridge (an unknown operator, an invalid recipient atSign) or the adapter (the rest) (malformed JS shapes such as non-object `data`, non-array `where`/`atSigns`, non-integer `expiration`, or non-plain `opts`, a blank `type`, a `where` comparison clause whose `value` is missing or `undefined`, and an invalid `address.owner`, reject at the bridge boundary as `invalid_argument` naming the parameter) |
 | `COLLECTION_ITEM_NOT_FOUND` | no item at `{id, owner}` for update, share or remove | `AtKeyNotFoundException`; `StateError` from `update`/`updateSharedWith` |
 | `COLLECTION_ITEM_NOT_OWNER` | update, share or remove of an item another atSign owns | adapter check, mirroring upstream's `ArgumentError` |
 | `COLLECTION_ITEM_ALREADY_EXISTS` | create with an id that exists | `StateError` from `create` with an id |
 | `COLLECTION_ITEM_HAS_SUB_ITEMS` | remove without cascade of an item with self-owned sub-items | `StateError` from `delete` |
-| `COLLECTION_ITEM_UNREADABLE` | a record this device cannot read: rejects `get` and arrives on the watch stream; `list` and `query` report it as an `unreadable` entry instead of failing, or leave it out with a warning naming its key when the key names no Atsign | `CItemReadException`. The message names the id and, when the key names one, the owner, not the cause |
+| `COLLECTION_ITEM_UNREADABLE` | a record this device cannot decode, or a read the atServer refuses: rejects `get` and arrives on the watch stream; `list` and `query` report it as an `unreadable` entry instead of failing, or leave it out with a warning naming its key when the key names no Atsign | `CItemReadException`. The message names the id and, when the key names one, the owner, not the cause |
 | `COLLECTION_ITEM_TOO_DEEP` | an item whose data nests deeper than 64 levels: rejects `get` and `share` of it (`share` writes nothing); `update` replaces its data and `remove` deletes it, both resolving; `list` and `query` report it as an `unreadable` entry with this code instead of failing | The message names no data; id and owner are set where known |
 | `COLLECTION_ITEM_WRONG_TYPE` | update of an item whose stored type tag is another type's. An untagged (`n/a`) item is adopted. Share and remove work on an item of any type | adapter check on the item as just re-read |
-| `COLLECTION_TYPE_MISMATCH` | an ordering `where` met a value of another type at its path | `TypeError` (VM, dart2wasm) or `ArgumentError` from `compareTo` (dart2js) during the query |
+| `COLLECTION_TYPE_MISMATCH` | an ordering where-clause (`<`, `<=`, `>`, `>=`) meets a value of another type at its path (for example `<` between a number and a string) | `TypeError` (VM, dart2wasm) or `ArgumentError` from `compareTo` (dart2js) during the query |
 | `COLLECTION_PARTIAL_FAILURE` | some key-level writes failed; `failures` holds `{op, recipient, kind}` for each | `CollectionOpException` |
-| `COLLECTION_FAILED` | anything else; `kind` names it | |
+| `COLLECTION_FAILED` | anything else, including a read, or the existence check of a `create` with an id, at the atServer or in local storage, that fails; `kind` names it | |
 
 Schema errors get a `COLLECTION_*` code from §6.1 when the persisted collection record and its schema validation
 land. Until then no adapter operation validates data against a schema.
@@ -697,19 +732,21 @@ land. Until then no adapter operation validates data against a schema.
 
 | Code | Raised when |
 |---|---|
-| `pkam_refused` | `AtOpenRefusedException`: the atServer refuses the open (a revoked or unauthenticated credential, an unapproved or expired enrollment) or there is no atServer for the atSign |
+| `pkam_refused` | `AtOpenRefusedException`, `AtCredentialRefusedException`, `PkamRefusedException`, `UnAuthenticatedException`, an `AtLookUpException` whose error code is `AT0401` (a lookup reply that refuses authentication; every other lookup code stays `internal`) or a `PasskeyLostException` whose cause is a `PkamRefusedException`: the atServer refuses the open or the credential (a revoked or unauthenticated credential, an unapproved or expired enrollment), or there is no atServer for the atSign |
 | `offline` | `PortalSessionOfflineException`: the open did not come online and was not classed as a refusal; or `NotifyFailedException` on `notify`: the atServer could not be reached |
-| `timeout` | `NotifyFailedException` on `notify`, with no outcome in time: the atServer or the atDirectory did not answer, or the notification was still queued when the wait ended |
-| `onboarding_incomplete` | `AtEnrollmentPendingException`: the keys hold only a pending enrollment, with no credential to authenticate with |
+| `timeout` | `NotifyFailedException` on `notify`, with no outcome in time: the atServer or the atDirectory did not answer, or the notification was still queued when the wait ended; `SetupLockTimeoutException` (the setup lock was not granted) |
+| `storage_failed` | `IndexedDbException` (the message names the browser error, such as `QuotaExceededError`, cut to one line within the 128-character message bound, and never a value) or `AtServerAtKeysWriteException`: IndexedDB or keystore failure |
+| `already_open` | `AlreadyOpenSessionError` (a second `create` for an atSign as an enrollment that already has a live client in this process; another enrollment of the atSign opens beside it) or `AtStorageInUseException` (a store another client holds open): nothing was opened |
+| `onboarding_incomplete` | `AtEnrollmentPendingException`: the keys hold only a pending enrollment, with no credential to authenticate with; `PasskeyOnboardingIncompleteException` or `MissingAtKeysDocumentException`: the passkey onboarding has to be finished by logging in with the passkey |
 | `enrollment_conveyance_failed` | `EnrollmentConveyanceException`: the server-side `enroll:approve` succeeded and the enrollment is live on the atServer, but key conveyance failed |
-| `enrollment_denied` | `AtEnrollmentException`: `approve` or `deny` names an enrollment id that is not pending, the atServer refuses the verb, or the enrolment failed locally (an approval that landed and then lost its record, a missing key package, remaining approved enrollments). The code means the enrolment did not complete, not only that the atServer said no |
+| `enrollment_denied` | `AtEnrollmentException` or `AtInvalidEnrollmentException`: `approve` or `deny` names an enrollment id that is not pending, the atServer refuses the verb, or the enrolment failed locally (an approval that landed and then lost its record, a missing key package, remaining approved enrollments). The code means the enrolment did not complete, not only that the atServer said no |
 | `enrollment_in_flight` | `EnrollmentInFlightException`: `approve` or `deny` names an enrollment id that already has a decision in flight; nothing is sent for the second call |
 | `closed` | `SessionClosedException`, or at_client's `StoppedException` from a call already in flight when the session closed: a call on a session or its collection after `close`; the message is `the session is closed` |
-| `invalid_argument` | `InvalidArgumentException`: a caller mistake, such as a malformed argument shape, an invalid namespace or regex, an invalid `address.owner`, or a missing or mistyped `create` option such as `passkey`, `rpId` or `rpName`; the message names the parameter and never its value, at most 128 characters on one line |
-| `unsupported` | `UnsupportedKeyMaterialException` (keys with ML-DSA-65 signing or namespace key material); `ManageAccessRequiredException` (a pairing call on a session without `__manage`); `UnsupportedOperationException` (`create` on a page that is not a secure context); or an `UnsupportedError`, mapped by its type alone: its text is never read or shown, and the message is always `the operation is not supported here` (the passkey setup lock raises one on a browser without `navigator.locks`) |
-| `bad_key` | `InvalidKeyException` (notify key text that cannot be sent, such as `public:`, `cached:`, no recipient or one not written with `@`, a mismatched owner, or text the parsers refuse; or a non-JSON `keys` document), `AtNoCredentialException` (keys hold no usable credential), or `InvalidAtSignException` |
+| `invalid_argument` | `InvalidArgumentException`: a caller mistake, such as a malformed argument shape, an invalid namespace or regex, an invalid `address.owner`, a non-string or blank collection `type`, a `where` comparison clause (`==`, `!=`, `<`, `<=`, `>`, `>=`) whose `value` is missing or `undefined` (naming `value`; a `value` that is neither a number nor a string for an ordering operator is `COLLECTION_INVALID_ARGUMENT`), or a missing or mistyped `create` option such as `passkey`, `rpId` or `rpName`; the message names the parameter and never its value, at most 128 characters on one line |
+| `unsupported` | `UnsupportedKeyMaterialException` (keys with ML-DSA-65 signing or namespace key material); `ManageAccessRequiredException` (a pairing call on a session without `__manage`); `UnsupportedOperationException` (`create` on a page that is not a secure context); `PrfUnavailableException` (this browser or authenticator has no passkey PRF); `UnsupportedPasskeyRecordException`; or an `UnsupportedError`, mapped by its type alone: its text is never read or shown, and the message is always `the operation is not supported here` (the passkey setup lock raises one on a browser without `navigator.locks`) |
+| `bad_key` | `InvalidKeyException` (a key cannot do what was asked, such as notify key text with `public:`, `cached:`, no recipient or one not written with `@`, a mismatched owner, or text the parsers refuse, or `keys` text that is not JSON or not a JSON object), `AtNoCredentialException` (the message is `keys hold no usable credential`) or another `AtKeysUnusableException` (the keys cannot be used), `AtKeys*` validation, parse, format, source or overwrite failures, an atKey/signing/encryption failure, a passkey that cannot be used (`PasskeyRecordAuthenticationException`, `PublicKeyMismatchException`, `PasskeyCeremonyException`), `AtAuthenticationException` or `InvalidAtSignException` |
 | `notify_failed` | `NotifyFailedException` on `notify`: sending the notification failed; no at_client text reaches JS |
-| `internal` | any other error (or `overflow` from the npm wrapper's bounded stream queues); the message is the fixed text `internal error` |
+| `internal` | any other error, including a `PasskeyLostException` whose cause is not a `PkamRefusedException` (a cancelled prompt, no enrollment pointer, a corrupt pointer), or `overflow` from the npm wrapper's bounded stream queues; the message is the fixed text `internal error` |
 
 When `create()` gets several bad inputs, the first error reported follows this order: type checks and key decoding, then options validation. For a passkey session `rpId` and `rpName` take the place of `keys` in that order.
 

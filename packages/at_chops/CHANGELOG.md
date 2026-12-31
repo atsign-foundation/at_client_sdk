@@ -1,3 +1,55 @@
+## 3.11.0
+
+- feat: `tryLoadLibCrypto` finds the OpenSSL that `openssl3` bundles, when your
+  app depends on `openssl3` 3.5.10+1 or a later 3.x and builds with
+  `dart build`.
+- build: requires Dart 3.14 or later.
+
+## 3.10.2
+
+- fix: `tryLoadLibCrypto` tries system library names only on macOS (the two
+  Homebrew paths), Linux and Android. Elsewhere it opens a library only at
+  `AT_CHOPS_LIBCRYPTO_PATH`.
+
+## 3.10.1
+
+- chore: no code change. Requires `pqcrypto` 0.5.0 or later, below 0.6, as
+  3.10.0 does; its entry below gives the wrong range.
+
+## 3.10.0
+
+- fix: requires `pqcrypto` 0.4.6 or later, below 0.5. Keys and ciphertext are
+  unchanged.
+- build: imports only pqcrypto's public library.
+- fix: builds for the web on Dart 3.15. AES-CTR and Ed25519 now come from
+  `package:cryptography` 2.9.0 or later, not `better_cryptography`. Keys,
+  signatures and ciphertext are unchanged.
+- build: pure-Dart AES-CTR is slower. Throughput is a quarter to a third
+  lower, and an encrypt or decrypt of more than 1 MiB now pauses for 1 ms
+  between each MiB. The OpenSSL path is unaffected.
+- build: `AtChopsUtil.generateEd25519KeyPair()` and
+  `Ed25519SigningAlgo.ed25519KeyPair` use `package:cryptography`'s
+  `SimpleKeyPair`. Only code that imported `better_cryptography` to name that
+  type needs to change its import.
+- build: `Ed25519SigningAlgo.verify` given a signature that is not 64 bytes
+  throws `StateError`, where it threw `ArgumentError`.
+
+## 3.9.0
+
+- build: no longer depends on `encrypt` or `crypton`; keys, signatures and
+  ciphertext are unchanged.
+- build: accepts `pointycastle` 3.9.1 or later, below 5, so an app can use
+  pointycastle 4 without an override. Support for pointycastle 3 ends at the
+  next major release.
+- build: requires `asn1lib` 1.6.9 or later.
+- feat: `RsaSignatureAlgo.legacySizes` signs and verifies with an RSA key
+  from 1024 to 4096 bits, reporting `rsa2048`;
+  `RsaSignatureAlgo.modulusBitsOf` reads a private key's size.
+- fix: `RsaSignatureAlgo.verifyBytes` returns false for a public key whose
+  exponent is not below its modulus.
+- removed: `AtChopsUtil.generateRSAKeyPair` and `generateECKeyPair`, which
+  returned crypton types; `RsaKeyPair.generate` makes an RSA key pair.
+
 ## 3.8.0
 
 No code change since 3.8.0-rc.1, which lists every change. What changes for

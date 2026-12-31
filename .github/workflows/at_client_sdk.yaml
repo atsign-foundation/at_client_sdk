@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The four packages under tests/ are workspace members that nothing analyzes:
+  # The four live-test packages under tests/ are workspace members that nothing analyzes:
   # every `dart analyze` and `dart format` step in this repo is scoped to a
   # packages/ directory. A compile error in a harness therefore surfaces only
   # when a functional or e2e job loads its suites — slow, credential-bound, and

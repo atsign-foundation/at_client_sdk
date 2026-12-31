@@ -7,6 +7,10 @@ import 'dart:async' show FutureOr;
 /// write wait for it. Returning true cuts a fresh content key and conveys it;
 /// the superseded conveyance record is retained, so an enrollment that joins
 /// later can still read what was written before it.
+///
+/// The first write under a key after a restart does not ask: it resumes the
+/// key, and the next write under it asks. A program that writes to a
+/// destination once per run never has that key replaced by the policy.
 typedef CkRotationPolicy = FutureOr<bool> Function(CkRotationContext ck);
 
 /// What a [CkRotationPolicy] is told about the content key it is deciding on.
@@ -34,9 +38,11 @@ class CkRotationContext {
 
   /// When this content key was cut.
   ///
-  /// The conveyance record's own `createdAt` where this client read it back,
+  /// The `cutAt` the conveyance record states where this client read it back,
   /// and this device's clock where this client cut it, so two devices can
-  /// disagree by their clock skew.
+  /// disagree by their clock skew. It is trusted as stated: a key cut while
+  /// the cutting device's clock was far ahead has a negative [age] until that
+  /// date passes.
   final DateTime cutAt;
 
   /// Passed in rather than read, so a policy is testable without a clock.

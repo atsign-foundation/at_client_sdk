@@ -26,6 +26,11 @@ abstract class NotificationService {
   /// decryption of it.
   /// - A listener's subscription is held until it cancels. Any notification it
   /// was still waiting to decrypt is then reported on [droppedEvents].
+  /// - A notification about a key whose name holds the key-sharing envelope
+  /// marker (`.__ssenv.`, in any case) reaches only a subscription whose
+  /// [regex] contains `__ssenv`, in any case; any other, one with no [regex]
+  /// included, never receives it. This rule does not apply to a text message,
+  /// whatever its body holds.
   /// - when [AtClientPreference.monitorAutoStart] is true, the notifications listener
   /// will be started either the first time that [subscribe] is called by the
   /// application code, or 30 seconds after creation if there have been no
@@ -104,11 +109,19 @@ abstract class NotificationService {
   /// are intended for inter-process communication and generally have a useful
   /// lifetime of seconds or minutes.
   ///
+  /// Needs an atServer from p3.17.0; an older one refuses every notification.
+  ///
   /// [body] is most usually some json encoded as a String.
   ///
-  /// An [ephemeral] notification is persisted by no atServer that supports it,
-  /// and lives at most two minutes whatever [expiration] says; it cannot be
-  /// combined with [cacheAtRecipient], which persists a copy at the recipient.
+  /// An [ephemeral] notification is persisted by no atServer and lives at most
+  /// two minutes whatever [expiration] says, sent as a relative `ttln` which
+  /// the atServer times; it cannot be combined with [cacheAtRecipient], which
+  /// persists a copy at the recipient.
+  ///
+  /// Any other notification's expiry is sent as an absolute `eAtn`, this
+  /// device's clock plus [expiration], so the atServer drops it if that clock
+  /// is slow by more than [expiration]. The send still reports success: the
+  /// atServer accepts it, returns an id and discards it.
   ///
   /// [sealToNamespace] is the namespace of [to]'s namespace key the body is
   /// sealed to, as `PutRequestOptions.sealToNamespace` has it, [to] being
@@ -132,11 +145,14 @@ abstract class NotificationService {
     bool ephemeral = false,
   });
 
-  /// calls [subscribe] with regex constructed from the [namespace]
+  /// Notifications for a key named exactly [namespace], or with one segment,
+  /// such as an id, before it: for `foo.my_app`, both `@alice:foo.my_app@bob`
+  /// and `@alice:12345.foo.my_app@bob`, but not a key with two or more segments
+  /// before it. [namespace] is matched literally.
   ///
-  /// If namespace is `foo.my_app` then the constructed regex will match
-  /// `@alice:foo.my_app@bob` AND `@alice:12345.foo.my_app@bob`
-  /// but not `@alice:ffoo.my_appp@bob` or `@alice:bar.foo.my_app@bob`
+  /// The stream ends when the client stops, or when [stopAllSubscriptions] is
+  /// called. After either, a stream first listened to gives a
+  /// [StoppedException] and then ends, and calling this method throws one.
   ///
   /// [namespace] could be, for example 'foo.bar.my_application'
   /// We are setting shouldDecrypt to [true] when subscribing, so that the
@@ -151,6 +167,8 @@ abstract class NotificationService {
   });
 
   /// Sends notification to [notificationParams.atKey.sharedWith] atSign.
+  ///
+  /// Needs an atServer from p3.17.0; an older one refuses every notification.
   ///
   /// See [send] for the more recent, simpler way to do this.
   ///
@@ -183,7 +201,10 @@ abstract class NotificationService {
   /// refused it before storing it, so there is no status to ask for. A notify
   /// whose recipient the atDirectory does not know, or could not be asked
   /// about, one the atServer answers with any other code, and one that fails
-  /// while sealing for any other reason, is polled for.
+  /// while sealing for any other reason, is polled for. That includes one
+  /// that was never sent because its content key's record could not be
+  /// written to the atServer first. While notify waits for the final status,
+  /// it throws when it cannot ask the atServer for it.
   ///
   /// When run asynchronously, register to onSentToSecondary, onSuccess and onError callbacks to get [NotificationResult].
   ///
@@ -359,7 +380,7 @@ class NotificationParams {
   /// as `PutRequestOptions` has it.
   String? get sealToNamespace => _sealToNamespace;
 
-  /// Whether no atServer that supports it persists the notification.
+  /// Whether no atServer persists the notification.
   bool get ephemeral => _ephemeral;
 
   /// Returns [NotificationParams] to send an update notification.
@@ -376,10 +397,16 @@ class NotificationParams {
   ///
   /// * notificationExpiry: Refers to the amount of time the notification is
   /// available in the KeyStore. Beyond which the notification is removed from the KeyStore.
+  /// It is sent as an absolute `eAtn`, this device's clock plus this duration,
+  /// so the atServer drops the notification if that clock is slow by more than
+  /// this duration. The send itself still succeeds: the atServer accepts it,
+  /// returns an id and discards it, so no
+  /// [NotificationResult.atClientException] says it was dropped.
   ///
-  /// * ephemeral: no atServer that supports it persists the notification, and
-  /// it lives at most two minutes whatever [notificationExpiry] says. It cannot
-  /// be combined with a ttr or ccd on [atKey].
+  /// * ephemeral: no atServer persists the notification, and it lives at most
+  /// two minutes whatever [notificationExpiry] says, sent as a relative `ttln`
+  /// which the atServer times instead of an `eAtn`. It cannot be combined with
+  /// a ttr or ccd on [atKey].
   static NotificationParams forUpdate(AtKey atKey,
       {String? value,
       PriorityEnum priority = PriorityEnum.low,

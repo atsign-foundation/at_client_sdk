@@ -1,12 +1,11 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:at_chops/at_chops.dart';
 import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/converters/encoder/at_encoder.dart';
 import 'package:at_persistence_secondary_server/at_persistence_secondary_server.dart';
 import 'package:at_utils/at_utils.dart';
-import 'package:crypton/crypton.dart';
 
 class AtClientUtil {
   static List<String> getSecondaryInfo(String? url) {
@@ -19,13 +18,20 @@ class AtClientUtil {
     return result;
   }
 
+  /// Signs [challenge], trimmed, with the base64 PKCS#8 RSA [privateKey],
+  /// SHA-256 PKCS#1 v1.5, and returns the signature as base64.
+  @Deprecated('Nothing in the SDK calls this. To sign a challenge, pass its '
+      'trimmed UTF-8 bytes to at_chops\' '
+      'RsaSignatureAlgo.legacySizes().signBytesSync with '
+      'secretKey: base64Decode(privateKey), and base64-encode the result. '
+      'Removed in 5.0.0.')
   static String signChallenge(String challenge, String privateKey) {
-    var key = RSAPrivateKey.fromString(privateKey);
-    challenge = challenge.trim();
-    var signature =
-        // ignore: unnecessary_cast
-        key.createSHA256Signature(utf8.encode(challenge) as Uint8List);
-    return base64Encode(signature);
+    // NOTE: RsaSigningAlgo signs a key of any size and throws the types this
+    // method has always thrown; neither may change before a major release.
+    // ignore: deprecated_member_use
+    final signer = RsaSigningAlgo(
+        RsaKeyPair.create('', privateKey), HashingAlgoType.sha256);
+    return base64Encode(signer.sign(utf8.encode(challenge.trim())));
   }
 
   static bool isAnyNotNull(

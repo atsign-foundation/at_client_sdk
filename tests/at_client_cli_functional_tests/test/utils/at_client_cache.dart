@@ -45,11 +45,10 @@ Future<void> evictCachedAtClients() async {
 /// Runs one `at_activate` command in its own OS process and returns its exit
 /// code, streaming its output as it arrives.
 ///
-/// ⚠️ Not `auth_cli.wrappedMain`: in-process each command mints its own
-/// `~/.atsign/storage/<atSign>/at_activate/<millisecondsSinceEpoch>` directory
-/// while the static client cache honours only the first, so a second command
-/// silently runs against the first's client and store — and a separate process
-/// runs `main`, which installs the keyfile retrofit lock.
+/// ⚠️ Not `auth_cli.wrappedMain`: in-process the static client cache honours
+/// only the first client, so a second command silently runs against the
+/// first's client — and a separate process runs `main`, which installs the
+/// keyfile retrofit lock.
 ///
 /// ⚠️ Streamed rather than `Process.run`, whose buffered output a child that
 /// never exits takes with it; [cliCommandTimeout] bounds the wait so a stuck

@@ -925,6 +925,11 @@ final rolloutTwo = AtClientPreference(
   ..namespace = 'my_app';
 ```
 
+Rollout 2 no longer stops an enrollment offering the old algorithm, since a
+start only adds keys, and
+`AtClientSecretSharing.retireKeyEstablishmentAlgorithm` retires it, holding
+only while every program on the keyfile omits that algorithm.
+
 A company's official language is English, and it wants to change to French.
 Rollout 1 teaches everyone to speak and understand French, and they go on
 speaking English. Rollout 2 is when everyone speaks French. Doing them the

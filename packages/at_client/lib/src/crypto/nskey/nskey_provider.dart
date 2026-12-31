@@ -4,12 +4,15 @@ import 'dart:typed_data';
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/src/crypto/backends/crypto_backends.dart'
     show xWingKem;
-import 'package:at_client/src/crypto/crypto.dart';
+import 'package:at_client/src/crypto/crypto_seam.dart';
+import 'package:at_client/src/crypto/nskey/content_key.dart';
 import 'package:at_client/src/crypto/nskey/nskey_key_ring.dart'
-    show heldOwnAfterStartUpAsk;
+    show NskeyKeyRing, ReadsHeldPrivates, heldOwnAfterStartUpAsk;
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show
         ckConveyanceMarker,
+        mlKemNskeyCryptoProviderId,
+        nskeyCryptoProviderId,
         requireRecordAtSign,
         requireRecordKid,
         requireRecordNamespace;
@@ -288,8 +291,9 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
         },
         // NOTE: only this enrollment collects the key once nothing cites it;
         // a sibling cannot tell a key about to be cited from an unused one.
-        // `cutAt` keeps the cut on the record, so its grace counts from the
-        // cut wherever it is read, not from when it reached a client's store.
+        // `cutAt` keeps the cut on the record, so the key's age and grace
+        // count from the cut wherever it is read, not from when it reached a
+        // client's store; a restart does not resume a key stating none.
         if (cutBy != null) ...{
           'cutBy': cutBy,
           'cutAt': DateTime.now().toUtc().toIso8601String(),
@@ -333,8 +337,13 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
     }
     requireRecordKid(nskeyKid, 'nskeyKid');
 
-    final private = await keyRing.privateHalf(nskeyOwner, namespace, nskeyKid,
-        writtenBy: _recordOwnerOf(atKey));
+    // NOTE: privateHalf may fetch a missing own private and ask for it, which
+    // a read kept to local storage does not do.
+    final Object ring = keyRing;
+    final private = context.keepKeyLookupsLocal && ring is ReadsHeldPrivates
+        ? await ring.heldPrivateHalf(nskeyOwner, namespace, nskeyKid)
+        : await keyRing.privateHalf(nskeyOwner, namespace, nskeyKid,
+            writtenBy: _recordOwnerOf(atKey));
     if (private == null) {
       // NOTE: the notification service parks on this type and re-drives it when
       // the private is filed, so the retry must not depend on the wording.
@@ -360,6 +369,11 @@ class NskeyProvider implements CryptoProvider, HandlesSelectively {
       // NOTE: a stray ArgumentError must still surface as a decryption failure
       // rather than escaping as a raw error.
       throw AtDecryptionException('malformed at/nskey envelope: $e');
+    }
+    if (ckBytes.length != 32) {
+      throw AtDecryptionException('the record ${_fullNameOf(atKey)} of '
+          '${atKey.sharedBy} carries a content key of ${ckBytes.length} bytes, '
+          'not 32, so no content key is taken from it');
     }
 
     // NOTE: cached but not made current — sync is unordered, so this conveyance

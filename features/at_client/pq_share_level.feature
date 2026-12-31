@@ -69,7 +69,8 @@ Feature: At pqActive, a share is sealed to the most specific namespace key the r
   than leaving it to seal to a broader one; a required namespace must be one
   the key's name ends with. canSealTo answers false for an advertisement that
   does not verify, so a program that sends legacy on false does so for a
-  record only the recipient's atServer can serve, with a warning naming it.
+  record only the recipient's atServer can serve, with a warning naming it;
+  advertisesKeyAt throws for that record instead.
 
   Scenario: The most specific key the recipient advertises seals the share
     Given bob advertising keys for demos and todos.demos, and alice holding no namespace private

@@ -12,33 +12,33 @@ void main() {
       var data = 'Hello World🛠';
       var aesKey = AESKey.generate(16);
       var iv = InitialisationVector.random(16);
-      final betterCryptoAESAlgo = AESEncryptionAlgo(aesKey);
+      final aesAlgo = AESEncryptionAlgo(aesKey);
       var encryptedBytes =
-          await betterCryptoAESAlgo.encrypt(utf8.encode(data), iv: iv);
+          await aesAlgo.encrypt(utf8.encode(data), iv: iv);
       var decryptedBytes =
-          await betterCryptoAESAlgo.decrypt(encryptedBytes, iv: iv);
+          await aesAlgo.decrypt(encryptedBytes, iv: iv);
       expect(utf8.decode(decryptedBytes), data);
     });
     test('Test encryption and decryption for 192 bit AES key', () async {
       var data = 'Hello\nWorld🛠\n123asdasd!@&^';
       var aesKey = AESKey.generate(24);
       var iv = InitialisationVector.random(16);
-      final betterCryptoAESAlgo = AESEncryptionAlgo(aesKey);
+      final aesAlgo = AESEncryptionAlgo(aesKey);
       var encryptedBytes =
-          await betterCryptoAESAlgo.encrypt(utf8.encode(data), iv: iv);
+          await aesAlgo.encrypt(utf8.encode(data), iv: iv);
       var decryptedBytes =
-          await betterCryptoAESAlgo.decrypt(encryptedBytes, iv: iv);
+          await aesAlgo.decrypt(encryptedBytes, iv: iv);
       expect(utf8.decode(decryptedBytes), data);
     });
     test('Test encryption and decryption for 256 bit AES key', () async {
       var data = '🛠Hello\nWorld🛠\n123asdasd!@&^\'🛠';
       var aesKey = AESKey.generate(32);
       var iv = InitialisationVector.random(16);
-      final betterCryptoAESAlgo = AESEncryptionAlgo(aesKey);
+      final aesAlgo = AESEncryptionAlgo(aesKey);
       var encryptedBytes =
-          await betterCryptoAESAlgo.encrypt(utf8.encode(data), iv: iv);
+          await aesAlgo.encrypt(utf8.encode(data), iv: iv);
       var decryptedBytes =
-          await betterCryptoAESAlgo.decrypt(encryptedBytes, iv: iv);
+          await aesAlgo.decrypt(encryptedBytes, iv: iv);
       expect(utf8.decode(decryptedBytes), data);
     });
 
@@ -58,9 +58,9 @@ void main() {
     test('omitting the IV round-trips via the zero-IV fallback', () async {
       var data = 'no iv supplied';
       var aesKey = AESKey.generate(32);
-      final betterCryptoAESAlgo = AESEncryptionAlgo(aesKey);
-      var encryptedBytes = await betterCryptoAESAlgo.encrypt(utf8.encode(data));
-      var decryptedBytes = await betterCryptoAESAlgo.decrypt(encryptedBytes);
+      final aesAlgo = AESEncryptionAlgo(aesKey);
+      var encryptedBytes = await aesAlgo.encrypt(utf8.encode(data));
+      var decryptedBytes = await aesAlgo.decrypt(encryptedBytes);
       expect(utf8.decode(decryptedBytes), data);
     });
   });

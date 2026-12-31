@@ -1,12 +1,13 @@
+import 'dart:convert';
+
 import 'package:at_chops/src/key/impl/aes_key.dart';
-import 'package:encrypt/encrypt.dart';
 import 'package:test/test.dart';
 
 void main() {
   group('A group of tests for AES Key generation', () {
     test('Test generate AESKey - 128 bit', () {
       final aesKey = AESKey.generate(16);
-      expect(Key.fromBase64(aesKey.key).length, 16);
+      expect(base64Decode(aesKey.key).length, 16);
     });
     test('Test generate AESKey - 128 bit random generation', () {
       final aesKey_1 = AESKey.generate(16);
@@ -16,7 +17,7 @@ void main() {
     });
     test('Test generate AESKey - 256 bit', () {
       final aesKey = AESKey.generate(32);
-      expect(Key.fromBase64(aesKey.key).length, 32);
+      expect(base64Decode(aesKey.key).length, 32);
     });
     test('Test generate AESKey - 256 bit random generation', () {
       final aesKey_1 = AESKey.generate(32);

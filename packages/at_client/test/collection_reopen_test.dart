@@ -9,6 +9,7 @@ import 'test_utils/no_keys.dart';
 import 'test_utils/transport.dart';
 
 /// Catalogue: features/at_client/collection_write_type_tag.feature
+/// Catalogue: features/at_client/collection_reopen_expiration.feature
 void main() {
   const ns = 'notes.wavi';
   const at = '@reopen';
@@ -33,8 +34,8 @@ void main() {
   });
 
   /// Opens the collection described by [spec]: the writeTypeTag ('-' for
-  /// none) followed by '+'-separated flags `data`, `sweep`, `upper` (spell
-  /// the namespace in mixed case) and `typeTag:<t>`.
+  /// none) followed by '+'-separated flags `data`, `upper` (spell the
+  /// namespace in mixed case) and `typeTag:<t>`.
   Future<AtCollection<_Todo>> open(String spec) {
     final tag = spec.split('+').first;
     final typeTag = RegExp(r'typeTag:(\w+)').firstMatch(spec)?.group(1);
@@ -44,15 +45,19 @@ void main() {
             spec.contains('+data') ? EventSource.data : EventSource.both,
         fromJson: typeTag == null ? null : (m) => _Todo(),
         typeTag: typeTag,
-        writeTypeTag: tag == '-' ? null : tag,
-        cleanupOrphansOnCreation: spec.contains('+sweep'));
+        writeTypeTag: tag == '-' ? null : tag);
   }
 
-  Matcher refused(String held, String asked) => isA<ArgumentError>().having(
-      (e) => e.message,
-      'message',
-      allOf(contains(ns),
-          contains('stamping "$held" on a new _Todo, not "$asked"')));
+  Matcher refused(String held, String asked) => isA<ArgumentError>()
+      // The refusal is about the collection's final tag, not the parameter
+      // that supplied it, so it always names `typeTag` — never
+      // `writeTypeTag`, the name the tag bound check uses.
+      .having((e) => e.name, 'name', 'typeTag')
+      .having(
+          (e) => e.message,
+          'message',
+          allOf(contains(ns),
+              contains('stamping "$held" on a new _Todo, not "$asked"')));
 
   Matcher badArgs() => isA<ArgumentError>()
       .having((e) => e.message, 'message', isNot(contains('already open')));
@@ -64,7 +69,6 @@ void main() {
     ('-', 'x', 'a refusal', (_) => refused('n/a', 'x')),
     ('x', '-', 'a refusal', (_) => refused('x', 'n/a')),
     ('x', 'y', 'a refusal naming both', (_) => refused('x', 'y')),
-    ('x', 'y+sweep', 'a refusal', (_) => refused('x', 'y')),
     ('x', 'y+data', 'a refusal', (_) => refused('x', 'y')),
     ('x', 'y+upper', 'a refusal', (_) => refused('x', 'y')),
     ('x', 'x+data', 'a separate instance', (a) => isNot(same(a))),
@@ -92,6 +96,18 @@ void main() {
   }
 
   test(
+      'Given a collection open with x, when it is reopened with y, then '
+      'ArgumentError names the namespace and both tags', () async {
+    await open('x');
+    // Only writeTypeTag supplied: the shape the JS adapter passes.
+    await expectLater(open('y'), throwsA(refused('x', 'y')));
+    // Only typeTag supplied.
+    await expectLater(open('-+typeTag:y'), throwsA(refused('x', 'y')));
+    // Nothing was replaced, whichever shape was refused.
+    expect((await open('x')).draft(obj: _Todo(), id: 't1').type, 'x');
+  });
+
+  test(
       'Given an open that failed to register its factory, when the namespace '
       'is opened again without tags, then a collection is handed out',
       () async {
@@ -104,6 +120,50 @@ void main() {
       'Given a namespace opened in mixed case, when the collection is handed '
       'out, then its namespace is lower-cased', () async {
     expect((await open('x+upper')).namespace, ns);
+  });
+
+  test('reopening a collection with another expiration is refused', () async {
+    const day = Duration(days: 1);
+    final first = await client.collection<_Todo>(ns, day, writeTypeTag: 'x');
+
+    await expectLater(
+      client.collection<_Todo>(ns, const Duration(days: 2), writeTypeTag: 'x'),
+      throwsA(isA<ArgumentError>()
+          .having((e) => e.name, 'name', 'defaultExpiration')
+          .having(
+              (e) => e.message,
+              'message',
+              'the collection $ns is already open on this client and its '
+                  'default expiration, $day, is final. Open it with $day or '
+                  'use another namespace')),
+    );
+
+    // Nothing was replaced: the first collection is still the cached one,
+    // with the expiration it was built with.
+    final again = await client.collection<_Todo>(ns, day, writeTypeTag: 'x');
+    expect(again, same(first));
+    expect(again.defaultExpiration, day);
+  });
+
+  test(
+      'reopening a collection with its own expiration returns the cached '
+      'collection', () async {
+    const day = Duration(days: 1);
+    final first = await open('-');
+    expect(await open('-'), same(first));
+    expect(first.defaultExpiration, day);
+  });
+
+  test(
+      'opening another eventSource of the namespace with another expiration '
+      'is allowed', () async {
+    const day = Duration(days: 1);
+    final both = await client.collection<_Todo>(ns, day, writeTypeTag: 'x');
+    final data = await client.collection<_Todo>(ns, const Duration(days: 2),
+        eventSource: EventSource.data, writeTypeTag: 'x');
+    expect(data, isNot(same(both)));
+    expect(data.defaultExpiration, const Duration(days: 2));
+    expect(both.defaultExpiration, day);
   });
 
   test(

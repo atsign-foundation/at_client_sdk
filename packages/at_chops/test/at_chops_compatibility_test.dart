@@ -1,12 +1,43 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:at_chops/at_chops.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_utils/at_logger.dart';
-import 'package:crypton/crypton.dart';
 import 'package:pointycastle/asn1.dart';
 import 'package:test/test.dart';
+
+const _fixtureDir = 'test/data/released/at_chops-3.8.0';
+
+/// The fixture key `rsa2048-a`, a message at_chops 3.8.0 signed with it and
+/// the [hash] signature it made, through `RsaSigningAlgo.sign`.
+({AtEncryptionKeyPair keyPair, String data, String signature})
+    _recordedRsaSignature(String hash) {
+  Map<String, dynamic> fixture(String name) =>
+      jsonDecode(File('$_fixtureDir/$name').readAsStringSync())
+          as Map<String, dynamic>;
+  final key = (fixture('keys.json')['keys'] as List)
+      .cast<Map<String, dynamic>>()
+      .singleWhere((key) => key['id'] == 'rsa2048-a');
+  final signatures = fixture('signatures.json');
+  final message = (signatures['messages'] as List)
+      .cast<Map<String, dynamic>>()
+      .singleWhere((message) => message['id'] == 'short-ascii');
+  final signature = (signatures['signatures'] as List)
+      .cast<Map<String, dynamic>>()
+      .singleWhere((s) =>
+          s['key'] == 'rsa2048-a' &&
+          s['message'] == 'short-ascii' &&
+          s['hash'] == hash &&
+          s['entryPoint'] == 'RsaSigningAlgo.sign');
+  return (
+    keyPair: AtEncryptionKeyPair.create(
+        key['publicKey'] as String, key['privateKey'] as String),
+    data: utf8.decode(base64Decode(message['base64'] as String)),
+    signature: signature['signature'] as String,
+  );
+}
 
 void main() {
   AtSignLogger.root_level = 'finest';
@@ -273,10 +304,10 @@ void main() {
     });
 
     group('a corrupted RSA private key is not quoted in the exception', () {
-      final RSAKeypair keyPair = RSAKeypair.fromRandom();
-      final String key = keyPair.privateKey.toString();
+      final RsaKeyPair keyPair = RsaKeyPair.generate();
+      final String key = keyPair.atPrivateKey.privateKey;
       final String corrupted = '!${key.substring(1)}';
-      final String publicKey = keyPair.publicKey.toString();
+      final String publicKey = keyPair.atPublicKey.publicKey;
       final AtChopsImpl atChops = AtChopsImpl(AtChopsKeys.create(
           AtEncryptionKeyPair.create(publicKey, corrupted),
           AtPkamKeyPair.create(publicKey, corrupted)));
@@ -297,10 +328,10 @@ void main() {
     });
 
     group('an Error raised while using an RSA key is reported by type', () {
-      final RSAKeypair keyPair = RSAKeypair.fromRandom();
+      final RsaKeyPair keyPair = RsaKeyPair.generate();
       final String inconsistent =
-          _withInconsistentModulus(keyPair.privateKey.toString());
-      final String publicKey = keyPair.publicKey.toString();
+          _withInconsistentModulus(keyPair.atPrivateKey.privateKey);
+      final String publicKey = keyPair.atPublicKey.publicKey;
       final AtChopsImpl atChops = AtChopsImpl(AtChopsKeys.create(
           AtEncryptionKeyPair.create(publicKey, inconsistent),
           AtPkamKeyPair.create(publicKey, inconsistent)));
@@ -368,23 +399,19 @@ void main() {
     });
 
     test('Test sign() and verify() with default algorithms', () {
-      final data = 'testData';
-      final encryptionKeypair = AtChopsUtil.generateAtEncryptionKeyPair();
+      final recorded = _recordedRsaSignature('sha256');
+      final data = recorded.data;
+      final encryptionKeypair = recorded.keyPair;
       final atChopsKeys = AtChopsKeys.create(encryptionKeypair, null);
       final atChops = AtChopsImpl(atChopsKeys);
-      RSAPrivateKey rsaPrivateKey =
-          RSAPrivateKey.fromString(encryptionKeypair.atPrivateKey.privateKey);
 
       AtSigningInput signingInput = AtSigningInput(data);
       signingInput.signingAlgorithm =
           DefaultSigningAlgo(encryptionKeypair, signingInput.hashingAlgoType);
       final signingResult = atChops.sign(signingInput);
       expect(signingResult.atSigningMetaData, isNotNull);
-      expect(
-          signingResult.result,
-          base64Encode(rsaPrivateKey
-              // ignore: unnecessary_cast
-              .createSHA256Signature(utf8.encode(data) as Uint8List)));
+      expect(signingResult.result, recorded.signature,
+          reason: 'the signature at_chops 3.8.0 made');
       expect(signingResult.atSigningResultType, AtSigningResultType.bytes);
       expect(signingResult.atSigningMetaData.signingAlgoType,
           SigningAlgoType.rsa2048);
@@ -409,12 +436,11 @@ void main() {
     test(
         'Test sign() and verify() with signingAlgo - rsa2048 and hashing algo - sha256',
         () {
-      final data = 'randomText';
-      final encryptionKeypair = AtChopsUtil.generateAtEncryptionKeyPair();
+      final recorded = _recordedRsaSignature('sha256');
+      final data = recorded.data;
+      final encryptionKeypair = recorded.keyPair;
       final atChopsKeys = AtChopsKeys.create(encryptionKeypair, null);
       final atChops = AtChopsImpl(atChopsKeys);
-      RSAPrivateKey rsaPrivateKey =
-          RSAPrivateKey.fromString(encryptionKeypair.atPrivateKey.privateKey);
 
       AtSigningInput signingInput = AtSigningInput(data);
       signingInput.signingAlgoType = SigningAlgoType.rsa2048;
@@ -424,11 +450,8 @@ void main() {
       signingInput.signingAlgorithm = signingAlgorithm;
       final signingResult = atChops.sign(signingInput);
       expect(signingResult.atSigningMetaData, isNotNull);
-      expect(
-          signingResult.result,
-          base64Encode(rsaPrivateKey
-              // ignore: unnecessary_cast
-              .createSHA256Signature(utf8.encode(data) as Uint8List)));
+      expect(signingResult.result, recorded.signature,
+          reason: 'the signature at_chops 3.8.0 made');
       expect(signingResult.atSigningResultType, AtSigningResultType.bytes);
       expect(signingResult.atSigningMetaData.signingAlgoType,
           SigningAlgoType.rsa2048);
@@ -456,12 +479,11 @@ void main() {
     test(
         'Test sign() and verify() with signingAlgo - rsa2048 and hashing algo - sha512',
         () {
-      final data = 'aBcDeFg';
-      final encryptionKeypair = AtChopsUtil.generateAtEncryptionKeyPair();
+      final recorded = _recordedRsaSignature('sha512');
+      final data = recorded.data;
+      final encryptionKeypair = recorded.keyPair;
       final atChopsKeys = AtChopsKeys.create(encryptionKeypair, null);
       final atChops = AtChopsImpl(atChopsKeys);
-      RSAPrivateKey rsaPrivateKey =
-          RSAPrivateKey.fromString(encryptionKeypair.atPrivateKey.privateKey);
 
       AtSigningInput signingInput = AtSigningInput(data);
       signingInput.signingAlgoType = SigningAlgoType.rsa2048;
@@ -471,11 +493,8 @@ void main() {
       signingInput.signingAlgorithm = signingAlgorithm;
       final signingResult = atChops.sign(signingInput);
       expect(signingResult.atSigningMetaData, isNotNull);
-      expect(
-          signingResult.result,
-          base64Encode(rsaPrivateKey
-              // ignore: unnecessary_cast
-              .createSHA512Signature(utf8.encode(data) as Uint8List)));
+      expect(signingResult.result, recorded.signature,
+          reason: 'the signature at_chops 3.8.0 made');
       expect(signingResult.atSigningResultType, AtSigningResultType.bytes);
       expect(signingResult.atSigningMetaData.signingAlgoType,
           SigningAlgoType.rsa2048);

@@ -1,8 +1,7 @@
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/hive.dart';
 // ignore: implementation_imports
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_end2end_test/config/config_util.dart';
 import 'package:at_end2end_test/utils/test_constants.dart';
 
@@ -169,7 +168,9 @@ class TestPreferences {
     // `posture` is final on AtClientPreference, so it is a constructor
     // argument rather than one of the assignments below.
     var atClientPreference = AtClientPreference(
-        posture: posture, pqStartupGates: _gatesFor(posture));
+        posture: posture,
+        // ignore: invalid_use_of_visible_for_testing_member
+        pqStartupGates: _gatesFor(posture));
     atClientPreference.rootDomain = _rootDomain;
     atClientPreference.rootPort = _rootPort;
     atClientPreference.syncRegex = TestConstants.namespace;
@@ -195,6 +196,7 @@ class TestPreferences {
     final shared = getPreference(atSign, posture: posture);
     final preference = AtClientPreference(
         posture: posture,
+        // ignore: invalid_use_of_visible_for_testing_member
         pqStartupGates: _gatesFor(posture),
         dataSigningKeyAlgorithms: dataSigningKeyAlgorithms)
       ..rootDomain = shared.rootDomain

@@ -6,7 +6,8 @@ import 'package:at_client/src/enroll/at_sign_credential.dart';
 import 'package:at_client/src/client/at_client_spec.dart' show AtClient;
 import 'package:at_client/src/client/at_reachability.dart'
     show PqStartupEnd, PqStartupReport, RetrofitOutcome;
-import 'package:at_client/src/crypto/crypto.dart' show CryptoConfig;
+import 'package:at_client/src/client/pq_startup_gates.dart';
+import 'package:at_client/src/crypto/crypto_seam.dart' show CryptoConfig;
 import 'package:at_client/src/crypto/nskey/conveyed_key_collection.dart'
     show collectConveyedKeyMaterial;
 import 'package:at_client/src/crypto/nskey/nskey_private_filing.dart'
@@ -38,153 +39,6 @@ import 'package:at_commons/at_commons.dart' show StoppedException;
 import 'package:at_commons/atsign.dart' show AtsignString;
 import 'package:at_utils/at_logger.dart' show AtSignLogger;
 import 'package:meta/meta.dart' show visibleForTesting;
-
-/// Gates for the PQ startup's steps — **every** step, not only the ones that
-/// write to the atServer.
-///
-/// Every default is on; [PqStartupGates.inert] turns the whole startup off, so
-/// the client makes no wire write, takes no subscription and changes no
-/// keyfile.
-class PqStartupGates {
-  /// Every gate is on unless this call names it false.
-  const PqStartupGates({
-    this.hydrateHeldSecrets = true,
-    this.collectConveyedKeys = true,
-    this.startEnvelopeListener = true,
-    this.mintInUseSigningKeys = true,
-    this.refreshOwnLinks = true,
-    this.reconcileKeyPackage = true,
-    this.seedNamespaceKeys = true,
-    this.requestRootPrivate = true,
-    this.requestMissingPrivates = true,
-    this.anchorOwnKeys = true,
-    this.sweepUnanchoredEnrollments = true,
-    this.reconcileEnrollmentSnapshot = true,
-    this.askOnReadMiss = true,
-  });
-
-  /// Every gate off: the startup runs, every step returns at once, and
-  /// `startupComplete` completes having done nothing.
-  const PqStartupGates.inert()
-      : hydrateHeldSecrets = false,
-        collectConveyedKeys = false,
-        startEnvelopeListener = false,
-        mintInUseSigningKeys = false,
-        refreshOwnLinks = false,
-        reconcileKeyPackage = false,
-        seedNamespaceKeys = false,
-        requestRootPrivate = false,
-        requestMissingPrivates = false,
-        anchorOwnKeys = false,
-        sweepUnanchoredEnrollments = false,
-        reconcileEnrollmentSnapshot = false,
-        askOnReadMiss = false;
-
-  /// Read-precondition: primes the in-memory store this client answers other
-  /// enrollments' pulls from, and may write a reconciled signing-root private.
-  final bool hydrateHeldSecrets;
-
-  /// Read-precondition: files the key material conveyed to this enrollment
-  /// into the keyfile. Also the route by which `_apsk` gets published, via
-  /// `KeyPackageRegistration.register()`.
-  final bool collectConveyedKeys;
-
-  /// Active: the periodic sweep timer, the sync progress listener and the
-  /// notification subscription that let envelopes arrive after start.
-  final bool startEnvelopeListener;
-
-  /// Active: brings this enrollment's signing keys into line with
-  /// `AtClientPreference.dataSigningKeyAlgorithms` — minting, advertising and
-  /// filing one for every algorithm the set names and the enrollment does not
-  /// hold, and retiring every one it holds that the set no longer names.
-  /// Inert while that set is empty.
-  final bool mintInUseSigningKeys;
-
-  /// Read-precondition: reads which of this enrollment's keys have a link,
-  /// so content is signed with those. Off, it signs with every key it
-  /// holds.
-  final bool refreshOwnLinks;
-
-  /// Active: brings this enrollment's advertised key package into line with
-  /// `AtClientPreference.keyEstablishmentAlgorithms` — filing and advertising
-  /// an encapsulation keypair for every algorithm the list names and the
-  /// keyfile does not hold, the client's own where it holds one, and retiring
-  /// every one it holds that the list no longer names. Inert once the keyfile
-  /// holds what the list names.
-  final bool reconcileKeyPackage;
-
-  /// Active: mints and publishes this atSign's namespace keys. ANDed with
-  /// `AtClientPreference.seedNamespaceKeys`, which is the knob an app sets.
-  final bool seedNamespaceKeys;
-
-  /// Active: broadcasts an ask for the signing-root private.
-  final bool requestRootPrivate;
-
-  /// Active: broadcasts asks for nskey privates this enrollment lacks.
-  final bool requestMissingPrivates;
-
-  /// Active: links this enrollment's keys through `enroll:link`, minting the
-  /// signing root first when this enrollment is fully privileged and the
-  /// atSign publishes none.
-  final bool anchorOwnKeys;
-
-  /// Active: a holder of the signing root's private key root-links every key
-  /// on the atSign's other approved enrollments that lacks a sound root link.
-  final bool sweepUnanchoredEnrollments;
-
-  /// Records the atServer's record of this enrollment's grants on the
-  /// keyfile, when it records none.
-  final bool reconcileEnrollmentSnapshot;
-
-  /// Active: the read path's self-heal — a miss on an own generation reads
-  /// the own advertisement, fetches this enrollment's conveyance records and
-  /// broadcasts a pull. Off, a miss makes no call to the atServer.
-  final bool askOnReadMiss;
-
-  /// The gates that are off, in declaration order, or `every step` when none
-  /// are — so a difference between two sets reads as the steps it changes.
-  @override
-  String toString() {
-    final off = [
-      for (final gate in _named.entries)
-        if (!gate.value) gate.key
-    ];
-    return off.isEmpty ? 'every step' : 'every step but ${off.join(', ')}';
-  }
-
-  /// NOTE: by value, because only `const` instances are canonicalized — a
-  /// caller writing `PqStartupGates()` without `const` would otherwise differ
-  /// from the default over a difference that does not exist.
-  @override
-  bool operator ==(Object other) {
-    if (other is! PqStartupGates) return false;
-    final mine = _named.values.toList();
-    final theirs = other._named.values.toList();
-    for (var i = 0; i < mine.length; i++) {
-      if (mine[i] != theirs[i]) return false;
-    }
-    return true;
-  }
-
-  @override
-  int get hashCode => Object.hashAll(_named.values);
-
-  Map<String, bool> get _named => {
-        'hydrateHeldSecrets': hydrateHeldSecrets,
-        'collectConveyedKeys': collectConveyedKeys,
-        'startEnvelopeListener': startEnvelopeListener,
-        'mintInUseSigningKeys': mintInUseSigningKeys,
-        'refreshOwnLinks': refreshOwnLinks,
-        'reconcileKeyPackage': reconcileKeyPackage,
-        'seedNamespaceKeys': seedNamespaceKeys,
-        'requestRootPrivate': requestRootPrivate,
-        'requestMissingPrivates': requestMissingPrivates,
-        'anchorOwnKeys': anchorOwnKeys,
-        'sweepUnanchoredEnrollments': sweepUnanchoredEnrollments,
-        'reconcileEnrollmentSnapshot': reconcileEnrollmentSnapshot,
-        'askOnReadMiss': askOnReadMiss,
-      };
-}
 
 /// One PQ startup per client — the single owner of the nskey key ring,
 /// private filing, secret sharing and signing-root instances that the
@@ -221,7 +75,8 @@ class PqClientBootstrap {
         ? null
         : NskeyPrivateFiling.checkedAgainst(() => ring,
             keysIo: keysIo, atSign: _atSign);
-    sharing = AtClientSecretSharing.forClient(_atClient);
+    sharing = AtClientSecretSharing.forClient(_atClient)
+      ..clientStartupComplete = startupComplete;
     // NOTE: wired in the constructor rather than in a startup step, because a
     // request can arrive as soon as the client listens. Left null, the gate
     // fails closed.
@@ -256,8 +111,8 @@ class PqClientBootstrap {
     // NOTE: every sweep deletes the envelopes it handles, not only the one at
     // start, so the key material they carry is filed as each arrives.
     sharing.fileReceivedSecret = (secret) async {
-      await filing?.filePending([secret]);
-      await root.filePendingPrivate(_atSign, [secret]);
+      await filing?.fileArrived(secret);
+      await root.fileArrived(_atSign, secret);
     };
     chain = PqSigningChain(_atClient);
     minting = SigningKeyMinting(_atClient);
@@ -585,6 +440,19 @@ class PqClientBootstrap {
     if (!_gates.hydrateHeldSecrets) return;
     final keysIo = _keysIo;
     if (keysIo == null) return;
+    // NOTE: before anything asks whether this client holds the root, whether
+    // or not it has a namespace or may mint.
+    var reconciled = true;
+    try {
+      await root.reconcileHeldPrivate(_atSign);
+    } catch (e, st) {
+      if (_causedByStop(e)) rethrow;
+      reconciled = false;
+      _logger.warning('Could not reconcile the signing root private $_atSign '
+          'holds against the record: the keyfile could not be updated, so no '
+          'root private is offered to other enrollments this start; the next '
+          'start retries: $e, $st');
+    }
     try {
       await seeding.hydrateStoreFromFiling(sharing);
 
@@ -593,21 +461,16 @@ class PqClientBootstrap {
       // requesters ask.
       final askIn = _atClient.getPreferences()?.namespace;
       if (askIn == null || askIn.isEmpty) return;
+      if (!reconciled) return;
       if (await root.privateHalf(_atSign) == null) return;
-
-      // NOTE: a private corresponding to nothing published blocks its own
-      // repair — it satisfies the pull's "already holding it" guard, so this
-      // enrollment never asks — which is why it is reconciled before being
-      // offered.
-      if (await root.reconcileHeldPrivate(_atSign)) return;
 
       if (!await _privilege.isFullyPrivileged()) return;
       await root.hydrateStore(sharing, askIn);
     } catch (e, st) {
       if (_causedByStop(e)) rethrow;
-      _logger.warning('Could not prime what $_atSign holds for answering '
-          'other enrollments; their pulls go unanswered until the next '
-          'start retries: $e, $st');
+      _logger.warning('Could not prime the key material $_atSign holds for '
+          'answering other enrollments; their pulls go unanswered until the '
+          'next start retries: $e, $st');
     }
   }
 
@@ -690,8 +553,8 @@ class PqClientBootstrap {
     }
   }
 
-  /// Brings this enrollment's advertised key package into line with
-  /// `AtClientPreference.keyEstablishmentAlgorithms`.
+  /// Adds to this enrollment's advertised key package what
+  /// `AtClientPreference.keyEstablishmentAlgorithms` names and it lacks.
   ///
   /// Runs **after** the signing keys and before anything that publishes,
   /// because the key package is signed by whatever key `_apsk` advertises:

@@ -11,7 +11,7 @@ resolution: workspace
 dependencies:
   at_utils: ">=3.0.19 <5.0.0"
   crypto: ^3.0.5
-  cryptography: ^2.7.0
+  cryptography: ^2.8.0
 
 dev_dependencies:
   lints: ^6.0.0

@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:at_client/at_client.dart';
 import 'package:at_client_web/src/collections/item_locks.dart';
+import 'package:at_client_web/src/collections/js_collections_adapter.dart';
 import 'package:at_client_web/src/exceptions.dart';
 import 'package:at_client_web/src/session/at_client_session.dart';
-import 'package:test/fake.dart';
+import 'package:at_client_web/src/session/session_queue.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
+
+import '../collections/adapter_test_utils.dart';
 
 /// What notify's result holds when it stops asking for a final status: one
 /// exception that is both an AtClientException and a timeout.
@@ -29,15 +34,18 @@ class _FakeNotifications extends Fake implements NotificationService {
 
   /// When set, `notify` throws it after the send, as the real service's
   /// awaited poll rethrows what reading the final status throws.
-  AtException? pollFailure;
+  Object? pollFailure;
   String? lastRegex;
   bool? lastShouldDecrypt;
   var starts = 0;
-  var nextId = 0;
 
   /// Whether `notify` reports the id through `onSentToSecondary`, as the real
   /// service does before it waits for a final status.
   var reportsSent = true;
+
+  /// When set, `notify` emits the echo of the notification and lets the
+  /// subscription deliver it before it reports the send.
+  var echoBeforeSent = false;
 
   /// When set, `notify` waits for it after reporting the send.
   Completer<void>? hold;
@@ -59,11 +67,15 @@ class _FakeNotifications extends Fake implements NotificationService {
     params.add(notificationParams);
     final failure = exception;
     final result = NotificationResult()
-      ..notificationID = 'n${nextId++}'
+      ..notificationID = notificationParams.id
       ..notificationStatusEnum = status
       ..atClientException =
           failure == null ? null : AtExceptionManager.createException(failure)
       ..thrown = keepsThrown ? failure : null;
+    if (echoBeforeSent) {
+      events.add(_echo(notificationParams.id));
+      await pumpEventQueue();
+    }
     if (reportsSent) onSentToSecondary?.call(result);
     await hold?.future;
     if (pollFailure case final thrown?) throw thrown;
@@ -150,16 +162,47 @@ class _CancelFailingSubscription extends Fake
   Future<void> cancel() => _cancel();
 }
 
-/// A connection whose status subscription fails to cancel.
+/// A connection whose status subscription fails to cancel with [failure],
+/// a `StateError` when none is given.
 class _CancelFailingConnection extends Fake implements AtConnection {
+  _CancelFailingConnection([this.failure]);
+
+  final Object? failure;
+
   @override
   AtConnectionState get current => AtConnectionState.online();
 
   @override
-  Stream<AtConnectionState> get changes =>
-      (StreamController<AtConnectionState>()
-            ..onCancel = () => Future<void>.error(StateError('boom')))
+  Stream<AtConnectionState>
+      get changes => (StreamController<AtConnectionState>()
+            ..onCancel =
+                () => Future<void>.error(failure ?? StateError('boom')))
           .stream;
+}
+
+/// A collection whose [watch] hands each event of [events] to the listener it
+/// was given, so a test can drive watch callbacks as the real stream does.
+class _EventStreamCollection extends Fake implements ItemCollection {
+  final events = StreamController<CEvent>.broadcast();
+
+  @override
+  Future<void> Function() watch(
+    void Function(CEvent event) onEvent, {
+    required void Function(JsCollectionsError error) onError,
+  }) =>
+      events.stream
+          .listen(onEvent,
+              onError: (Object error) => onError(error as JsCollectionsError))
+          .cancel;
+}
+
+/// A collection that records the `cascade` flag each [remove] receives.
+class _RemoveRecordingCollection extends Fake implements ItemCollection {
+  final cascades = <bool>[];
+
+  @override
+  Future<void> remove(ItemAddress address, {bool cascade = false}) async =>
+      cascades.add(cascade);
 }
 
 class _FakeClient extends Fake implements AtClient {
@@ -192,6 +235,7 @@ class _FakeClient extends Fake implements AtClient {
     T Function(Map<String, dynamic>)? fromJson,
     String? typeTag,
     String? writeTypeTag,
+    @Deprecated('Ignored: opening a collection removes nothing')
     bool cleanupOrphansOnCreation = false,
   }) async {
     openedCollections
@@ -215,6 +259,10 @@ class _FakeClient extends Fake implements AtClient {
     }
   }
 }
+
+/// The warning a teardown step that failed with [error] logs.
+String _failedTo(String what, Object error) =>
+    'Failed to $what (${error.runtimeType})';
 
 AtNotification _event(String id,
         {String value = 'yo',
@@ -485,6 +533,80 @@ void main() {
       await expectLater(future, throwsA(isA<SessionClosedException>()));
     });
 
+    test('a session atSign still answers after close', () async {
+      await session.close();
+
+      expect(session.atSign, '@alice');
+    });
+
+    test(
+        'a notify whose final-status poll throws after its send keeps its id '
+        'within the bound', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+      final broken = StateError('not an at_client failure');
+
+      for (final (cause, outcome) in [
+        (
+          AtTimeoutException('no answer'),
+          isA<NotifyFailedException>()
+              .having((e) => e.kind, 'kind', NotifyFailure.timeout)
+        ),
+        (broken, same(broken)),
+      ]) {
+        received.clear();
+        service.pollFailure = cause;
+        final ids = <String>[];
+        for (var i = 0; i < 1100; i++) {
+          await expectLater(
+              session.notify('@alice:k.wavi@alice', 'v'), throwsA(outcome),
+              reason: '${cause.runtimeType}');
+          ids.add(service.params.last.id);
+        }
+
+        service.events
+          ..add(_echo(ids.first))
+          ..add(_echo(ids.last))
+          ..add(_event('fresh${ids.first}',
+              key: '@alice:attalk.wavi@bob', from: '@bob'));
+        await pumpEventQueue();
+
+        expect(received.map((n) => n.id), [ids.first, 'fresh${ids.first}'],
+            reason: '${cause.runtimeType}: the latest send is still '
+                'remembered, the oldest was pruned');
+      }
+    });
+
+    test(
+        'a notify that never reached the atServer forgets its id when its '
+        'poll throws', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      final unauthorized = UnAuthorizedException('not authorized');
+      final broken = StateError('not an at_client failure');
+      for (final (cause, outcome) in [
+        (AtTimeoutException('no answer'), isA<NotifyFailedException>()),
+        (unauthorized, same(unauthorized)),
+        (broken, same(broken)),
+      ]) {
+        service
+          ..reportsSent = false
+          ..status = NotificationStatusEnum.undelivered
+          ..exception = AtClientException('AT0001', 'failed')
+          ..pollFailure = cause;
+
+        await expectLater(
+            session.notify('@alice:k.wavi@alice', 'v'), throwsA(outcome),
+            reason: '${cause.runtimeType}');
+
+        service.events.add(_echo(service.params.last.id));
+        await pumpEventQueue();
+      }
+
+      expect(received.map((n) => n.id), [for (final p in service.params) p.id]);
+    });
+
     test('failed notify does not evict sent echo ids', () async {
       final received = <ReceivedNotification>[];
       session.subscribe('.*', received.add, onError: (_) {});
@@ -510,7 +632,7 @@ void main() {
             throwsA(isA<NotifyFailedException>()));
       }
 
-      service.events.add(_echo('n0'));
+      service.events.add(_echo(service.params.first.id));
       await pumpEventQueue();
       expect(received, isEmpty);
     });
@@ -534,11 +656,11 @@ void main() {
           throwsA(isA<NotifyFailedException>()));
 
       service.events
-        ..add(_echo('n1024'))
-        ..add(_echo('n0'));
+        ..add(_echo(service.params.last.id))
+        ..add(_echo(service.params.first.id));
       await pumpEventQueue();
 
-      expect(received.map((n) => n.id), ['n1024']);
+      expect(received.map((n) => n.id), [service.params.last.id]);
     });
   });
 
@@ -562,7 +684,102 @@ void main() {
         value: 'yo',
         epochMillis: 42,
         operation: 'update',
+        keyParts: (
+          name: 'attalk',
+          namespace: 'wavi',
+          sharedWith: '@alice',
+          sharedBy: '@bob',
+          isPublic: false,
+          isCached: false,
+        ),
       ));
+    });
+
+    test('a delivered notification carries its parsed key parts', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events.add(_event('p1', key: '@alice:note.wavi@bob'));
+      service.events.add(_event('p2', key: 'public:note.wavi@bob'));
+      service.events
+          .add(_event('p3', key: 'cached:@alice:note.wavi@bob', from: '@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.keyParts), [
+        (
+          name: 'note',
+          namespace: 'wavi',
+          sharedWith: '@alice',
+          sharedBy: '@bob',
+          isPublic: false,
+          isCached: false,
+        ),
+        (
+          name: 'note',
+          namespace: 'wavi',
+          sharedWith: null,
+          sharedBy: '@bob',
+          isPublic: true,
+          isCached: false,
+        ),
+        (
+          name: 'note',
+          namespace: 'wavi',
+          sharedWith: '@alice',
+          sharedBy: '@bob',
+          isPublic: false,
+          isCached: true,
+        ),
+      ]);
+    });
+
+    test('key parts name the canonical owner for a dotted owner spelling',
+        () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events.add(_event('dotted',
+          key: '@alice:note.wavi@bob.smith', from: '@bobsmith'));
+      await pumpEventQueue();
+
+      expect(received.single.keyParts.sharedBy, '@bobsmith');
+      expect(received.single.keyParts.sharedBy, received.single.from);
+    });
+
+    test(
+        'key parts name the canonical recipient for a non-canonical recipient '
+        'spelling', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events
+          .add(_event('recipient', key: '@A.lice:note.wavi@bob', from: '@bob'));
+      await pumpEventQueue();
+
+      expect(received.single.keyParts.sharedWith, '@alice');
+      expect(received.single.keyParts.sharedBy, '@bob');
+    });
+
+    test('a key without a namespace has a null namespace in its parts',
+        () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events.add(_event('ns', key: '@alice:attalk@bob'));
+      await pumpEventQueue();
+
+      expect(received.single.keyParts.namespace, isNull);
+    });
+
+    test('key parts carry the name and namespace in lower case', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events.add(_event('case', key: '@alice:Note.WAVI@bob'));
+      await pumpEventQueue();
+
+      expect(received.single.keyParts.name, 'note');
+      expect(received.single.keyParts.namespace, 'wavi');
     });
 
     test('names a delete notification a delete, anything else an update',
@@ -623,7 +840,7 @@ void main() {
 
       await session.notify('@alice:k.wavi@alice', 'v');
       service.events
-        ..add(_echo('n0'))
+        ..add(_echo(service.params.single.id))
         ..add(_event('other'));
       await pumpEventQueue();
 
@@ -642,12 +859,12 @@ void main() {
       expect(await session.notify('@alice:k.wavi@alice', 'v'), isTrue,
           reason: 'the control: the notification was delivered');
       service.events
-        ..add(_echo('n0'))
+        ..add(_echo(service.params.single.id))
         ..add(_event('other'));
       await pumpEventQueue();
 
       expect(received.map((n) => n.id), ['other'],
-          reason: 'the id is remembered from the result, so its echo is '
+          reason: 'the id is remembered before the send, so its echo is '
               'dropped');
     });
 
@@ -657,12 +874,13 @@ void main() {
       session.subscribe('.*', received.add, onError: (_) {});
 
       await session.notify('@alice:k.wavi@alice', 'v');
+      final id = service.params.single.id;
       service.events
-        ..add(_event('n0', key: '@alice:attalk.wavi@bob', from: '@bob'))
-        ..add(_echo('n0'));
+        ..add(_event(id, key: '@alice:attalk.wavi@bob', from: '@bob'))
+        ..add(_echo(id));
       await pumpEventQueue();
 
-      expect(received.map((n) => (n.id, n.from)), [('n0', '@bob')]);
+      expect(received.map((n) => (n.id, n.from)), [(id, '@bob')]);
     });
 
     test('drops an echo that arrives before notify resolves', () async {
@@ -671,12 +889,49 @@ void main() {
       service.hold = Completer<void>();
       final pending = session.notify('@alice:k.wavi@alice', 'v');
       await pumpEventQueue();
-      service.events.add(_echo('n0'));
+      service.events.add(_echo(service.params.single.id));
       await pumpEventQueue();
       service.hold!.complete();
       await pending;
 
       expect(received, isEmpty);
+    });
+
+    test('an echo that arrives before the send completes is not delivered',
+        () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+      service.echoBeforeSent = true;
+
+      expect(await session.notify('@alice:k.wavi@alice', 'v'), isTrue);
+
+      expect(service.params, hasLength(1));
+      expect(received, isEmpty);
+    });
+
+    test('an undelivered notify forgets the id remembered before the send',
+        () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+      service
+        ..reportsSent = false
+        ..status = NotificationStatusEnum.undelivered
+        ..hold = Completer<void>();
+
+      final pending = session.notify('@alice:k.wavi@alice', 'v');
+      await pumpEventQueue();
+      final id = service.params.single.id;
+      service.events.add(_echo(id));
+      await pumpEventQueue();
+      expect(received, isEmpty, reason: 'dropped while the send is running');
+
+      service.hold!.complete();
+      expect(await pending, isFalse);
+
+      service.events.add(_echo(id));
+      await pumpEventQueue();
+      expect(received.map((n) => n.id), [id],
+          reason: 'delivered once the result says it was never delivered');
     });
 
     test('remembers only the last 1024 sent ids', () async {
@@ -686,13 +941,14 @@ void main() {
       for (var i = 0; i < 1025; i++) {
         await session.notify('@alice:k.wavi@alice', 'v');
       }
+      final ids = [for (final params in service.params) params.id];
       service.events
-        ..add(_echo('n0'))
-        ..add(_echo('n1'))
-        ..add(_echo('n1024'));
+        ..add(_echo(ids[0]))
+        ..add(_echo(ids[1]))
+        ..add(_echo(ids[1024]));
       await pumpEventQueue();
 
-      expect(received.map((n) => n.id), ['n0']);
+      expect(received.map((n) => n.id), [ids[0]]);
     });
 
     test(
@@ -718,6 +974,90 @@ void main() {
       expect(received.map((n) => n.id), ['ok']);
     });
 
+    test(
+        'subscribe drops a notification whose key exceeds the protocol length limit',
+        () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      final legal = '@alice:${'k' * 232}.wavi@bob';
+      final tooLong = '@alice:${'k' * 233}.wavi@bob';
+      final cachedLegal = 'cached:$legal';
+      final cachedTooLong = 'cached:$tooLong';
+      expect(legal.length, 248);
+      expect(tooLong.length, 249);
+      expect(cachedLegal.length, 255);
+      expect(cachedTooLong.length, 256);
+
+      service.events
+        ..add(_event('too-long', key: tooLong, from: '@bob'))
+        ..add(_event('cached-too-long', key: cachedTooLong, from: '@bob'))
+        ..add(_event('ok', key: legal, from: '@bob'))
+        ..add(_event('cached-ok', key: cachedLegal, from: '@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.id), ['ok', 'cached-ok']);
+    });
+
+    test(
+        'subscribe drops a notification whose key holds a control or '
+        'formatting character', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events
+        ..add(_event('bidi', key: '@alice:doc\u202efdp.wavi@bob'))
+        ..add(_event('mark', key: '@alice:doc\u200ef.wavi@bob'))
+        ..add(_event('isolate', key: '@alice:doc\u2066f.wavi@bob'))
+        ..add(_event('letter-mark', key: '@alice:doc\u061cf.wavi@bob'))
+        ..add(_event('control', key: '@alice:doc\u0007f.wavi@bob'))
+        ..add(_event('ok', key: '@alice:docfdp.wavi@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.id), ['ok']);
+      expect(warnings, hasLength(5));
+    });
+
+    test('subscribe drops a notification whose key holds whitespace', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+
+      service.events
+        ..add(_event('space', key: '@alice:do c.wavi@bob'))
+        ..add(_event('tab', key: '@alice:do\tc.wavi@bob'))
+        ..add(_event('newline', key: '@alice:do\nc.wavi@bob'))
+        ..add(_event('no-break-space', key: '@alice:do\u00a0c.wavi@bob'))
+        ..add(_event('empty', key: ''))
+        ..add(_event('ok', key: '@alice:doc.wavi@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.id), ['ok']);
+      expect(warnings, hasLength(5));
+    });
+
+    test(
+        'notification keys with bidirectional control characters are dropped '
+        'like other unsafe keys', () async {
+      final received = <ReceivedNotification>[];
+      session.subscribe('.*', received.add, onError: (_) {});
+      final bidi = [
+        0x061c,
+        0x200e,
+        0x200f,
+        for (var c = 0x202a; c <= 0x202e; c++) c,
+        for (var c = 0x2066; c <= 0x2069; c++) c,
+      ];
+
+      for (final c in bidi) {
+        service.events.add(_event('u${c.toRadixString(16)}',
+            key: '@alice:k${String.fromCharCode(c)}x.wavi@bob'));
+      }
+      service.events.add(_event('ok', key: '@alice:k.wavi@bob'));
+      await pumpEventQueue();
+
+      expect(received.map((n) => n.id), ['ok']);
+    });
+
     test('subscribe with invalid regex rejects naming regex', () {
       expect(
           () => session.subscribe('[', (_) {}, onError: (_) {}),
@@ -732,6 +1072,71 @@ void main() {
 
       expect(service.lastRegex, r'rpc\.req');
     });
+  });
+
+  group('subscribe screens an incoming key by a fixed accept and drop table',
+      () {
+    String named(String name) => '@alice:$name.wavi@bob';
+    final limit = '@alice:${'k' * 232}.wavi@bob';
+    final cachedLimit = 'cached:$limit';
+    final cases = <(String, String, bool)>[
+      ('shared', '@alice:name.wavi@bob', true),
+      ('public', 'public:name.wavi@bob', true),
+      ('cached shared', 'cached:@alice:name.wavi@bob', true),
+      ('cached public', 'cached:public:name.wavi@bob', true),
+      ('no namespace', '@alice:name@bob', true),
+      ('another recipient', '@carol:name.wavi@bob', false),
+      ('empty', '', false),
+      ('space', named('na me'), false),
+      ('tab', named('na\tme'), false),
+      ('newline', named('na\nme'), false),
+      ('carriage return', named('na\rme'), false),
+      ('no-break space', named('na me'), false),
+      ('ideographic space', named('na　me'), false),
+      ('en quad', named('na me'), false),
+      ('nul', named('na\u0000me'), false),
+      ('bell', named('na\u0007me'), false),
+      ('delete', named('na\u007fme'), false),
+      ('next line', named('na\u0085me'), false),
+      ('arabic letter mark', named('na؜me'), false),
+      ('left-to-right mark', named('na‎me'), false),
+      ('right-to-left mark', named('na‏me'), false),
+      ('line separator', named('na me'), false),
+      ('paragraph separator', named('na me'), false),
+      for (final c in [0x202a, 0x202b, 0x202c, 0x202d, 0x202e])
+        (
+          'bidi U+${c.toRadixString(16)}',
+          named('na${String.fromCharCode(c)}me'),
+          false
+        ),
+      for (final c in [0x2066, 0x2067, 0x2068, 0x2069])
+        (
+          'isolate U+${c.toRadixString(16)}',
+          named('na${String.fromCharCode(c)}me'),
+          false
+        ),
+      (
+        'control in the cached recipient',
+        'cached:@al\u0007ice:name.wavi@bob',
+        false
+      ),
+      ('248 characters', limit, true),
+      ('249 characters', '@alice:${'k' * 233}.wavi@bob', false),
+      ('cached, 255 characters', cachedLimit, true),
+      ('cached, 256 characters', 'cached:@alice:${'k' * 233}.wavi@bob', false),
+    ];
+
+    for (final (label, key, accepted) in cases) {
+      test('${accepted ? 'delivers' : 'drops'} $label', () async {
+        final received = <ReceivedNotification>[];
+        session.subscribe('.*', received.add, onError: (_) {});
+
+        service.events.add(_event('n', key: key));
+        await pumpEventQueue();
+
+        expect(received.map((n) => n.id), accepted ? ['n'] : isEmpty);
+      });
+    }
   });
 
   group('subscribe errors and drops', () {
@@ -763,6 +1168,31 @@ void main() {
       expect(warnings.single, isNot(contains('secret-v')));
     });
 
+    test(
+        'a dropped notification warning names its id and claims no cause, '
+        'for every rejection reason', () async {
+      session.subscribe('.*', (_) {}, onError: (_) {});
+      final cases = {
+        'malformed key': 'sentinel-no-owner',
+        'other atSign': '@carol:sentinel.wavi@bob',
+        'owner not an atSign': '@alice:sentinel.wavi@!!',
+        'wrong sender': '@alice:sentinel.wavi@carol',
+      };
+
+      for (final MapEntry(key: reason, value: key) in cases.entries) {
+        warnings.clear();
+        service.events.add(_event('n-$reason', key: key));
+        await pumpEventQueue();
+
+        expect(
+            warnings,
+            [
+              'Dropped notification "n-$reason": its key failed the sender check'
+            ],
+            reason: reason);
+      }
+    });
+
     test('sanitizes control and bidi characters in dropped notification logs',
         () async {
       session.subscribe('.*', (_) {}, onError: (_) {});
@@ -781,10 +1211,144 @@ void main() {
       session.subscribe('.*', (_) {}, onError: (_) {});
 
       await session.notify('@alice:k.wavi@alice', 'v');
-      service.events.add(_echo('n0'));
+      service.events.add(_echo(service.params.single.id));
       await pumpEventQueue();
 
       expect(warnings, isEmpty);
+    });
+  });
+
+  group('listener errors', () {
+    test('a subscribe callback that throws is logged and delivery continues',
+        () async {
+      final attempted = <String>[];
+      final escaped = <Object>[];
+
+      await runZonedGuarded(() async {
+        session.subscribe(
+          '.*',
+          (event) {
+            attempted.add(event.id);
+            throw StateError('boom');
+          },
+          onError: (_) {},
+        );
+        service.events
+          ..add(_event('e1'))
+          ..add(_event('e2'));
+        await pumpEventQueue();
+      }, (error, stack) => escaped.add(error));
+
+      expect(attempted, ['e1', 'e2']);
+      expect(warnings, [
+        'Notification listener threw an error',
+        'Notification listener threw an error',
+      ]);
+      expect(escaped, isEmpty);
+    });
+
+    test(
+        'a collection watch callback that throws is logged and delivery '
+        'continues', () async {
+      final inner = _EventStreamCollection();
+      final collection = SessionBoundCollection(session, inner);
+      final attempted = <String>[];
+      final escaped = <Object>[];
+
+      await runZonedGuarded(() async {
+        collection.watch(
+          (event) {
+            attempted.add(event.runtimeType.toString());
+            throw StateError('boom');
+          },
+          onError: (_) {},
+        );
+        inner.events
+          ..add(CItemUpdated(owner: Atsign('@alice'), id: 'i1'))
+          ..add(CItemDeleted(owner: Atsign('@alice'), id: 'i2'));
+        await pumpEventQueue();
+      }, (error, stack) => escaped.add(error));
+
+      expect(attempted, ['CItemUpdated', 'CItemDeleted']);
+      expect(warnings, [
+        'Collection watch listener threw an error',
+        'Collection watch listener threw an error',
+      ]);
+      expect(escaped, isEmpty);
+
+      await session.close();
+    });
+
+    test('remove without cascade never cascades, and forwards one that is set',
+        () async {
+      final inner = _RemoveRecordingCollection();
+      final collection = SessionBoundCollection(session, inner);
+      final address = (id: 'i1', owner: Atsign('@alice'));
+
+      await collection.remove(address);
+      await collection.remove(address, cascade: true);
+
+      expect(inner.cascades, [false, true]);
+      await session.close();
+    });
+  });
+
+  group('listener error callbacks', () {
+    test(
+        'a subscribe onError that throws is logged and the stream keeps '
+        'delivering', () async {
+      final received = <String>[];
+      final escaped = <Object>[];
+
+      await runZonedGuarded(() async {
+        session.subscribe(
+          '.*',
+          (event) => received.add(event.id),
+          onError: (_) => throw StateError('boom'),
+        );
+        service.events
+          ..addError(StateError('monitor down'))
+          ..addError(StateError('monitor down again'))
+          ..add(_event('e1'));
+        await pumpEventQueue();
+      }, (error, stack) => escaped.add(error));
+
+      expect(received, ['e1']);
+      expect(warnings, [
+        'Notification error listener threw an error',
+        'Notification error listener threw an error',
+      ]);
+      expect(escaped, isEmpty);
+    });
+
+    test(
+        'a collection watch onError that throws is logged and the watch '
+        'keeps delivering', () async {
+      final inner = _EventStreamCollection();
+      final collection = SessionBoundCollection(session, inner);
+      final received = <String>[];
+      final escaped = <Object>[];
+
+      await runZonedGuarded(() async {
+        collection.watch(
+          (event) => received.add((event as CItemUpdated).id),
+          onError: (_) => throw StateError('boom'),
+        );
+        inner.events
+          ..addError(JsCollectionsError(CollectionFailure.failed))
+          ..addError(JsCollectionsError(CollectionFailure.failed))
+          ..add(CItemUpdated(owner: Atsign('@alice'), id: 'i1'));
+        await pumpEventQueue();
+      }, (error, stack) => escaped.add(error));
+
+      expect(received, ['i1']);
+      expect(warnings, [
+        'Collection watch error listener threw an error',
+        'Collection watch error listener threw an error',
+      ]);
+      expect(escaped, isEmpty);
+
+      await session.close();
     });
   });
 
@@ -979,7 +1543,7 @@ void main() {
         ('list', () => todos.list()),
         ('query', () => todos.query(const [])),
         ('update', () => todos.update(address, {'a': 2})),
-        ('share', () => todos.share(address, ['@bob'])),
+        ('share', () => todos.share(address, ['@bob'.toAtsign()])),
         ('remove', () => todos.remove(address)),
       ]) {
         await expectLater(call(), throwsA(isA<SessionClosedException>()),
@@ -1145,6 +1709,97 @@ void main() {
     });
   });
 
+  group('two sessions on one store', () {
+    const ns = 'todos.demo';
+    final address = (id: 'i1', owner: '@alice'.toAtsign());
+    late FakeAtServer server;
+    late FakeAtClient alice;
+
+    setUp(() {
+      registerAdapterFallbacks();
+      server = FakeAtServer();
+      alice = server.client('@alice');
+      when(() => alice.mock.connection).thenReturn(AtConnection(
+          atSign: '@alice', attempt: (_) async => AtConnectionState.online()));
+    });
+
+    tearDown(() => alice.dispose());
+
+    test('two sessions do not queue behind each other', () async {
+      final first =
+          AtClientSession(alice.mock, namespace: 'demo', stop: () async {});
+      final second =
+          AtClientSession(alice.mock, namespace: 'demo', stop: () async {});
+      addTearDown(() async {
+        await first.close();
+        await second.close();
+      });
+      final a =
+          await first.collection('todos', type: 'Todo', eventSource: 'data');
+      final b =
+          await second.collection('todos', type: 'Todo', eventSource: 'data');
+      await rawCollection(alice, ns, writeTypeTag: 'Todo')
+          .create(obj: {'title': 'v1'}, id: 'i1');
+
+      final firstPutStarted = Completer<void>();
+      final releaseFirstPut = Completer<void>();
+      final secondPutStarted = Completer<void>();
+      final written = <String>[];
+      var puts = 0;
+      when(() => alice.mock.put(any(), any())).thenAnswer((inv) async {
+        final key = inv.positionalArguments[0] as AtKey;
+        final value = inv.positionalArguments[1] as String;
+        if (key.toString() == 'i1.$ns@alice') {
+          if (puts++ == 0) {
+            written.add('the first session began writing');
+            firstPutStarted.complete();
+            await releaseFirstPut.future;
+            written.add('the first session wrote');
+          } else {
+            written.add('the second session began writing');
+            secondPutStarted.complete();
+            written.add('the second session wrote');
+          }
+        }
+        server.putRaw(key.toString(), value);
+        return true;
+      });
+
+      // Start the first session's write and hold it at its key write.
+      final firstWrite = a.update(address, {'title': 'first'});
+      await firstPutStarted.future;
+
+      // The second session's write runs to completion while the first is
+      // still in flight: neither waits on the other's item lock.
+      final secondWrite = b.update(address, {'title': 'second'});
+      await secondPutStarted.future;
+      final secondResult = await secondWrite;
+
+      expect(written, [
+        'the first session began writing',
+        'the second session began writing',
+        'the second session wrote',
+      ]);
+      expect(secondResult.obj, {'title': 'second'});
+      expect(jsonDecode(server.storedValue('i1.$ns@alice')!)['obj'],
+          {'title': 'second'});
+
+      // Last writer wins: the first session's write lands last and stands.
+      releaseFirstPut.complete();
+      final firstResult = await firstWrite;
+
+      expect(written, [
+        'the first session began writing',
+        'the second session began writing',
+        'the second session wrote',
+        'the first session wrote',
+      ]);
+      expect(firstResult.obj, {'title': 'first'});
+      expect(jsonDecode(server.storedValue('i1.$ns@alice')!)['obj'],
+          {'title': 'first'});
+    });
+  });
+
   group('session errors', () {
     test('a closed session refuses each call with SessionClosedException',
         () async {
@@ -1227,6 +1882,61 @@ void main() {
       expect(client.stops, 1);
     });
 
+    test(
+        'a close queued behind an open of its lock closes the session at once, '
+        'and the teardown still cancels each stream once', () async {
+      const lock = '@alice the-enrollment';
+      final gate = Completer<void>();
+      final holding = queuedOpen(lock, () => gate.future);
+      final queued = AtClientSession(client,
+          namespace: 'wavi', warn: warnings.add, lock: lock);
+      var streamCancels = 0;
+      final notifications = StreamController<AtNotification>.broadcast(
+          onCancel: () => streamCancels++);
+      service.customStream = notifications.stream;
+      final received = <ReceivedNotification>[];
+      queued.subscribe('.*', received.add, onError: (_) {});
+      final statuses = <String>[];
+      queued.onStatus(statuses.add);
+      final adapter = await queued.collection('todos', type: 'Todo');
+      adapter.watch((_) {}, onError: (_) {});
+
+      final closing = queued.close();
+
+      expect(queued.isClosed, isTrue);
+      expect(identical(queued.close(), closing), isTrue,
+          reason: 'a second close is the first one');
+      await expectLater(queued.notify('@alice:k.wavi@alice', 'v'),
+          throwsA(isA<SessionClosedException>()));
+      await expectLater(queued.collection('more', type: 'Todo'),
+          throwsA(isA<SessionClosedException>()));
+      expect(() => queued.subscribe('.*', (_) {}, onError: (_) {}),
+          throwsA(isA<SessionClosedException>()));
+      expect(() => queued.onStatus((_) {}),
+          throwsA(isA<SessionClosedException>()));
+      expect(() => adapter.watch((_) {}, onError: (_) {}),
+          throwsA(isA<SessionClosedException>()));
+      notifications.add(_event('e1'));
+      await client.connection
+          .report(AtConnectionState.offline(AtConnectionCause.unreachable));
+      await pumpEventQueue();
+      expect(received, isEmpty);
+      expect(statuses, isEmpty);
+      expect(client.stops, 0,
+          reason: 'nothing is delivered and nothing is torn down while queued');
+
+      gate.complete();
+      await holding;
+      await closing;
+
+      expect(client.stops, 1);
+      expect(streamCancels, 1);
+      expect(client.collections.single.cancels, 1);
+      await queued.close();
+      expect((client.stops, streamCancels, client.collections.single.cancels),
+          (1, 1, 1));
+    });
+
     test('every call after it throws SessionClosedException', () async {
       await session.close();
 
@@ -1238,9 +1948,10 @@ void main() {
       }
     });
 
-    test('close removes the network listeners even when a stop step fails',
+    test('close runs every step when a status cancel throws an Exception',
         () async {
-      client.connection = _CancelFailingConnection();
+      final failure = Exception('boom');
+      client.connection = _CancelFailingConnection(failure);
       var networkCancelled = false;
       final network = StreamController<void>.broadcast(
           onCancel: () => networkCancelled = true);
@@ -1252,7 +1963,27 @@ void main() {
       await watching.close();
 
       expect(networkCancelled, isTrue);
-      expect(warnings, ['Failed to cancel status subscription on close']);
+      expect(warnings,
+          [_failedTo('cancel status subscription on close', failure)]);
+      expect(client.stops, 1, reason: 'the stop step still ran');
+      await network.close();
+    });
+
+    test('close rethrows an Error once every teardown step has run', () async {
+      client.connection = _CancelFailingConnection();
+      var networkCancelled = false;
+      final network = StreamController<void>.broadcast(
+          onCancel: () => networkCancelled = true);
+      final watching = AtClientSession(client,
+          namespace: 'wavi',
+          warn: warnings.add,
+          networkChanges: network.stream);
+
+      await expectLater(watching.close(), throwsA(isA<StateError>()));
+
+      expect(networkCancelled, isTrue);
+      expect(warnings, isEmpty, reason: 'an Error is held, not logged');
+      expect(client.stops, 1, reason: 'the stop step still ran');
       await network.close();
     });
 
@@ -1301,7 +2032,8 @@ void main() {
     test('warns, never swallows silently, when a watch fails to cancel',
         () async {
       final adapter = await session.collection('todos', type: 'Todo');
-      client.collections.single.cancelFailure = StateError('boom');
+      final failure = Exception('boom');
+      client.collections.single.cancelFailure = failure;
       adapter.watch((_) {}, onError: (_) {});
       adapter.watch((_) {}, onError: (_) {});
 
@@ -1309,10 +2041,79 @@ void main() {
 
       expect(client.collections.single.cancels, 2);
       expect(warnings, [
-        'Failed to cancel collection watch on close',
-        'Failed to cancel collection watch on close',
+        _failedTo('cancel collection watch on close', failure),
+        _failedTo('cancel collection watch on close', failure),
       ]);
       expect(client.stops, 1);
+    });
+
+    test('close rethrows a watch cancel Error once the stop step has run',
+        () async {
+      final adapter = await session.collection('todos', type: 'Todo');
+      final failure = StateError('boom');
+      client.collections.single.cancelFailure = failure;
+      adapter.watch((_) {}, onError: (_) {});
+      adapter.watch((_) {}, onError: (_) {});
+
+      await expectLater(session.close(), throwsA(isA<StateError>()));
+
+      expect(client.collections.single.cancels, 2);
+      expect(client.stops, 1, reason: 'the stop step still ran');
+      expect(warnings, [_failedTo('cancel collection watch on close', failure)],
+          reason: 'the first Error is held and the second logged');
+    });
+
+    test('close rethrows a failed stop after every other teardown step has run',
+        () async {
+      // A passkey session's stop closes the vault and zeroes keys, so its
+      // failure must not be swallowed even when it is an Exception rather
+      // than an Error.
+      client.stopFailure = Exception('the vault did not close');
+      final adapter = await session.collection('todos', type: 'Todo');
+      adapter.watch((_) {}, onError: (_) {});
+
+      await expectLater(
+          session.close(),
+          throwsA(isA<Exception>()
+              .having((e) => e.toString(), 'text', contains('vault'))));
+
+      expect(client.collections.single.cancels, 1,
+          reason: 'the watch cancel ran before the stop failed');
+      expect(client.stops, 1);
+      expect(warnings, isEmpty, reason: 'a stop failure is held, not logged');
+    });
+
+    test('a stop that failed with an Exception is the same failed future later',
+        () async {
+      client.stopFailure = Exception('the vault did not close');
+
+      final first = session.close();
+      await expectLater(first, throwsA(isA<Exception>()));
+
+      final second = session.close();
+      final third = session.close();
+      expect(second, same(first));
+      expect(third, same(first));
+      await expectLater(second, throwsA(isA<Exception>()));
+      expect(client.stops, 1);
+    });
+
+    test('a second Error is logged while the first is rethrown', () async {
+      client.connection = _CancelFailingConnection();
+      final watching =
+          AtClientSession(client, namespace: 'wavi', warn: warnings.add);
+      final adapter = await watching.collection('todos', type: 'Todo');
+      final failure = StateError('watch gone');
+      client.collections.single.cancelFailure = failure;
+      adapter.watch((_) {}, onError: (_) {});
+
+      // The status cancel's Error is first, so it is the one rethrown; the
+      // watch cancel's Error is surfaced in the log instead of dropped.
+      await expectLater(watching.close(), throwsA(isA<StateError>()));
+
+      expect(
+          warnings, [_failedTo('cancel collection watch on close', failure)]);
+      expect(client.stops, 1, reason: 'the stop step still ran');
     });
 
     test('stops delivering to subscribers', () async {

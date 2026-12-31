@@ -30,6 +30,15 @@ import 'package:meta/meta.dart';
 /// corpse. The lock file's content (pid + acquisition time) doubles as the
 /// holder's release token: a holder whose lock was broken while it ran finds
 /// someone else's content at release and leaves it in place.
+///
+/// **Limit.** Staleness is judged from the clock, so a holder that is alive
+/// but makes no progress for longer than [staleAfter] part way through a
+/// write (a suspended process, or an isolate blocked in a long synchronous
+/// call) is taken for stopped. If another writer is waiting at that moment it
+/// takes the lock and writes, and when the first holder resumes its rename
+/// replaces that write without an error. It needs two writers on one keyfile
+/// at the same time and a stall longer than [staleAfter] inside a hold that
+/// normally lasts milliseconds.
 class AtKeysFileLock {
   /// The file the lock protects; the lock file sits beside it.
   final String protectedPath;

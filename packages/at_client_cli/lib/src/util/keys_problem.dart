@@ -43,27 +43,45 @@ String shellQuoted(String path, {bool? windows}) {
 final RegExp _special =
     RegExp(r'''[\s\x00-\x1f\x7f-\x9f!"#$&'()*;<>?[\]^`{|}~]''');
 
+/// How a command named to the user is told to take the passphrase again.
+enum PassPhraseHint {
+  /// Not at all: none was given, or it was typed at a prompt, which that
+  /// command asks at again.
+  none,
+
+  /// With `-P <passphrase>`.
+  option,
+
+  /// With `--pass-phrase-file <file>`.
+  file,
+}
+
 /// The `at_activate cancel` command that gives up the pending enrollment
 /// request in [keyfile], `<keyfile>` when that is not known, for [atSign],
-/// with `-P <passphrase>`, that placeholder and never the passphrase, when
-/// [passphraseGiven].
+/// taking the passphrase as [passPhrase] says: placeholders, never the
+/// passphrase.
 String cancelCommand(String atSign,
         {required String? keyfile,
-        required bool passphraseGiven,
+        required PassPhraseHint passPhrase,
         bool? windows}) =>
     'at_activate cancel -a $atSign -k '
     '${keyfile == null ? '<keyfile>' : shellQuoted(keyfile, windows: windows)}'
-    '${passphraseGiven ? ' -P <passphrase>' : ''}';
+    '${switch (passPhrase) {
+      PassPhraseHint.none => '',
+      PassPhraseHint.option => ' -P <passphrase>',
+      PassPhraseHint.file => ' --pass-phrase-file <file>',
+    }}';
 
 /// Writes [e] to stderr as one message, for a program whose atSign and
 /// keyfile are given with -a, -k and -P: what is wrong and where, the next
 /// step, and [keysProblemFooter]. [absentHint] are the lines that follow the
 /// first when the keys are absent; [keyfile], the path of the keyfile the
-/// program used, and [passphraseGiven] go into a command the report names.
+/// program used, and [passPhrase] go into a command the report names, as
+/// [cancelCommand] takes them.
 void reportKeysProblem(AtKeysUnusableException e,
     {required List<String> absentHint,
     required String? keyfile,
-    required bool passphraseGiven}) {
+    required PassPhraseHint passPhrase}) {
   final lines = switch (e.cause) {
     AtKeysUnusableCause.absent => [
         'No keys for ${e.atSign} at ${e.source}.',
@@ -74,12 +92,13 @@ void reportKeysProblem(AtKeysUnusableException e,
       [
         'Could not read the keys for ${e.atSign} at ${e.source}: the '
             'passphrase is wrong or missing.',
-        '  If the keyfile has a passphrase, pass it with -P.',
+        '  If the keyfile has a passphrase, give it with -P or '
+            '--pass-phrase-file.',
       ],
     AtKeysUnusableCause.anotherAtsign => ['${e.message} Check -a and -k.'],
     AtKeysUnusableCause.pendingEnrollment
         when e is AtEnrollmentPendingException =>
-      _waitForApproval(e, keyfile: keyfile, passphraseGiven: passphraseGiven),
+      _waitForApproval(e, keyfile: keyfile, passPhrase: passPhrase),
     AtKeysUnusableCause.noCredential when e.source != null => [
         'The keyfile at ${e.source} holds no credential for ${e.atSign}: its '
             'enrollment was denied, cancelled or expired, or never completed. '
@@ -99,12 +118,12 @@ void reportKeysProblem(AtKeysUnusableException e,
 /// names: once one is approved, the enroll command that made it finishes it,
 /// and `at_activate cancel` on [keyfile] gives it up.
 List<String> _waitForApproval(AtEnrollmentPendingException e,
-    {required String? keyfile, required bool passphraseGiven}) {
+    {required String? keyfile, required PassPhraseHint passPhrase}) {
   final ids = e.pendingEnrollmentIds;
   final holder =
       e.source == null ? 'This keyfile' : 'The keyfile at ${e.source}';
-  final cancel = cancelCommand(e.atSign,
-      keyfile: keyfile, passphraseGiven: passphraseGiven);
+  final cancel =
+      cancelCommand(e.atSign, keyfile: keyfile, passPhrase: passPhrase);
   return ids.length == 1
       ? [
           '$holder holds only a pending enrollment request for '

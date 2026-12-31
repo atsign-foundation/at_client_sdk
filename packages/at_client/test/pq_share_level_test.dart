@@ -155,7 +155,7 @@ String _apskKey(String atSign, String enrollmentId) =>
     'public:_apsk.$enrollmentId.a.__e$atSign';
 
 /// A client of [atSign] on [enrollmentId] whose public records and lookups go
-/// to [net], answering a `batch:` of `plookup`s as the atServer does.
+/// to [net], answering `executeBatch` of `plookup`s as the atServer does.
 _PeerClient _peer(String atSign, String enrollmentId, _Network net) {
   final c = _PeerClient();
   final apkam = pkamKeyPairFor(atSign, enrollmentId);
@@ -194,18 +194,20 @@ _PeerClient _peer(String atSign, String enrollmentId, _Network net) {
   });
   when(() => remote.executeCommand(any(that: startsWith('enroll:listns')),
       auth: any(named: 'auth'))).thenAnswer((_) async => 'data:[]');
-  when(() => remote.executeCommand(any(that: startsWith('batch:')),
-      auth: any(named: 'auth'))).thenAnswer((inv) async {
-    final entries = jsonDecode((inv.positionalArguments.first as String)
-        .trim()
-        .substring('batch:'.length)) as List;
-    net.batches.add([for (final e in entries) e['command'] as String]);
+  when(() => remote.executeBatch(any())).thenAnswer((inv) async {
+    final commands = [
+      for (final builder in inv.positionalArguments.first as List<VerbBuilder>)
+        builder.buildCommand().trim()
+    ];
+    net.batches.add(commands);
     net.requireReachable();
     await Future<void>.delayed(net.batchDelay);
-    return 'data:${jsonEncode([
-          for (final e in entries)
-            {'id': e['id'], 'response': _plookup(net, e['command'] as String)}
-        ])}';
+    return BatchResponse.listFromReply(
+        'data:${jsonEncode([
+              for (final (i, command) in commands.indexed)
+                {'id': i + 1, 'response': _plookup(net, command)}
+            ])}',
+        sent: commands.length);
   });
   when(() => remote.executeVerb(any())).thenAnswer((inv) async {
     final builder = inv.positionalArguments.first;
@@ -273,7 +275,8 @@ Future<void> _publishFrom(
 /// specific namespace key the recipient advertises over the key's whole name,
 /// or to the one namespace the program requires.
 ///
-/// Catalogue: features/at_client/pq_share_level.feature
+/// Catalogue: features/at_client/pq_share_level.feature, and the share that
+/// follows an ask in features/at_client/advertises_key_at.feature
 void main() {
   final logs = RecordedLogs();
   late MockAtClient atClient;
@@ -286,6 +289,7 @@ void main() {
     registerFallbackValue(PutRequestOptions());
     registerFallbackValue(GetRequestOptions());
     registerFallbackValue(UpdateVerbBuilder());
+    registerFallbackValue(<VerbBuilder>[]);
     registerFallbackValue(NotificationParams());
   });
 
@@ -1523,6 +1527,86 @@ void main() {
     /// A pre-pass of a share of [key] by a fresh client of alice's.
     Future<({String namespace, String ckNs})?> share(AtKey key) =>
         shareBy(aliceOver(), key);
+
+    /// The pre-pass of a share by [alice] that requires todos.demos.
+    Future<({String namespace, String ckNs})?> shareRequiringTodos(
+            ({
+              _PeerClient client,
+              PublishedNskeyKeyRing ring,
+              CkManager manager
+            }) alice,
+            String id) =>
+        alice.manager.ensureCurrent(CryptoContext(atClient: alice.client),
+            AtKey.fromString('$_bob:$id.todos.demos$_alice'),
+            sealToNamespace: 'todos.demos');
+
+    test(
+        'A share requiring a namespace advertisesKeyAt has since found is '
+        'sealed there', () async {
+      final key = 'public:__nskey.todos.demos$_bob';
+      final published = net.records.remove(key)!;
+      final alice = aliceOver();
+      await expectLater(shareRequiringTodos(alice, 'x'),
+          throwsA(isA<NamespaceKeyUnavailableException>()));
+      net.records[key] = published;
+
+      expect(
+          await CryptoRuntime(alice.client)
+              .advertisesKeyAt(_bob, 'todos.demos'),
+          isTrue);
+
+      expect((await shareRequiringTodos(alice, 'y'))?.ckNs, 'todos.demos');
+    });
+
+    test(
+        'A namespace advertisesKeyAt is given in another case refreshes what a '
+        'later share uses', () async {
+      final key = 'public:__nskey.todos.demos$_bob';
+      final published = net.records.remove(key)!;
+      final alice = aliceOver();
+      Future<bool> ask() =>
+          CryptoRuntime(alice.client).advertisesKeyAt(_bob, 'Todos.Demos');
+      await expectLater(shareRequiringTodos(alice, 'x'),
+          throwsA(isA<NamespaceKeyUnavailableException>()));
+      net.records[key] = published;
+
+      expect(await ask(), isTrue);
+      expect((await shareRequiringTodos(alice, 'y'))?.ckNs, 'todos.demos',
+          reason: 'the remembered miss is ended');
+
+      net.records.remove(key);
+      await _publishFrom(net, _bob, 'bob-todos-again', 'todos.demos');
+      final rotated =
+          (await aliceOver().ring.publishedAdvertisement(_bob, 'todos.demos'))!
+              .keys
+              .single
+              .kid;
+
+      expect(await ask(), isTrue);
+      expect(
+          (await alice.manager.resolver.resolveRequired(_bob, 'todos.demos'))
+              ?.nskeyKid,
+          rotated,
+          reason: 'the cached key is replaced by the one just read');
+    });
+
+    test(
+        'An Atsign advertisesKeyAt is given without its @ refreshes what a '
+        'later share uses', () async {
+      final key = 'public:__nskey.todos.demos$_bob';
+      final published = net.records.remove(key)!;
+      final alice = aliceOver();
+      await expectLater(shareRequiringTodos(alice, 'x'),
+          throwsA(isA<NamespaceKeyUnavailableException>()));
+      net.records[key] = published;
+
+      expect(
+          await CryptoRuntime(alice.client)
+              .advertisesKeyAt('bob', 'todos.demos'),
+          isTrue);
+
+      expect((await shareRequiringTodos(alice, 'y'))?.ckNs, 'todos.demos');
+    });
 
     test('A found advertisement is served from the cache for 15 minutes',
         () async {

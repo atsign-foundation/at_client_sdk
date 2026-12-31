@@ -5,8 +5,15 @@ import 'dart:typed_data';
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/src/client/at_client_spec.dart' show AtClient;
 import 'package:at_client/src/client/request_options.dart';
-import 'package:at_client/src/crypto/crypto.dart';
-import 'package:at_client/src/crypto/crypto_runtime.dart' show CryptoRuntime;
+import 'package:at_client/src/crypto/crypto_seam.dart';
+import 'package:at_client/src/crypto/nskey/content_key.dart';
+import 'package:at_client/src/crypto/nskey/nskey_key_ring.dart';
+import 'package:at_client/src/crypto/nskey/nskey_provider.dart';
+import 'package:at_client/src/crypto/nskey/nskey_resolver.dart';
+import 'package:at_client/src/crypto/nskey/rotation_policy.dart';
+import 'package:at_client/src/crypto/nskey/symmetric_aes_gcm_provider.dart';
+import 'package:at_client/src/crypto/record_encryption.dart'
+    show encryptRecordForPut;
 import 'package:at_client/src/crypto/nskey/current_ck_pointer.dart';
 import 'package:at_client/src/crypto/nskey/start_up_seeding.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
@@ -15,7 +22,8 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
         ckSiblingCopyKey,
         currentCkPointerRecordName,
         parseCkConveyanceKey,
-        ownerAddressedCkConveyanceKey;
+        ownerAddressedCkConveyanceKey,
+        nskeyCryptoProviderId;
 import 'package:at_client/src/enroll/authorised_namespaces.dart'
     show grantCovering, mayWriteIn;
 import 'package:at_client/src/secret_sharing/algo_ids.dart';
@@ -67,7 +75,7 @@ Future<bool> _ranOrGaveUp(CkManager? manager, CryptoContext context) async {
 ///
 /// Content keys are scoped per recipient, and minting one writes a conveyance
 /// record, which cannot happen inside `encrypt` — so this runs before the put
-/// pipeline starts, via [CryptoProvider.prepareForWrite].
+/// pipeline starts, via [PreparesWrites.prepareForWrite].
 class CkManager {
   final ContentKeyCache cache;
   final NskeyKeyRing keyRing;
@@ -87,7 +95,8 @@ class CkManager {
   final List<String> sealsToKeyAlgorithms;
 
   /// Asked, on the write path, whether the current content key should be
-  /// replaced before anything else is written under it.
+  /// replaced before anything else is written under it; not by the first
+  /// write under a key after a restart, as [CkRotationPolicy] says.
   final CkRotationPolicy ckRotationPolicy;
 
   /// How long a superseded content key is kept after the key that replaced it
@@ -354,10 +363,8 @@ class CkManager {
             '${current.ckKid} shared with $owner is not sealed to, so a fresh '
             'one is cut');
       } else {
-        // NOTE: with no recorded cut time the policy is not asked at all,
-        // rather than told the key is fresh.
-        final cutAt = cache.currentCutAt(owner, ckNs, sealedAt: sealNs);
-        if (cutAt == null) return sealingUnder(current.ckKid);
+        // `putAsCurrent` records a cut time with every current key.
+        final cutAt = cache.currentCutAt(owner, ckNs, sealedAt: sealNs)!;
         final replace = await ckRotationPolicy(CkRotationContext(
           destination: owner,
           namespace: ckNs,
@@ -442,13 +449,15 @@ class CkManager {
   /// It is off by default, because retaining that record is what lets a
   /// late-joining enrollment read history. A client that already decapsulated
   /// the old CK keeps reading until it observes the deletion. The delete comes
-  /// first and a failed one throws, so a rotation that did not deliver its
-  /// forward secrecy never reports success. With [deleteSuperseded], a client
+  /// first and a failed one throws. With [deleteSuperseded], a client
   /// with an enrollment id needs its atServer: the rotation throws before
   /// deleting anything when it cannot reach it, or cannot read a pointer it
   /// needs to learn each level's current CK; when retiring one level's
   /// pointer fails, it throws having deleted only the CKs whose pointers it
-  /// retired, and a retry deletes the rest. It also waits
+  /// retired, and a retry deletes those it retired no pointer for. A delete
+  /// that fails once the pointers are retired throws, leaving that CK's
+  /// remaining records and those of every CK after it, and a later rotation
+  /// does not find them, since no pointer names them any more. It also waits
   /// for a write of the old CK's record to the atServer already under way for
   /// another write.
   ///
@@ -572,8 +581,7 @@ class CkManager {
       // appMetadata that names the level the record is sealed at.
       record.metadata.appMetadata =
           AppMetadata(providerId: providerId, additional: {'ns': sealNs});
-      final sealed = await CryptoRuntime(context.atClient)
-          .encryptForPut(record, ck.toBase64());
+      final sealed = await _seal(context, record, ck);
       await context.atClient.put(record, sealed,
           putRequestOptions: PutRequestOptions()
             ..shouldEncrypt = false
@@ -619,9 +627,10 @@ class CkManager {
   ///
   /// A key is superseded when this enrollment cuts the next key for the same
   /// destination and namespace; one with no successor counts from its own cut.
-  /// Each conveyance records when its key was cut (`cutAt`); one written before
-  /// it did counts from when this client stored it. A key still inside its
-  /// grace goes at a later start or replacement.
+  /// Each conveyance records when its key was cut (`cutAt`), which the grace
+  /// counts from; one that names its cutter and states no `cutAt` is never
+  /// collected. A key still inside its grace goes at a later start or
+  /// replacement.
   ///
   /// Asks local storage only where it answers completely — the client keeps
   /// one, no `syncRegex` narrows it, and sync has caught up — and otherwise
@@ -694,8 +703,9 @@ class CkManager {
       if (!key.contains(ckConveyanceMarker)) {
         cited.add(ckKid);
       } else if (about!['cutBy'] == enrollmentId) {
+        final at = _cutAtOf(about);
+        if (at == null) continue;
         (cut[ckKid] ??= []).add((key: key, about: about));
-        final at = _cutAtOf(about) ?? meta!.createdAt ?? now;
         final earliest = cutAt[ckKid];
         if (earliest == null || at.isBefore(earliest)) cutAt[ckKid] = at;
       }
@@ -759,6 +769,19 @@ class CkManager {
     return _ckKidIn((await store.get(key.toString()))?.data) == ckKid;
   }
 
+  /// [ck] encrypted for a put of [record] with the provider the record names.
+  static Future<String> _seal(
+      CryptoContext context, AtKey record, ContentKey ck) {
+    // NOTE: the key source is read from the client, since [context] may have
+    // been built without one.
+    final client = context.atClient;
+    return encryptRecordForPut(
+        CryptoContext(atClient: client, atKeysIo: client.atKeysIo),
+        record,
+        ck.toBase64(),
+        legacy: null);
+  }
+
   /// Whether the folded record name [lower] is in [enrollmentId]'s reserved
   /// namespace of [me].
   static bool _isOwnPointer(String lower, String me, String enrollmentId) =>
@@ -802,8 +825,8 @@ class CkManager {
   }
 
   /// When a conveyance says its key was cut, or null when it does not say.
-  static DateTime? _cutAtOf(Map<String, dynamic> about) {
-    final cutAt = about['cutAt'];
+  static DateTime? _cutAtOf(Map<String, dynamic>? about) {
+    final cutAt = about?['cutAt'];
     return cutAt is String ? DateTime.tryParse(cutAt) : null;
   }
 
@@ -1314,7 +1337,7 @@ class CkManager {
     if (await keyRing.privateHalf(sender, own.namespace, own.nskeyKid) ==
         null) {
       final held = await _recordedOwnGeneration(
-          context, valueKey, sender, destination, ckNs, sealNs, own.namespace);
+          context, sender, destination, ckNs, sealNs, own.namespace);
       if (held == null) {
         _logger.warning('$sender holds no private for its namespace key '
             '${own.nskeyKid} covering $ckNs yet, and none of its content keys '
@@ -1338,8 +1361,7 @@ class CkManager {
             'ns': own.namespace,
             if (sealTo != null) 'sealTo': sealTo,
           });
-    final sealed =
-        await CryptoRuntime(context.atClient).encryptForPut(key, ck.toBase64());
+    final sealed = await _seal(context, key, ck);
     await context.atClient.put(key, sealed,
         putRequestOptions: PutRequestOptions()
           ..shouldEncrypt = false
@@ -1354,7 +1376,6 @@ class CkManager {
   /// at [sealNs], then any other.
   Future<PackageKey?> _recordedOwnGeneration(
       CryptoContext context,
-      AtKey valueKey,
       String sender,
       String destination,
       String ckNs,
@@ -1588,6 +1609,9 @@ class CkManager {
   /// repaired, so a fresh CK gets cut, and so is a pointer with no
   /// `ownNskeyKid` field, or one naming a key a rotation in this process has
   /// retired.
+  ///
+  /// The key's cut time is the `cutAt` its conveyance states; a key whose
+  /// conveyance states none is not resumed, so a fresh one is cut.
   Future<String?> _resumeCurrent(
       CryptoContext context,
       AtKey valueKey,
@@ -1610,14 +1634,16 @@ class CkManager {
     // ephemeral store ever has.
     final record = SymmetricAesGcmProvider.openableConveyanceKeyFor(
         valueKey, remembered.ckKid, ckNs, context.atClient.getCurrentAtSign());
-    DateTime? conveyedAt;
-    var opened = false;
+    DateTime? cutAt;
     for (final remote in const [false, true]) {
       try {
         final read = await context.atClient.get(record,
             getRequestOptions: GetRequestOptions()..useRemoteAtServer = remote);
-        conveyedAt = read.metadata?.createdAt?.toUtc();
-        opened = true;
+        cutAt = _cutAtOf(read.metadata?.appMetadata?.additional);
+        if (cutAt == null) {
+          _logger.info('Not resuming content key ${remembered.ckKid} for '
+              '$owner:$ckNs: $record states no cutAt, so a fresh key is cut');
+        }
         break;
       } on StoppedException {
         rethrow;
@@ -1626,16 +1652,14 @@ class CkManager {
             '${remembered.ckKid} for $owner:$ckNs (remote: $remote): $e');
       }
     }
-    if (!opened) return null;
+    if (cutAt == null) return null;
 
     final resumed = cache.get(owner, ckNs, remembered.ckKid);
     if (resumed == null || isRetired(valueKey, ckNs, resumed.ckKid)) {
       return null;
     }
     cache.putAsCurrent(owner, ckNs, resumed, nskeyKid,
-        ownNskeyKid: remembered.ownNskeyKid,
-        cutAt: conveyedAt,
-        sealedAt: sealNs);
+        ownNskeyKid: remembered.ownNskeyKid, cutAt: cutAt, sealedAt: sealNs);
     return resumed.ckKid;
   }
 

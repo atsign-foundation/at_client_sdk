@@ -6,10 +6,6 @@
 // delete breaks that assumption: the record stays, the minimum does not move,
 // and the next arm is `Duration.zero` again — so a sweep that removed nothing
 // backs the next one off instead.
-//
-// NOTE: nothing here pins that `_onExpiryFire` passes
-// `afterFruitlessSweep: removed == 0`. A change that always passed `false`
-// would leave every test in this file green and restore the spin.
 
 import 'package:at_client/src/client/at_client_impl.dart';
 import 'package:test/test.dart';

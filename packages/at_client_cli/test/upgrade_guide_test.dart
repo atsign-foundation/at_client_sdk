@@ -10,6 +10,8 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'analyze_samples.dart';
+
 /// The fenced samples in [guide] whose info string is `dart <tag>`.
 List<String> samplesTagged(String guide, String tag) => [
       for (final m
@@ -24,23 +26,6 @@ const platformImport = "import 'package:at_client_cli/at_client_cli.dart';";
 /// [sample] as the file a program would hold: with [platformImport].
 String asFile(String sample) =>
     sample.contains(platformImport) ? sample : '$platformImport\n$sample';
-
-/// `dart analyze` over [samples], each its own library in a directory inside
-/// this package, so they resolve against its dependencies.
-ProcessResult analyze(List<String> samples, String dirName) {
-  final dir = Directory('.dart_tool/$dirName');
-  if (dir.existsSync()) dir.deleteSync(recursive: true);
-  dir.createSync(recursive: true);
-  for (var i = 0; i < samples.length; i++) {
-    File('${dir.path}/sample_$i.dart').writeAsStringSync(samples[i]);
-  }
-  try {
-    return Process.runSync(
-        Platform.resolvedExecutable, ['analyze', '--fatal-warnings', dir.path]);
-  } finally {
-    dir.deleteSync(recursive: true);
-  }
-}
 
 void main() {
   final guide = File('../../docs/upgrade-to-4.md').readAsStringSync();

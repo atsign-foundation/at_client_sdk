@@ -54,8 +54,8 @@ touches:
 
 | Field            | Type        | Description                                                                |
 |------------------|-------------|----------------------------------------------------------------------------|
-| `ttl`            | `int?`      | Time-to-live in ms (key self-expires)                                      |
-| `ttb`            | `int?`      | Time-to-birth in ms (key becomes visible after this delay)                 |
+| `ttl`            | `int?`      | Lifetime in ms from the write, or after `ttb`; `0` means no expiry         |
+| `ttb`            | `int?`      | Delay in ms from the write before the key becomes available                |
 | `ttr`            | `int?`      | Recipient cache refresh interval in seconds; `-1` means cache indefinitely |
 | `ccd`            | `bool?`     | Cascade-delete cached copies when the original is deleted                  |
 | `isPublic`       | `bool?`     | Key is publicly readable                                                   |
@@ -63,8 +63,15 @@ touches:
 | `isBinary`       | `bool?`     | Value is binary data                                                       |
 | `namespaceAware` | `bool`      | Whether the namespace is appended to the key on the wire                   |
 | `immutable`      | `bool?`     | Key may not be updated once set                                            |
-| `expiresAt`      | `DateTime?` | Derived expiry timestamp (from `ttl`)                                      |
-| `availableAt`    | `DateTime?` | Derived availability timestamp (from `ttb`)                                |
+| `expiresAt`      | `DateTime?` | When the key expires; an atServer given `ttl` too takes this               |
+| `availableAt`    | `DateTime?` | When the key becomes available; an atServer given `ttb` too takes this     |
+
+To state a time, call `expireAt(when)`, `availableFrom(when)` or
+`neverExpire()`; after either of the first two, `ttl`, `ttb`, `expiresAt` and
+`availableAt` agree. An atServer given `availableAt` and no `expiresAt` counts
+`ttl` from the write, so state a window with those two methods. For what
+released at_client versions send, see "Absolute times and released clients" in
+the `Metadata` API documentation.
 
 ## Atsign / AtRootDomain
 
@@ -91,7 +98,8 @@ All exceptions extend `AtException`. The main sub-hierarchies are:
   `AtThrottleLimitExceeded`)
 - Standalone: `InvalidAtKeyException`, `KeyNotFoundException`,
   `AtTimeoutException`, `InvalidAtSignException`, `AtSigningException`,
-  `AtIOException`, and others.
+  `AtIOException`, `UpdateExpectationNotMetException` (`AT0036`, an `update`
+  carrying `expect` found the record not as expected), and others.
 
 `clipForMessage(text)` fits text from outside the process into one line of an
 exception message or log: it escapes each backslash, each control, format,
@@ -119,6 +127,21 @@ tooling (see the test suite in [`test/`](test) for concrete usage).
 | `SyncVerbBuilder`    | `sync:`       |
 | `EnrollVerbBuilder`  | `enroll:`     |
 | `StatsVerbBuilder`   | `stats:`      |
+| `BatchVerbBuilder`   | `batch:`      |
+
+`BatchVerbBuilder` is not a `VerbBuilder`, so it is not passed where one is
+taken. Its `buildCommand()` throws `IllegalArgumentException` when a command
+holds a line feed before its closing newline. `BatchResponse.listFromReply`
+reads the reply to a `batch` into one answer for each command sent, given their
+number as `sent`. One marked `skipped` was not run and has no `response`; any
+other has a `response`, whose `isError` says whether the command failed.
+
+`UpdateVerbBuilder.expect` makes an `update` conditional:
+`UpdateExpect.none()` writes only when no record is stored under the key, and
+`UpdateExpect.version(n)` only over a record the atServer has at version `n`,
+as the atServer returned it (a copy held anywhere else counts its own writes).
+Send it only to an atServer that lists `update.expect` in its `info` features.
+After `AT0036`, read the record from the atServer before sending again.
 
 ## Other types
 

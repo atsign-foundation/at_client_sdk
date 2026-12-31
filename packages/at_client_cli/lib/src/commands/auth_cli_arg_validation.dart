@@ -3,5 +3,5 @@ const String sppFormatHelp = 'alphanumeric and 6 to 16 characters long';
 const String invalidSppMsg = 'SPP must be $sppFormatHelp';
 
 bool invalidSpp(String test) {
-  return RegExp(sppRegex).allMatches(test).first.group(0) != test;
+  return RegExp(sppRegex).matchAsPrefix(test)?.group(0) != test;
 }

@@ -34,12 +34,14 @@ final _bridgeCodes = {
   // `timeout` is a code but also an ordinary field name in the package
   // (`passkey_creation_options.dart`), so the literal scan cannot own it;
   // error_codes_test pins the code.
+  'storage_failed',
   'onboarding_incomplete',
   'enrollment_conveyance_failed',
   'enrollment_denied',
   'closed',
   'unsupported',
   'bad_key',
+  'already_open',
   'notify_failed',
   'internal',
 };
@@ -76,6 +78,7 @@ void main() {
       NotifyFailedException(NotifyFailure.sendFailed),
       EnrollmentInFlightException(),
       SessionClosedException(),
+      AlreadyOpenException(),
       PortalSessionOfflineException(
           '@alice', AtConnectionState.offline(AtConnectionCause.unreachable)),
       UnsupportedKeyMaterialException('@alice'),

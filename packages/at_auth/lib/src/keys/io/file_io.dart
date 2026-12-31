@@ -255,13 +255,17 @@ class FileAtKeysIo extends WrittenAtKeysIo {
   }
 
   /// The suffix [_preserveLegacyShape] writes the pre-upgrade document under.
-  static const legacyShapeBackupSuffix = '.pre-v1';
+  static const legacyShapeBackupSuffix = '.pre-pq';
+
+  /// The suffix an earlier version wrote the same copy under.
+  static const _earlierLegacyShapeBackupSuffix = '.pre-v1';
 
   /// Copies the keyfile's [previous] bytes aside, once, at the moment its
   /// shape stops being the flat one every published build can read.
   ///
   /// Keyed on that transition and never overwritten, unlike the rolling `.bak`
-  /// beside it, which the next write replaces.
+  /// beside it, which the next write replaces. A keyfile that already has a
+  /// copy under the earlier suffix gets no second one.
   Future<void> _preserveLegacyShape(
     File file,
     Map<String, dynamic> existing,
@@ -272,6 +276,9 @@ class FileAtKeysIo extends WrittenAtKeysIo {
     if (!candidate.containsKey('version')) return;
     final backup = File('${file.path}$legacyShapeBackupSuffix');
     if (backup.existsSync()) return;
+    if (File('${file.path}$_earlierLegacyShapeBackupSuffix').existsSync()) {
+      return;
+    }
     await _replaceOwnerOnly(backup, previous.bytes, owner: previous.owner);
     _logger.shout(
         'Upgrading ${file.path} to the typed keyfile format: it now carries '

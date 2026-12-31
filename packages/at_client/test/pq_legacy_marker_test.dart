@@ -4,8 +4,7 @@ import 'dart:convert';
 import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/memory.dart';
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/manager/monitor.dart' show Monitor;
 import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_client/src/service/sync_service_impl.dart';
@@ -83,7 +82,6 @@ class _AliceServer {
     when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
         .thenAnswer((inv) async {
       final command = inv.positionalArguments.first as String;
-      if (command == 'info\n') return 'data:{}';
       if (command.startsWith('notify:')) {
         notifies.add(command);
         return 'data:1';
@@ -134,12 +132,6 @@ class _BobServer {
                   'data': record.value,
                   'metaData': record.metaData,
                 })}';
-    });
-    when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
-        .thenAnswer((inv) async {
-      final command = inv.positionalArguments.first as String;
-      if (command == 'info\n') return 'data:{}';
-      throw StateError('no atServer answer for $command');
     });
   }
 

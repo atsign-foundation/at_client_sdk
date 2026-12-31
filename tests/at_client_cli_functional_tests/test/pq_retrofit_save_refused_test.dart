@@ -3,17 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:at_auth/at_auth.dart'
-    show
-        authenticatorFor,
-        authenticatorForCramSecret,
-        authenticatorForPrivateKey;
-import 'package:at_chops/at_chops.dart' show MlDsa65KeyPair;
+    show authenticatorForCramSecret, authenticatorForPrivateKey;
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/src/util/encryption_util.dart';
 import 'package:at_client_cli/src/commands/auth_cli.dart' as auth_cli;
 import 'package:at_commons/at_builders.dart';
 import 'package:at_demo_data/at_demo_data.dart' as at_demos;
-import 'package:at_lookup/at_lookup.dart' show AtLookUp, AtLookUpException;
 import 'package:at_utils/at_utils.dart';
 import 'package:test/test.dart';
 
@@ -220,47 +215,8 @@ void main() {
       await second.stop();
     }, timeout: Timeout(Duration(minutes: 6)));
 
-    // State R2 hands to R3, R4a and R4b.
-    String? scopedId;
-    String? scopedReplacement;
-    AtLookUp? predecessorSession;
-    var predecessorLogins = 0;
-    String? predecessorWroteBefore;
-    final probeKey = 'r4probe.$scopedNamespace$scopedAtSign';
-
     final scopedKeyfile = testKeysFile(scopedAtSign, suffix: 'scoped_key');
-    final scopedCopy = testKeysFile(scopedAtSign, suffix: 'scoped_copy_key');
     final masterKeyfile = testKeysFile(scopedAtSign, suffix: 'master_key');
-
-    /// A connection that logs in as the scoped predecessor from the copy of
-    /// its keyfile, calling [onLogin] at each login.
-    AtLookUp predecessorLookUp(String store, {void Function()? onLogin}) {
-      final copySettings =
-          settingsFor(scopedAtSign, null, keyfile: scopedCopy, store: store);
-      final asPredecessor = authenticatorFor(
-          copySettings.keysFor(scopedAtSign), scopedAtSign,
-          enrollmentId: scopedId);
-      return copySettings.lookUps(
-          atSign: scopedAtSign,
-          rootDomain: AtRootDomain(rootDomain, virtualenvRootPort),
-          authenticator: (executor) {
-            onLogin?.call();
-            return asPredecessor(executor);
-          },
-          secondaryAddressFinder: copySettings.secondaryAddressFinder);
-    }
-
-    /// The `enroll:request` a retrofit of the scoped predecessor sends.
-    Future<String> retrofitRequest() async {
-      final mldsa = await MlDsa65KeyPair.generate();
-      return (EnrollVerbBuilder()
-            ..appName = 'r2app'
-            ..deviceName = 'r2device'
-            ..apkamPublicKey = mldsa.atPublicKey.publicKey
-            ..signingAlgo = 'mldsa65'
-            ..namespaces = {scopedNamespace: 'rw'})
-          .buildCommand();
-    }
 
     Future<Map<String, String>> rosterAsMaster() async {
       await evictCachedAtClients();
@@ -306,7 +262,7 @@ void main() {
           keyExchangeMode: EnrollmentKeyExchangeMode.legacy);
       final approved = pending.awaitApproval();
       await Future.delayed(const Duration(seconds: 5));
-      scopedId = await operations.approve(
+      final scopedId = await operations.approve(
           atKeysFilePath: masterKeyfile,
           appName: 'r2app',
           deviceName: 'r2device');
@@ -318,7 +274,6 @@ void main() {
               .enrollmentToAuthenticateAs(),
           scopedId,
           reason: 'R2: the fixture is a keyfile naming the scoped enrollment');
-      await File(scopedKeyfile).copy(scopedCopy);
 
       final settings = settingsFor(scopedAtSign, PqPosture.pqReady,
           keyfile: scopedKeyfile, store: 'scoped');
@@ -352,19 +307,9 @@ void main() {
           reason: 'R2: the enrollment the scoped predecessor could not revoke '
               'is still approved');
 
-      // NOTE: R4a's connection, authenticated as the predecessor before the
-      // replacement's first login and kept open across it.
-      predecessorSession =
-          predecessorLookUp('r4a', onLogin: () => predecessorLogins++);
-      expect(await predecessorSession!.pkamAuthenticate(), isTrue,
-          reason: 'R4a: the fixture is a session authenticated as the '
-              'predecessor');
-      predecessorWroteBefore = await predecessorSession!
-          .executeCommand('update:$probeKey before\n', auth: true);
-
       final second = await openWith(scopedAtSign, settings, keys);
 
-      scopedReplacement = second.enrollmentId;
+      final scopedReplacement = second.enrollmentId;
       expect(
           scopedReplacement, allOf(isNotNull, isNot(scopedId), isNot(orphan)),
           reason: 'R2: the next start retrofits again, to a new enrollment');
@@ -379,93 +324,10 @@ void main() {
           scopedReplacement,
           reason: 'R2: the keyfile names the replacement');
       await second.stop();
-      expect((await rosterAsMaster())[scopedReplacement!], 'approved',
+      expect((await rosterAsMaster())[scopedReplacement], 'approved',
           reason: 'R2: the replacement is approved');
     }, timeout: Timeout(Duration(minutes: 6)));
 
-    test(
-        'R3: a copy of the scoped keyfile is refused at open once its '
-        'replacement has logged in', () async {
-      if (scopedId == null || scopedReplacement == null) {
-        fail('R3 runs on what R2 left: R2 did not complete');
-      }
-      final settings = settingsFor(scopedAtSign, PqPosture.pqReady,
-          keyfile: scopedCopy, store: 'copy');
-
-      await expectLater(
-          openWith(scopedAtSign, settings, settings.keysFor(scopedAtSign)),
-          throwsA(isA<AtOpenRefusedException>().having((e) => '$e', 'message',
-              allOf(contains('AT0027'), contains('is revoked')))),
-          reason: 'R3: the replacement\'s first login revokes a scoped '
-              'predecessor as superseded, so a copy of its keyfile is refused '
-              'at open');
-      expect((await rosterAsMaster())[scopedId!], 'revoked',
-          reason: 'R3: the atServer holds the scoped predecessor as revoked');
-    }, timeout: Timeout(Duration(minutes: 6)));
-
-    test(
-        'R4a: a session opened as the scoped predecessor is closed at its '
-        'next command once the replacement has logged in', () async {
-      if (predecessorSession == null || scopedId == null) {
-        fail('R4a runs on the session R2 opened: R2 did not complete');
-      }
-      final session = predecessorSession!;
-      expect(predecessorWroteBefore, startsWith('data:'),
-          reason: 'R4a: before the replacement logged in, the session wrote to '
-              'the predecessor\'s own namespace');
-      final loginsBefore = predecessorLogins;
-
-      await expectLater(
-          session.executeCommand('llookup:$probeKey\n', auth: true),
-          throwsA(isA<ConnectionInvalidException>()),
-          reason: 'R4a: the active-enrollment check before every command '
-              'closes a session whose enrollment was revoked, so its read '
-              'gets no answer');
-      expect(predecessorLogins, loginsBefore,
-          reason: 'R4a: that read went on the session opened before the '
-              'replacement logged in');
-      await expectLater(
-          session.executeCommand('update:$probeKey after\n', auth: true),
-          throwsA(isA<UnAuthenticatedException>().having((e) => '$e', 'message',
-              allOf(contains('AT0027'), contains('is revoked')))),
-          reason: 'R4a: a new login as the revoked predecessor is refused '
-              'with AT0027, so its write does not land');
-      expect(predecessorLogins, loginsBefore + 1,
-          reason: 'R4a: the write logged in afresh');
-      await session.close();
-    }, timeout: Timeout(Duration(minutes: 6)));
-
-    test(
-        'R4b: an un-revoked scoped predecessor cannot retrofit again once its '
-        'replacement has logged in', () async {
-      if (scopedId == null || scopedReplacement == null) {
-        fail('R4b runs on what R2 left: R2 did not complete');
-      }
-      await evictCachedAtClients();
-      final master = await openOnline(
-          scopedAtSign,
-          settingsFor(scopedAtSign, null,
-              keyfile: masterKeyfile, store: 'master'));
-      await master.enrollments.unrevoke(scopedId!);
-      await master.stop();
-      final rosterBefore = await rosterAsMaster();
-      expect(rosterBefore[scopedId!], 'approved',
-          reason: 'R4b: the fixture is the superseded predecessor approved '
-              'again');
-
-      final session = predecessorLookUp('r4b');
-      expect(await session.pkamAuthenticate(), isTrue,
-          reason: 'R4b: the un-revoked predecessor logs in');
-      await expectLater(
-          session.executeCommand(await retrofitRequest(), auth: true),
-          throwsA(isA<AtLookUpException>().having((e) => '$e', 'message',
-              allOf(contains('AT0009'), contains('already been replaced')))),
-          reason: 'R4b: the guard refuses a second replacement once one has '
-              'authenticated');
-      await session.close();
-      expect((await rosterAsMaster()).keys, unorderedEquals(rosterBefore.keys),
-          reason: 'R4b: the refused request leaves no enrollment behind');
-    }, timeout: Timeout(Duration(minutes: 6)));
   });
 }
 

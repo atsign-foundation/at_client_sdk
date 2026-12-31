@@ -1,6 +1,5 @@
 import 'package:at_chops/src/algorithm/encryption/ml_kem_pure_dart.dart';
-// ignore: implementation_imports
-import 'package:pqcrypto/src/algos/kyber/kem.dart' show KyberLevel;
+import 'package:pqcrypto/pqcrypto.dart' show KyberLevel;
 
 /// ML-KEM-1024 (FIPS 203) KEM backed by pure-Dart (`package:pqcrypto`).
 ///
@@ -53,15 +52,6 @@ final class MlKem1024PureDartAlgo extends MlKemPureDart {
 
   @override
   String get algorithmName => 'ML-KEM-1024';
-
-  @override
-  int get publicKeyBytes => publicKeyLength;
-
-  @override
-  int get secretKeyBytes => secretKeyLength;
-
-  @override
-  int get ciphertextBytes => ciphertextLength;
 
   @override
   int get sharedSecretBytes => sharedSecretLength;

@@ -3894,14 +3894,19 @@ loser-retirement of 45.6 hung off the publish call's exception — but a throw
 there says the *call* failed, not what the atServer did. The refusal of a second
 create and a dropped connection on a write that **landed** throw identically,
 and they need opposite handling. Retiring the pair in the second case leaves the
-atSign with an immutable, non-rotating record whose private nobody holds:
-unrecoverable, and caused by the recovery code.
+atSign advertising a root that no client holds as active.
 
 The catch now asks the record instead of guessing. Published key equals this
-client's → the write landed, keep the pair and anchor. Somebody else's, or none
-→ genuinely lost, retire. **Cannot read it → keep the pair and say so at
-`severe`**, because a later start can reconcile a held pair against the record
-while a retired private cannot be un-retired.
+client's → the write landed, keep the pair and anchor. Somebody else's →
+lost, retire. **None → keep the pair**, because a write that got no reply can
+still land after the read; a later start publishes the pair again, or uses it
+once the record lists it as active. **Cannot read it → keep the pair and say
+so at `severe`**, because a later start can reconcile a held pair against the
+record. A mint whose lock expired before the write keeps its pair too: no
+write was sent, so a later start publishes it, or retires it if the record
+lists another root. A kept pair signs nothing until the record lists it as
+active. Every start files again, in a new slot, a dead or retired root
+private the record lists as active.
 
 This is the "never widen a `try` across an operation boundary" rule in its
 sharpest form: the failure of the *report* was being read as the failure of the
@@ -3985,7 +3990,9 @@ broadcast on bytes their own check then rejects.
 
 `reconcileHeldPrivate` now runs on the ordinary start path, before hydration.
 A mint happens once per keyfile; a start happens every time, which is where a
-heal belongs.
+heal belongs. A start whose reconcile cannot update the keyfile offers no root
+private until its next start, since the one it would offer may be the private
+it could not set aside, and still primes the namespace keys it holds.
 
 ### 45.6e The keyfile, not the enrollment record, decides what a holder primes
 
@@ -5517,16 +5524,20 @@ The `__ck` conveyance pair is deliberately **not** here yet: its builder and
 parser meet in a known defect (the eviction scope), so it moves under its own
 flagged entry rather than inside a pure-motion commit.
 
-### 57.2 The provider ids join the registry; `legacy` stays with CryptoConfig
+### 57.2 The provider ids join the registry; `legacy` stays out of it
 
 The three `at/*` provider ids — `at/nskey/XWING`,
 `at/nskey/MLKEM1024`, `at/symmetric/AES/GCM` — and the `at/nskey`
 family prefix move from the two provider files into `nskey_records.dart`,
 each keeping its rationale dartdoc. They are `appMetadata.providerId` wire
 vocabulary: a stored record cites its id forever, which is the same freeze
-the record names carry. `legacyCryptoProviderId` deliberately does not move —
-it names the pre-pluggable default scheme, not nskey vocabulary, and lives
-beside `CryptoConfig`, its consumer. `nskeyProviderIdFor` also stays put: it
+the record names carry. `legacyCryptoProviderId` deliberately does not join
+them: it names the pre-pluggable default scheme, not nskey vocabulary. It has
+a file of its own, `legacy_crypto_provider_id.dart`, which imports nothing,
+so that a file needing only the id does not import `crypto.dart` for it;
+`crypto.dart` re-exports it beside `CryptoConfig`, its consumer (this read
+"lives beside `CryptoConfig`" while `crypto.dart` declared it).
+`nskeyProviderIdFor` stays where it is: it
 is keyAlgo→provider *routing*, not a name, and belongs with the provider it
 routes to. Both ids and the barrel surface are unchanged; the ids are now
 exported from the registry file instead of the provider files.
@@ -6889,7 +6900,8 @@ caller-composed design working as intended. What changed:
   posture consult is pinned at the parameter level only — observing it end
   to end needs a live postured CRAM onboard (one-shot state), which belongs
   to R-2's acceptance work.
-- **crypto.dart's era dartdoc** no longer claims `readsNskeyWritesLegacy` is
+- **`CryptoConfig`'s era dartdoc** (in `crypto.dart` then, in
+  `crypto_seam.dart` now) no longer claims `readsNskeyWritesLegacy` is
   "the" era default with the edit living "here and nowhere else": the
   chooser is the client's posture at the adoption site, and moving the fleet
   default is an edit to the default posture.
@@ -7454,6 +7466,10 @@ Phase 7 / 4.0:
   dialog leaves the loop polling until the process ends; a caller can race
   it with its own timer but cannot cancel it. A deadline or a cancellation
   token is new machinery with its own design questions, so it waits.
+- 2026-12-13: the deadline was built as `approvalTimeout` on
+  `PendingEnrollment.awaitApproval` and `client`, which throws
+  `AtEnrollmentApprovalTimeoutException` (architecture decision D-68), and as
+  at_activate enroll's `--approval-timeout`.
 
 ## 80. Phase 6: one set of enrollment defaults, and the divergence that never was (2026-08-10)
 
@@ -10094,9 +10110,9 @@ that made it tolerable was about the root and the nskey path was untested.
 
 | | signing root | nskey |
 |---|---|---|
-| start-time step | `reconcileHeldPrivate` → `_retireUnadvertised` | `NskeySeeding.requestMissingPrivates` |
-| what it does | **retires** an active private the record does not advertise | **requests** the private for the kid the record *does* advertise |
-| why that shape | an active-but-unadvertised root private is *actively wrong* — `_activePrivates(keys).firstOrNull` selects it and signs with it | an nskey private is only ever selected by the kid in the envelope being opened, so a losing generation is **inert** |
+| start-time step | `reconcileHeldPrivate` → `_retireUnadvertised`, then `_adoptAdvertised` | `NskeySeeding.requestMissingPrivates` |
+| what it does | **retires** an active private the record does not advertise, then files again a dead or retired private the record lists as active | **requests** the private for the kid the record *does* advertise |
+| why that shape | an active-but-unadvertised root private is *actively wrong* — it satisfies the pull's "already holding it" guard, so this enrollment never asks for the real one. `signingKey` gives nothing for a private the record does not list as active, or while the record cannot be read | an nskey private is only ever selected by the kid in the envelope being opened, so a losing generation is **inert** |
 
 So the answer is *yes, and not by the same move*. The nskey path needs no
 retire and should not have one: retention is the design
@@ -13018,24 +13034,24 @@ class CkRotationContext {
   days is also a period this design already thinks in: it is the envelope ttl.
 - **It is consulted in `ensureCurrent`, immediately before the already-current
   return**, and a `true` falls through to the existing `_cutAndConvey` — a fresh
-  CK, conveyed, superseded record retained. Nothing new writes or deletes.
+  CK, conveyed, superseded record retained. Nothing new writes or deletes. The
+  write that resumes a CK after a restart returns it before this point, so the
+  policy is asked from the next write under it, and a process that writes to a
+  destination once per run never has that CK replaced by the policy.
 
-**Where `cutAt` comes from, and it needed no new stored field.** ⚠️ **A first
-reading of this said "nothing records when a CK was cut" and that the client's
-`get` never populates record timestamps. Both were wrong**, and the second was a
-grep over `at_client_impl.dart` and the response classes rather than over the
-capability: `AtClientUtil.prepareMetadata` populates `createdAt` and `updatedAt`
-from the record's metadata map, and `GetResponseTransformer` sets them on the
-`AtValue`. Every keystore record carries its own `createdAt` (gkc, 2026-08-28).
+**Where `cutAt` comes from.** The record that conveys a CK states it, as `cutAt`
+in its `appMetadata`, and the cache carries the answer: `ContentKeyCache` holds a
+`cutAt` beside each CK, set at the only two points one arrives — `now` when it is
+cut, and the stated `cutAt` when `_resumeCurrent` reads the record. A key whose
+record states none is not resumed, so a fresh one is cut. **Nothing new is read
+on the hot path.** `cutAt` is the cutting device's clock, so two devices can
+disagree by their clock skew about when a rotation is due — noise against a
+multi-day policy.
 
-So the record is the authority and the cache carries the answer:
-`ContentKeyCache` holds a `cutAt` beside each CK, set at the only two points one
-arrives — `now` when it is cut, and the `__ck` conveyance record's own
-`createdAt` when `_resumeCurrent` reads it, which that path already does. **No
-stored shape changes and nothing new is read on the hot path.** One wrinkle
-accepted rather than solved: a process that cuts stamps its own clock while one
-that resumes stamps the atServer's, so two devices can disagree by their clock
-skew about when a rotation is due — noise against a multi-day policy.
+⚠️ **AMENDED 2026-12-27 by gkc:** this said no new stored field was needed, and
+took a resumed key's age from the conveyance record's own `createdAt`. A store
+dates a record it received by sync from its arrival, so an old key that arrived
+that way looked new.
 
 **Out of scope and not re-opened:** what each lever *means*. The CK lever is what
 governs access to a namespace's past, which is why a late joiner is handed every
@@ -13120,12 +13136,25 @@ which needs a mint to outlive its lease — a broken link rather than a slow one
 And the 25ms is CPU only; the round trips it does not include are the reason
 fifteen was chosen rather than something tighter.
 
-**The better fix is a protocol one, not a constant.** A sequential,
-abort-on-failure `batch` collapses the mint's round trips into one, which would
-leave the floor dominated by the measured 25ms — and *take the lock, publish
-only if that succeeded* becomes one atomic step rather than two round trips
-bridged by a client-side lease check. That bridge is exactly where a dying
-process leaves the lock held and nothing published.
+**The better fix is a protocol one, not a constant.** A mint's publish would
+be exclusive if the write itself carried a condition that the atServer checks
+at the record: publish only if nothing is published yet, or only if what is
+published is still what this client read. That condition is `update` with
+`expect` (D-77 in `docs/architecture/decisions.md`), which the mints do not
+use yet. Until they send it, to an atServer that lists `update.expect`, the
+ttl above is the trade.
+
+**Amended 2026-12-24:** this paragraph used to say that no such condition
+existed for a record that stays mutable, and that it was not designed.
+
+**Amended 2026-12-23:** this paragraph used to say that a sequential,
+abort-on-failure `batch` would collapse the mint's round trips into one and
+make *take the lock, publish only if that succeeded* one atomic step. It
+would not. Between taking the lock and publishing, a mint reads what is
+published and stores its new private, and the namespace-key mint also
+conveys, so one request cannot hold both the take and the publish. Asked
+which way the mints should go, the flag or a condition on the write, Gary
+chose the condition (gkc: "A: conditional update").
 
 **Not taken:** opting the root path into `ownLockIsNotContention`, which would
 need `_mintUnderLock` to re-read inside the lock the way `_mintUnlessPublished`
@@ -14708,7 +14737,8 @@ the moment a start or a replacement asks.
 keeps a notification. The grace counts from the cut of the key that replaced it,
 or from the key's own cut when nothing replaced it, as each conveyance records it
 in `cutAt` beside `cutBy`, so a record that reached a client by sync still counts
-from the cut. gkc: "This is not just a
+from the cut. A conveyance with `cutBy` and no `cutAt` is never collected (amended
+2026-12-27; until then it counted from the record's `createdAt`). gkc: "This is not just a
 notifications issue, it's a general issue re overly eager CK cleanup." Until
 then a key went at the first pass after nothing cited it, which is in practice
 its rotation. A live probe on 2026-10-04 sent a notification to an offline
@@ -15243,8 +15273,17 @@ which were shared as legacy / pq / which pq suite".
   namespace, which the server asks the provider before sealing) the response
   goes out under the server's default instead, so the answer is not lost. A
   response the notification service could not send counts as a failed attempt
-  and is retried, under the default where the preference allows a legacy
-  fallback. ⚠️ **AMENDED 2026-10-06:** until then the server answered
+  and is retried with the same choice of provider, except that a server built
+  with `serveAskersBeneath` does not send again one `notify` refuses.
+  ⚠️ **AMENDED 2026-12-28** (gkc): the retry has no legacy fallback of its own,
+  so the one a response can take while it is being sent is notify's, when the
+  namespace key is unavailable and the preference allows. Rejected: a fallback
+  in the retry for a `SealingSchemeMismatchException`, which `put` and `notify`
+  never fall back on. Where the default is post-quantum it would repeat the
+  same failure. Where the default is legacy, as at `pqReady`, it would deliver
+  in legacy a response that is otherwise not sent at all, which is the cost of
+  rejecting it.
+  ⚠️ **AMENDED 2026-10-06:** until then the server answered
   post-quantum whenever the provider was registered and counted a response it
   could not seal as sent, so a `pqReady` server answering a `pqActive`
   requester with no key in the RPC's namespace dropped its reply without a
@@ -16181,9 +16220,10 @@ share failed, and a device could not share with a service whose key sits above i
    its own name.
 6. **A share no grant lets the writer file is refused before a content key is cut**, with
    `ContentKeyFilingRefusedException`, an `AtClientException` that is not an
-   `AtEncryptionException`, so no legacy fallback takes it (AtRpc answers under legacy on an
-   `AtEncryptionException` when the fallback is allowed) and `put` and `notify` hand it to their
-   callers as it is. Rejected: `NamespaceKeyUnavailableException`, which routes to legacy and
+   `AtEncryptionException`, so no legacy fallback takes it (an `AtRpc` half built without
+   `serveAskersBeneath` retries a response under the same crypto provider, whatever failed the
+   send; one built with it does not send a refused response again) and `put` and `notify` hand
+   it to their callers as it is. Rejected: `NamespaceKeyUnavailableException`, which routes to legacy and
    fails later, at the value; and `UnAuthorizedException`, how this was first built (gkc,
    2026-11-28), which `put` and `notify` wrap in a plain `AtClientException`, so an app could
    tell the refusal only by its message (gkc, 2026-11-29: "B: new typed exception
@@ -16337,7 +16377,9 @@ not working, and guessed why a retrofit had not happened by writing its own keyf
    held) or is not known, so a program that needs linked keys requires true. False means a held
    key has no link, whatever the reason, a refusal or nobody yet able to vouch for it.
 6. **`SealingSchemeMismatchException` is nameable from the barrel**: it moves into
-   `crypto.dart`, beside the other crypto exceptions, so the barrel's export list does not move.
+   `crypto_seam.dart`, which `crypto.dart` exports, beside the other crypto exceptions, so the
+   barrel's export list does not move (this read "into `crypto.dart`" while `crypto.dart` declared
+   them).
 
 **What it leaves.** The report is a snapshot taken as start-up ends; a link made or a key
 conveyed later is not in it. A start-up that never ran on a client that never opened has no
@@ -16416,7 +16458,8 @@ form could not find the key, and a notification it cannot open is dropped.
 1. **An own content key's record has one name**, `<ckKid>.__ck.<ns>@alice`, the form
    `AtKey.self` builds, whatever form of value cut it. Readers look there first, then under the
    `@alice:` name at_client 4.0 to 4.2 used, so a key those releases filed still opens; a rotation
-   deletes both. Rejected: reading the one name only, which loses for good every value those
+   deletes both, once it has retired the enrollment's current-key pointer for the key on the
+   atServer, so it needs the atServer ([172](#172-a-write-to-the-clients-own-atsign-seals-as-a-share-does-2026-12-06) item 7). Rejected: reading the one name only, which loses for good every value those
    releases sealed under an `@alice:`-named key; a writer that conveys under every form it writes,
    which needs new state; and folding `@alice:x@alice` into `x@alice` below at_client, which
    belongs in the atServer (atsign-foundation/at_server#2965, filed the same day, proposing the
@@ -16438,7 +16481,7 @@ are in `features/at_client/pq_own_content_key_one_name.feature`.
 **Decided by gkc on 2026-12-06**: the marker ("Let's do that, sounds good to me"), then where and
 what, with the scenarios ("Agree as written (Recommended)"), after an independent second opinion.
 
-at_client 3.4 to 3.11 try a value from another Atsign as legacy when the sender also holds a legacy
+at_client 3.3.1 to 3.11 try a value from another Atsign as legacy when the sender also holds a legacy
 shared key with them, and a post-quantum value then fails in a way their notification loop does not
 catch. Those releases compare a write's `pubKeyHash` with their own encryption public key's hash
 before decrypting, and skip a value whose hash does not match.
@@ -16451,13 +16494,24 @@ before decrypting, and skip a value whose hash does not match.
    older client's log. sha512 is the algorithm every older at_chops accepts. Legacy writes and
    fallbacks to legacy keep their real hash; an unencrypted write carries none.
 
-**What it leaves.** at_client releases before 3.4 do not compare the hash, a notification from the
+**What it leaves.** at_client releases before 3.3.1 do not compare the hash, a notification from the
 client's own Atsign is not checked, and a value from a sender that sets no marker, such as at_client
-4.0 to 4.2, is not covered. The atServer keeps a record's previous hash when an update
-carries none, so a record later rewritten unencrypted keeps the marker.
+4.0 to 4.2, is not covered. An atServer older than 3.1.1 sends no hash in a notification, so the
+marker does nothing for a notification that passes through one; at_server tags `c3.1.1` and
+`p3.1.1` are the first whose notifications carry it. The atServer keeps a record's previous hash
+and provider id when an update carries none, so a record later rewritten unencrypted, or by a
+legacy writer that sets neither, such as at_client 3.3.0 or earlier, keeps the marker: at_client
+3.3.1 to 3.12 then refuse that legacy value as a changed public key, and 3.13 and later read it as
+post-quantum and cannot open it. An older client logs one error per marked value for each of its
+subscriptions that decrypts.
 
 **Built** in at_client. Proven in-process by `pq_legacy_marker_test.dart`, except the old daemon
-keeping its connection, which a live run of an at_client 3.4 to 3.11 NoPorts daemon shows. The
+keeping its connection. A live run on 2026-12-06, on a local virtual environment, shows that for
+at_client 3.8.0 only: a NoPorts v5.13.0 daemon kept its monitor connection while v6 programs on
+another Atsign, built on this change, ran 22 post-quantum sessions with a v6 daemon on its Atsign,
+and logged the refusals instead; a v5.13.0 client completed 10 of 10 sessions meanwhile.
+Post-quantum traffic from the daemon's own Atsign still dropped it, as the feature says. That the
+rest of at_client 3.3.1 to 3.11 behaves the same rests on reading the published packages. The
 scenarios are in `features/at_client/pq_legacy_marker.feature`.
 
 ## 170. A shared value read without naming the reader opens (2026-12-06)

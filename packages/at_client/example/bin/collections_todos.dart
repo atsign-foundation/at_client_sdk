@@ -274,14 +274,18 @@ class _TodosAppState extends State<TodosApp> {
     // Mark unseen parents + children as read and prime readBy so
     // detail-pane snapshots render the latest reader list.
     for (final r in snapshot) {
-      if (!(await r.parent.wasMarkedReadByMe())) {
-        await r.parent.markReadByMe();
-      }
-      await r.parent.readBy;
-      for (final note in r.children) {
-        if (!(await note.wasMarkedReadByMe())) {
-          await note.markReadByMe();
+      try {
+        if (!(await r.parent.wasMarkedReadByMe())) {
+          await r.parent.markReadByMe();
         }
+        await r.parent.readBy;
+        for (final note in r.children) {
+          if (!(await note.wasMarkedReadByMe())) {
+            await note.markReadByMe();
+          }
+        }
+      } catch (e) {
+        log('Could not update read receipts: $e', error: true);
       }
     }
     if (!mounted) return;
@@ -708,7 +712,6 @@ class _TodosAppState extends State<TodosApp> {
       invoke: () => _cmdSetPreset('overdue'),
     ),
     (label: 'Reverse sort direction', hint: 'r', invoke: _cmdToggleReverse),
-    (label: 'Cleanup orphans', hint: '', invoke: _cmdCleanup),
     (label: 'Stats', hint: '', invoke: _cmdStats),
     (
       label: 'Find (live-narrow list by title)',
@@ -878,21 +881,6 @@ class _TodosAppState extends State<TodosApp> {
       await refreshTodos();
     } catch (e) {
       log('toggle done: $e', error: true);
-    }
-  }
-
-  Future<void> _cmdCleanup() async {
-    try {
-      final results = await collection.cleanupOrphans();
-      if (results.isEmpty) {
-        log('cleanupOrphans: nothing to sweep.');
-        return;
-      }
-      final ok = results.whereType<OpSuccess>().length;
-      final fail = results.whereType<OpFailure>().length;
-      log('cleanupOrphans: $ok reclaimed, $fail failed.');
-    } catch (e) {
-      log('cleanup: $e', error: true);
     }
   }
 

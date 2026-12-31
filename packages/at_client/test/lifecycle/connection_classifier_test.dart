@@ -4,6 +4,8 @@ import 'package:at_client/at_client.dart';
 import 'package:at_lookup/at_lookup.dart';
 import 'package:test/test.dart';
 
+import 'at_lookup_messages.dart';
+
 /// What each failure a connection can raise says about the connection.
 ///
 /// The error codes and the message shapes are raw literals on purpose: the
@@ -201,6 +203,31 @@ void main() {
           'an empty response is nothing answering');
     });
 
+    test(
+        'at_lookup\'s timeout and no-atServer messages, on an '
+        'AtClientException that keeps no originalError', () {
+      for (final message in [
+        atLookupResponseOverdue(5000),
+        atLookupServerQuiet(5000, '1000 millis'),
+      ]) {
+        expectClassified(
+            AtClientException.message(message),
+            AtConnectionOutcome.offline,
+            AtConnectionCause.unreachable,
+            'a response that never came');
+      }
+      expectClassified(
+          AtClientException.message(atLookupNoDirectoryEntry('alice')),
+          AtConnectionOutcome.offline,
+          AtConnectionCause.noAtServer,
+          'the atDirectory has no atServer for the atSign');
+      expect(
+          classifyConnectionFailure(AtClientException.message(
+              'Waited for some millis. No response after a while')),
+          isNull,
+          reason: 'only the digits form is at_lookup\'s');
+    });
+
     test('a connection lost during a read or an authentication', () {
       const lostRead = 'The connection went away before a response arrived';
       const lostAuthentication = 'The connection this authentication began '
@@ -224,10 +251,15 @@ void main() {
   group('the atServer answering is online, whatever it said', () {
     test('a server error about the request', () {
       expectClassified(
-          AtLookUpException('AT0015', 'key not found'),
+          AtLookUpException.errorReply('AT0015', 'key not found'),
           AtConnectionOutcome.online,
           null,
           'a missing key was looked up on a live connection');
+      expectClassified(
+          AtLookUpException.errorReply('AT0022', 'bad argument'),
+          AtConnectionOutcome.online,
+          null,
+          'the atServer refusing an argument is the atServer answering');
       expectClassified(
           UnAuthorizedException(
               'Cannot perform llookup on x due to insufficient privilege'),
@@ -243,9 +275,54 @@ void main() {
           isNull,
           reason: 'a local keystore miss says nothing about the atServer');
       expect(classifyConnectionFailure(ArgumentError('bad')), isNull);
+      expect(
+          classifyConnectionFailure(AtLookUpException(
+              'AT0022', 'a command is one line',
+              cause: IllegalArgumentException('a command is one line'))),
+          isNull,
+          reason: 'a command at_lookup refused before sending it says '
+              'nothing about the atServer');
       expect(classifyConnectionFailure(AtException('something else')), isNull,
           reason: 'an AtException carrying neither a code nor connectivity '
               'text is not read as either');
+    });
+
+    test("a proxy's coded refusal of the from: preamble", () {
+      // at_lookup throws a proxy's `error:` reply to the preamble through
+      // this function, unmarked: no atServer has answered.
+      final refusal = errorResponseException('error:AT0015-no such atSign');
+      expect(refusal.isErrorReply, isFalse,
+          reason: 'the control: at_lookup does not mark it as a reply');
+      expect(classifyConnectionFailure(refusal), isNull,
+          reason: 'a proxy refusing to route says nothing of the atServer');
+    });
+  });
+
+  group('an exception rebuilt from an at_lookup failure', () {
+    String shape(AtConnectionState? state) =>
+        state == null ? 'null' : '${state.outcome.name}/${state.cause?.name}';
+
+    test(
+        'is not classified by an original that does not read as offline, '
+        'which classifies as it does without originalError', () {
+      for (final original in [
+        AtLookUpException('AT0022', 'bad argument',
+            cause: IllegalArgumentException('bad argument')),
+        AtLookUpException('AT0027', 'enrollment revoked'),
+      ]) {
+        final control = classifyConnectionFailure(original);
+        expect(control?.isOffline ?? false, isFalse,
+            reason: 'the control: the original alone is not offline');
+        final rebuilt =
+            AtExceptionUtils.get(original.errorCode, original.errorMessage);
+        final without = shape(classifyConnectionFailure(rebuilt));
+
+        rebuilt.originalError = original;
+
+        expect(shape(classifyConnectionFailure(rebuilt)), without,
+            reason: original.errorCode);
+        expect(isTransportFailure(rebuilt), isFalse);
+      }
     });
   });
 

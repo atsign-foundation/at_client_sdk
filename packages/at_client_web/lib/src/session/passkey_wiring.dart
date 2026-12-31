@@ -1,7 +1,9 @@
+import 'package:at_client/at_client.dart';
 import 'package:at_client/passkey.dart';
 
 import 'portal_session.dart' show SessionTransport;
 import 'session_open.dart';
+import 'session_queue.dart';
 import 'session_transport.dart';
 import 'session_transport_options.dart';
 
@@ -17,10 +19,13 @@ typedef PasskeyServerSide = ({
 ///
 /// The reader, the gateway and the clients it opens share [options]' root,
 /// connections and address finder, so a proxy or a root reaches all of them.
+/// [onOpenLock], when given, hears the open queue key each client is opened
+/// under, so the caller can queue that session's teardown on the same key.
 PasskeyServerSide passkeyServerSide(
     {required SessionTransportOptions? options,
     required String app,
-    required String device}) {
+    required String device,
+    void Function(String lock)? onOpenLock}) {
   final SessionTransport transport =
       sessionTransport(options ?? SessionTransportOptions());
   return (
@@ -36,16 +41,18 @@ PasskeyServerSide passkeyServerSide(
         app: app,
         device: device,
         clientOpener: (
-                {required lookUp,
-                required atSign,
-                required enrollmentId,
-                required keysIo}) =>
-            openSession(
-                lookUp: lookUp,
-                atSign: atSign,
-                enrollmentId: enrollmentId,
-                keysIo: keysIo,
-                app: app,
-                transport: transport)),
+            {required lookUp,
+            required atSign,
+            required enrollmentId,
+            required keysIo}) {
+          onOpenLock?.call(openLock(atSign.toAtsign(), enrollmentId));
+          return openSession(
+              lookUp: lookUp,
+              atSign: atSign,
+              enrollmentId: enrollmentId,
+              keysIo: keysIo,
+              app: app,
+              transport: transport);
+        }),
   );
 }

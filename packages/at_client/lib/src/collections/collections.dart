@@ -14,6 +14,8 @@ import 'dart:typed_data';
 import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/data_event.dart';
 import 'package:at_client/src/client/request_options.dart';
+import 'package:at_client/src/lifecycle/at_connection.dart'
+    show isTransportFailure;
 import 'package:at_client/src/preference/at_client_preference.dart'
     show RemoteLocalPref;
 import 'package:at_client/src/response/at_notification.dart';
@@ -77,7 +79,6 @@ enum EventSource { data, notifs, both }
 ///   'todos.my_app',
 ///   const Duration(days: 7),
 ///   fromJson: Todo.fromJson,
-///   cleanupOrphansOnCreation: true,  // optional startup sweep
 /// );
 /// ```
 ///
@@ -382,11 +383,42 @@ interface class AtCollection<T> {
   static final RegExp _jsonUnescaped =
       RegExp(r'[\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]');
 
+  /// The most characters of [text] a log line or an error's text keeps, as
+  /// written, escapes included.
+  static const _logTextLimit = 80;
+
   /// [text] quoted and escaped onto one line, for a log message or an
-  /// error's text.
-  static String _forLog(String text) => jsonEncode(text).replaceAllMapped(
-      _jsonUnescaped,
-      (m) => '\\u${m[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, '0')}');
+  /// error's text, keeping at most [_logTextLimit] characters of it as
+  /// written, escapes included, `...` marking what was left out.
+  static String _forLog(String text) {
+    // Bound the input before escaping: a stored tag can be arbitrarily long,
+    // and this work, not just the line, would then follow its length.
+    final bounded = String.fromCharCodes(text.runes.take(_logTextLimit));
+    final escaped = jsonEncode(bounded).replaceAllMapped(_jsonUnescaped,
+        (m) => '\\u${m[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, '0')}');
+    if (escaped.length <= _logTextLimit) return escaped;
+    // Keep only whole escapes and characters, leaving room for the marker.
+    final out = StringBuffer();
+    // `i` advances a whole escape or character at a time, only while `i + step
+    // <= _logTextLimit - 3`; the guard above leaves `escaped.length >
+    // _logTextLimit`, so `i` never reaches the end of `escaped` and no upper
+    // bound against it is needed.
+    var i = 0;
+    while (true) {
+      final unit = escaped.codeUnitAt(i);
+      final step = unit == 0x5c
+          ? (i + 1 < escaped.length && escaped.codeUnitAt(i + 1) == 0x75
+              ? 6
+              : 2)
+          : unit >= 0xd800 && unit <= 0xdbff
+              ? 2
+              : 1;
+      if (i + step > _logTextLimit - 3) break;
+      out.write(escaped.substring(i, i + step));
+      i += step;
+    }
+    return '$out...';
+  }
 
   /// A new item's id, after folding to lower case.
   static final RegExp _newIdPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
@@ -440,8 +472,8 @@ interface class AtCollection<T> {
   // an item we just persisted — the common bulk-edit path. Cleared
   // on successful self-delete; left alone on failures so a retry
   // path still probes. An entry can outlive its item, when another
-  // client of this atSign deletes it or it expires, so [upsert] reads
-  // past it to decide the new-item rule.
+  // client of this atSign deletes it or it expires, so [upsert] and
+  // [create] read past it to decide the new-item rule.
   final Set<String> _seenSelfIds = <String>{};
 
   // Lazy-init scheduler that fires CItemAvailable into [_events] when
@@ -642,7 +674,10 @@ interface class AtCollection<T> {
 
   /// Throws [ArgumentError] when the tag arguments of a collection cannot be
   /// used together: [typeTag] without a `fromJson` or the reverse, a blank
-  /// [writeTypeTag], or a [writeTypeTag] that differs from [typeTag].
+  /// [writeTypeTag], or a [writeTypeTag] that differs from [typeTag]; and when
+  /// a supplied [typeTag] or [writeTypeTag] is outside
+  /// [_isTypeTagWithinBound] (over [_maxTypeLength] characters, or holding CR,
+  /// LF, U+2028 or U+2029), naming the parameter.
   static void _checkTagArgs<T>({
     required bool hasFromJson,
     required String? typeTag,
@@ -666,6 +701,10 @@ interface class AtCollection<T> {
     }
     if (writeTypeTag != null && writeTypeTag.trim().isEmpty) {
       throw ArgumentError('writeTypeTag must be non-blank when supplied.');
+    }
+    if (typeTag != null) _checkTypeTagBound(typeTag, name: 'typeTag');
+    if (writeTypeTag != null) {
+      _checkTypeTagBound(writeTypeTag, name: 'writeTypeTag');
     }
     if (typeTag != null && writeTypeTag != null && writeTypeTag != typeTag) {
       throw ArgumentError(
@@ -835,6 +874,10 @@ interface class AtCollection<T> {
   ///     AtCollection.registerFactory<Cat>(Cat.fromJson, typeTag: 'Cat');
   ///     final pets = await atClient.collection<Pet>(ns, defaultExpiration);
   ///
+  /// A blank [typeTag], or one outside the tag bound (over 128 characters, or
+  /// holding CR, LF, U+2028 or U+2029), throws [ArgumentError] naming the
+  /// parameter; the read path tolerates a stored tag outside that bound.
+  ///
   /// **Re-registration rules.** Re-registering the same `(U, typeTag)`
   /// pair replaces the factory body (last write wins; useful for
   /// tests). Re-registering [U] under a *different* tag, or [typeTag]
@@ -860,6 +903,7 @@ interface class AtCollection<T> {
         'typeTag must be non-empty / non-whitespace; got "$typeTag" for $U.',
       );
     }
+    _checkTypeTagBound(typeTag, name: 'typeTag');
     final existing = _factoriesByType[U];
     if (existing != null && existing.tag != typeTag) {
       throw StateError(
@@ -952,11 +996,23 @@ interface class AtCollection<T> {
   }
 
   /// Creates a brand-new [CItem] and persists it. Throws [StateError] if
-  /// [id] is supplied and the self-key `<id>.<namespace>@<self>` already
-  /// exists — use [update] to modify an existing item. When [id] is
-  /// omitted, a random 8-character id is generated with an existence
-  /// check; we retry on collision (odds are astronomically low) and give
-  /// up after 10 attempts with a [StateError].
+  /// [id] is supplied and the self-key `<id>.<namespace>@<self>` is held —
+  /// use [update] to modify an existing item. With an [id], every call asks
+  /// the stores rather than trusting the ids this process has written: a
+  /// client whose `remoteLocalPref` is [RemoteLocalPref.remoteOnly] asks the
+  /// atServer alone; any other client asks local storage first and, when
+  /// local storage holds nothing, the atServer too. A lookup that fails for any reason but the
+  /// item's absence is not evidence that the id is held or free: nothing is
+  /// written, and the lookup's own exception is thrown with its own stack, a
+  /// [StateError] from it as an [AtClientException].
+  /// This method does not serialize creates of the same explicit [id] issued
+  /// concurrently from one client, so a caller that can issue them
+  /// concurrently should serialize them itself; the web adapter in
+  /// `at_client_web` serializes writes per id within a session.
+  ///
+  /// When [id] is omitted, a random 8-character id is generated with an
+  /// existence check; we retry on collision (odds are astronomically low)
+  /// and give up after 10 attempts with a [StateError].
   ///
   /// A supplied [id] is folded to lower case, and must then be 1 to 64
   /// characters of a-z, 0-9, `-` and `_`, starting with a letter or digit;
@@ -980,11 +1036,31 @@ interface class AtCollection<T> {
     if (id != null) {
       useId = _foldedId(id, forWrite: true);
       _checkNewId(useId, id);
-      if (await _selfKeyExists(useId)) {
-        throw StateError(
-          'Cannot create item with id "$useId": already exists in $namespace. '
-          'Use update() to modify an existing item.',
-        );
+      // The seen-id cache can be stale: the item may have been deleted or
+      // expired elsewhere since this process wrote it.
+      final probe = await _selfKeyHeld(useId);
+      switch (probe.held) {
+        case _Held.yes:
+          throw StateError(
+            'Cannot create item with id "$useId": already exists in $namespace. '
+            'Use update() to modify an existing item.',
+          );
+        case _Held.no:
+          break;
+        case _Held.unchecked:
+        case _Held.failedLocally:
+          final cause = probe.cause!;
+          // The adapter reads any StateError from create() as "already
+          // exists", which a failed lookup does not establish.
+          Error.throwWithStackTrace(
+            cause is StateError
+                ? AtClientException.message(
+                    'Could not check whether an item with id "$useId" exists '
+                    'in $namespace: ${cause.message}',
+                  )
+                : cause,
+            probe.stack!,
+          );
       }
     } else {
       useId = await _uniqueItemId();
@@ -996,8 +1072,8 @@ interface class AtCollection<T> {
       expiresAt: expiresAt,
       availableAt: availableAt,
     );
-    // `create` has already established (via the `_selfKeyExists` guard
-    // above) that no self-key exists for `(owner=atSign, id=useId)`.
+    // `create` has already established (via the metadata check above) that
+    // no self-key exists for `(owner=atSign, id=useId)`.
     // Self and recipient copies are written under one metadata in `_put`
     // (same TTL), so absence of the self-key implies absence of any
     // legitimate sibling `cached:<recipient>:<id>.<ns>@<self>` copies —
@@ -1016,7 +1092,7 @@ interface class AtCollection<T> {
     //      written, then a new process calls `create` with the same
     //      manual id and a different `sharedWith`.
     //   3. Two processes on the same atSign race on the same manual id
-    //      (the `_selfKeyExists` check is not atomic with `_put`).
+    //      (the metadata check is not atomic with `_put`).
     // All three require deliberately questionable application
     // implementation choices (bypassing the collection's own delete
     // path, reusing manual ids across process boundaries without
@@ -1078,6 +1154,10 @@ interface class AtCollection<T> {
   /// [create] remains the strict variant — prefer it when an existing
   /// id IS unexpected (e.g. when the SDK auto-generates the id).
   ///
+  /// [sharedWith] states every recipient of the item. An existing item is
+  /// removed from each Atsign that held a copy and is not in it, so leaving
+  /// [sharedWith] out shares the item with nobody.
+  ///
   /// [expiresAt] / [availableAt] are forwarded to [draft]; same
   /// defaults as [create] / [update]. Returns the persisted item.
   /// Throws [CollectionOpException] on any key-level failure.
@@ -1122,8 +1202,9 @@ interface class AtCollection<T> {
       availableAt: availableAt,
     );
     if (!_newIdPattern.hasMatch(draft.id)) {
-      final held = await _selfKeyHeld(draft.id);
-      if (held != _Held.yes) {
+      final held = (await _selfKeyHeld(draft.id)).held;
+      // Unlike create, a failed local lookup counts as held: no new-id check.
+      if (held == _Held.no || held == _Held.unchecked) {
         _checkNewId(draft.id, id, atServerChecked: held == _Held.no);
       }
     }
@@ -1145,6 +1226,9 @@ interface class AtCollection<T> {
   /// are overwritten in place. Pass `false` to leave any current
   /// recipient copies alone (useful when adding recipients without
   /// risking removal of existing ones during a concurrent read).
+  /// On a client whose listings go to the atServer, the copy of a recipient
+  /// removed from an item that is not yet available is deleted only when this
+  /// device also holds it.
   ///
   /// To change the value AND the recipient set in one call, mutate
   /// `item.sharedWith` directly before calling [update] — e.g.
@@ -1198,11 +1282,13 @@ interface class AtCollection<T> {
   /// updated (handles the case where the caller passed a fresh `Set`
   /// instance).
   ///
-  /// Does NOT emit a local [CItemUpdated] / [CItemDeleted] on this
-  /// collection's events — the self-item's state hasn't changed from
-  /// this atSign's perspective. New recipients see their own
-  /// [CItemUpdated] via the round-trip notification path; removed
-  /// recipients see their own [CItemDeleted] the same way.
+  /// On an event source that reads data events ([EventSource.both], the
+  /// default, or [EventSource.data]), adding a recipient can raise a local
+  /// [CItemUpdated], and removing one can raise a local [CItemDeleted]
+  /// although the item still exists: check with [getOrNull] before treating
+  /// it as deleted. New recipients see their own [CItemUpdated] via the
+  /// round-trip notification path; removed recipients see their own
+  /// [CItemDeleted] the same way.
   ///
   /// Throws [ArgumentError] if `item.owner != self`. Throws
   /// [StateError] if the item's self-key doesn't exist (use [create]
@@ -1287,6 +1373,14 @@ interface class AtCollection<T> {
   ///
   /// If [cascade] is true, every self-owned descendant (at any depth) is
   /// deleted before [item] itself.
+  ///
+  /// An item that is not yet available is deleted like any other. A sub-item
+  /// that is not yet available is not seen: it does not stop a delete without
+  /// [cascade], and a delete with [cascade] leaves it to appear at its time.
+  ///
+  /// A client whose listings go to the atServer finds an item that is not yet
+  /// available only when this device also holds its records; otherwise the
+  /// delete returns normally and removes nothing.
   Future<void> delete(CItem<T> item, {bool cascade = false}) async {
     final results = await _delete(item, cascade: cascade);
     if (results.any((r) => r is OpFailure)) {
@@ -1299,10 +1393,9 @@ interface class AtCollection<T> {
   // Reads
 
   /// Internal regex-keyed scan used by every higher-level read in
-  /// the SDK (the [getItemsAsStream] decode loop, the
-  /// cleanup-orphans root scan, the recipient diff in [_put], the
-  /// self-and-recipients sweep in [_delete]). Composes a regex from
-  /// optional [id] / [owner] filters, calls [AtClient.getAtKeys],
+  /// the SDK (the [getItemsAsStream] decode loop, the recipient diff
+  /// in [_put], the self-and-recipients sweep in [_delete]). Composes a
+  /// regex from optional [id] / [owner] filters, calls [AtClient.getAtKeys],
   /// and returns the matching keys sorted by `fullKeyAndOwner` so
   /// per-(owner, id) copies (self + recipients) are contiguous in
   /// the output.
@@ -1313,10 +1406,24 @@ interface class AtCollection<T> {
   /// library exists to remove. Production callers reach for
   /// [getItems] / [getItemsAsStream] (typed) or the [Query<T>]
   /// builder instead.
-  Future<List<AtKey>> _getKeysInternal({String? id, Atsign? owner}) async {
+  ///
+  /// With [withWaitingHeldHere], the records this device holds that are not
+  /// yet available are listed too.
+  Future<List<AtKey>> _getKeysInternal(
+      {String? id, Atsign? owner, bool withWaitingHeldHere = false}) async {
     final regex =
         _directKeyRegex(id: id, ownerSuffix: owner?.toString() ?? '@');
-    return (await atClient.getAtKeys(regex: regex))..sort(_byItemThenOwnCopy);
+    // NOTE: listed before the client's listing, so that a record which
+    // becomes available between the two is in at least one of them.
+    final waiting = withWaitingHeldHere
+        ? await atClient.getLocalSecondary()?.keysNotYetAvailable(regex)
+        : null;
+    final keys = await atClient.getAtKeys(regex: regex);
+    if (waiting != null && waiting.isNotEmpty) {
+      final listed = {for (final k in keys) k.toString()};
+      keys.addAll(waiting.where((k) => !listed.contains(k.toString())));
+    }
+    return keys..sort(_byItemThenOwnCopy);
   }
 
   /// Groups every copy of an item together, with this atSign's own copy first:
@@ -1333,6 +1440,28 @@ interface class AtCollection<T> {
   bool _isOutboundCopy(AtKey k) =>
       k.sharedWith != null && k.sharedBy?.toAtsign() == atSign;
 
+  /// Whether the record of the item [name] of [owner], available yet or not,
+  /// is held where this client's `remoteLocalPref` reads from, judged from its
+  /// metadata alone. A record that could not be checked counts as held, and is
+  /// logged at warning.
+  ///
+  /// A [StoppedException] from the lookup is rethrown.
+  Future<bool> _mayBeHeld(String name, Atsign owner) async {
+    final own = '$name.$namespace$owner';
+    final key = owner == atSign ? own : 'cached:$atSign:$own';
+    try {
+      await atClient.getMeta(AtKey.fromString(key));
+      return true;
+    } on AtKeyNotFoundException {
+      return false;
+    } catch (e) {
+      if (e is StoppedException) rethrow;
+      _logger.warning('Kept the sub-items of ${_forLog(name)} in $namespace: '
+          'the parent could not be checked: $e');
+      return true;
+    }
+  }
+
   /// Whether this atSign has sent [owner] a read receipt in this `__rr`
   /// sub-collection, judged by the key alone: the receipt is a copy shared
   /// out, which the read loop never opens.
@@ -1341,7 +1470,7 @@ interface class AtCollection<T> {
           .any((k) => k.sharedWith?.toAtsign() == owner);
 
   // ───────────────────────────────────────────────────────────────────────
-  // Regex builders. Three shapes cover every AtKey scan this class
+  // Regex builders. Two shapes cover every AtKey scan this class
   // emits; they share the [_atKeyScanPrefix] + [_escapedNamespace]
   // pieces so the "reject `local:` and public keys, escape the namespace"
   // contract lives in one place.
@@ -1382,14 +1511,6 @@ interface class AtCollection<T> {
   String _descendantKeyRegex({String? parentId, required String ownerSuffix}) {
     final mid = parentId != null ? '.+\\.${RegExp.escape(parentId)}' : '.+';
     return '$_atKeyScanPrefix$mid\\.$_escapedNamespace${_ownerAnchor(ownerSuffix)}';
-  }
-
-  /// Regex matching direct items at an **arbitrary pre-composed
-  /// namespace** (not this collection's). Used by the orphan-sweep
-  /// chain-walker which probes alive-at-mid-namespace levels above
-  /// the collection's own namespace.
-  String _directKeyRegexForComposed(String composedNs) {
-    return '$_atKeyScanPrefix[^.]+\\.${RegExp.escape(composedNs)}@';
   }
 
   /// True iff an item with the given [id] owned by [owner] exists in
@@ -1485,7 +1606,8 @@ interface class AtCollection<T> {
   /// **Decode-error policy:** one record this device cannot read, such as
   /// one sealed to a key it does not hold yet, fails the list with a
   /// [CItemReadException] naming it. To list the rest, use
-  /// [getItemsAsStream] with an `onError` handler.
+  /// [getItemsAsStream] with an `onError` handler. A read that fails in
+  /// transit is not a decode failure: see [getItemsAsStream].
   ///
   /// Items with the same `owner+id` across self and shared copies are
   /// deduplicated and their `sharedWith` sets are unioned.
@@ -1514,6 +1636,10 @@ interface class AtCollection<T> {
   ///     without stopping.
   ///   - `.handleError(...)` chained before consumption → restore a
   ///     silent-skip posture.
+  ///
+  /// A read that fails in transit — a timeout, or an atServer that cannot
+  /// be reached — says nothing about the record, so it is not wrapped: the
+  /// stream fails with its original exception.
   ///
   /// All higher-level read methods ([get], [getOrNull], [getItems]) are
   /// thin wrappers over this stream.
@@ -1631,6 +1757,11 @@ interface class AtCollection<T> {
             continue;
           }
           final decoded = _decodeEnvelope(v.value!, k);
+          // The writer chose this tag. A non-string makes the record
+          // unreadable; a string outside the write bound is tolerated and
+          // reaches _rehydrate's unknown-tag path, which raw-casts and logs
+          // it escaped.
+          _checkPeerType(decoded['type']);
           // Parent-owner ancestry filter. Legacy items whose envelope
           // lacks `parents` are accepted lenient-ly as matching this
           // sub-collection's expected chain.
@@ -1682,6 +1813,8 @@ interface class AtCollection<T> {
         continue;
       } catch (e, st) {
         if (e is StoppedException) rethrow;
+        // Never read, so not "unreadable": surface the original exception.
+        if (isTransportFailure(e)) rethrow;
         // Per-key decode failures are yielded as stream errors rather
         // than logged-and-skipped. The stream continues after an error
         // — subsequent iterations of this for-loop produce further
@@ -1727,12 +1860,14 @@ interface class AtCollection<T> {
 
   /// True if the current atSign has already sent a read receipt for
   /// [item]. Delegates to [CItem.wasMarkedReadByMe], which returns
-  /// true for self-owned items without any I/O.
+  /// true for self-owned items without any I/O. Throws what [CItem.readBy]
+  /// throws when a read fails.
   Future<bool> wasMarkedReadByMe(CItem<T> item) => item.wasMarkedReadByMe();
 
   /// Sends a read receipt to the owner of [item]. Idempotent — if a
   /// receipt already exists for this atSign, the call is a no-op.
-  /// No-op on self-owned items.
+  /// No-op on self-owned items. Throws what [CItem.readBy] throws when a read
+  /// fails, and writes nothing.
   Future<void> markReadByMe(CItem<T> item) => item.markReadByMe();
 
   /// Returns (creating and caching if necessary) the reserved `__rr`
@@ -1827,8 +1962,13 @@ interface class AtCollection<T> {
   ///
   /// **Parent-delete behaviour.** When [parent] is deleted — locally,
   /// or via a remote-delete notification — the sub-collection
-  /// automatically deletes this atSign's own items scoped to it. See
-  /// [cleanupOrphans] for the cold-start / offline recovery equivalent.
+  /// automatically deletes this atSign's own items scoped to it, but only
+  /// when the parent's record is no longer held where the client's
+  /// `remoteLocalPref` reads from. A parent that cannot be checked counts
+  /// as held, and a client that reads from the atServer can be notified of
+  /// a delete before the atServer has removed the parent: in both cases
+  /// the items can outlive the parent, until a later delete event for it
+  /// or their own expiry removes them.
   AtCollection<U> subCollection<U>({
     required CItem<T> parent,
     required String subName,
@@ -2135,6 +2275,12 @@ interface class AtCollection<T> {
 
   Future<void> _cascadeFromParentDelete() async {
     try {
+      // NOTE: a delete event also reaches here for a parent that is still
+      // held, such as one not yet available.
+      if (await _parentCollection!
+          ._mayBeHeld(_parentItem!.id, _parentItem!.owner)) {
+        return;
+      }
       // Deep scan — we must pick up not just direct sub-items
       // (`<id>.<ns>@<self>`) but also nested descendants
       // (`<subId>.<subName>.<id>.<ns>@<self>`, and deeper). Using
@@ -2185,252 +2331,15 @@ interface class AtCollection<T> {
     }
   }
 
-  /// Removes self-owned items whose parent chain has been broken.
-  /// Call this at startup to reclaim storage from orphaned sub-items
-  /// after an offline period during which a parent may have been
-  /// deleted on another atSign.
-  ///
-  /// Every read and delete it makes is routed by the client's preference:
-  /// local storage by default, the atServer under
-  /// [RemoteLocalPref.remoteOnly].
-  ///
-  /// Behaviour depends on the collection instance:
-  ///
-  /// - **Sub-collection** (instance returned by [subCollection]): if
-  ///   its bound parent no longer exists, delete every
-  ///   self-owned item that matches this sub-collection's ancestor-
-  ///   owner chain. Cross-owner same-id chains are spared.
-  ///
-  /// - **Root / standalone collection**: scan every self-owned
-  ///   descendant (any sub-collection, any depth) under this
-  ///   collection's namespace; for each, walk the full ancestor chain
-  ///   (ids from the key + owners from the envelope `parents` field)
-  ///   and delete if any level is missing. Legacy items with
-  ///   no `parents` envelope fall back to a root-ancestor-only check.
-  ///
-  /// The cleanest place to invoke this is implicitly via
-  /// [AtClient.collection]'s `cleanupOrphansOnCreation: true` flag —
-  /// the library then runs one sweep before the returned Future
-  /// completes. Direct invocation is also supported for apps that
-  /// want to sweep at other moments.
-  ///
-  /// Returns per-key [OpResult]s for every deletion attempted; on a
-  /// sub-collection whose parent still exists, returns an empty list
-  /// (no-op).
-  Future<List<OpResult>> cleanupOrphans() async {
-    return isSubCollection
-        ? _cleanupOrphansFromSub()
-        : _cleanupOrphansFromRoot();
-  }
-
-  Future<List<OpResult>> _cleanupOrphansFromSub() async {
-    final parent = _parentItem!;
-    final parentColl = _parentCollection!;
-    final stillAlive = await parentColl.getOrNull(parent.id, parent.owner);
-    if (stillAlive != null) return const <OpResult>[];
-    // Parent is gone — delete every self-owned item in this sub-
-    // collection AND its nested descendants, but only those whose
-    // persisted `parents` chain starts with this sub-collection's
-    // expected ancestor chain (ancestry filter).
-    final expectedPrefix = _expectedAncestorOwners();
-    final results = <OpResult>[];
-    final deep = await atClient.getAtKeys(
-      regex: _descendantKeyRegex(ownerSuffix: atSign.toString()),
-    );
-    for (final k in deep) {
-      try {
-        final v = await atClient.get(k);
-        final decoded = _decodeEnvelope(v.value!, k);
-        final persisted = _decodeParentOwners(decoded);
-        if (persisted != null && !_startsWith(persisted, expectedPrefix)) {
-          continue; // different-owner chain; leave alone
-        }
-        await atClient.delete(k);
-        results.add(OpSuccess(k, CollectionOp.delete));
-      } catch (e) {
-        if (e is StoppedException) rethrow;
-        results.add(OpFailure(k, CollectionOp.delete, e));
-      }
-    }
-    return results;
-  }
-
-  Future<List<OpResult>> _cleanupOrphansFromRoot() async {
-    // Chain-walking orphan sweep. For each self-owned descendant in
-    // this collection's subtree:
-    //   1. Parse its ancestor ids and subNames from the key.
-    //   2. Read its envelope's `parents` for ancestor owners.
-    //   3. For each ancestor level (root-first), construct
-    //      `<id_i>.<composedNs_i>@<owner_i>` and check local presence.
-    //   4. If any ancestor is absent → orphaned → delete.
-    //
-    // Legacy items (no `parents`) cannot have their ancestor-owner
-    // chain verified, so a lenient fallback is used: check only the
-    // ROOT ancestor's id against direct items locally (any owner).
-    final nsSegments = namespace.split('.').length;
-
-    // Legacy-fallback: set of root-ancestor ids that exist locally as
-    // direct items (any owner).
-    final aliveRootIds = <String>{};
-    for (final k in await _getKeysInternal()) {
-      final parts = k.key.split('.');
-      if (parts.length == nsSegments) {
-        aliveRootIds.add(parts.first);
-      }
-    }
-
-    // Per-sweep cache of alive ids at non-root composed namespaces,
-    // populated lazily by the legacy-fallback chain-walker. Keyed by
-    // composed namespace string. One getAtKeys probe per distinct
-    // level encountered across all legacy descendants in this sweep.
-    final legacyAliveCache = <String, Set<String>>{};
-
-    final descendantKeys = await atClient.getAtKeys(
-      regex: _descendantKeyRegex(ownerSuffix: atSign.toString()),
-    );
-    final results = <OpResult>[];
-    for (final k in descendantKeys) {
-      final parts = k.key.split('.');
-      if (parts.length <= nsSegments) continue; // direct items are alive
-      // Parse ancestor ids and subNames from the key.
-      //
-      // k.key layout for a depth-D descendant (D >= 1):
-      //   [itemId, subName_D, id_D, subName_{D-1}, id_{D-1}, ...,
-      //    subName_1, id_1, ns_seg_0, ns_seg_1, ..., ns_seg_{nsSegments-2}]
-      //
-      // The last `nsSegments - 1` parts are the root namespace tail
-      // (AtKey.namespace captures the final namespace segment, not
-      // the whole thing). The root ancestor's id lives at index
-      // `parts.length - nsSegments` (= `rootIndex`). Iterating down
-      // by 2 from there walks root → direct parent.
-      final rootIndex = parts.length - nsSegments;
-      final ancestorIds = <String>[];
-      final ancestorSubNames = <String>[];
-      for (int i = rootIndex; i >= 2; i -= 2) {
-        ancestorIds.add(parts[i]); // root first, then deeper
-        ancestorSubNames.add(parts[i - 1]);
-      }
-
-      // Determine ancestor owners — from envelope if present, legacy
-      // fallback otherwise.
-      List<Atsign>? ancestorOwners;
-      try {
-        final v = await atClient.get(k);
-        final decoded = _decodeEnvelope(v.value!, k);
-        ancestorOwners = _decodeParentOwners(decoded);
-      } catch (e) {
-        if (e is StoppedException) rethrow;
-        // Unreadable envelope — fall through to legacy path.
-      }
-
-      if (ancestorOwners == null) {
-        // Legacy fallback (no envelope `parents`). We can't recover
-        // ancestor owners from the key alone, so verify each level
-        // by id-presence regardless of owner — chain-walk against
-        // the local store. Depth-1 legacy items round-trip cleanly
-        // against [aliveRootIds]; depth-2+ items use lazily-cached
-        // per-composed-namespace alive sets via [_aliveIdsAt]. Since
-        // the local store may legitimately hold a same-id item under
-        // a different owner without it being our parent, this path
-        // is intentionally lenient — false negatives (preserving
-        // an item that's actually orphaned) are preferable to false
-        // positives (deleting a live one) under uncertainty.
-        bool orphaned = false;
-        String composed = namespace;
-        for (int i = 0; i < ancestorIds.length; i++) {
-          final aliveAtLevel = composed == namespace
-              ? aliveRootIds
-              : await _aliveIdsAt(composed, legacyAliveCache);
-          if (!aliveAtLevel.contains(ancestorIds[i])) {
-            orphaned = true;
-            break;
-          }
-          // Descend to the next-level namespace for the next iteration.
-          composed = '${ancestorSubNames[i]}.${ancestorIds[i]}.$composed';
-        }
-        if (!orphaned) continue;
-        try {
-          await atClient.delete(k);
-          results.add(OpSuccess(k, CollectionOp.delete));
-        } catch (e) {
-          if (e is StoppedException) rethrow;
-          results.add(OpFailure(k, CollectionOp.delete, e));
-        }
-        continue;
-      }
-
-      // Chain-walk: for each ancestor level, build the composed
-      // namespace at that level and look up `<id_i>.<ns_i>@<owner_i>`.
-      bool orphaned = false;
-      String composed = namespace;
-      for (int i = 0; i < ancestorIds.length; i++) {
-        final ancId = ancestorIds[i];
-        final ancOwner = i < ancestorOwners.length
-            ? ancestorOwners[i]
-            : self; // lenient: short chain ⇒ treat missing as self
-        // A received ancestor lives locally as `cached:<self>:<id>.<ns>@<owner>`;
-        // without the `cached:` prefix the key is other-owner and non-cached,
-        // which routes to a REMOTE lookup — so an offline/unreachable probe
-        // would throw and wrongly mark a live descendant orphaned, deleting it.
-        final ancKey = ancOwner == self
-            ? AtKey.fromString('$ancId.$composed$ancOwner')
-            : AtKey.fromString('cached:$self:$ancId.$composed$ancOwner');
-        try {
-          await atClient.get(ancKey);
-        } catch (e) {
-          if (e is StoppedException) rethrow;
-          orphaned = true;
-          break;
-        }
-        // Descend composed namespace for the next level.
-        composed = '${ancestorSubNames[i]}.$ancId.$composed';
-      }
-
-      if (!orphaned) continue;
-      try {
-        await atClient.delete(k);
-        results.add(OpSuccess(k, CollectionOp.delete));
-      } catch (e) {
-        if (e is StoppedException) rethrow;
-        results.add(OpFailure(k, CollectionOp.delete, e));
-      }
-    }
-    return results;
-  }
-
-  /// Returns the set of ids that exist as direct items at the given
-  /// [composedNs], where the client's preference routes a scan, across any
-  /// owner. Used by the legacy
-  /// (`parents`-less) chain-walker in [_cleanupOrphansFromRoot] to
-  /// verify each ancestor level on items that pre-date the
-  /// envelope-`parents` convention. Cached in [cache] so repeated
-  /// probes against the same composed namespace cost one round-trip
-  /// per sweep regardless of how many descendants fan out from it.
-  Future<Set<String>> _aliveIdsAt(
-    String composedNs,
-    Map<String, Set<String>> cache,
-  ) async {
-    final cached = cache[composedNs];
-    if (cached != null) return cached;
-    final keys = await atClient.getAtKeys(
-      regex: _directKeyRegexForComposed(composedNs),
-    );
-    final levelSegments = composedNs.split('.').length;
-    final alive = <String>{};
-    for (final key in keys) {
-      final parts = key.key.split('.');
-      // AtKey strips the last namespace segment into AtKey.namespace,
-      // so a direct item at this composed level has exactly
-      // levelSegments dot-separated parts in `key.key` (1 id + the
-      // stripped-namespace tail = levelSegments). Deeper descendants
-      // have more.
-      if (parts.length == levelSegments) {
-        alive.add(parts.first);
-      }
-    }
-    cache[composedNs] = alive;
-    return alive;
-  }
+  /// Removes nothing and returns an empty list.
+  /// This Atsign's sub-items are removed by [delete] of their parent with
+  /// `cascade: true`, by an open sub-collection when its parent is deleted, or
+  /// by expiry. One left behind is listed again under a new item created with
+  /// the same id by the same owner.
+  @Deprecated('Does nothing. delete(item, cascade: true), or an open '
+      'sub-collection when its parent is deleted, removes sub-items; '
+      'otherwise they expire.')
+  Future<List<OpResult>> cleanupOrphans() async => const <OpResult>[];
 
   // ---------------------------------------------------------------------------
   // Notification dispatch
@@ -3054,7 +2963,10 @@ interface class AtCollection<T> {
       watch().where((e) => e is CItemUpdated).cast<CItemUpdated>();
 
   /// Fires when a direct item is deleted (by its owner or via
-  /// cascade-from-parent). Payload: see [CItemDeleted].
+  /// cascade-from-parent). On an event source that reads data events
+  /// ([EventSource.both], the default, or [EventSource.data]), it can also
+  /// fire for an item that is still stored, when a recipient is removed from
+  /// it or it becomes not yet available. Payload: see [CItemDeleted].
   Stream<CItemDeleted> get deletes =>
       watch().where((e) => e is CItemDeleted).cast<CItemDeleted>();
 
@@ -3294,12 +3206,15 @@ interface class AtCollection<T> {
   /// A [StoppedException] from any lookup is rethrown. A client whose
   /// `remoteLocalPref` is [RemoteLocalPref.remoteOnly] asks the atServer
   /// alone. Any other client, or one with no preference, asks local storage
-  /// first, where a lookup that fails for any reason but the item's absence
-  /// counts as held; when local storage holds nothing, it asks the atServer
-  /// too, so an item that sync has not yet brought to this device is still
-  /// held. At the atServer only metadata counts: a lookup that fails for any
-  /// reason but the item's absence leaves the item unchecked.
-  Future<_Held> _selfKeyHeld(String id) async {
+  /// first. A local lookup that fails for any reason but the item's absence
+  /// stops there as [_Held.failedLocally]; when local storage holds nothing,
+  /// it asks the atServer too, so an item that sync has not yet brought to
+  /// this device is still held. At the atServer only metadata counts: a
+  /// lookup that fails for any reason but the item's absence leaves the item
+  /// [_Held.unchecked]. Either failure is carried as the record's `cause`,
+  /// with the `stack` it was thrown on.
+  Future<({_Held held, Object? cause, StackTrace? stack})> _selfKeyHeld(
+      String id) async {
     final key = '$id.$namespace$atSign';
     final atServerOnly = atClient.getPreferences()?.remoteLocalPref ==
         RemoteLocalPref.remoteOnly;
@@ -3307,17 +3222,54 @@ interface class AtCollection<T> {
       try {
         await atClient.getMeta(AtKey.fromString(key),
             getRequestOptions: GetRequestOptions()..useRemoteAtServer = remote);
-        return _Held.yes;
-      } catch (e) {
+        return (held: _Held.yes, cause: null, stack: null);
+      } catch (e, st) {
         if (e is StoppedException) rethrow;
         if (e is AtKeyNotFoundException || e is KeyNotFoundException) continue;
-        if (!remote) return _Held.yes;
-        // NOTE: an atServer lookup that fails for any reason but the item's
-        // absence leaves the item unchecked.
-        return _Held.unchecked;
+        return (
+          held: remote ? _Held.unchecked : _Held.failedLocally,
+          cause: e,
+          stack: st,
+        );
       }
     }
-    return _Held.no;
+    return (held: _Held.no, cause: null, stack: null);
+  }
+
+  /// The longest item `type` tag a record may carry.
+  static const _maxTypeLength = 128;
+
+  /// A line-breaking character this SDK refuses to see in a type tag.
+  static final RegExp _typeTagLineBreak = RegExp(r'[\r\n\u2028\u2029]');
+
+  /// Whether [tag] is within the string bound this SDK applies to a type tag:
+  /// at most [_maxTypeLength] characters with no CR, LF, U+2028 or U+2029.
+  ///
+  /// The write path refuses a tag outside it; the read path tolerates one,
+  /// since a released client may already have stored it.
+  static bool _isTypeTagWithinBound(String tag) =>
+      tag.length <= _maxTypeLength && !tag.contains(_typeTagLineBreak);
+
+  /// Throws an [ArgumentError] naming [name] unless [tag] is within
+  /// [_isTypeTagWithinBound].
+  static void _checkTypeTagBound(String tag, {required String name}) {
+    if (_isTypeTagWithinBound(tag)) return;
+    throw ArgumentError(
+      '$name must be at most $_maxTypeLength characters with no CR, LF, '
+      'U+2028 or U+2029',
+      name,
+    );
+  }
+
+  /// Throws a [FormatException], so the item is reported unreadable, only when
+  /// [type] is not a string. A string outside [_isTypeTagWithinBound] is
+  /// tolerated: [_rehydrate] treats it as an unknown tag, raw-casts it and warns
+  /// once. The write path refuses to stamp or register such a tag, but a
+  /// released client may already have stored one.
+  static void _checkPeerType(Object? type) {
+    if (type is! String) {
+      throw const FormatException('item type is not a string');
+    }
   }
 
   Future<bool> _selfKeyExists(String id) async {
@@ -3361,12 +3313,10 @@ interface class AtCollection<T> {
   /// recipient-only writes in [updateSharedWith] so both paths produce
   /// bit-identical metadata.
   ///
-  /// Skips `availableAt`/`ttb` when the scheduled time has already
-  /// passed — atServer rejects negative `ttb` values, and an item
-  /// whose `availableAt` is in the past is already available by
-  /// definition. A schedule set by an earlier write therefore persists
-  /// harmlessly once it has fired: subsequent writes don't try to
-  /// re-schedule it.
+  /// Skips `availableAt`/`ttb` when the scheduled time has already passed: an
+  /// item past it is already available, so a later write does not schedule it
+  /// again. [AtClient.put] works `ttl` and `ttb` out again from `expiresAt` and
+  /// `availableAt`, a `ttl` counted from the start when that is still ahead.
   Metadata _buildMetadata(CItem<T> item, DateTime now) {
     // Leave [Metadata.namespaceAware] at its `true` default. Forcing it
     // to false here would corrupt the read path: `getKeyWithNameSpace`
@@ -3428,11 +3378,11 @@ interface class AtCollection<T> {
       // Map<String, dynamic> consumers continue to work).
       if (type != 'n/a' && _warnedMissingFactoryTags.add(type)) {
         _logger.warning(
-          'No factory registered for envelope type tag "$type" while '
+          'No factory registered for envelope type tag ${_forLog(type)} while '
           'rehydrating into $V. Falling back to a raw cast — typed '
           'access will fail. Register the factory with '
           'AtCollection.registerFactory<YourType>(YourType.fromJson, '
-          'typeTag: \'$type\') to close the gap. (Logged once per '
+          'typeTag: ${_forLog(type)}) to close the gap. (Logged once per '
           'unknown tag.)',
         );
       }
@@ -3507,7 +3457,8 @@ interface class AtCollection<T> {
     // 2. Diff: delete recipient copies whose atSign is no longer in
     //    item.sharedWith. Retained recipients are overwritten in step 3.
     if (unshareWithOthers) {
-      for (final k in await _getKeysInternal(id: item.id, owner: atSign)) {
+      for (final k in await _getKeysInternal(
+          id: item.id, owner: atSign, withWaitingHeldHere: true)) {
         final sw = k.sharedWith;
         if (sw == null || sw == atSign) continue;
         if (item.sharedWith.any((a) => a == sw)) continue;
@@ -3623,7 +3574,8 @@ interface class AtCollection<T> {
         }
       }
     }
-    for (final k in await _getKeysInternal(id: item.id, owner: atSign)) {
+    for (final k in await _getKeysInternal(
+        id: item.id, owner: atSign, withWaitingHeldHere: true)) {
       try {
         await atClient.delete(k);
         results.add(OpSuccess(k, CollectionOp.delete));
@@ -5287,6 +5239,10 @@ final class CItem<T> {
   ///
   /// For synchronous UI rendering after an `await readBy` prime, see
   /// [readBySnapshot].
+  ///
+  /// An unreadable receipt is skipped. A read that fails otherwise, a lost
+  /// connection included, throws that failure and keeps nothing, so the next
+  /// call reads again.
   Future<Set<Atsign>> get readBy async {
     await _readersLoadMutex.protect(() async {
       if (_readers != null) return;
@@ -5316,11 +5272,19 @@ final class CItem<T> {
       final rr = _collection.readReceiptsFor(this);
       final tolerant = rr.getItemsAsStream().handleError((Object e) {
         _collection._logger.warning('readBy: skipping __rr decode error: $e');
-      });
-      await for (final receipt in tolerant) {
-        readers.add(receipt.owner);
+      }, test: (e) => e is CItemReadException);
+      try {
+        await for (final receipt in tolerant) {
+          readers.add(receipt.owner);
+        }
+        if (owner != self && await rr._sentReceiptTo(owner)) readers.add(self);
+      } catch (_) {
+        _subFinalizer.detach(this);
+        await _readReceiptSub?.cancel();
+        _readReceiptSub = null;
+        _readers = null;
+        rethrow;
       }
-      if (owner != self && await rr._sentReceiptTo(owner)) readers.add(self);
     });
     return UnmodifiableSetView(_readers!);
   }
@@ -5335,6 +5299,8 @@ final class CItem<T> {
   /// True iff the current atSign ([self]) has already posted a read
   /// receipt for this item. Returns true for self-owned items (the
   /// owner is trivially "caught up" on their own record).
+  ///
+  /// Throws what [readBy] throws when a read fails.
   Future<bool> wasMarkedReadByMe() async {
     if (owner == self) return true;
     return (await readBy).contains(self);
@@ -5360,6 +5326,8 @@ final class CItem<T> {
   /// without writing. Cross-instance races (two CItem instances for
   /// the same logical record) resolve to the same recipient key so
   /// the second `put` overwrites the first idempotently.
+  ///
+  /// Throws what [readBy] throws when a read fails, and writes nothing.
   Future<void> markReadByMe() async {
     if (owner == self) return;
     await _markReadByMeMutex.protect(() async {
@@ -5474,7 +5442,8 @@ final class CollectionOpException<T> implements Exception {
 
 /// A record a collection could not read, such as one sealed to a key this
 /// device does not hold yet: yielded as an error by
-/// [AtCollection.getItemsAsStream], with the stack its read failed on.
+/// [AtCollection.getItemsAsStream], with the stack its read failed on. A
+/// read that failed in transit is not one of these.
 final class CItemReadException implements Exception {
   /// The record that could not be read.
   final AtKey key;
@@ -5563,15 +5532,17 @@ final class CItemUpdated extends CEvent {
 }
 
 final class CItemDeleted extends CEvent {
-  /// `true` when this delete was driven by autonomous TTL expiry on
-  /// THIS client (mirrors [DataDeleted.wasExpired]). Sub-collection
+  /// `true` when this delete was driven by TTL expiry on this client: its own
+  /// sweep, or a change from the atServer that arrived already expired
+  /// (mirrors [DataDeleted.wasExpired]). Sub-collection
   /// parent-delete cascades use this to skip cascading on expiry —
   /// every tier (publisher atServer, receiver atServer, every
   /// atClient) handles TTL cleanup independently, so cascading
   /// would only enqueue redundant client→server deletes. For
   /// user-initiated deletes (and remote-pulled deletes, where the
   /// SDK can't know whether the publisher's intent was deletion or
-  /// expiry) `wasExpired` is `false` and the cascade still fires.
+  /// expiry) `wasExpired` is `false`. A sub-collection's items are then
+  /// deleted only when the parent's record is no longer held.
   final bool wasExpired;
 
   CItemDeleted({
@@ -5723,8 +5694,9 @@ final class CSubItemDeleted extends CEvent {
 }
 
 /// What [AtCollection]'s lookups of its own item's metadata found: the item
-/// is held, it is absent, or the atServer lookup failed for any other reason.
-enum _Held { yes, no, unchecked }
+/// is held, it is absent, or a lookup failed for any other reason, at local
+/// storage or at the atServer.
+enum _Held { yes, no, unchecked, failedLocally }
 
 /// An [ArgumentError] for an item id or subName whose text shows the value
 /// escaped onto one line, as AtCollection's warnings show it.
@@ -5799,11 +5771,15 @@ void refuseCollectionTagChange<T>(
   if (held == asked) return;
   throw ArgumentError.value(
       writeTypeTag ?? typeTag,
-      typeTag != null && writeTypeTag == null ? 'typeTag' : 'writeTypeTag',
+      // The refusal is about the collection's final tag, not whichever
+      // parameter happened to supply it, so it names the tag itself. A
+      // stable name also keeps it distinct from the `writeTypeTag` bound
+      // refusal, which callers map by name.
+      'typeTag',
       'the collection ${open.namespace} is already open on this client '
-      'stamping "$held" on a new $T, not "$asked", and a collection\'s '
-      'tag is final at construction — it cannot adopt this one. Open it with '
-      'the tag it was first opened with, or use another namespace. '
-      'Handing it out would leave this caller writing items under a tag '
-      'it did not ask for');
+          'stamping "$held" on a new $T, not "$asked", and a collection\'s '
+          'tag is final at construction — it cannot adopt this one. Open it with '
+          'the tag it was first opened with, or use another namespace. '
+          'Handing it out would leave this caller writing items under a tag '
+          'it did not ask for');
 }

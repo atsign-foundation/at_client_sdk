@@ -25,15 +25,20 @@ void main() {
   group('checkAtDirectoryStatus', () {
     test('a 2xx is an answer', () {
       for (final status in [200, 204, 299]) {
-        expect(() => checkAtDirectoryStatus('root.atsign.org', '@alice', status),
+        expect(
+            () => checkAtDirectoryStatus('root.atsign.org', '@alice', status),
             returnsNormally,
             reason: '$status');
       }
     });
 
     test('a 404 is SecondaryNotFoundException', () {
-      expect(() => checkAtDirectoryStatus('root.atsign.org', '@alice', 404),
-          throwsA(isA<SecondaryNotFoundException>()));
+      // at_client's connection classifier matches this message, so a
+      // rewording must change both.
+      expect(
+          () => checkAtDirectoryStatus('root.atsign.org', '@alice', 404),
+          throwsA(isA<SecondaryNotFoundException>().having((e) => e.message,
+              'message', 'No entry in atDirectory for @alice')));
     });
 
     test('any other status is RootServerConnectivityException', () {
@@ -110,8 +115,8 @@ void main() {
 
       expect(
           () => answer.add([0x61]),
-          throwsA(isA<AtException>().having((e) => e.message, 'message',
-              contains('longer than 512 bytes'))),
+          throwsA(isA<AtException>().having(
+              (e) => e.message, 'message', contains('longer than 512 bytes'))),
           reason: 'the 513th byte, wherever its chunk starts');
     });
   });

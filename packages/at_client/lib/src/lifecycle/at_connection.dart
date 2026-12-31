@@ -277,7 +277,9 @@ const String _noAtServerCode = 'AT0007';
 /// to an empty response.
 const String _unknownCode = 'AT0014';
 
-/// Text a wrapped connectivity failure carries once its type is gone.
+/// Text a wrapped connectivity failure carries once its type is gone,
+/// including the opening words of at_lookup's overall and idle-wait timeout
+/// messages.
 final List<Pattern> _unreachableText = [
   'SocketException',
   'HandshakeException',
@@ -291,13 +293,21 @@ final List<Pattern> _unreachableText = [
   'Request timed out',
   'timed out',
   RegExp(r'Connecting to \S+ :'),
+  RegExp(r'^Full response not received after \d+ millis from remote atServer'),
+  RegExp(r'^Waited for \d+ millis\. No response after '),
 ];
+
+/// The opening words of at_lookup's message for an atDirectory with no entry
+/// for an atSign, once its type is gone.
+const String _noAtServerText = 'No entry in atDirectory for ';
 
 /// What [error] says about the connection, or null when it says nothing:
 /// a key that was not found, a value that failed to parse, a privilege the
 /// enrollment lacks all mean the atServer answered, and the classification
 /// for those is [AtConnectionState.online], while an error about the caller's
-/// own arguments says nothing at all.
+/// own arguments says nothing at all. An `AtLookUpException` whose code is
+/// none of the refusal, unreachable or no-atServer codes is read as the
+/// atServer answering only when at_lookup marks it as an error reply.
 ///
 /// at_lookup's `executeVerb` throws an atServer's `error:` reply to the verb
 /// as an `AtLookUpException` carrying the code the reply names, or `AT0014`
@@ -309,13 +319,32 @@ final List<Pattern> _unreachableText = [
 /// `AT0401` and read as its cause, whose
 /// [AtAuthErrorReplyException.errorCode] is the atServer's own code.
 /// No code is read out of a message's text.
+///
+/// An [AtException] that keeps an `AtLookUpException` as its
+/// [AtException.originalError], as the one `RemoteSecondary` rebuilds and the
+/// `AtClientException` `AtClient.get` rethrows do, is classified as that
+/// failure when it reads as offline and is not an error reply that at_lookup
+/// marks as one (`AtLookUpException.isErrorReply`): the connection went away,
+/// no answer came in time, or there was no connection to make. An error reply
+/// that at_lookup marks as one is not read this way.
+///
+/// An [AtException] with no code is read from its message alone for the
+/// connectivity text its type lost in a wrapper: no answer in time is
+/// [AtConnectionCause.unreachable], and an atDirectory with no entry for the
+/// atSign is [AtConnectionCause.noAtServer].
 AtConnectionState? classifyConnectionFailure(Object error) {
   if (error is AtLookUpException) {
     final cause = error.cause;
     if (cause is UnAuthenticatedException) {
       return _classifyAuthentication(cause.message, _replyCode(cause), error);
     }
-    return _classifyCode(error.errorCode, error.errorMessage, error);
+    return _classifyCode(error.errorCode, error.errorMessage, error,
+        isErrorReply: error.isErrorReply);
+  }
+  final original = error is AtException ? error.originalError : null;
+  if (original is AtLookUpException && !original.isErrorReply) {
+    final state = classifyConnectionFailure(original);
+    if (state != null && state.isOffline) return state;
   }
   if (error is UnAuthenticatedException) {
     return _classifyAuthentication(error.message, _replyCode(error), error);
@@ -339,6 +368,10 @@ AtConnectionState? classifyConnectionFailure(Object error) {
     return AtConnectionState.offline(AtConnectionCause.unreachable,
         error: error);
   }
+  if (error is AtException && error.message.startsWith(_noAtServerText)) {
+    return AtConnectionState.offline(AtConnectionCause.noAtServer,
+        error: error);
+  }
   if (error is AtException && _readsUnreachable(error.message)) {
     return AtConnectionState.offline(AtConnectionCause.unreachable,
         error: error);
@@ -346,7 +379,24 @@ AtConnectionState? classifyConnectionFailure(Object error) {
   return null;
 }
 
-AtConnectionState? _classifyCode(String code, String message, Object error) {
+/// Whether [failure] says the atServer could not be reached, rather than that
+/// it answered: a timeout, or no answer from anybody.
+///
+/// True for anything [classifyConnectionFailure] reads as a state whose cause
+/// is [AtConnectionCause.unreachable] or [AtConnectionCause.noAtServer]: an
+/// [AtTimeoutException] and a [TimeoutException] among them. A classification
+/// with no cause, such as [UnAuthorizedException] read as
+/// [AtConnectionOutcome.online], is not a transport failure, and neither is a
+/// refusal: the atServer answered those.
+bool isTransportFailure(Object failure) {
+  final state = classifyConnectionFailure(failure);
+  return state != null &&
+      (state.cause == AtConnectionCause.unreachable ||
+          state.cause == AtConnectionCause.noAtServer);
+}
+
+AtConnectionState? _classifyCode(String code, String message, Object error,
+    {required bool isErrorReply}) {
   if (code == _authenticationFailedCode) {
     return _classifyAuthentication(message, null, error);
   }
@@ -369,8 +419,10 @@ AtConnectionState? _classifyCode(String code, String message, Object error) {
     }
     return null;
   }
-  // Any other code is the atServer answering.
-  return AtConnectionState.online();
+  // NOTE: any other code is the atServer answering only when it is a reply.
+  // One at_lookup assigned itself, to a command it refused before sending
+  // for one, says nothing about the connection.
+  return isErrorReply ? AtConnectionState.online() : null;
 }
 
 /// What a failed authentication says about the connection, from its
@@ -401,14 +453,12 @@ String? _replyCode(UnAuthenticatedException e) =>
 bool _readsUnreachable(String message) =>
     _unreachableText.any((pattern) => message.contains(pattern));
 
-/// `open` was refused, and this device holds nothing for the principal, so
-/// there is no client to hand back: the first open of a principal on a device
-/// must be online.
+/// The atServer refused the keys: thrown by `Atsign.authenticatesAs` and
+/// `Atsign.grantsHeldBy`.
 ///
-/// [state] carries the cause: revoked, unauthenticated, an expired or
-/// unapproved enrollment, or an atSign the atDirectory has no atServer for.
-/// Thrown by `Atsign.authenticatesAs` when the atServer refused the keys:
-/// [state] is the refusal `open` would have reported, with its cause.
+/// [state] is the refusal `open` would have reported, with its cause: revoked,
+/// unauthenticated, or an enrollment that is expired, not yet approved or
+/// denied.
 class AtCredentialRefusedException extends AtException {
   final String atSign;
   final AtConnectionState state;
@@ -426,6 +476,12 @@ class AtCredentialRefusedException extends AtException {
       };
 }
 
+/// `open` was refused, and this device holds nothing for the principal, so
+/// there is no client to hand back: the first open of a principal on a device
+/// must be online.
+///
+/// [state] carries the cause: revoked, unauthenticated, an expired or
+/// unapproved enrollment, or an atSign the atDirectory has no atServer for.
 class AtOpenRefusedException extends AtException {
   final String atSign;
   final AtConnectionState state;

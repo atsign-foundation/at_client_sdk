@@ -27,6 +27,14 @@ void main() {
       expect(base64Decode(kp.atPrivateKey.privateKey).length, equals(2400));
     });
 
+    test('the sizes it checks against are FIPS 203 Table 3', () {
+      const MlKem768PureDartAlgo algo = MlKem768PureDartAlgo.instance;
+      expect(algo.publicKeyBytes, 1184);
+      expect(algo.secretKeyBytes, 2400);
+      expect(algo.ciphertextBytes, 1088);
+      expect(algo.sharedSecretBytes, 32);
+    });
+
     test(
         'Decapsulating tampered ciphertext does not throw and (per FIPS 203)'
         ' returns an implicit-rejection secret different from the real one',

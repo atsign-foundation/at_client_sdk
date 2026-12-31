@@ -11,6 +11,7 @@ import 'package:at_lookup/at_lookup.dart' show AtAuthenticator;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'fake_terminal.dart' show FakeStdin;
 import 'keyfile_helpers.dart';
 import 'lifecycle_rig.dart';
 
@@ -67,7 +68,7 @@ void main() {
     final out = _Captured();
     final err = _Captured();
     final code = await IOOverrides.runZoned(() => AtActivate.main(args),
-        stdout: () => out, stderr: () => err);
+        stdin: () => FakeStdin(), stdout: () => out, stderr: () => err);
     return (code: code, out: out.plain, err: err.plain);
   }
 
@@ -206,7 +207,7 @@ void main() {
                 atKeysFilePath: keysPath, storagePath: '${dir.path}/storage'),
             app: 'buzz',
             device: 'phone',
-            otp: 'ABC123',
+            otp: () async => 'ABC123',
             namespaces: {'buzz': 'rw'},
             signingAlgo: SigningAlgoType.rsa2048,
             retryInterval: const Duration(milliseconds: 10),
@@ -329,7 +330,8 @@ void main() {
       () => [
             equals('Could not read the keys for $atSign at $keysPath: the '
                 'passphrase is wrong or missing.'),
-            equals('  If the keyfile has a passphrase, pass it with -P.'),
+            equals('  If the keyfile has a passphrase, give it with -P or '
+                '--pass-phrase-file.'),
             equals(keysProblemFooter),
           ],
     ),
@@ -518,6 +520,73 @@ void main() {
           : false);
 
   test(
+      'the at_activate cancel command a wait names takes a pass phrase from '
+      'a file as --pass-phrase-file',
+      () async {
+    const passPhrase = 'a secret phrase';
+    final phraseFile = File('${dir.path}/phrase')
+      ..writeAsStringSync('$passPhrase\n');
+    final spaced = '${dir.path}/my keys/${atSign}_key.atKeys';
+    final wrapped = await fileRequest(path: spaced, passPhrase: passPhrase);
+    await expectLater(FileAtKeysIo(filePath: (_) => spaced).read(atSign),
+        throwsA(isA<AtKeysPassphraseException>()),
+        reason: 'the control: the keyfile has a passphrase');
+    final command = "at_activate cancel -a $atSign -k '$spaced' "
+        '--pass-phrase-file <file>';
+
+    final report = await atActivate([
+      'otp', '-a', atSign, '-k', spaced, '--pass-phrase-file', phraseFile.path, //
+      '-r', '127.0.0.1:${atDirectory.port}',
+    ]);
+
+    expect(
+        report.err.split('\n'), contains('  To give it up instead: $command'),
+        reason: "the command at_activate's report names quotes the path and "
+            'carries --pass-phrase-file <file>; stderr: ${report.err}');
+    expect('${report.out}${report.err}', isNot(contains(passPhrase)),
+        reason: "at_activate's report never prints the passphrase itself");
+
+    final server =
+        approvingAtServer(decide: (_) async => true, wrapped: wrapped);
+    when(() => server.lookUp.stopNotifications()).thenAnswer((_) async {});
+    final out = _Captured();
+    final err = _Captured();
+    final cli = await IOOverrides.runZoned(
+        () => CLIBase.fromCommandLineArgs([
+              '-a', atSign, //
+              '-k', spaced,
+              '--pass-phrase-file', phraseFile.path,
+              '-s', '${dir.path}/storage',
+              '-r', '127.0.0.1:${atDirectory.port}',
+              '--max-connect-attempts', '1',
+              '--never-sync',
+            ],
+                parser: CLIBase.createArgsParser(namespace: 'buzz'),
+                lookUps: (
+                        {required String atSign,
+                        required AtRootDomain rootDomain,
+                        required AtAuthenticator? authenticator,
+                        SecondaryAddressFinder? secondaryAddressFinder}) =>
+                    server.lookUp,
+                approvalRetryInterval: const Duration(milliseconds: 10)),
+        stdout: () => out,
+        stderr: () => err);
+
+    expect(
+        err.plain.split('\n'),
+        contains('To give the request up instead, stop this program and run '
+            '$command'),
+        reason: 'the command CLIBase names quotes the path and carries '
+            '--pass-phrase-file <file>; stderr: ${err.plain}');
+    expect('${out.plain}${err.plain}', isNot(contains(passPhrase)),
+        reason: 'CLIBase never prints the passphrase itself');
+    await cli.atClient.stop();
+  },
+      skip: Platform.isWindows
+          ? 'the path is quoted as a POSIX shell takes it'
+          : false);
+
+  test(
       "at_activate's report of a keyfile waiting on a request names "
       'at_activate cancel', () async {
     await fileRequest();
@@ -563,7 +632,7 @@ void main() {
                 atKeysFilePath: keysPath, storagePath: '${dir.path}/storage'),
             app: 'buzz',
             device: 'phone',
-            otp: 'ABC123',
+            otp: () async => 'ABC123',
             namespaces: {'buzz': 'rw'},
             signingAlgo: SigningAlgoType.rsa2048,
             retryInterval: const Duration(milliseconds: 10),

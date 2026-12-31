@@ -4,6 +4,7 @@ import 'dart:convert' show base64Decode, jsonDecode, jsonEncode, utf8;
 import 'dart:typed_data' show BytesBuilder, Uint8List;
 
 import 'package:at_chops/at_chops.dart' show AtKemAlgorithm, PqOpenException;
+import 'package:collection/collection.dart' show SetEquality;
 import 'package:at_client/src/secret_sharing/pq_envelope.dart'
     show pqOpenFromBase64, pqSealToBase64;
 import 'package:at_client/src/client/request_options.dart'
@@ -11,11 +12,26 @@ import 'package:at_client/src/client/request_options.dart'
 import 'package:at_client/src/response/at_notification.dart'
     show AtNotification;
 import 'package:at_client/src/service/notification_service.dart'
-    show NotificationParams;
+    show AtNotifyErrorReplyException, NotificationParams;
 import 'package:at_client/src/service/sync_service.dart'
     show SyncDirection, SyncProgress, SyncProgressListener, SyncService;
 import 'package:at_commons/at_commons.dart'
-    show AtKey, AtValue, StoppedException;
+    show
+        AtException,
+        AtExceptionManager,
+        AtExceptionUtils,
+        AtKey,
+        AtKeyNotFoundException,
+        AtSigningVerificationException,
+        AtValue,
+        Response,
+        StoppedException;
+import 'package:at_client/src/mixins/envelope_signing.dart'
+    show verifyEnvelopeSignatureOrRefuse;
+import 'package:at_client/src/enroll/authorised_namespaces.dart'
+    show mayWriteIn;
+import 'package:at_client/src/lifecycle/enrollments.dart'
+    show AtClientEnrollments;
 import 'package:at_client/src/secret_sharing/algo_ids.dart';
 import 'package:at_client/src/secret_sharing/enrollment_directory.dart'
     show KeyPackageStatus, NamespaceMember;
@@ -30,7 +46,7 @@ import 'package:at_client/src/util/at_key_grammar.dart'
     show isAtKeyNamespace, isIdShaped;
 import 'package:at_client/src/util/swallowed_error.dart';
 import 'package:uuid/uuid.dart' show Uuid;
-import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:meta/meta.dart' show internal, visibleForTesting;
 
 /// A decrypted, signature-verified payload received from another APKAM
 /// keypair of the same atSign.
@@ -99,8 +115,9 @@ typedef SecretRequestPolicy = FutureOr<bool> Function(
 /// only lets enrollments authorized for `appNamespace` get/scan/sync the
 /// envelope. Within that scope the envelope syncs to all of the atSign's
 /// clients like any self key, but only the addressed APKAM keypair can decrypt
-/// it. The recipient deletes the envelope after consuming it; unconsumed
-/// envelopes expire via [envelopeTtl].
+/// it. The recipient deletes the envelope after consuming it when its
+/// enrollment may write in `appNamespace`; an envelope it may only read, and
+/// any unconsumed one, expires via [envelopeTtl].
 mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// Marker segment in envelope key names — see [EnvelopeAddressing], which
   /// owns the address format.
@@ -157,8 +174,10 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   Duration envelopeTtl = Duration(days: 7);
 
   /// How often [startListening] sweeps for envelopes, in addition to sweeping
-  /// when sync delivers one. Whether that sweep reads the local store or the
-  /// atServer is decided by [clientRunsSync].
+  /// when sync delivers one. That sweep reads the atServer while
+  /// [clientRunsSync] is false or a read of it is owed (see [startListening]),
+  /// and the local store otherwise. Every "within a minute" about a periodic
+  /// sweep is this interval at its default of one minute.
   Duration sweepInterval = Duration(minutes: 1);
 
   /// Whether this client runs sync (default true).
@@ -167,15 +186,44 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// [startListening]'s initial and periodic sweeps read the atServer instead.
   bool clientRunsSync = true;
 
-  /// Whether [sendEnvelope] also fires a best-effort wake-up notification
-  /// (default on) after the put. Clients that run sync receive envelopes via
-  /// sync without it; sync-less clients rely on it (their [startListening]
-  /// monitors for it and does a remote sweep). It is best-effort: the
-  /// envelope is already on the atServer when this fires, so a failed wake-up
-  /// never fails the send and a wake-up that arrives never points at a value
-  /// that has not landed. A future atServer enhancement will emit this
-  /// notification itself on a put to an `__ssenv` key, at which point senders
-  /// can leave it off.
+  /// Whether [sendEnvelope] also sends a best-effort wake-up notification
+  /// (default on) with the envelope. Clients that run sync receive envelopes
+  /// via sync without it; sync-less clients rely on it (their [startListening]
+  /// monitors for it and does a remote sweep).
+  ///
+  /// The wake-up carries the stored envelope's own key name and no value.
+  /// When [storeWithWakeUp] is set, which the client does for the instance
+  /// `AtClientSecretSharing.forClient` returns, the envelope's store and the
+  /// wake-up go to the atServer as one `batch:` request, the store first, so
+  /// the atServer has handled the store before it handles the wake-up. An
+  /// atServer that lists `InfoFeature.batchAbortOnFailure` is sent the batch
+  /// with `abortOnFailure`, and does not run the wake-up after refusing the
+  /// store. Any other atServer answers each entry on its own, and a wake-up it
+  /// accepts after refusing the store still reaches recipients, whose sweep
+  /// then finds nothing. A refused store fails the send; a refused wake-up, or
+  /// one that cannot be built and so is not sent, is logged as a warning and
+  /// the send succeeds. The send also fails when the batch's reply does not
+  /// arrive or cannot be read, in which case the envelope may have been stored
+  /// and its wake-up sent.
+  /// When the client cannot send the two together (its notification service
+  /// is not the SDK's, or the batch is too long for the client's or the
+  /// atServer's limit), or on any other instance, the store is sent, then the
+  /// wake-up as a separate notification whose failure is logged and
+  /// swallowed.
+  ///
+  /// A recipient that runs no sync learns of the envelope from its wake-up
+  /// alone. Once that arrives the recipient reads the atServer, and its
+  /// periodic sweep reads it again until a read that started after the
+  /// wake-up has read every envelope it listed (see [startListening]); a
+  /// recipient below at_client 4.5.0 reads once per wake-up. A wake-up that
+  /// is off, refused, cannot be built or is lost on the separate path never
+  /// arrives; the warning logged here is then the only sign, and such a
+  /// recipient finds the envelope only at its next read of the atServer for
+  /// another reason, such as another envelope's wake-up, or at its next
+  /// start, within [envelopeTtl].
+  ///
+  /// A future atServer enhancement will emit this notification itself on a
+  /// put to an `__ssenv` key, at which point senders can leave it off.
   bool sendWakeUpNotification = true;
 
   final StreamController<ReceivedEnvelope> _receivedController =
@@ -199,6 +247,16 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// races a slow delete cannot emit a payload twice.
   final Set<String> _consumedEnvelopeKeys = {};
 
+  /// How many wake-ups have arrived since this instance was created.
+  int _wakeUps = 0;
+
+  /// The most [_wakeUps] a read of the atServer has answered: the count when
+  /// the latest read to finish cleanly started. Below [_wakeUps], a read is
+  /// owed.
+  int _wakeUpsAnswered = 0;
+
+  bool get _remoteSweepOwed => _wakeUpsAnswered < _wakeUps;
+
   /// Optional app override for the `kind:'request'` answer decision. Null =
   /// the default policy (answer any requester that resolves to an authorized
   /// key package of the request's namespace).
@@ -218,6 +276,23 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// it is deleted; a throw keeps the envelope, which is handled again at the
   /// next start.
   Future<void> Function(Secret secret)? fileReceivedSecret;
+
+  /// Sends storing `value` under `key`, built as `put` with `options` builds
+  /// it, and the notification `wakeUp` to the atServer as one request, the
+  /// store first, whatever routing `options` names. Returns the atServer's
+  /// answer to each, the store's first; the answer to a wake-up the atServer
+  /// did not run is an error saying so. A wake-up that cannot be built is not
+  /// sent, and its answer is an error saying why. Returns null, with nothing
+  /// stored, when the client cannot send the two together. Throws when the
+  /// batch's reply does not arrive or cannot be read, in which case the
+  /// envelope may have been stored and its wake-up sent.
+  ///
+  /// Set by the client that owns this instance. While it is null, or when it
+  /// returns null, [sendEnvelope] stores with `put` and sends the wake-up as a
+  /// separate notification.
+  @internal
+  Future<List<Response>?> Function(AtKey key, String value,
+      PutRequestOptions options, NotificationParams wakeUp)? storeWithWakeUp;
 
   /// Anti-storm floor: the same (requester, secret-name) is answered at most
   /// once per this interval. A burst of duplicate requests collapses to one
@@ -273,9 +348,15 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// [appNamespace] is lowercased, as every at-key namespace is, so the
   /// namespace the envelope signs is the one its key name carries.
   ///
+  /// With [sendWakeUpNotification] on, the store and its wake-up are sent
+  /// together; see there for what each outcome means.
+  ///
   /// Throws [ArgumentError] for an empty [appNamespace] or a [sealInfoFor]
-  /// component longer than 65535 bytes, and [StateError] if [to] advertises no
-  /// key with a mutually-supported algorithm.
+  /// component longer than 65535 bytes, [StateError] if [to] advertises no
+  /// key with a mutually-supported algorithm, and the atServer's refusal to
+  /// store the envelope. It also throws when the batch's reply does not arrive
+  /// or cannot be read, in which case the envelope may have been stored and
+  /// its wake-up sent.
   /// [inReplyTo] correlates this envelope with the request it answers, and is
   /// [EnvelopeAddressing.unsolicited] for a request or an unsolicited push.
   Future<void> sendEnvelope(
@@ -359,31 +440,34 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     // our own ciphertext. The value is raw JSON (never whole-value base64) so
     // that pre-fix readers' legacy decrypt fallback also returns it untouched.
     //
-    // useRemoteAtServer=true: the wake-up below is a direct remote call, so a
+    // useRemoteAtServer=true: the wake-up is a direct remote call, so a
     // local-first put would let it outrun the envelope and spend a one-shot
     // wake-up on an atServer that does not hold the value yet.
-    await atClient.put(
-      atKey,
-      signedJson,
-      putRequestOptions: PutRequestOptions()
-        ..shouldEncrypt = false
-        ..useRemoteAtServer = true,
-    );
-    logger.finer('Stored secret envelope $atKey for kpid ${recipientKey.kid}');
-
-    if (sendWakeUpNotification) {
-      await _sendWakeUp(atKey, namespace);
+    final putOptions = PutRequestOptions()
+      ..shouldEncrypt = false
+      ..useRemoteAtServer = true;
+    final together = sendWakeUpNotification ? storeWithWakeUp : null;
+    if (together == null ||
+        !await _storedWithWakeUp(
+            together, atKey, signedJson, putOptions, namespace)) {
+      await atClient.put(atKey, signedJson, putRequestOptions: putOptions);
+      if (sendWakeUpNotification) {
+        await _sendWakeUp(atKey, namespace);
+      }
     }
+    logger.finer('Stored secret envelope $atKey for kpid ${recipientKey.kid}');
   }
 
-  /// Fires a best-effort, value-less wake-up notification for [envelopeKey]
-  /// addressed to our own atSign (so every client's notification monitor
-  /// receives it). The key name carries the recipient kpid and the `__ssenv`
-  /// marker, so only the addressed APKAM keypair's [startListening]
-  /// subscription reacts. The notification is never the secret itself — it
-  /// only nudges a sync-less recipient to remote-sweep — so a failure here is
-  /// logged and swallowed.
-  Future<void> _sendWakeUp(AtKey envelopeKey, String appNamespace) async {
+  /// The wake-up for [envelopeKey]: a value-less notification to our own
+  /// atSign, so every client's notification monitor receives it. The key name
+  /// carries the recipient kpid and the `__ssenv` marker, so only the
+  /// addressed APKAM keypair's [startListening] subscription reacts. It is
+  /// never the secret itself, only a nudge for a sync-less recipient to
+  /// remote-sweep.
+  ///
+  /// It is not namespace-aware: the name it carries is the stored envelope's
+  /// exactly, whatever namespace this client's preference names.
+  NotificationParams _wakeUpFor(AtKey envelopeKey, String appNamespace) {
     final String me = atClient.getCurrentAtSign()!;
     final wakeKey = AtKey()
       ..key = envelopeKey.key
@@ -391,17 +475,83 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       ..sharedBy = me
       ..sharedWith = me
       ..metadata.isEncrypted = false
+      ..metadata.namespaceAware = false
       ..metadata.ttl = envelopeTtl.inMilliseconds;
+    return NotificationParams.forUpdate(wakeKey,
+        notificationExpiry: envelopeTtl);
+  }
+
+  /// Sends the envelope's store and its wake-up together through [together],
+  /// and returns false, with nothing stored, when it cannot.
+  ///
+  /// A refused store throws as a refused put does, whether or not the atServer
+  /// then ran the wake-up; a wake-up that is refused or could not be built is
+  /// logged once the store is answered, and the send succeeds. A batch reply
+  /// that does not arrive or cannot be read throws too, in which case the
+  /// envelope may have been stored and its wake-up sent.
+  Future<bool> _storedWithWakeUp(
+      Future<List<Response>?> Function(
+              AtKey, String, PutRequestOptions, NotificationParams)
+          together,
+      AtKey envelopeKey,
+      String signedJson,
+      PutRequestOptions putOptions,
+      String appNamespace) async {
+    final List<Response>? answers;
     try {
-      await atClient.notificationService.notify(
-        NotificationParams.forUpdate(wakeKey, notificationExpiry: envelopeTtl),
+      answers = await together(envelopeKey, signedJson, putOptions,
+          _wakeUpFor(envelopeKey, appNamespace));
+    } on AtException catch (e) {
+      throw AtExceptionManager.createException(e);
+    }
+    if (answers == null) return false;
+    if (answers.first.isError) {
+      throw AtExceptionManager.createException(_refusalOf(answers.first));
+    }
+    if (answers.last.isError) {
+      _logWakeUpFailure(envelopeKey, _describe(answers.last));
+    }
+    return true;
+  }
+
+  void _logWakeUpFailure(AtKey envelopeKey, String why) => logger.warning(
+      'Wake-up notification for $envelopeKey failed (envelope is stored; '
+      'sync clients are unaffected): $why');
+
+  /// What the atServer refused a batch entry with.
+  AtException _refusalOf(Response answer) => answer.errorCode == null
+      ? AtException('${answer.errorMessage}')
+      : AtExceptionUtils.get(
+          answer.errorCode!, answer.errorMessage ?? answer.errorCode!);
+
+  String _describeFailure(AtException failure) =>
+      failure is AtNotifyErrorReplyException
+          ? '${failure.errorCode} ${failure.message}'
+          : failure.message;
+
+  String _describe(Response answer) => answer.errorCode == null
+      ? '${answer.errorMessage}'
+      : '${answer.errorCode} ${answer.errorMessage}';
+
+  /// Sends the wake-up for [envelopeKey] as a notification of its own, for a
+  /// client whose store and notify cannot be batched. A failure here, whether
+  /// `notify` reports it in its result or throws, is logged and swallowed: the
+  /// envelope is already stored.
+  Future<void> _sendWakeUp(AtKey envelopeKey, String appNamespace) async {
+    try {
+      final result = await atClient.notificationService.notify(
+        _wakeUpFor(envelopeKey, appNamespace),
         waitForFinalDeliveryStatus: false,
         checkForFinalDeliveryStatus: false,
         encryptValue: false,
       );
+      final failure = result.atClientException;
+      if (failure != null) {
+        _logWakeUpFailure(envelopeKey, _describeFailure(failure));
+      }
     } catch (e) {
       if (e is StoppedException) rethrow;
-      _throwIfStopped();
+      throwIfStopped();
       logSwallowed(
           logger,
           e,
@@ -418,20 +568,61 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// envelopes arrive — the local store when sync is running, the atServer
   /// when it is not. Requires [register] to have completed.
   ///
+  /// Before each periodic sweep, once every [sweepInterval], it calls
+  /// [reloadApkamKeys], so a key its [loadApkamKeys] source gained or retired
+  /// since is held within a minute and without a restart: for a client whose
+  /// keys are its keyfile's, a key another process on that keyfile added or
+  /// retired. That is so for a file or keychain keyfile, which each read reads
+  /// again. `AtServerAtKeysIo` serves reads from the document it last read or
+  /// wrote, so a client on it holds another writer's change only once it
+  /// updates its keys itself or is started again.
+  ///
+  /// The sweeps that a sync or a wake-up starts reload nothing, so a burst of
+  /// them costs no read of the keyfile, which on a pass-phrase keyfile is a
+  /// key derivation each. A periodic sweep that arrives while any reload is
+  /// still running sweeps with the keys held.
+  ///
+  /// A wake-up also marks a read of the atServer as owed. While one is owed,
+  /// the periodic sweep reads the atServer whatever [clientRunsSync] says, so
+  /// a wake-up whose own read fails is retried within a [sweepInterval]. The
+  /// mark clears once a read of the atServer that started after the latest
+  /// wake-up has read every envelope it listed, and each one's signer's
+  /// `_apsk`; an envelope it refuses or cannot open, whose handler fails, or
+  /// that is gone by the time it is read does not keep the read owed. A read
+  /// that cannot succeed, as for an enrollment the atServer has revoked, is
+  /// retried and logged every [sweepInterval] while listening. The mark
+  /// survives [stopListening]; the sweep a later [startListening] runs at
+  /// once still reads where [clientRunsSync] says. With no wake-up received,
+  /// a client that leaves [clientRunsSync] true sweeps only its local store.
+  ///
+  /// What this does not cover: a wake-up that never arrives (see
+  /// [sendWakeUpNotification]), and a client whose monitor is not running.
+  /// An envelope stored for it then waits for sync, a read of the atServer by
+  /// some other route, or the next start.
+  ///
   /// Throws [StoppedException] after [stop].
   Future<void> startListening() async {
-    _throwIfStopped();
+    throwIfStopped();
     if (_sweepTimer != null) {
       return;
     }
-    // Throws StateError if not registered. Every address this client holds,
-    // not just the active one: a sender that read the key package before a
-    // rotation addresses the superseded key.
+    if (!_listenAtHeldAddresses()) return;
+    // Awaited, not routed through _sweepInBackground: a start-up sweep that
+    // fails belongs to the caller, not to a log line.
+    await sweepOnce(fromRemote: !clientRunsSync);
+  }
+
+  /// Sets up the sync listener, the wake-up subscription and the periodic
+  /// sweep at every address this client holds, sweeping nothing; false, and
+  /// nothing set up, when it holds none.
+  bool _listenAtHeldAddresses() {
+    // Every address this client holds, not just the active one: a sender that
+    // read the key package before a rotation addresses the superseded key.
     final Set<String> addresses = heldKpids;
     if (addresses.isEmpty) {
       logger.finer('Not listening for envelopes: this client holds no key '
           'package, so nothing can be addressed to it');
-      return;
+      return false;
     }
     final List<String> markers = [
       for (final held in addresses) EnvelopeAddressing.fragmentFor(held)
@@ -444,10 +635,10 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     attachToServices();
     final bool sweepRemote = !clientRunsSync;
     _sweepTimer = Timer.periodic(
-        sweepInterval, (_) => _sweepInBackground(fromRemote: sweepRemote));
-    // Awaited, not routed through _sweepInBackground: a start-up sweep that
-    // fails belongs to the caller, not to a log line.
-    await sweepOnce(fromRemote: sweepRemote);
+        sweepInterval,
+        (_) => _sweepInBackground(
+            fromRemote: sweepRemote || _remoteSweepOwed, reload: true));
+    return true;
   }
 
   bool _stopped = false;
@@ -463,21 +654,28 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     _stopping.complete();
   }
 
-  void _throwIfStopped() {
+  /// Throws [StoppedException] once [stop] has run.
+  @internal
+  void throwIfStopped() {
     if (_stopped) {
       throw StoppedException('secret sharing for '
           '${atClient.getCurrentAtSign()} has stopped');
     }
   }
 
-  /// Reloads the held keys and, when listening, listens at the addresses they
-  /// now give.
+  /// Reloads the held keys and, when listening and they give other addresses
+  /// than it listens at, listens at those instead. It sweeps nothing: what
+  /// arrived for a newly held address is read by the next sweep.
   @override
   Future<void> reloadApkamKeys() async {
     await super.reloadApkamKeys();
-    if (_listeningFor == null || _stopped) return;
+    final listening = _listeningFor;
+    if (listening == null ||
+        const SetEquality<String>().equals(listening, heldKpids)) {
+      return;
+    }
     stopListening();
-    await startListening();
+    _listenAtHeldAddresses();
   }
 
   /// Stops watching. The [receivedEnvelopes] stream stays open; a later
@@ -542,7 +740,10 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
               .subscribe(
                   regex: EnvelopeAddressing.regexForAny(addresses),
                   shouldDecrypt: false)
-              .listen((_) => _sweepInBackground(fromRemote: true));
+              .listen((_) {
+            _wakeUps++;
+            _sweepInBackground(fromRemote: true);
+          });
         }
       } catch (e) {
         logSwallowed(
@@ -571,43 +772,91 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
   /// [sweepOnce] for the three callers that cannot await it — the sync-progress
   /// listener, the wake-up subscription and the periodic timer.
   ///
+  /// With [reload], which only the periodic timer sets, it first calls
+  /// [reloadApkamKeys], so a key another process added or retired is held, at
+  /// that status, from this sweep on. Keys that have not changed cost one call
+  /// of [loadApkamKeys], for a client on its keyfile one read of it, and are
+  /// not loaded again. A sweep started while any reload is still running
+  /// skips its own reload and sweeps with the keys held. The sweeps that a
+  /// sync or a wake-up starts never reload: they fire for envelopes at
+  /// addresses already held, so a reload there could only catch a retirement,
+  /// which the periodic sweep catches within a minute.
+  ///
   /// ⚠️ A sweep opens with a `getAtKeys` over the wire, so it throws on a
   /// transient network failure and on every trigger of a **revoked**
   /// enrollment for as long as the client runs. Bare `unawaited` would turn
   /// that into an unhandled async error in whichever zone the trigger fired
   /// in, which can take the isolate down, so failures are logged at `warning`
-  /// and swallowed — losing a sweep is not losing an envelope, because the
-  /// next trigger sweeps the same addresses again.
-  void _sweepInBackground({bool fromRemote = false}) {
-    unawaited(sweepOnce(fromRemote: fromRemote).catchError((Object e) {
-      if (e is StoppedException) return 0;
-      logger.warning(
-          'Background envelope sweep failed for ${atClient.getCurrentAtSign()}'
-          '${atClient.enrollmentId == null ? '' : ' (enrollment '
-              '${atClient.enrollmentId})'}; the next trigger sweeps the same '
-          'addresses again: $e');
-      return 0;
-    }));
+  /// and swallowed; what the sweep did not read waits for the next one (see
+  /// [startListening] for which store that reads). A failure to load the
+  /// keys again is logged at `warning` the first time, and at `finer` while
+  /// it keeps failing, and the sweep goes on with the keys held.
+  void _sweepInBackground({bool fromRemote = false, bool reload = false}) {
+    unawaited(_holdThenSweep(fromRemote, reload));
   }
 
+  bool _reloadFailing = false;
+
+  Future<void> _holdThenSweep(bool fromRemote, bool reload) async {
+    if (reload && !reloadInFlight) await _reloadForSweep();
+    try {
+      await sweepOnce(fromRemote: fromRemote);
+    } catch (e) {
+      if (e is StoppedException) return;
+      logger.warning(
+          'Background envelope sweep failed for ${atClient.getCurrentAtSign()}'
+          '$_enrollmentSuffix reading the '
+          '${fromRemote ? 'atServer' : 'local store'}: $e');
+    }
+  }
+
+  Future<void> _reloadForSweep() async {
+    try {
+      await reloadApkamKeys();
+      _reloadFailing = false;
+    } catch (e) {
+      final message = 'Could not load the keys of '
+          '${atClient.getCurrentAtSign()}$_enrollmentSuffix again, to hold a '
+          'key another process added or retired; this sweep reads with the '
+          'keys it holds, and this is not logged again at warning until a '
+          'load succeeds: $e';
+      if (_reloadFailing) {
+        logger.finer(message);
+      } else {
+        logger.warning(message);
+      }
+      _reloadFailing = true;
+    }
+  }
+
+  String get _enrollmentSuffix => atClient.enrollmentId == null
+      ? ''
+      : ' (enrollment ${atClient.enrollmentId})';
+
   /// Scans for envelopes addressed to this client; verifies, decrypts, emits
-  /// and deletes each. Returns how many envelopes were consumed. Safe to call
-  /// concurrently with the periodic sweep, a sync-triggered sweep, and a
-  /// wake-up sweep — each envelope key is claimed synchronously before any
-  /// await, so the same payload is never emitted twice.
+  /// and deletes each, except one in a namespace this client's enrollment may
+  /// only read, which stays until its ttl. Returns how many envelopes were
+  /// consumed. Safe to call concurrently with the periodic sweep, a
+  /// sync-triggered sweep, and a wake-up sweep — each envelope key is claimed
+  /// synchronously before any await, so the same payload is never emitted
+  /// twice.
   ///
   /// An envelope another sweep is still handling is waited for rather than
-  /// skipped, so whatever it files is filed by the time this returns.
+  /// skipped, so whatever it files is filed by the time this returns. When
+  /// that sweep ends because the client stopped, this throws the same
+  /// [StoppedException].
   ///
   /// [fromRemote] reads (and deletes) against the atServer rather than the
   /// local store; the wake-up path uses it so a sync-less client — which has
   /// no synced local copy — can still receive envelopes.
   Future<int> sweepOnce({bool fromRemote = false}) async {
-    _throwIfStopped();
+    throwIfStopped();
+    final int wakeUpsAtStart = _wakeUps;
     final List<AtKey> envelopeKeys = await atClient.getAtKeys(
         regex: EnvelopeAddressing.sweepRegexForAny(heldKpids),
         useRemoteAtServer: fromRemote);
     int consumed = 0;
+    bool leftForRetry = false;
     for (final envelopeKey in envelopeKeys) {
       if (_stopped) {
         logger.warning('Stopped sweeping envelopes for '
@@ -621,45 +870,52 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       // claim is released again (below) if the envelope turns out not to be
       // processable, so a later sweep can retry it.
       if (!_consumedEnvelopeKeys.add(keyString)) {
-        await _handling[keyString];
+        if (await _handling[keyString] == _Swept.leftForRetry) {
+          leftForRetry = true;
+        }
         continue;
       }
       final handled = _sweepOne(envelopeKey, keyString, fromRemote);
-      _handling[keyString] = handled.then((_) {}, onError: (_) {});
+      _handling[keyString] = handled;
       try {
-        if (await handled) consumed++;
+        final outcome = await handled;
+        if (outcome == _Swept.consumed) consumed++;
+        if (outcome == _Swept.leftForRetry) leftForRetry = true;
       } finally {
         _handling.remove(keyString)?.ignore();
       }
     }
+    if (fromRemote && !leftForRetry && wakeUpsAtStart > _wakeUpsAnswered) {
+      _wakeUpsAnswered = wakeUpsAtStart;
+    }
     return consumed;
   }
 
-  /// The envelopes a sweep has claimed and is still handling, by key.
-  final Map<String, Future<void>> _handling = {};
+  /// The envelopes a sweep has claimed and is still handling, by key, with
+  /// what became of each.
+  final Map<String, Future<_Swept>> _handling = {};
 
-  /// Handles one claimed envelope for [sweepOnce]; returns whether it was
-  /// consumed.
-  Future<bool> _sweepOne(
+  /// Handles one claimed envelope for [sweepOnce].
+  Future<_Swept> _sweepOne(
       AtKey envelopeKey, String keyString, bool fromRemote) async {
     final ReceivedEnvelope? received;
     try {
       received = await _consume(envelopeKey, fromRemote: fromRemote);
     } catch (e) {
-      // Includes transient failures (e.g. fetching the signer's _apsk key)
-      // — never delete on failure; release the claim so the next sweep
-      // retries. Nothing has been emitted yet, so a retry repeats nothing.
+      // Never delete on failure; release the claim so the next sweep retries.
+      // Nothing has been emitted yet, so a retry repeats nothing.
       _consumedEnvelopeKeys.remove(keyString);
       if (e is StoppedException) rethrow;
-      _throwIfStopped();
-      logger.warning('Failed to process envelope $envelopeKey: $e');
-      return false;
+      throwIfStopped();
+      logger.warning('Could not read envelope $envelopeKey or its signer\'s '
+          '_apsk; it is left for a later sweep: $e');
+      return _Swept.leftForRetry;
     }
     if (received == null) {
       // Not (or not yet) processable by this client; leave it for a
       // sibling/upgraded client or for ttl expiry.
       _consumedEnvelopeKeys.remove(keyString);
-      return false;
+      return _Swept.skipped;
     }
     _receivedController.add(received);
     try {
@@ -670,10 +926,15 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       // hand it to the next sweep for a second emission. The claim and the
       // envelope are both kept; a fresh process retries the whole thing.
       if (e is StoppedException) rethrow;
-      _throwIfStopped();
+      throwIfStopped();
       logger.warning('Envelope $envelopeKey was received but its payload '
           'handler failed; it is kept for a retry at the next start: $e');
-      return false;
+      return _Swept.skipped;
+    }
+    if (!await _mayDelete(envelopeKey)) {
+      logger.finer('Kept consumed envelope $envelopeKey: this enrollment may '
+          'not delete in its namespace, so it stays until its ttl');
+      return _Swept.consumed;
     }
     try {
       await atClient.delete(envelopeKey,
@@ -681,27 +942,80 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
             ..useRemoteAtServer = fromRemote);
     } catch (e) {
       if (e is StoppedException) rethrow;
-      _throwIfStopped();
+      throwIfStopped();
       logSwallowed(
           logger, e, 'Failed to delete consumed envelope $envelopeKey: $e');
     }
-    return true;
+    return _Swept.consumed;
+  }
+
+  /// Whether this client's enrollment may delete [envelopeKey]: false when
+  /// its grants give no write access to the key's namespace, true when they
+  /// do or cannot be read.
+  Future<bool> _mayDelete(AtKey envelopeKey) async {
+    final Map<String, String> grants;
+    try {
+      grants = (await atClient.ownGrants()).namespaces;
+    } on StoppedException {
+      rethrow;
+    } on AtException {
+      return true;
+    }
+    final namespace = envelopeKey.namespace;
+    return mayWriteIn(grants,
+        namespace == null ? envelopeKey.key : '${envelopeKey.key}.$namespace');
   }
 
   /// Verifies and decrypts one envelope. Returns null (after logging) for
-  /// envelopes this client cannot or should not process. [fromRemote] fetches
-  /// from the atServer rather than the local store (see [sweepOnce]).
+  /// envelopes this client cannot or should not process, and for one gone
+  /// since it was listed; throws only when the envelope or its signer's
+  /// `_apsk` could not be read. [fromRemote] fetches from the atServer rather
+  /// than the local store (see [sweepOnce]).
   Future<ReceivedEnvelope?> _consume(AtKey envelopeKey,
       {bool fromRemote = false}) async {
-    final AtValue av = await atClient.get(envelopeKey,
-        getRequestOptions: GetRequestOptions()..useRemoteAtServer = fromRemote);
-    final signedEnvelope =
-        SignedEnvelope.fromJson(jsonDecode(av.value as String) as Map);
+    final AtValue av;
+    try {
+      av = await atClient.get(envelopeKey,
+          getRequestOptions: GetRequestOptions()
+            ..useRemoteAtServer = fromRemote);
+    } on AtKeyNotFoundException {
+      logger.finer('Envelope $envelopeKey was gone when read; skipping');
+      return null;
+    }
+    final SignedEnvelope signedEnvelope;
+    try {
+      signedEnvelope =
+          SignedEnvelope.fromJson(jsonDecode(av.value as String) as Map);
+    } catch (e) {
+      logger.warning('Envelope $envelopeKey is not a signed envelope; '
+          'skipping: $e');
+      return null;
+    }
     // Verify FIRST: the sealed envelope's AEAD authenticates the payload
     // bytes, but only the APKAM signature authenticates WHO sent it.
-    await verifyEnvelopeSignature(signedEnvelope,
-        signerAtSign: atClient.getCurrentAtSign()!,
-        expecting: EnvelopeType.secretEnvelope);
+    try {
+      await verifyEnvelopeSignatureOrRefuse(this, signedEnvelope,
+          signerAtSign: atClient.getCurrentAtSign()!,
+          expecting: EnvelopeType.secretEnvelope);
+    } on AtSigningVerificationException catch (e) {
+      logger.warning('Envelope $envelopeKey failed signature verification; '
+          'skipping: $e');
+      return null;
+    }
+    try {
+      return await _open(envelopeKey, signedEnvelope);
+    } catch (e) {
+      // NOTE: _open must never read the atServer: its failures are refusals.
+      logger.warning('Envelope $envelopeKey could not be opened; '
+          'skipping: $e');
+      return null;
+    }
+  }
+
+  /// [_consume]'s steps after the signature verifies, none of which reads
+  /// anything but [signedEnvelope] and the keys this client holds.
+  Future<ReceivedEnvelope?> _open(
+      AtKey envelopeKey, SignedEnvelope signedEnvelope) async {
     final envelope = SecretEnvelope.fromJson(signedEnvelope.payload);
 
     if (!heldKpids.contains(envelope.toKpid)) {
@@ -850,7 +1164,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
           sent++;
         } catch (e) {
           if (e is StoppedException) rethrow;
-          _throwIfStopped();
+          throwIfStopped();
           // Warning, not finer: a request that never went out is
           // indistinguishable from one nobody answered.
           logger.warning('Could not request secrets from enrollment '
@@ -1078,7 +1392,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     String name, {
     Duration timeout = const Duration(seconds: 30),
   }) async {
-    _throwIfStopped();
+    throwIfStopped();
     final completer = Completer<Secret>();
     // NOTE: a wait that returns the secret already held never listens to
     // [completer], so a stop after it must not complete it with an error that
@@ -1132,7 +1446,8 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
       });
     } on FormatException catch (e) {
       logger.warning('Discarding malformed secret payload from '
-          'kpid ${received.fromKpid}: $e');
+          'kpid ${quotedClaim(received.fromKpid)} (enrollment '
+          '${quotedClaim(received.fromEnrollmentId)}): $e');
       return;
     }
     final stored = await secretStore.putIfNewer(secret);
@@ -1230,7 +1545,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
         shared++;
       } on Exception catch (e) {
         if (e is StoppedException) rethrow;
-        _throwIfStopped();
+        throwIfStopped();
         logger.warning('Could not share "${secret.name}" in '
             '${secret.namespace} with enrollment ${to.enrollmentId}: $e. The '
             'remaining secrets are still being shared.');
@@ -1293,7 +1608,7 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
           pushed++;
         } catch (e) {
           if (e is StoppedException) rethrow;
-          _throwIfStopped();
+          throwIfStopped();
           logger.warning('Could not push "${secret.name}" to enrollment '
               '${member.enrollmentId} (kpid ${to.kpid}) in '
               '${secret.namespace}: $e. The remaining members are still '
@@ -1348,6 +1663,20 @@ mixin PairwiseSecretSharing on KeyPackageRegistration {
     }
     return shared;
   }
+}
+
+/// What a sweep did with one envelope it claimed.
+enum _Swept {
+  consumed,
+
+  /// Not processed, and reading it again cannot change that: it was refused,
+  /// cannot be opened here or was gone when read, or its handler failed after
+  /// it was emitted.
+  skipped,
+
+  /// Not processed because it, or its signer's `_apsk`, could not be read,
+  /// which a later read may not meet.
+  leftForRetry,
 }
 
 class _EnvelopeSyncListener extends SyncProgressListener {

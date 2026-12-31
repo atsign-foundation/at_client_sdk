@@ -93,12 +93,14 @@ class NotificationResponseTransformer
     return atNotification;
   }
 
+  /// Whether [n] is a text message, whose key is its message body.
+  static bool isText(AtNotification n) =>
+      n.messageType?.toLowerCase().contains('text') ?? false;
+
   /// Whether [n] is an encrypted text message, whose key is the ciphertext
   /// and is decrypted whatever the subscriber asked for.
   static bool decryptsKey(AtNotification n) =>
-      n.messageType.isNotNull &&
-      n.messageType!.toLowerCase().contains('text') &&
-      n.isEncrypted == true;
+      isText(n) && n.isEncrypted == true;
 
   /// A copy of [n] that shares nothing mutable with it: its
   /// [AtNotification.metadata] is copied too, app metadata and public key

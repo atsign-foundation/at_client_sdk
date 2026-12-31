@@ -8,7 +8,9 @@ import 'package:at_lookup/at_lookup.dart' show AtLookUpException;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'fake_enrollment_directory.dart';
+import 'test_utils/get_failures.dart';
 import 'test_utils/mocks.dart';
+import 'test_utils/recorded_logs.dart';
 import 'test_utils/test_keypairs.dart';
 
 class MockAtClient extends Mock implements AtClient {}
@@ -20,8 +22,10 @@ class FakeSecret extends Fake implements Secret {}
 /// Which namespaces a client seeds at start.
 void main() {
   const atSign = '@alice';
+  final logs = RecordedLogs();
 
   setUpAll(() {
+    logs.installOn();
     registerFallbackValue(AtKey());
     registerFallbackValue(FakeSecret());
     registerFallbackValue(FakeUpdateVerbBuilder());
@@ -128,6 +132,38 @@ void main() {
       expect(
           await seeding.rotateIfPolicyAsks(atSign, 'app_1.my_apps'), isFalse);
       expect(asked, isEmpty);
+    });
+
+    test(
+        'when the read loses its connection as AtClient.get throws it, then '
+        'a warning is logged and nothing is rotated', () async {
+      final atClient = MockAtClient();
+      when(() => atClient.getCurrentAtSign()).thenReturn(atSign);
+      final lost =
+          await thrownByGetFor(ConnectionInvalidException(connectionWentAway));
+      when(() => atClient.get(any(),
+          getRequestOptions: any(named: 'getRequestOptions'))).thenThrow(lost);
+      final asked = <NskeyRotationContext>[];
+      final seeding = NskeySeeding(
+        atClient: atClient,
+        ring: PublishedNskeyKeyRing(atClient),
+        rotationPolicy: (ns) {
+          asked.add(ns);
+          return true;
+        },
+      );
+      final before = logs.records.length;
+
+      expect(
+          await seeding.rotateIfPolicyAsks(atSign, 'app_1.my_apps'), isFalse);
+      expect(asked, isEmpty);
+      expect(
+          logs.records.skip(before).where((r) =>
+              r.level == 'WARNING' &&
+              r.message.startsWith('Could not read the published nskey for '
+                  '$atSign:app_1.my_apps') &&
+              r.message.contains(connectionWentAway)),
+          hasLength(1));
     });
 
     test('when the client stops, then the stop ends the question', () async {

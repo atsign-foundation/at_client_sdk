@@ -32,6 +32,10 @@ typedef CurrentCk = ({
 /// so a sibling enrollment neither reads nor overwrites it and a rotation
 /// replaces only the calling enrollment's key. A client with no enrollment id
 /// has no such namespace and keeps no pointer.
+///
+/// The record holds `ckKid`, `nskeyKid` and `ownNskeyKid` as an unencrypted
+/// JSON map. [retire] overwrites it with `{}`, which names no CK, so [read]
+/// finds none there.
 class CurrentCkPointer {
   const CurrentCkPointer();
 

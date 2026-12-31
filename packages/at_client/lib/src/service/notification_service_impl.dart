@@ -3,10 +3,8 @@ import 'dart:convert';
 import 'dart:math' show max, min;
 
 import 'package:at_client/src/client/at_client_spec.dart';
-import 'package:at_client/src/client/at_server_features.dart'
-    show notificationLifetimeFor;
 import 'package:at_client/src/client/request_options.dart';
-import 'package:at_client/src/crypto/crypto.dart'
+import 'package:at_client/src/crypto/crypto_seam.dart'
     show
         CryptoConfig,
         FiledNskeyPrivate,
@@ -22,6 +20,8 @@ import 'package:at_client/src/preference/at_client_preference.dart';
 import 'package:at_client/src/preference/client_config.dart';
 import 'package:at_client/src/preference/notification_replay.dart';
 import 'package:at_client/src/response/at_notification.dart';
+import 'package:at_client/src/secret_sharing/envelope_addressing.dart';
+import 'package:at_client/src/service/last_received_notification_key_name.dart';
 import 'package:at_client/src/service/notification_service.dart';
 import 'package:at_client/src/service/notify_refusal.dart';
 import 'package:at_client/src/util/at_client_util.dart';
@@ -53,11 +53,10 @@ class NotificationServiceImpl extends NotificationService {
   final Map<StreamController<AtNotification>, NotificationConfig>
       _subscriptions = {};
   final emptyRegex = '';
-  static const notificationIdKey = '_latestNotificationIdv2';
 
-  /// [lastReceivedNotificationKey] has been converted to lowercase
-  /// from at_client v3.0.59
-  static const lastReceivedNotificationKey = 'lastreceivednotification';
+  /// The name of the last-received-notification record, which a monitor
+  /// resumes from.
+  static const lastReceivedNotificationKey = lastReceivedNotificationKeyName;
 
   final AtClient atClient;
   late final Monitor monitor;
@@ -247,7 +246,9 @@ class NotificationServiceImpl extends NotificationService {
   }
 
   /// Delivers [n] to one subscription if its regex matches, as that
-  /// subscription asked for it.
+  /// subscription asked for it. A content key's conveyance is for no
+  /// subscription, and a key holding the envelope marker only for one whose
+  /// regex names the marker.
   ///
   /// [transforms] holds this notification's transforms, keyed by whether they
   /// decrypt, so subscriptions share one decryption, and each gets its own
@@ -263,10 +264,14 @@ class NotificationServiceImpl extends NotificationService {
       NotificationConfig config,
       StreamController controller,
       Map<bool, Future<AtNotification>> transforms) async {
+    final isTextMessage = NotificationResponseTransformer.isText(n);
     // NOTE: a content key's conveyance is the SDK's own, and one delivered to
     // a subscriber asking to decrypt would hand it the key in plain text.
     bool matches(String key) =>
         parseCkConveyanceKey(key) == null &&
+        (isTextMessage ||
+            EnvelopeAddressing.appNamespaceOfName(key.toLowerCase()) == null ||
+            config.regex.toLowerCase().contains(EnvelopeAddressing.marker)) &&
         (config.regex == emptyRegex || hasRegexMatch(key, config.regex));
 
     final keyIsCiphertext = NotificationResponseTransformer.decryptsKey(n);
@@ -455,7 +460,6 @@ class NotificationServiceImpl extends NotificationService {
                 AtRootDomain(preference.rootDomain, preference.rootPort),
             authenticator: clientAuthenticator(atSign,
                 atKeysIo: atClient.atKeysIo,
-                cramSecret: preference.cramSecret,
                 enrollmentId: atClient.enrollmentId,
                 clientConfig: clientConfigOf(preference.atClientParticulars)),
             secondaryAddressFinder: secondaryAddressFinder,
@@ -496,10 +500,12 @@ class NotificationServiceImpl extends NotificationService {
   /// and its metadata blob.
   ///
   /// [pairs] are the notification `[from, id]` pairs delivered at `n.epochMillis`,
-  /// stored as `idsAtEpochMillis`. Only `epochMillis`, `idsAtEpochMillis` and `id` are
-  /// ever read back — see [getLastNotificationTime]. The payload is dropped
-  /// because it is bounded only by [AtClientPreference.maxDataSize], rewritten
-  /// on every notification, and held here without value-level encryption.
+  /// stored as `idsAtEpochMillis`. `epochMillis`, `idsAtEpochMillis`, `id`,
+  /// `from` and `key` are read back — see [getLastNotificationTime] — and a
+  /// record is used only when `epochMillis` is an int and `key` a string or
+  /// absent. The payload is dropped because it is bounded only by
+  /// [AtClientPreference.maxDataSize], rewritten on every notification, and
+  /// held here without value-level encryption.
   static String _watermarkValue(AtNotification n, List<List<String>> pairs) =>
       jsonEncode(n.toJson()
         ..remove('value')
@@ -516,110 +522,6 @@ class NotificationServiceImpl extends NotificationService {
     _watermarkMillis = n.epochMillis;
     if (_watermarkIds.length > seenIdCapacity) _watermarkIds.removeAt(0);
     return _watermarkIds;
-  }
-
-  /// Migrate any legacy (non-`local:`) forms of the
-  /// last-received-notification key to the canonical
-  /// `local:lastreceivednotification.<ns>@<atSign>` form, and delete
-  /// every legacy form found so they no longer pollute the local
-  /// keystore.
-  ///
-  /// Fixes the underlying defect behind #1942 — `AtCollection`
-  /// regex scans over the local keystore were matching the bare
-  /// (non-`local:`) `lastreceivednotification.<ns>@<atSign>` key
-  /// because it has the same structural shape as a self-owned
-  /// collection item. The canonical key has been `local:`-prefixed
-  /// since the move to `AtKey.local`, but clients upgraded from
-  /// older builds still carry the bare form on disk.
-  ///
-  /// Three forms have existed:
-  ///   1. `local:lastreceivednotification.<ns>@<atSign>` — canonical
-  ///   2. `      lastreceivednotification.<ns>@<atSign>` — intermediate
-  ///   3. `      _latestNotificationIdv2.<ns>@<atSign>`  — original
-  ///
-  /// If the canonical key is missing its value is seeded from the
-  /// newest legacy form that has one (preferring the intermediate
-  /// over the original — its value is fresher). Every legacy entry
-  /// is then deleted. The migration is idempotent: re-running it
-  /// after a clean DB is a no-op.
-  ///
-  /// Deletes are local-only — both legacy name prefixes are
-  /// excluded by `SyncUtil.shouldSync`, so the removals do not
-  /// propagate to the atServer.
-  /// Returns the canonical value after migration. The seeded value
-  /// is returned directly (rather than re-read by the caller) so the
-  /// `put` we just did doesn't have to round-trip back through a
-  /// `get` — useful both for performance and because some mocks /
-  /// fakes aren't stateful across the put-then-get.
-  @visibleForTesting
-  Future<AtValue?> migrateLegacyLastReceivedNotificationKeysForTest() =>
-      _migrateLegacyLastReceivedNotificationKeys();
-
-  Future<AtValue?> _migrateLegacyLastReceivedNotificationKeys() async {
-    final keyStore = atClient.getLocalSecondary()!.keyStore!;
-    final ns = atClient.getPreferences()!.namespace;
-    final currentAtSign = atClient.getCurrentAtSign()!;
-    final canonicalStr = lastReceivedNotificationAtKey.toString();
-
-    // The canonical key can exist with a null value (e.g. when an
-    // earlier `put` seeded a placeholder). Check the actual value,
-    // not just existence — otherwise we'd never seed from a legacy
-    // form when the canonical row is present-but-empty.
-    AtValue? canonicalValue;
-    if (await keyStore.exists(canonicalStr)) {
-      try {
-        canonicalValue = await atClient.get(lastReceivedNotificationAtKey);
-        if (canonicalValue.value == null) canonicalValue = null;
-      } on StoppedException {
-        rethrow;
-      } on Exception catch (e) {
-        // Treat read failures as "needs seeding" — the legacy
-        // forms become the source of truth.
-        logger.warning('Could not read $canonicalStr; the monitor resumes '
-            'from a legacy watermark if one exists, else from when this '
-            'service was created, so nothing sent before then is fetched: $e');
-      }
-    }
-
-    // Newest legacy form first so we prefer fresher values when
-    // seeding the canonical key.
-    final legacyForms = <String>[
-      'lastreceivednotification.$ns$currentAtSign',
-      '$notificationIdKey.$ns$currentAtSign',
-    ];
-    for (final legacyStr in legacyForms) {
-      if (!await keyStore.exists(legacyStr)) continue;
-
-      // Seed the canonical key from the first legacy form that has a
-      // value — only when the canonical doesn't already carry one.
-      if (canonicalValue == null) {
-        try {
-          final v = await atClient.get(AtKey.fromString(legacyStr));
-          if (v.value != null) {
-            await atClient.put(lastReceivedNotificationAtKey, v.value,
-                putRequestOptions: _watermarkPutOptions);
-            canonicalValue = v;
-          }
-        } on StoppedException {
-          rethrow;
-        } on Exception catch (e) {
-          logger.warning(
-              'Migration: failed to seed canonical key from $legacyStr: $e');
-        }
-      }
-
-      // Drop the legacy key regardless of whether we seeded from it
-      // — older forms are no longer load-bearing once the canonical
-      // exists, and pollute the local keystore (#1942).
-      try {
-        await atClient.delete(AtKey.fromString(legacyStr));
-      } on StoppedException {
-        rethrow;
-      } on Exception catch (e) {
-        logger.warning('Migration: failed to delete legacy key $legacyStr: $e');
-      }
-    }
-    return canonicalValue;
   }
 
   /// The epochMillis a monitor connect asks the atServer to deliver
@@ -676,17 +578,40 @@ class NotificationServiceImpl extends NotificationService {
         full: () async => 0,
       );
 
-  /// The stored watermark's epochMillis, or null when the store held none. In
-  /// that case the store is seeded with the creation time.
+  /// The stored watermark record, or null when the store holds none that can be
+  /// read and decoded.
+  Future<Map<String, dynamic>?> _readWatermark() async {
+    final name = lastReceivedNotificationAtKey.toString();
+    if (!await atClient.getLocalSecondary()!.keyStore!.exists(name)) {
+      return null;
+    }
+    Object problem;
+    try {
+      final value = (await atClient.get(lastReceivedNotificationAtKey)).value;
+      if (value == null) return null;
+      logger.finer('json from hive: $value');
+      final record = jsonDecode(value);
+      if (record is Map<String, dynamic> &&
+          record['epochMillis'] is int &&
+          record['key'] is String?) {
+        return record;
+      }
+      problem = 'it is not a notification record';
+    } on StoppedException {
+      rethrow;
+    } on Exception catch (e) {
+      problem = e;
+    }
+    logger.warning('Could not read $name, so the monitor starts as if none '
+        'were stored and the service tries to replace it: $problem');
+    return null;
+  }
+
+  /// The stored watermark's epochMillis, or null when the store held none that
+  /// can be used. In that case the store is seeded with the creation time.
   Future<int?> _storedOrSeededWatermark() async {
-    // Migration runs first and returns the canonical key's value
-    // (either the pre-existing value or one freshly seeded from a
-    // legacy form). Use that directly instead of re-reading the
-    // canonical key — the migration has already done that work.
-    AtValue? atValue = await _migrateLegacyLastReceivedNotificationKeys();
-    if (atValue?.value != null) {
-      logger.finer('json from hive: ${atValue?.value}');
-      final watermark = jsonDecode(atValue?.value);
+    final watermark = await _readWatermark();
+    if (watermark != null) {
       // On the first read only, records every id delivered at the
       // watermark's millisecond as delivered, so their replay is dropped.
       // Later reads keep the in-memory ids, which include any write still
@@ -743,7 +668,7 @@ class NotificationServiceImpl extends NotificationService {
       return watermark['epochMillis'];
     }
 
-    // First-call branch: no last-received-notification record exists.
+    // First-call branch: no usable last-received-notification record exists.
     // Seeded with the creation time, so a restart or a reconnect before any
     // notification arrives resumes from the same point.
     final createdAtMillis = _createdAt.millisecondsSinceEpoch;
@@ -770,7 +695,8 @@ class NotificationServiceImpl extends NotificationService {
       rethrow;
     } catch (e) {
       logger.warning('Failed to seed the last-received-notification '
-          'watermark; the next monitor connect will seed it again: $e');
+          'watermark; the record stays as it is until a notification is '
+          'received or the next start: $e');
     }
 
     return null;
@@ -1027,15 +953,12 @@ class NotificationServiceImpl extends NotificationService {
     // The field-by-field form writes only the key, and the name here is split
     // across `key` and `namespace`, so the namespace would never reach the
     // wire.
-    final lifetime = await notificationLifetimeFor(atClient,
-        expiration: expiration, ephemeral: ephemeral);
     final builder = NotifyVerbBuilder()
       ..atKey = atKey
-      ..ttln = lifetime.ttln
-      ..notificationExpiresAt = lifetime.expiresAt
-      ..ephemeral = lifetime.ephemeral
       ..value = notifPayload.isEmpty ? null : notifPayload
       ..useAtKeyToString = true;
+    setNotificationLifetime(builder,
+        expiration: expiration, ephemeral: ephemeral);
 
     logger.info('SENDING: $key');
 
@@ -1052,7 +975,7 @@ class NotificationServiceImpl extends NotificationService {
     required String namespace,
   }) {
     _throwIfStopped();
-    String r = '^$atSign:([^.]+\\.)?$namespace@';
+    String r = '^$atSign:([^.]+\\.)?${RegExp.escape(namespace)}@';
     // NOTE: a downstream pause buffers in this single-subscription
     // controller while the upstream subscription keeps delivering.
     StreamController<AtNotification> sc = StreamController<AtNotification>();
@@ -1069,12 +992,13 @@ class NotificationServiceImpl extends NotificationService {
         shouldDecrypt: true,
       );
       notifStreamSubscription = notifStream.listen((AtNotification n) async {
-        if (acceptedSenders == null || acceptedSenders.contains(n.from)) {
+        if (acceptedSenders == null ||
+            acceptedSenders.contains(n.from.toAtsign())) {
           sc.add(n);
         } else {
           logger.warning('Ignored notification ${n.key}');
         }
-      });
+      }, onDone: () => unawaited(sc.close()));
     };
     sc.onCancel = () {
       notifStreamSubscription?.cancel();
@@ -1096,26 +1020,9 @@ class NotificationServiceImpl extends NotificationService {
     var validated = false;
 
     try {
-      notificationParams.atKey.metadata.isEncrypted = encryptValue;
-      // If sharedBy atSign is null, default to current atSign.
-      if (notificationParams.atKey.sharedBy.isNull) {
-        notificationParams.atKey.sharedBy = atClient.getCurrentAtSign();
-      }
-      // Prepend '@' if not already set.
-      notificationParams.atKey.sharedBy =
-          AtUtils.fixAtSign(notificationParams.atKey.sharedBy!);
-      // validate notification request
-      await atClientValidation.validateNotificationRequest(
-          secondaryAddressFinder,
-          notificationParams,
-          atClient.getPreferences()!,
-          atClient.getCurrentAtSign()!);
+      await _validateNotify(notificationParams, encryptValue);
       validated = true;
-      // Get the NotifyVerbBuilder from NotificationParams
-      var builder = await NotificationRequestTransformer(atClient)
-          .transform(notificationParams);
-
-      notificationValueValidation(notificationParams, builder);
+      final builder = await _buildNotify(notificationParams);
       // Run the notify verb on the remote secondary instance.
       await atClient.getRemoteSecondary()?.executeNotify(builder);
       if (onSentToSecondary != null) {
@@ -1157,12 +1064,45 @@ class NotificationServiceImpl extends NotificationService {
     }
   }
 
+  /// The `notify:` that sending [notificationParams] sends, built and checked
+  /// exactly as [notify] does, with nothing sent.
+  ///
+  /// Throws what [notify] reports in [NotificationResult.thrown] for a
+  /// notification it does not send.
+  @internal
+  Future<NotifyVerbBuilder> prepareNotify(NotificationParams notificationParams,
+      {bool encryptValue = true}) async {
+    await _validateNotify(notificationParams, encryptValue);
+    return _buildNotify(notificationParams);
+  }
+
+  Future<void> _validateNotify(
+      NotificationParams notificationParams, bool encryptValue) async {
+    notificationParams.atKey.metadata.isEncrypted = encryptValue;
+    // If sharedBy atSign is null, default to current atSign.
+    if (notificationParams.atKey.sharedBy.isNull) {
+      notificationParams.atKey.sharedBy = atClient.getCurrentAtSign();
+    }
+    // Prepend '@' if not already set.
+    notificationParams.atKey.sharedBy =
+        AtUtils.fixAtSign(notificationParams.atKey.sharedBy!);
+    await atClientValidation.validateNotificationRequest(secondaryAddressFinder,
+        notificationParams, atClient.getCurrentAtSign()!);
+  }
+
+  Future<NotifyVerbBuilder> _buildNotify(
+      NotificationParams notificationParams) async {
+    final builder = await NotificationRequestTransformer(atClient)
+        .transform(notificationParams);
+    notificationValueValidation(builder);
+    return builder;
+  }
+
   /// Checks the size the notification value. If the size exceeds the [AtClientPreference.maxDataSize]
   /// [NotifyValueTooLargeException] is thrown.
   ///
   @visibleForTesting
-  void notificationValueValidation(
-      NotificationParams notificationParams, NotifyVerbBuilder builder) {
+  void notificationValueValidation(NotifyVerbBuilder builder) {
     if (builder.value != null &&
         builder.value.length > atClient.getPreferences()!.maxDataSize) {
       throw NotifyValueTooLargeException(
@@ -1274,6 +1214,16 @@ class NotificationServiceImpl extends NotificationService {
   @visibleForTesting
   Duration finalStatusWaitLimit = const Duration(minutes: 5);
 
+  /// Starts the clock a poll measures [finalStatusWaitLimit] on, and returns
+  /// what reads the time since.
+  @visibleForTesting
+  Duration Function() Function() startClock = _stopwatchClock;
+
+  static Duration Function() _stopwatchClock() {
+    final stopwatch = Stopwatch()..start();
+    return () => stopwatch.elapsed;
+  }
+
   /// The pauses between asks after the first, in seconds; the last repeats.
   static const List<int> _statusPauses = [2, 3, 5, 8, 13, 20, 30];
 
@@ -1296,7 +1246,7 @@ class NotificationServiceImpl extends NotificationService {
     String status = '';
     var asks = 0;
     var last = false;
-    final waited = Stopwatch()..start();
+    final waited = startClock();
     while (status.isEmpty || status == 'data:queued') {
       if (isStopped) {
         throw AtClientException(
@@ -1304,7 +1254,7 @@ class NotificationServiceImpl extends NotificationService {
             'Stopped before notification $notificationId reached a final '
             'status');
       }
-      final left = finalStatusWaitLimit - waited.elapsed;
+      final left = finalStatusWaitLimit - waited();
       // NOTE: the stop is tested before the pause is worked out, so a pause
       // shortened to the time left is never followed by another ask.
       if (last || left <= Duration.zero) {

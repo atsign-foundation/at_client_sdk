@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:at_chops/at_chops.dart';
 import 'package:at_client/at_client.dart';
 import 'package:at_functional_test/src/config_util.dart';
-import 'package:crypton/crypton.dart';
 import 'package:test/test.dart';
 
 import 'package:at_functional_test/src/at_demo_credentials.dart' as at_demos;
@@ -40,9 +40,9 @@ void main() {
 String generatePKAMDigest(String atsign, String challenge) {
   var privateKey = at_demos.pkamPrivateKeyMap[atSign]!;
   privateKey = privateKey.trim();
-  var key = RSAPrivateKey.fromString(privateKey);
   challenge = challenge.trim();
-  var sign =
-      key.createSHA256Signature(Uint8List.fromList(utf8.encode(challenge)));
+  var sign = RsaSignatureAlgo.rsa2048().signBytesSync(
+      Uint8List.fromList(utf8.encode(challenge)),
+      secretKey: base64Decode(privateKey));
   return base64Encode(sign);
 }

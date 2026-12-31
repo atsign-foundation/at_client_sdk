@@ -10,7 +10,6 @@ import 'package:at_commons/at_builders.dart';
 import 'package:at_commons/at_commons.dart';
 import 'package:at_lookup/at_lookup.dart';
 import 'package:at_utils/at_logger.dart';
-import 'package:crypton/crypton.dart' show RSAPrivateKey;
 
 final _logger = AtSignLogger('AtAuthenticator');
 
@@ -265,22 +264,11 @@ String signPkamChallenge(
 /// refuses every other size.
 String _signRsaPkamChallenge(String challenge, String privateKey) {
   final data = Uint8List.fromList(utf8.encode(challenge));
-  final key = _rsaPrivateKeyOrNull(privateKey);
-  if (key != null && key.asPointyCastle.n?.bitLength == 1024) {
-    return base64Encode(key.createSHA256Signature(data));
-  }
-  return base64Encode(RsaSignatureAlgo.rsa2048()
-      .signBytesSync(data, secretKey: base64Decode(privateKey)));
-}
-
-/// Null when [base64Key] is not a readable RSA private key, which
-/// [RsaSignatureAlgo] then reports.
-RSAPrivateKey? _rsaPrivateKeyOrNull(String base64Key) {
-  try {
-    return RSAPrivateKey.fromString(base64Key);
-  } catch (_) {
-    return null;
-  }
+  final secretKey = base64Decode(privateKey);
+  final algo = RsaSignatureAlgo.modulusBitsOf(secretKey) == 1024
+      ? RsaSignatureAlgo.legacySizes()
+      : RsaSignatureAlgo.rsa2048();
+  return base64Encode(algo.signBytesSync(data, secretKey: secretKey));
 }
 
 /// [base64Key] as an ML-DSA-65 secret key, refused with what went wrong.

@@ -36,7 +36,7 @@ Feature: A client refused a namespace key mint says what it found
     Given nothing is published at sshnp for alice
     When alice's client needs alice's key at sshnp
     Then it is refused as before
-    And the refusal says another client of alice holds the mint lock for sshnp and nothing is published there yet
+    And the refusal says a client of alice holds the mint lock for sshnp, another client or an earlier attempt by this one, and nothing is published there yet
 
   Scenario: A published key that does not verify while another client holds the lock
     Given alice's key at sshnp is published and signed by an enrollment of alice since revoked

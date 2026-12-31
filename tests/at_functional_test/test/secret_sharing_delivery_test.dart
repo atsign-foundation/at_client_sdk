@@ -1,14 +1,47 @@
 @Tags(['pq'])
 library;
 
+import 'dart:async' show Completer;
 import 'dart:convert' show base64Decode, jsonDecode;
 
 import 'package:at_client/at_client.dart';
+import 'package:at_client/at_client_io.dart'
+    show CacheableSecondaryAddressFinder, secureSocketLookUps;
 import 'package:at_client/at_client_mixins.dart';
+import 'package:at_client/src/service/notification_service_impl.dart'
+    show NotificationServiceImpl;
 import 'package:at_functional_test/src/config_util.dart';
+import 'package:at_functional_test/src/enrolled_client.dart';
 import 'package:test/test.dart';
 
 import 'test_utils.dart';
+
+/// A sync service that never syncs, so nothing but a wake-up can tell its
+/// client an envelope has arrived.
+class _NoSync implements SyncService {
+  @override
+  void addProgressListener(SyncProgressListener listener) {}
+
+  @override
+  Future<bool> isInSync() async => false;
+
+  @override
+  bool get isSyncInProgress => false;
+
+  @override
+  void removeAllProgressListeners() {}
+
+  @override
+  void removeProgressListener(SyncProgressListener listener) {}
+
+  @override
+  void sync() {}
+}
+
+class _NoSyncServices extends DefaultAtServiceFactory {
+  @override
+  Future<SyncService> syncService(AtClient atClient) async => _NoSync();
+}
 
 /// The secret-sharing substrate against a live atServer, same-atSign.
 ///
@@ -18,10 +51,12 @@ import 'test_utils.dart';
 /// wake-up notification goes straight out remote leaves the nudge racing the
 /// value it points at.
 ///
-/// Every party here is built with the wake-up **off**, which isolates what is
-/// worth proving on a real wire: that the envelope is on the atServer by the
-/// time `sendEnvelope` returns, that the negotiated construction is the one
-/// stored, and that a client which has never synced can fetch and decrypt it.
+/// Every party here but the last test's is built with the wake-up **off**,
+/// which isolates what is worth proving on a real wire: that the envelope is on
+/// the atServer by the time `sendEnvelope` returns, that the negotiated
+/// construction is the one stored, and that a client which has never synced can
+/// fetch and decrypt it. The last test turns it on, with a recipient that can
+/// learn of the envelope no other way.
 void main() {
   TestUtils.isolateStorage('secret_sharing_delivery_test');
   late AtClient atClient;
@@ -122,6 +157,93 @@ void main() {
 
     // A consumed envelope is deleted where it was read from, so the same
     // payload cannot be delivered twice.
+    final remaining = await atClient.getAtKeys(
+        regex: '.*\\.${recipient.kpid}\\.__ssenv\\..*',
+        useRemoteAtServer: true);
+    expect(remaining, isEmpty);
+  });
+
+  test(
+      'a recipient that runs no sync and is not granted the sender\'s client '
+      'namespace consumes the envelope on its wake-up alone',
+      timeout: Timeout(Duration(minutes: 3)), () async {
+    final runId = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    // NOTE: unique per run, because the atServer refuses a second enrollment
+    // carrying an already-approved (appName, deviceName).
+    final delivered = 'wake$runId';
+
+    // The sender's client namespace is `namespace`, which this enrollment is
+    // not granted: the atServer withholds a notification whose key names a
+    // namespace the enrollment may not read.
+    final approved = await enrolAndApprove(
+      approver: atClient,
+      atSign: atSign,
+      namespace: delivered,
+      rootDomain: 'vip.ve.atsign.zone',
+      rootPort: TestUtils.rootServerPort,
+      storage: TestUtils.storage,
+      deviceName: 'wake-$runId',
+      namespaces: {delivered: 'rw', '__manage': 'rw'},
+      keyExchangeMode: EnrollmentKeyExchangeMode.legacy,
+    );
+    final preference =
+        TestUtils.getPreference(atSign, posture: PqPosture.legacy)
+              ..namespace = delivered
+          ..rootDomain = approved.rootDomain
+          ..rootPort = approved.rootPort;
+    final client = await Atsign(atSign).open(
+        keys: approved.keysIo,
+        preference: preference,
+        namespace: delivered,
+        storage: approved.storage.forPrincipal(atSign, approved.deviceName),
+        lookUps: secureSocketLookUps(),
+        secondaryAddressFinder: CacheableSecondaryAddressFinder(
+            approved.rootDomain, approved.rootPort),
+        serviceFactory: _NoSyncServices());
+    addTearDown(client.stop);
+
+    final record = (await atClient.enrollmentService!.fetchEnrollmentRequests())
+        .where((e) => e.enrollmentId == approved.enrollmentId)
+        .firstOrNull;
+    final grants = record?.namespace;
+    expect(grants?.keys, contains(delivered),
+        reason: 'the control: the recipient\'s enrollment record is found and '
+            'its grants are read');
+    expect(grants!.keys, isNot(contains(namespace)),
+        reason: 'the recipient must really lack the sender\'s client '
+            'namespace, or the wake-up would reach it however it were named');
+
+    final recipient = AtClientSecretSharing(client)
+      ..clientRunsSync = false
+      ..sweepInterval = Duration(hours: 1);
+    await recipient.register();
+    final received = Completer<ReceivedEnvelope>();
+    final sub = recipient.receivedEnvelopes.listen((e) {
+      if (!received.isCompleted) received.complete(e);
+    });
+    addTearDown(sub.cancel);
+    await recipient.startListening();
+    addTearDown(recipient.stopListening);
+    await awaitMonitorListening(
+        client.notificationService as NotificationServiceImpl);
+
+    final sender = AtClientSecretSharing.forClient(atClient);
+    await sender.register();
+    await sender.sendEnvelope(recipient.myKeyPackage, delivered, {'wake': 1});
+
+    final envelope = await received.future.timeout(Duration(seconds: 60),
+        onTimeout: () => throw StateError(
+            'the envelope was stored but this recipient never consumed it: '
+            'it runs no sync and its periodic sweep is an hour away, so only '
+            'a wake-up that reaches it, in a namespace it is granted, '
+            'could have'));
+    expect(envelope.payload, {'wake': 1});
+    expect(envelope.fromKpid, sender.kpid);
+
+    // NOTE: an envelope is emitted before it is deleted; a sweep waits for one
+    // another sweep is still handling.
+    expect(await recipient.sweepOnce(fromRemote: true), 0,
+        reason: 'the wake-up\'s sweep consumed it, so none is left to consume');
     final remaining = await atClient.getAtKeys(
         regex: '.*\\.${recipient.kpid}\\.__ssenv\\..*',
         useRemoteAtServer: true);

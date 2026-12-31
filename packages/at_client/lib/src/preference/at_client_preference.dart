@@ -1,8 +1,10 @@
 import 'package:at_chops/at_chops.dart';
 import 'package:meta/meta.dart' show internal, visibleForTesting;
-import 'package:at_client/src/crypto/crypto.dart';
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/crypto/crypto_seam.dart';
+import 'package:at_client/src/crypto/nskey/nskey_provider.dart'
+    show NamespaceKeyUnavailableException;
+import 'package:at_client/src/crypto/nskey/nskey_records.dart';
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/preference/posture_floor.dart'
     show raisedDataSigning, strongerOf;
 import 'package:at_client/src/preference/notification_replay.dart';
@@ -39,6 +41,11 @@ class AtClientPreference {
   /// let [posture] decide — every step when it configures post-quantum
   /// providers, none when it does not.
   ///
+  /// A named set only turns steps off. A client whose posture configures no
+  /// post-quantum providers, as the default [PqPosture.legacy] does, runs no
+  /// step whatever set is named. When its keyfile raises its posture at
+  /// start, the named set applies.
+  ///
   /// ⚠️ Read once, by a startup the client's constructor fires unawaited, so
   /// naming a set here is the only way to change it: a set handed to a client
   /// that is already running cannot be applied, which is why
@@ -46,18 +53,16 @@ class AtClientPreference {
   @visibleForTesting
   final PqStartupGates? pqStartupGates;
 
-  /// Which post-quantum startup steps this client's bootstrap runs: the set
-  /// [pqStartupGates] names, else every step when [posture] configures the
-  /// post-quantum providers and none when it does not.
+  /// Which post-quantum startup steps this client's bootstrap runs: none
+  /// when [posture] does not configure the post-quantum providers, else the
+  /// set [pqStartupGates] names, else every step.
   ///
   /// The one home for that rule — a client reads this rather than deriving it,
   /// and it resolves [pqStartupGates] here because only this library may.
   @internal
-  PqStartupGates get resolvedPqStartupGates =>
-      pqStartupGates ??
-      (posture.configuresPqProviders
-          ? const PqStartupGates()
-          : const PqStartupGates.inert());
+  PqStartupGates get resolvedPqStartupGates => posture.configuresPqProviders
+      ? (pqStartupGates ?? const PqStartupGates())
+      : const PqStartupGates.inert();
 
   /// Which algorithms this client keeps an **active signing key** for — the
   /// keys that sign what its enrollment attests to, which is a different job
@@ -85,7 +90,7 @@ class AtClientPreference {
 
   AtClientPreference(
       {this.posture = PqPosture.legacy,
-      this.pqStartupGates,
+      @visibleForTesting this.pqStartupGates,
       SigningAlgoType? authenticationKeyAlgorithm,
       Set<SigningAlgoType>? dataSigningKeyAlgorithms,
       List<String>? sealsToKeyAlgorithms,
@@ -186,6 +191,8 @@ class AtClientPreference {
   ///
   /// Compared by value rather than identity, and only over the axes fixed at
   /// construction: the mutable [seedNamespaceKeys] and [crypto] are excluded.
+  /// [pqStartupGates] is compared as named, whatever the posture, since a
+  /// keyfile can raise a client to a posture at which the named set applies.
   List<String> rolloutDifferencesFrom(AtClientPreference other) {
     final differences = <String>[];
 
@@ -425,9 +432,10 @@ class AtClientPreference {
 
   /// Configures the crypto providers used for encrypted puts and reads.
   ///
-  /// The default, [CryptoConfig.eraDefault], is whatever this SDK release
-  /// encrypts with; assign one only to register a custom provider or to hold a
-  /// named scheme deliberately.
+  /// The default, [CryptoConfig.eraDefault], resolves to the client's era
+  /// default, chosen by its [PqPosture], as [CryptoConfig.forClient] describes.
+  /// Assign a config only to register a custom provider or to hold a named
+  /// config deliberately.
   ///
   /// ⚠️ Assigning a config that registers a [pqCryptoProviderIds] provider is
   /// refused when [posture] configures none, and the check runs at assignment
@@ -475,10 +483,12 @@ class AtClientPreference {
   ///
   /// ⚠️ The first entry is the one anything minting a single key takes, so
   /// reordering changes what a new enrollment, an activation or a retrofit
-  /// mints, and nothing for an enrollment that already holds its keys. Dropping
-  /// an entry retires that key in the enrollment's key package, while a
-  /// namespace key goes on offering it until a client whose list omits it
-  /// rotates the namespace key.
+  /// mints, and nothing for an enrollment that already holds its keys.
+  /// Dropping an entry retires nothing: the enrollment's key package goes on
+  /// offering that key until a program retires it with
+  /// `AtClientSecretSharing.retireKeyEstablishmentAlgorithm`, and a namespace
+  /// key goes on offering it until a client whose list omits it rotates the
+  /// namespace key.
   final List<String> keyEstablishmentAlgorithms;
 }
 

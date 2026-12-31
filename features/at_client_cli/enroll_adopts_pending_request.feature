@@ -4,14 +4,16 @@ Feature: at_activate enroll resumes the request its keyfile already holds
   request resumes that request rather than submitting another: the
   keyfile's one pending request, whatever app or device name it was filed
   under. When the request it resumes was filed under another app or device
-  name, it says the names the keyfile records for it. It shows the id and
-  each name with its control characters escaped, clipped at 180 characters.
+  name, it says the names the keyfile records for it; when it was filed with
+  other namespaces, it says those too. It shows the id and each name with its
+  control characters escaped, clipped at 180 characters.
   A request the manager denies, or that expires, is cleared from the keyfile
   by the next run, which reports it.
 
   Races: a request another process on this device completes or abandons
   first is found as it then is: a completed one leaves live keys, which
-  enroll refuses, and an abandoned one leaves nothing to resume, so a new
+  enroll confirms when they are recorded under the names it asks for and
+  refuses otherwise, and an abandoned one leaves nothing to resume, so a new
   request is submitted.
   Replay: none arises; resuming sends no new request, and the wait polls the
   request it resumed as before.
@@ -35,6 +37,11 @@ Feature: at_activate enroll resumes the request its keyfile already holds
     Given a keyfile holding a pending enrollment <id> for @alice, filed by app "wa<ESC>vi" on device "pho<CR>ne"
     When at_activate enroll runs for @alice with app "buzz" on device "tablet" on that keyfile
     Then it says "Resuming enrollment <id>, filed as wa\u001bvi on pho\u000dne", and nothing it prints, apart from its own colour and line-redraw codes, holds an ESC or a carriage return
+
+  Scenario: enroll that resumes a request filed with other namespaces names them
+    Given a keyfile holding a pending enrollment <id> for @alice, filed by app "buzz" on device "phone" with namespaces "buzz:rw"
+    When at_activate enroll runs for @alice with app "buzz" on device "phone" and namespaces "sshnp:rw" on that keyfile
+    Then it sends nothing new, says "Resuming enrollment <id>, filed as buzz on phone. Its namespaces are buzz:rw, not sshnp:rw.", and waits on that request
 
   Scenario: enroll refuses a keyfile recorded for another Atsign
     Given a keyfile holding @alice's pending enrollment

@@ -30,6 +30,13 @@ void main() {
       expect(e.ckKid, 'kid');
     });
 
+    test("a pending enrollment's approval limit exception is nameable", () {
+      final e = AtEnrollmentApprovalTimeoutException(
+          '@alice', 'e-1', const Duration(minutes: 5));
+      expect(e, isA<AtEnrollmentException>());
+      expect(e.limit, const Duration(minutes: 5));
+    });
+
     test('the provider ids and family prefix are nameable', () {
       expect(nskeyCryptoProviderId, startsWith(nskeyProviderFamily));
       expect(legacyCryptoProviderId, isNotEmpty);
@@ -67,8 +74,8 @@ void main() {
           reason: 'put and notify hand a failure on through createException, '
               'which wraps any type that is not an AtClientException');
       expect(e, isNot(isA<AtEncryptionException>()),
-          reason: 'AtRpc answers under legacy encryption on an '
-              'AtEncryptionException when the fallback is allowed');
+          reason: 'a refusal by grant is not an encryption failure, so a '
+              'handler for AtEncryptionException does not take it');
       expect(e, isNot(isA<NamespaceKeyUnavailableException>()),
           reason: 'the legacy fallback catches that type');
     });

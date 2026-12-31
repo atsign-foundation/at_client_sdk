@@ -5,8 +5,7 @@ import 'package:at_auth/at_auth.dart' show CryptographicMaterialAlgorithm;
 import 'package:at_client/at_client_io.dart';
 import 'package:at_client/at_client_mixins.dart' show EnrollmentUpdater;
 import 'package:at_client/memory.dart';
-import 'package:at_client/src/client/pq_client_bootstrap.dart'
-    show PqStartupGates;
+import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/signing/signing_key_minting.dart'
     show SigningKeyMinting;
 import 'package:at_commons/at_builders.dart';
@@ -327,6 +326,42 @@ void main() {
 
     expect(client.getPreferences(), same(preference));
     expect(floorWarnings(), isEmpty);
+  });
+
+  /// Every startup step off but the read path's ask, which no start runs.
+  const readAskOnly = PqStartupGates(
+    hydrateHeldSecrets: false,
+    collectConveyedKeys: false,
+    startEnvelopeListener: false,
+    mintInUseSigningKeys: false,
+    refreshOwnLinks: false,
+    reconcileKeyPackage: false,
+    seedNamespaceKeys: false,
+    requestRootPrivate: false,
+    requestMissingPrivates: false,
+    anchorOwnKeys: false,
+    sweepUnanchoredEnrollments: false,
+    reconcileEnrollmentSnapshot: false,
+  );
+
+  test('a legacy client with no floor runs no step whatever gates it names',
+      () async {
+    final client = await start(AtClientPreference(pqStartupGates: readAskOnly),
+        await keyfile(), atServer().remote);
+
+    expect(floorWarnings(), isEmpty);
+    expect('${client.pqBootstrap!.gates}', '${const PqStartupGates.inert()}');
+  });
+
+  test('a legacy client raised to its floor runs the gates it names', () async {
+    final io = await keyfile();
+    await holdNamespaceKey(io, 'k1.sensor');
+
+    final client = await start(
+        AtClientPreference(pqStartupGates: readAskOnly), io, atServer().remote);
+
+    expect(floorWarnings(), [contains('is raised to its pqReady floor')]);
+    expect(client.pqBootstrap!.gates, same(readAskOnly));
   });
 
   test(

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:at_client_cli/at_client_cli.dart';
 import 'package:at_client_cli/src/util/keys_problem.dart';
+import 'package:at_client_cli/src/util/secret_input.dart';
 import 'package:at_client_cli/src/commands/auth_cli.dart'
     show approvalPollInterval;
 import 'package:at_utils/at_utils.dart';
@@ -101,6 +102,9 @@ class CLIBase {
           help:
               'Pass Phrase to encrypt/decrypt the password protected atKeys file',
           mandatory: false,
+          hide: hide.contains('pass-phrase'))
+      ..addOption(passPhraseFileOption,
+          help: fileOptionHelp('pass phrase'),
           hide: hide.contains('pass-phrase'));
     return p;
   }
@@ -170,10 +174,13 @@ class CLIBase {
         verbose: parsedArgs['verbose'],
         syncDisabled: parsedArgs['never-sync'],
         maxConnectAttempts: int.parse(parsedArgs['max-connect-attempts']),
-        passPhrase: parsedArgs['pass-phrase'],
+        passPhrase: await readSecret(parsedArgs, cliBasePassPhraseSecret,
+            needed: () => false),
         preference: preference,
         lookUps: lookUps,
-        approvalRetryInterval: approvalRetryInterval);
+        approvalRetryInterval: approvalRetryInterval)
+      .._passPhraseHint =
+          passPhraseHintIn(parsedArgs, cliBasePassPhraseSecret);
 
     await cliBase.init();
 
@@ -369,7 +376,7 @@ class CLIBase {
             absentHint: eitherKeysHint(
                 atSign, '${atRootDomain.rootDomain}:${atRootDomain.rootPort}'),
             keyfile: atKeysFilePathToUse,
-            passphraseGiven: _passphraseGiven);
+            passPhrase: _hint);
         rethrow;
       }
     }
@@ -415,7 +422,7 @@ class CLIBase {
     stderr.writeln(chalk.brightBlue('Waiting for approval of enrollment '
         '${request.enrollmentId} of $atSign'));
     final cancel = cancelCommand(atSign,
-        keyfile: atKeysFilePathToUse, passphraseGiven: _passphraseGiven);
+        keyfile: atKeysFilePathToUse, passPhrase: _hint);
     stderr.writeln('To give the request up instead, stop this program and '
         'run $cancel');
     try {
@@ -427,8 +434,14 @@ class CLIBase {
     }
   }
 
-  /// Whether the keyfile is opened with a passphrase.
-  bool get _passphraseGiven => passPhrase?.isNotEmpty ?? false;
+  /// How a command named to the user takes the passphrase: as the command
+  /// line gave it, or with -P when the program was given one directly.
+  PassPhraseHint get _hint =>
+      _passPhraseHint ??
+      ((passPhrase?.isNotEmpty ?? false)
+          ? PassPhraseHint.option
+          : PassPhraseHint.none);
+  PassPhraseHint? _passPhraseHint;
 
   SecondaryAddressFinder _atDirectory() => CacheableSecondaryAddressFinder(
       atRootDomain.rootDomain, atRootDomain.rootPort);

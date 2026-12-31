@@ -2,9 +2,11 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
 
   notify sends a value on a key shared with another atSign and resolves true
   when it was delivered. subscribe registers when called and calls the event
-  callback with each event and returns the function that unsubscribes. A
-  notification this session sent, or one whose key owner is not its sender, is
-  never delivered.
+  callback with each event and returns the function that unsubscribes. Only
+  this session's own echo (from its own atSign, with an id it sent) is dropped,
+  so a peer notification that reuses a sent id is delivered; a notification
+  whose key is malformed, over-long, holds whitespace, control or bidirectional
+  text, is for another atSign, or is not owned by its sender is dropped too.
 
   These scenarios describe the Dart bridge that @atsign/at_client_web wraps; the
   npm package turns {code, message} into AtError and the callbacks into async
@@ -13,7 +15,9 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
   # Threats. Each answer names the scenario that holds it.
   #
   # Race: an echo arriving before notify returns is still suppressed ("drops an
-  #   echo that arrives before notify resolves"), a notify interrupted by close
+  #   echo that arrives before notify resolves"), and one arriving before the
+  #   send has reported the id is suppressed too ("an echo that arrives before
+  #   the send completes is not delivered"); a notify interrupted by close
   #   while polling rejects closed ("notify interrupted by close rejects with
   #   closed"), and subscribe stops delivering once close starts and cancels if
   #   closed during startListening ("close stops delivering subscription events
@@ -21,17 +25,39 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
   #   cancels immediately if close occurs during startListening", "bridge
   #   subscribe drops notifications and errors after session is closed").
   # Replay: the last 1024 sent notification ids are remembered for the session's
-  #   own atSign and failed sends do not evict live ids ("remembers only the last
-  #   1024 sent ids", "failed notify does not evict sent echo ids").
+  #   own atSign; sends that never reached the atServer or came back undelivered
+  #   do not evict live ids ("remembers only the last 1024 sent ids", "failed
+  #   notify does not evict sent echo ids"), while a send that reached the
+  #   atServer before its poll threw keeps its id and prunes the oldest when the
+  #   set is full ("a notify whose final-status poll throws after its send keeps
+  #   its id within the bound"); an id is remembered before the send, and one
+  #   whose send was never reported or whose notification came back undelivered
+  #   is forgotten ("an undelivered notify forgets the id remembered before the
+  #   send", "a notify that never reached the atServer forgets its id when its
+  #   poll throws").
   # DoS: invalid keys, invalid regexes, and non-function callbacks are refused
   #   before sending or subscribing ("notify with empty or invalid key or
   #   invalid sharedWith rejects with bad_key and sends nothing", "bridge
   #   notify takes key text and refuses a non-string key", "subscribe
   #   with invalid regex rejects naming regex", "subscribe with non-function
-  #   callback returns {code: invalid_argument} without throwing"), and the
-  #   envelope's peer-chosen id and key take the message bound so neither can
-  #   carry control characters or unbounded text into JS ("a peer-chosen
-  #   notification id and key are bounded in the envelope").
+  #   callback returns {code: invalid_argument} without throwing"), incoming keys
+  #   exceeding the protocol length limit are dropped before parsing
+  #   ("subscribe drops a notification whose key exceeds the protocol length
+  #   limit", "subscribe drops a notification whose key holds a control or
+  #   formatting character"), the envelope's peer-chosen id and key take the message bound so
+  #   neither can carry control characters or unbounded text into JS ("a
+  #   peer-chosen notification id and key are bounded in the envelope"),
+  #   keyParts carries the parsed parts of a legal key ("the envelope carries
+  #   the bounded key and its parsed parts"), and the
+  #   prune bounds the sent set even when every poll throws ("a notify whose
+  #   final-status poll throws after its send keeps its id within the bound").
+  #   A subscribe or collection watch callback that throws, an onError callback
+  #   included, is logged instead of escaping, so one bad callback cannot stop
+  #   delivery ("a subscribe callback that throws is logged and delivery
+  #   continues", "a collection watch callback that throws is logged and
+  #   delivery continues", "a subscribe onError that throws is logged and the
+  #   stream keeps delivering", "a collection watch onError that throws is
+  #   logged and the watch keeps delivering").
   # Forgery: malformed notification keys (multiple @, bare @name.ns, cached:
   #   without recipient, wrong sharedWith, injected text keys) and mismatched
   #   sender/key owner are dropped ("delivers only a notification sent by the
@@ -52,7 +78,8 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
   #   nothing", "notify with public or cached flag rejects with bad_key and
   #   sends nothing", "notify with empty or invalid key or invalid sharedWith
   #   rejects with bad_key and sends nothing", "matches the sender and the key
-  #   owner by canonical atSign").
+  #   owner by canonical atSign"), delivering that canonical owner as sharedBy
+  #   ("key parts name the canonical owner for a dotted owner spelling").
 
   Scenario: notify resolves true when delivered and false when not
     Given an open session and a recipient
@@ -128,6 +155,28 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     When the echo of that notification arrives after notify resolves
     Then the session's subscribers do not receive it
 
+  @race @forgery
+  Scenario: an echo that arrives before the send completes is not delivered
+    Given a subscription and a notify whose echo arrives before the send reports its id
+    When the echo of that notification arrives
+    Then the subscription does not deliver it
+
+  Scenario: an undelivered notify forgets the id remembered before the send
+    Given a subscription and a notify whose id is remembered before the send
+    When the notification comes back undelivered
+    Then the id is dropped during the send and delivered after the result
+
+  @dos
+  Scenario: a notify whose final-status poll throws after its send keeps its id within the bound
+    Given a session whose notification service throws a timeout while it reads the final status of every send
+    When notify sends 1100 notifications and their echoes and a notification from another sender arrive
+    Then the latest send's echo is dropped, the oldest send's id has been pruned, and the other sender's notification is delivered
+
+  Scenario: a notify that never reached the atServer forgets its id when its poll throws
+    Given a session whose notification service fails the send and then throws while it reads the final status
+    When notify sends a valid key
+    Then it rejects and a later echo of that id is delivered
+
   Scenario: remembers only the last 1024 sent ids
     Given a session that has sent 1025 notifications
     When the atServer delivers notifications for the first, second and last sent ids
@@ -144,16 +193,78 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     When the warning for the drop is logged
     Then the warning is one line and shows those characters as \u escapes
 
+  Scenario: a dropped notification warning names its id and claims no cause, for every rejection reason
+    Given a subscription that drops a notification for each of a malformed key, another atSign, an owner that is not an atSign and a wrong sender
+    When the warning for each drop is logged
+    Then each warning names the notification id, says its key failed the sender check, and carries neither the key nor the value
+
   Scenario: matches the sender and the key owner by canonical atSign
     Given a subscription on every key
     When notifications arrive whose sender and key owner differ only in case, spacing or a missing @
     Then they are delivered with from as the canonical atSign
     And a notification with no key owner is not delivered
 
+  Scenario: a delivered notification carries its parsed key parts
+    Given a subscription on every key
+    When notifications arrive with a private, a public and a cached key
+    Then each is delivered with its name, namespace, recipient, owner, public and cached parts
+
+  @impersonation
+  Scenario: key parts name the canonical owner for a dotted owner spelling
+    Given a subscription on every key
+    When a notification arrives with the key @alice:note.wavi@bob.smith from @bobsmith
+    Then its parts carry sharedBy @bobsmith, the same atSign as from
+
+  @impersonation
+  Scenario: key parts name the canonical recipient for a non-canonical recipient spelling
+    Given a subscription on every key
+    When a notification arrives with the key @A.lice:note.wavi@bob from @bob
+    Then its parts carry sharedWith @alice, the session's canonical atSign
+
+  Scenario: a key without a namespace has a null namespace in its parts
+    Given a subscription on every key
+    When a notification arrives with the key @alice:attalk@bob
+    Then its parts carry a null namespace
+
+  Scenario: key parts carry the name and namespace in lower case
+    Given a subscription on every key
+    When a notification arrives with the key @alice:Note.WAVI@bob
+    Then its parts carry the name note and the namespace wavi
+
   Scenario: subscribe drops notifications with malformed keys or wrong sharedWith
     Given a subscription on every key
     When notifications arrive with multiple @s, a bare @name.ns key, cached: without recipient, wrong sharedWith, or injected text keys
     Then none of them is delivered
+
+  @dos
+  Scenario: subscribe drops a notification whose key exceeds the protocol length limit
+    Given a subscription on every key
+    When notifications arrive with keys over 248 characters (or 255 with cached:) alongside exact-limit keys
+    Then the over-limit notifications are dropped and the exact-limit notifications are delivered
+
+  @dos
+  Scenario: subscribe drops a notification whose key holds a control or formatting character
+    Given a subscription on every key
+    When notifications arrive with keys holding a control character or a bidirectional formatting character alongside a plain key
+    Then the notifications with such a character are dropped and the plain-key notification is delivered
+
+  @dos
+  Scenario: subscribe drops a notification whose key holds whitespace
+    Given a subscription on every key
+    When notifications arrive with keys holding a space, a tab, a newline, a no-break space or nothing at all alongside a plain key
+    Then the notifications with such a key are dropped and the plain-key notification is delivered
+
+  @dos
+  Scenario: subscribe screens an incoming key by a fixed accept and drop table
+    Given a subscription on every key
+    When notifications arrive with each valid key shape, a key for another recipient, and keys holding whitespace, control or bidirectional formatting characters, an empty key, or a length at or over the limit
+    Then only the valid shapes, and the keys at the length limit, are delivered
+
+  @dos
+  Scenario: notification keys with bidirectional control characters are dropped like other unsafe keys
+    Given a subscription on every key
+    When notifications arrive whose keys hold U+061C, U+200E, U+200F, U+202A to U+202E or U+2066 to U+2069, and one ordinary key
+    Then only the ordinary key's notification is delivered
 
   Scenario: subscribe with invalid regex rejects naming regex
     Given an open session
@@ -180,6 +291,26 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     Given a subscription with no onError
     When the session reports a subscription error
     Then nothing is thrown
+
+  Scenario: a subscribe callback that throws is logged and delivery continues
+    Given a subscription whose onEvent throws
+    When two notifications arrive
+    Then both are attempted, each throw is logged, and nothing escapes the zone
+
+  Scenario: a collection watch callback that throws is logged and delivery continues
+    Given a collection watch whose onEvent throws
+    When two collection events arrive
+    Then both are attempted, each throw is logged, and nothing escapes the zone
+
+  Scenario: a subscribe onError that throws is logged and the stream keeps delivering
+    Given a subscription whose onError throws
+    When two errors and then a notification arrive on the stream
+    Then both errors are attempted, each throw is logged, nothing escapes the zone, and the notification is delivered
+
+  Scenario: a collection watch onError that throws is logged and the watch keeps delivering
+    Given a collection watch whose onError throws
+    When two errors and then a collection event arrive
+    Then both errors are attempted, each throw is logged, nothing escapes the zone, and the event is delivered
 
   Scenario: close stops delivering subscription events and errors even if the stream emits before cancel settles
     Given an active subscription whose stream emits an event or error after close starts
@@ -211,7 +342,13 @@ Feature: notify sends to another atSign and subscribe delivers only genuine even
     Given a subscription on every key
     When a notification arrives whose id and key carry a newline, a direction character and 600 characters
     Then both come back on one line, at most the rejection bound long
+    And its keyParts come back with an absent namespace and recipient as null
     And its from, value, epochMillis and operation are unchanged
+
+  Scenario: the envelope carries the bounded key and its parsed parts
+    Given a bridge subscription on every key
+    When a notification arrives with a 248-character key
+    Then the envelope's key takes the rejection bound and keyParts carries its six parts
 
   Scenario: a send at_client reports failed is a send failure
     Given a session whose notification service reports a failed send, wrapped as at_client wraps it

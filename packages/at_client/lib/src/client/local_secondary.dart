@@ -3,16 +3,16 @@ import 'package:at_chops/at_chops.dart' show SigningAlgoType;
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:at_auth/at_auth.dart' show AtKeys;
+import 'package:at_auth/at_auth.dart' show AtKeys, AtKeysIo;
 import 'package:at_client/src/enroll/at_sign_credential.dart';
+import 'package:at_client/src/enroll/own_grants_record.dart';
 import 'package:at_client/src/enroll/authorised_namespaces.dart'
     show grantCovering;
-import 'package:at_client/src/client/at_client_spec.dart';
 import 'package:at_client/src/client/data_event.dart';
+import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client/src/lifecycle/at_connection.dart';
 import 'package:at_client/src/response/enrollment.dart';
 import 'package:at_commons/at_commons.dart';
-import 'package:at_client/src/collections/collections.dart';
 import 'package:at_client/src/client/secondary.dart';
 import 'package:at_client/src/sync/at_sync_queue.dart';
 import 'package:at_commons/at_builders.dart';
@@ -21,11 +21,17 @@ import 'package:at_persistence_secondary_server/at_persistence_secondary_server.
 import 'package:at_utils/at_utils.dart';
 import 'package:meta/meta.dart';
 import 'package:at_client/src/util/swallowed_error.dart';
+import 'package:at_client/src/util/keys_shared_with.dart';
 
 /// Contains methods to execute verb on local secondary storage using [executeVerb]
 /// Delete and Update commands will be synced to the server
 class LocalSecondary implements Secondary {
-  final AtClient _atClient;
+  final Atsign _atSign;
+  final AtKeysIo _atKeysIo;
+  final String? Function() _enrollmentId;
+  final RemoteSecondary? Function() _remoteSecondary;
+  final void Function() _requestSync;
+  final bool Function() _isStopped;
 
   late final AtSignLogger _logger;
 
@@ -43,17 +49,20 @@ class LocalSecondary implements Secondary {
 
   void _emit(DataEvent e) => _onEvent?.call(e);
 
-  /// Tracks the `availableAt` timestamp [_onAvailableFire] last
-  /// emitted `DataUpdated` for, per key. Lets the available-timer
+  /// Told of each device write that leaves a record not yet available and
+  /// emits no [DataEvent].
+  final void Function()? _onStartAhead;
+
+  /// Tracks the `availableAt` timestamp `KeystoreTimers.onAvailableFire`
+  /// last emitted `DataUpdated` for, per key. Lets the available-timer
   /// sweep skip keys we've already fired for (the underlying record's
   /// `availableAt` is now in the past but unchanged). A subsequent
   /// `_update` that rewrites the record with a new future
   /// `availableAt` causes the cache's value to differ from this map's
   /// — the sweep then refires.
   ///
-  /// In-memory only — does NOT survive process restart. Restart-side
-  /// re-fire is acceptable: subscribers come up fresh and a single
-  /// `DataUpdated` per restart is the consistent answer.
+  /// In memory only: [seedAvailabilityFiredAsOf] seeds it at start, so a start
+  /// announces nothing that was already available.
   ///
   /// **Why a per-key fired map rather than a single `(since, asOf]`
   /// watermark** (the alternative the keystore's
@@ -105,14 +114,38 @@ class LocalSecondary implements Secondary {
   Set<String> get writesInProgressForTest =>
       Set<String>.unmodifiable(_writesInProgress);
 
-  LocalSecondary(
-    this._atClient, {
+  /// Local storage for [atSign] over [keyStore] and [syncQueue].
+  ///
+  /// [atKeysIo] is the client's key source.
+  /// [enrollmentId] answers the client's enrollment id, and is read each time
+  /// it is used.
+  /// [remoteSecondary] answers the client's connection to its atServer, and is
+  /// read each time it is used.
+  /// [requestSync] asks the client's sync service to sync, and is called each
+  /// time a sync is wanted.
+  /// [isStopped] says whether the client has stopped, and is read each time it
+  /// is used.
+  LocalSecondary({
+    required Atsign atSign,
+    required AtKeysIo atKeysIo,
+    required String? Function() enrollmentId,
+    required RemoteSecondary? Function() remoteSecondary,
+    required void Function() requestSync,
+    required bool Function() isStopped,
     this.keyStore,
     required AtSyncQueue syncQueue,
     void Function(DataEvent)? onEvent,
-  })  : _syncQueue = syncQueue,
-        _onEvent = onEvent {
-    _logger = AtSignLogger('LocalSecondary (${_atClient.getCurrentAtSign()})');
+    void Function()? onStartAhead,
+  })  : _atSign = atSign,
+        _atKeysIo = atKeysIo,
+        _enrollmentId = enrollmentId,
+        _remoteSecondary = remoteSecondary,
+        _requestSync = requestSync,
+        _isStopped = isStopped,
+        _syncQueue = syncQueue,
+        _onEvent = onEvent,
+        _onStartAhead = onStartAhead {
+    _logger = AtSignLogger('LocalSecondary ($_atSign)');
   }
 
   /// The sync queue, or a [StoppedException] once [release] has run.
@@ -122,7 +155,7 @@ class LocalSecondary implements Secondary {
   bool _released = false;
 
   StoppedException _stopped() => StoppedException('the client for '
-      '${_atClient.getCurrentAtSign()} has stopped and released its storage');
+      '$_atSign has stopped and released its storage');
 
   /// Ends this local secondary's use of its storage, when its client stops:
   /// from here every keystore and sync-queue operation throws
@@ -283,9 +316,9 @@ class LocalSecondary implements Secondary {
       // sync request via the existing request-coalescing layer
       // (`_addSyncRequestToQueue` → microtask → `processSyncRequests`).
       // The sync service then peeks our queue and pushes batches.
-      _atClient.syncService.sync();
+      _requestSync();
     } catch (e, st) {
-      if (_atClient.isStopped) return;
+      if (_isStopped()) return;
       logSwallowed(
           _logger,
           e,
@@ -301,9 +334,8 @@ class LocalSecondary implements Secondary {
   Enrollment? get enrollment => _kept?.record;
 
   @visibleForTesting
-  set enrollment(Enrollment? value) => _kept = value == null
-      ? null
-      : (enrollmentId: _atClient.enrollmentId, record: value);
+  set enrollment(Enrollment? value) => _kept =
+      value == null ? null : (enrollmentId: _enrollmentId(), record: value);
 
   /// The record [getEnrollmentDetails] keeps for the enrollment this client
   /// holds now, or null when it keeps none: only the keys store's grants, or
@@ -311,7 +343,7 @@ class LocalSecondary implements Secondary {
   @internal
   Enrollment? get keptEnrollment {
     final kept = _kept;
-    return kept != null && kept.enrollmentId == _atClient.enrollmentId
+    return kept != null && kept.enrollmentId == _enrollmentId()
         ? kept.record
         : null;
   }
@@ -321,6 +353,9 @@ class LocalSecondary implements Secondary {
   ({String? enrollmentId, Enrollment record})? _kept;
 
   /// Executes a verb builder on the local secondary.
+  ///
+  /// A scan with a `sharedBy` goes to the atServer and its answer is returned
+  /// as received, without `sharedWith` applied.
   ///
   /// Updates and deletes of one record name run one at a time, in the order
   /// they were started.
@@ -338,9 +373,12 @@ class LocalSecondary implements Secondary {
   /// would send whatever local storage held by then. Such a change
   /// needs only read access to be stored, since the atServer sent or
   /// accepted it for this enrollment.
+  ///
+  /// Throws [ArgumentError] for an [UpdateVerbBuilder] whose `expect` is set.
   @override
   Future<String?> executeVerb(VerbBuilder builder,
       {bool cameFromServer = false}) async {
+    if (builder is UpdateVerbBuilder) _refuseExpect(builder);
     String? verbResult;
 
     try {
@@ -366,13 +404,17 @@ class LocalSecondary implements Secondary {
   }
 
   /// Writes [builder]'s record only when local storage holds none under its
-  /// name, and says whether it wrote.
+  /// name; false means it holds one, and true is also the answer for an
+  /// already-expired change from the atServer, which is not stored.
   ///
   /// The check and the write are one step against every other write this
   /// instance makes to the same name, so a copy landing in between — sync
   /// pulling a newer one, say — is never overwritten.
+  ///
+  /// Throws [ArgumentError] when [builder]'s `expect` is set.
   Future<bool> putIfAbsent(UpdateVerbBuilder builder,
       {bool cameFromServer = false}) async {
+    _refuseExpect(builder);
     final key = builder.buildKey();
     try {
       return await _inTurn(key, () async {
@@ -382,6 +424,13 @@ class LocalSecondary implements Secondary {
       });
     } on AtLookUpException catch (e) {
       throw (AtClientException(e.errorCode, e.errorMessage));
+    }
+  }
+
+  void _refuseExpect(UpdateVerbBuilder builder) {
+    if (builder.expect != null) {
+      throw ArgumentError.value(builder.expect, 'builder.expect',
+          'only an atServer checks an expectation');
     }
   }
 
@@ -419,17 +468,26 @@ class LocalSecondary implements Secondary {
             'Cannot perform update on $updateKey due to insufficient privilege');
       }
 
-      // Defensive code. Somewhere, something is turning a ttb == null into a
-      // ttb == 0. The result of this is that availableAt is being set. This is
-      // no particular biggie except it's annoying. It does also consume
-      // storage.
-      // TODO Track this down; it's either in atServer receiving from another
-      // one, or it's when it's receiving from client, or the client is
-      // inventing it. My guess is it's when the first atServer is receiving
-      // the request from the client.
+      // NOTE: ttb 0 is dropped, as is the availableAt an atServer sends with
+      // it, because an atServer stores ttb 0 with the arrival time as
+      // availableAt for a record with no start delay.
       if (builder.atKey.metadata.ttb == 0) {
         builder.atKey.metadata.ttb = null;
+        if (cameFromServer) builder.atKey.metadata.availableAt = null;
       }
+      final now = DateTime.timestamp();
+      // NOTE: a change from the atServer that has already expired is removed
+      // as an expiry rather than stored, since storing it would announce a
+      // record no read returns.
+      final expiresAt = builder.atKey.metadata.expiresAt;
+      if (cameFromServer && expiresAt != null && !expiresAt.isAfter(now)) {
+        if (await keyStore!.exists(updateKey)) {
+          await _delete(DeleteVerbBuilder()..atKey = builder.atKey,
+              cameFromServer: true, localOnly: true);
+        }
+        return 'data:null';
+      }
+
       // Probe previous metadata BEFORE the write so we can compute
       // visibility transitions for event emission. May throw
       // KeyNotFoundException for first-write — treat as "no previous".
@@ -444,9 +502,21 @@ class LocalSecondary implements Secondary {
       } on Exception {
         prevMeta = null;
       }
-      final now = DateTime.timestamp();
       final bool? prevVisible =
           prevMeta == null ? null : _visibleAt(prevMeta.availableAt, now);
+
+      // NOTE: fromCommonsMetadata copies none of these times, so the ones the
+      // writer or the atServer states are asserted here.
+      final given = builder.atKey.metadata;
+      final live =
+          prevMeta != null && (prevMeta.expiresAt?.isAfter(now) ?? true);
+      final asserted = AtAssertedTimestamps(
+          createdAt: cameFromServer
+              ? given.createdAt
+              : (live ? null : given.updatedAt ?? now),
+          updatedAt: given.updatedAt,
+          expiresAt: given.expiresAt,
+          availableAt: given.availableAt);
 
       late AtMetaData emittedMetadata;
       // Track which op variant we performed so we can record the
@@ -456,9 +526,10 @@ class LocalSecondary implements Secondary {
         case AtConstants.updateMeta:
           var atMetadata = AtMetaData.fromCommonsMetadata(
             builder.atKey.metadata,
-            _atClient.getCurrentAtSign()!,
+            _atSign,
           );
-          updateResult = await keyStore!.putMeta(updateKey, atMetadata);
+          updateResult = await keyStore!
+              .putMeta(updateKey, atMetadata, assertedTimestamps: asserted);
           emittedMetadata = atMetadata;
           syncQueueOp = SyncQueueOp.updateMeta;
           break;
@@ -467,11 +538,11 @@ class LocalSecondary implements Secondary {
           atData.data = builder.value;
           var atMetadata = AtMetaData.fromCommonsMetadata(
             builder.atKey.metadata,
-            _atClient.getCurrentAtSign()!,
+            _atSign,
           );
 
           if (_logger.isLoggable('finest')) {
-            _logger.finest('Before keyStore.putAll'
+            _logger.finest('Before keyStore.put'
                 ' $updateKey'
                 ' cameFromServer: $cameFromServer'
                 ' ttl ${atMetadata.ttl}'
@@ -481,7 +552,9 @@ class LocalSecondary implements Secondary {
                 '');
           }
 
-          updateResult = await keyStore!.putAll(updateKey, atData, atMetadata);
+          updateResult = await keyStore!.put(
+              updateKey, atData..metaData = atMetadata,
+              assertedTimestamps: asserted);
 
           if (_logger.isLoggable('finest')) {
             final AtData? fetchedBack = await keyStore!.get(updateKey);
@@ -534,6 +607,7 @@ class LocalSecondary implements Secondary {
         // value, so let the sweep evaluate normally — clear any
         // stale fire record.
         _firedAvailableAt.remove(updateKey);
+        if (!cameFromServer) _onStartAhead?.call();
       }
 
       return 'data:$updateResult';
@@ -598,13 +672,12 @@ class LocalSecondary implements Secondary {
     if (!cameFromServer && !localOnly) _writesInProgress.add(deleteKey);
     try {
       var deleteResult = await keyStore!.remove(deleteKey);
-      // `wasExpired` mirrors `localOnly` here — the only caller that
-      // sets `localOnly: true` is the expiry sweep (see
-      // [deleteExpiredKeys]). Tagging the DataDeleted event lets
-      // downstream listeners (notably AtCollection's parent-delete
-      // cascade) distinguish autonomous TTL cleanup from
-      // user-initiated deletes and skip redundant work for the
-      // former.
+      // `wasExpired` mirrors `localOnly`, which only a removal for expiry
+      // sets: the sweep (see [deleteExpiredKeys]), or a change from the
+      // atServer that arrived already expired. Tagging the DataDeleted event
+      // lets downstream listeners (notably AtCollection's parent-delete
+      // cascade) distinguish autonomous TTL cleanup from user-initiated
+      // deletes and skip redundant work for the former.
       _emit(DataDeleted(builder.atKey, wasExpired: localOnly));
       _firedAvailableAt.remove(deleteKey);
       // Enqueue for client→server sync after the keystore op
@@ -643,15 +716,15 @@ class LocalSecondary implements Secondary {
 
   /// Deletes every key currently flagged expired by the underlying
   /// keystore's TTL bookkeeping. Each deletion goes through
-  /// [_delete], which fires a [DataDeleted] on [AtClient.dataEvents]
+  /// [_delete], which fires a [DataDeleted] on the client's `dataEvents`
   /// — so subscribers see expirations the same way they see any other
   /// delete. Returns the number of keys removed.
   ///
-  /// Callers arming a timer via [AtClient.dataEvents] should suppress
+  /// Callers arming a timer via the client's `dataEvents` should suppress
   /// re-arms while a sweep is in flight (the events fired during this
   /// method would otherwise cause N redundant re-arms).
-  /// `AtClientImpl._onExpiryFire` does this via a `_sweepInFlight`
-  /// flag.
+  /// `KeystoreTimers.onExpiryFire` does this via its
+  /// `_expirySweepInFlight` flag.
   ///
   /// Returns 0 (no-op) when there is no local keystore.
   Future<int> deleteExpiredKeys() async {
@@ -692,28 +765,13 @@ class LocalSecondary implements Secondary {
       // shared with current atSign
       if (builder.sharedBy != null) {
         var command = builder.buildCommand();
-        return await _atClient
-            .getRemoteSecondary()!
-            .executeCommand(command, auth: true);
+        return await _remoteSecondary()!.executeCommand(command, auth: true);
       }
-      List<String?> keys =
-          await (await keyStore!.getKeys(regex: builder.regex)).toList();
-      // Gets keys shared to sharedWith atSign.
-      if (builder.sharedWith != null) {
-        keys.retainWhere(
-            (element) => element!.startsWith(builder.sharedWith!) == true);
-      }
-      keys.removeWhere((key) => _shouldHideKeys(key!, builder.showHiddenKeys));
-      final keysToRemove = <String>[];
-      await Future.forEach(keys, (key) async {
-        // NOTE: a public key is listed whatever the grant.
-        if (!key!.startsWith('public:') &&
-            !(await isEnrollmentAuthorizedForOperation(
-                key.toString(), builder))) {
-          keysToRemove.add(key.toString());
-        }
-      });
-      keys.removeWhere((key) => keysToRemove.contains(key));
+      final keys = await _shownInListing(
+          keysSharedWith(
+              await (await keyStore!.getKeys(regex: builder.regex)).toList(),
+              builder.sharedWith),
+          builder);
       var keyString = keys.toString();
       // Apply regex on keyString to remove unnecessary characters and spaces
       keyString = keyString.replaceFirst(RegExp(r'^\['), '');
@@ -725,6 +783,20 @@ class LocalSecondary implements Secondary {
       _logger.severe('exception in scan:${e.toString()}');
       rethrow;
     }
+  }
+
+  Future<List<String>> _shownInListing(
+      List<String> keys, ScanVerbBuilder builder) async {
+    final shown = <String>[];
+    for (final key in keys) {
+      if (_shouldHideKeys(key, builder.showHiddenKeys)) continue;
+      // NOTE: a public key is listed whatever the grant.
+      if (key.startsWith('public:') ||
+          await isEnrollmentAuthorizedForOperation(key, builder)) {
+        shown.add(key);
+      }
+    }
+    return shown;
   }
 
   bool _shouldHideKeys(String key, bool showHiddenKeys) {
@@ -764,11 +836,9 @@ class LocalSecondary implements Secondary {
 
   /// Visibility predicate for event-emission decisions: a record
   /// with this `availableAt` is considered visible at [at]. Mirrors
-  /// the `availableAt` arm of [_isActiveKey] but excludes the
-  /// `expiresAt` arm — visibility for emit purposes is independent
-  /// of expiry (an already-expired record's `_update` should still
-  /// emit normally; the expiry timer fires `DataDeleted` on its own
-  /// schedule).
+  /// the `availableAt` arm of [_isActiveKey] and ignores `expiresAt`: the
+  /// expiry sweep removes an expired record, and `_update` one that arrives
+  /// from the atServer already expired.
   bool _visibleAt(DateTime? availableAt, DateTime at) {
     if (availableAt == null) return true;
     return availableAt.toUtc().millisecondsSinceEpoch <=
@@ -780,6 +850,11 @@ class LocalSecondary implements Secondary {
   /// `since`. Every real `availableAt` is strictly after it.
   static final DateTime _epoch =
       DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+
+  /// The latest instant a [DateTime] holds: the upper bound that takes in
+  /// every `availableAt` still to come.
+  static final DateTime _endOfTime =
+      DateTime.fromMillisecondsSinceEpoch(8640000000000000, isUtc: true);
 
   /// Earliest pending `expiresAt` across keys with TTL, or `null` if
   /// none. Delegates to [KeyValueStore.nextExpiresAt], answered from
@@ -796,9 +871,31 @@ class LocalSecondary implements Secondary {
   Future<DateTime?> nextAvailableAt() async =>
       await keyStore?.nextAvailableAt();
 
+  /// The keys in local storage that match [regex] and are not yet available.
+  ///
+  /// Hidden keys and keys the enrollment may not list are left out, as from a
+  /// local listing.
+  @internal
+  Future<List<AtKey>> keysNotYetAvailable(String regex) async {
+    final matching = RegExp(regex);
+    final waiting = await (await keyStore!
+            .peekNewlyAvailable(since: DateTime.timestamp(), asOf: _endOfTime))
+        .where(matching.hasMatch)
+        .toList();
+    final result = <AtKey>[];
+    for (final key in await _shownInListing(waiting, ScanVerbBuilder())) {
+      try {
+        result.add(AtKey.fromString(key));
+      } on Exception catch (e) {
+        _logger.severe('Unable to form key $key: $e');
+      }
+    }
+    return result;
+  }
+
   /// Keys whose `availableAt` is at-or-before [cutoff] and that
   /// haven't already been fired for the same crossing
-  /// ([_firedAvailableAt]). Drives `AtClientImpl._onAvailableFire`'s
+  /// ([_firedAvailableAt]). Drives `KeystoreTimers.onAvailableFire`'s
   /// visibility-onset sweep.
   ///
   /// Sources the born-key set from [AtKeyValueStore.peekNewlyAvailable]
@@ -836,7 +933,7 @@ class LocalSecondary implements Secondary {
 
   /// Pre-marks every key whose `availableAt` is at or before [now] as
   /// "already fired" in the in-memory [_firedAvailableAt] map. The
-  /// availability sweep (`AtClientImpl._onAvailableFire`) checks this
+  /// availability sweep (`KeystoreTimers.onAvailableFire`) checks this
   /// map and skips matching entries, so this prevents the sweep from
   /// replaying historical `availableAt` crossings on every process
   /// start.
@@ -846,7 +943,7 @@ class LocalSecondary implements Secondary {
   /// `--storage-dir` while cached entries from a prior publisher
   /// session are still alive) would emit a [DataUpdated] for every
   /// such entry — and AtCollection would forward those as
-  /// [CSubItemUpdated] / [CItemUpdated], so consumer listeners would
+  /// `CSubItemUpdated` / `CItemUpdated`, so consumer listeners would
   /// see what looks like a fresh stream of arrivals when nothing new
   /// has actually been written.
   ///
@@ -887,8 +984,8 @@ class LocalSecondary implements Secondary {
 
   Future<AtKeys?>? _keySourceRead;
 
-  /// The keys this client's [AtClient.atKeysIo] holds, or null when it has no
-  /// key source or the source holds nothing readable for this atSign.
+  /// The keys this client's `atKeysIo` holds, or null when the source holds
+  /// nothing readable for this Atsign.
   ///
   /// Read once and kept: a file-backed source decrypts on every read and each
   /// key getter below consults it, while the source a client was built with
@@ -901,13 +998,10 @@ class LocalSecondary implements Secondary {
   Future<AtKeys?> _keysFromSource() => _keySourceRead ??= _readKeySource();
 
   Future<AtKeys?> _readKeySource() async {
-    final io = _atClient.atKeysIo;
-    final atSign = _atClient.getCurrentAtSign();
-    if (io == null || atSign == null) return null;
     try {
-      return await io.read(atSign);
+      return await _atKeysIo.read(_atSign);
     } on Exception catch (e) {
-      _logger.finer('the key source holds nothing readable for $atSign: $e');
+      _logger.finer('the key source holds nothing readable for $_atSign: $e');
       return null;
     }
   }
@@ -921,8 +1015,8 @@ class LocalSecondary implements Secondary {
   /// credential was written there, which on a retrofitted keyfile is another
   /// enrollment's.
   Future<({SigningAlgoType algorithm, String publicKey, String privateKey})?>
-      _keySourceApkam() async => (await _keysFromSource())
-          ?.authenticationKeyPairFor(_atClient.enrollmentId);
+      _keySourceApkam() async =>
+          (await _keysFromSource())?.authenticationKeyPairFor(_enrollmentId());
 
   /// [key]'s value in the keystore; a miss is the keystore's own exception.
   Future<String?> _fromKeystore(String key) async =>
@@ -987,7 +1081,7 @@ class LocalSecondary implements Secondary {
     }
     // if there is no enrollment, return true
     final enrollment = await getEnrollmentDetails();
-    if (isAtSignCredential(_atClient.enrollmentId) ||
+    if (isAtSignCredential(_enrollmentId()) ||
         enrollment == null ||
         _shouldSkipKeyFromEnrollmentAuthorization(key)) {
       _logger.finest('Skipping enrollment authorization check for key: $key');
@@ -996,7 +1090,7 @@ class LocalSecondary implements Secondary {
     final covering =
         grantCovering(_withImplicitGrants(enrollment.namespace!), key);
     if (covering == null) {
-      _logger.finer('Enrollment ${_atClient.enrollmentId} holds no grant '
+      _logger.finer('Enrollment ${_enrollmentId()} holds no grant '
           'covering $key, so it is not authorized for the operation');
       return false;
     }
@@ -1032,7 +1126,7 @@ class LocalSecondary implements Secondary {
   /// not told so here: its local operations go on, and the refusal comes from
   /// its first operation that reaches the atServer, or from sync.
   Future<Enrollment?> getEnrollmentDetails() {
-    final enrollmentId = _atClient.enrollmentId;
+    final enrollmentId = _enrollmentId();
     final kept = keptEnrollment;
     if (kept != null) return Future.value(kept);
     final fetching = _fetching;
@@ -1109,45 +1203,28 @@ class LocalSecondary implements Secondary {
   /// an enrollment record, throws.
   @internal
   Future<Enrollment?> fetchEnrollmentFromAtServer(String enrollmentId) async {
-    final answer = await _atClient.getRemoteSecondary()?.executeCommand(
-        'enroll:fetch:{"enrollmentId":"$enrollmentId"}\n',
-        auth: true);
+    final answer = await _remoteSecondary()
+        ?.executeCommand(enrollFetchCommand(enrollmentId), auth: true);
     if (answer == null) return null;
-    Map enrollmentDetailsMap =
-        jsonDecode(answer.replaceFirst(RegExp('^data:'), ''));
-    _logger.info('Enrollment Details Map : $enrollmentDetailsMap');
-    return Enrollment()
-      ..appName = enrollmentDetailsMap['appName']
-      ..deviceName = enrollmentDetailsMap['deviceName']
-      ..namespace = enrollmentDetailsMap['namespace']
-      ..encryptedAPKAMSymmetricKey =
-          enrollmentDetailsMap['encryptedAPKAMSymmetricKey']
-      ..status = enrollmentDetailsMap['status'];
+    final record = enrollmentFromFetchAnswer(answer);
+    _logger.info('Namespaces of the fetched enrollment record: '
+        '${record.namespace}');
+    return record;
   }
 
   /// The grants the keys store records for [enrollmentId], as an approved
   /// [Enrollment], or null when it records none: a keys store written by an
   /// activation or a retrofit, or before grants were recorded at all.
   Future<Enrollment?> _enrollmentFromKeyfile(String enrollmentId) async {
-    final keysIo = _atClient.atKeysIo;
-    if (keysIo == null) return null;
     final AtKeys keys;
     try {
-      keys = await keysIo.read(_atClient.getCurrentAtSign()!);
+      keys = await _atKeysIo.read(_atSign);
     } catch (e) {
       _logger.warning('Could not read the keys store for the grants of '
           'enrollment $enrollmentId, so the atServer is asked: $e');
       return null;
     }
-    final snapshot = keys.enrollmentInfo(enrollmentId);
-    final grants = snapshot?.namespaces;
-    if (grants == null) return null;
-    return Enrollment()
-      ..enrollmentId = enrollmentId
-      ..appName = snapshot!.appName
-      ..deviceName = snapshot.deviceName
-      ..namespace = Map<String, dynamic>.from(grants)
-      ..status = EnrollmentStatus.approved.name;
+    return enrollmentRecordedIn(keys, enrollmentId);
   }
 
   /// The grants at_onboarding_cli 1.x recorded in local storage once the
@@ -1158,9 +1235,7 @@ class LocalSecondary implements Secondary {
       String enrollmentId) async {
     final String? value;
     try {
-      value = (await keyStore
-              ?.get('local:$enrollmentId${_atClient.getCurrentAtSign()}'))
-          ?.data;
+      value = (await keyStore?.get('local:$enrollmentId$_atSign'))?.data;
     } on KeyNotFoundException {
       return null;
     }
@@ -1186,8 +1261,7 @@ class LocalSecondary implements Secondary {
         ...grants,
         if (!grants.containsKey(AtConstants.atServerReservedNamespace))
           AtConstants.atServerReservedNamespace: 'r',
-        '${_atClient.enrollmentId}.${EnrollmentConstants.perEnrollmentApproved}':
-            'rw',
+        '${_enrollmentId()}.${EnrollmentConstants.perEnrollmentApproved}': 'rw',
       };
 
   bool _grantsRead(String access) => access == 'r' || access == 'rw';
@@ -1203,6 +1277,7 @@ class LocalSecondary implements Secondary {
     return (verbBuilder is UpdateVerbBuilder ||
             verbBuilder is DeleteVerbBuilder ||
             verbBuilder is NotifyVerbBuilder ||
+            // ignore: deprecated_member_use
             verbBuilder is NotifyAllVerbBuilder ||
             verbBuilder is NotifyRemoveVerbBuilder) &&
         access == 'rw';

@@ -45,6 +45,13 @@ void main() {
         reason: 'HPKE persists the 64-byte d||z seed, not the expanded key');
   });
 
+  test('the sizes it checks against are FIPS 203 Table 3', () {
+    expect(algo.publicKeyBytes, 1568);
+    expect(algo.secretKeyBytes, 3168);
+    expect(algo.ciphertextBytes, 1568);
+    expect(algo.sharedSecretBytes, 32);
+  });
+
   test('the published seed derives the published encapsulation key', () async {
     final kp = await algo.generateKeyPair(_hex(v['skRm'] as String));
     expect(_toHex(kp.publicKey), v['pkRm']);

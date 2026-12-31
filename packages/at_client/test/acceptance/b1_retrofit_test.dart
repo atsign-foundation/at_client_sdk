@@ -3,8 +3,8 @@
 /// Retrofit is NOT a mutation of the existing enrollment. The authenticated
 /// pre-PQ client submits enroll:request with a NEW enrollmentId on its
 /// already-authenticated connection (no OTP); the server validates the
-/// namespace subset, auto-approves, copies the old expiry, and CAPS the old
-/// enrollment without removing it.
+/// namespace subset, auto-approves, copies the old expiry, and leaves the old
+/// enrollment approved.
 ///
 /// Catalogue: `docs/projects/pq/acceptance.md` section 8.
 library;
@@ -21,9 +21,8 @@ void main() {
       // WHEN  alice1 runs the retrofit.
       // THEN  alice1.APKAM = pq on the fresh auto-approved enrollment and PQ
       //       auth works; public:pq_signing_root@alice is created and alice1 serves
-      //       its private on request; the legacy enrollment is REVOKED as
-      //       superseded at the successor's first authentication, its expiry
-      //       untouched — not deleted-by-key — unless it is a root enrollment;
+      //       its private on request; the legacy enrollment stays approved,
+      //       its expiry untouched, root or not;
       //       the legacy encryption key is retained so history stays readable.
       //       No re-onboarding.
       provenIn('tests/at_end2end_test/test/pq/retrofit_e2e_test.dart',
@@ -48,36 +47,6 @@ void main() {
           clauses: [
             'on the fresh auto-approved enrollment; PQ auth works',
           ]);
-      provenIn(
-        'tests/at_end2end_test/test/pq/retrofit_retirement_e2e_test.dart',
-        'UC-B2.1/B2.2: the retrofit revokes its parent at first authentication',
-        proves:
-            'the legacy enrollment is revoked as superseded rather than deleted '
-            'by key, and at once — the THEN clause this row shares with B2: a '
-            'copy of the pre-PQ keyfile taken before the retrofit is refused '
-            'AT0027 the moment the successor has authenticated, while a sibling '
-            'legacy enrollment minted at the same moment still authenticates',
-      );
-      provenIn(
-        'tests/at_end2end_test/test/pq/retrofit_settlement_e2e_test.dart',
-        'UC-B1.1: the successor settles its predecessor at first authentication',
-        proves: 'the settlement, read off the atServer\'s own records: three '
-            'legacy parents with different lifetimes, one retrofitted. The '
-            'successor carries predecessorSettledAt and names its predecessor; '
-            'the predecessor reads revoked with its expiry EXACTLY where it '
-            'was (a server that still capped would move a one-hour lifetime, '
-            'and either direction shows); the two un-retrofitted parents keep '
-            'their status and expiry, and the one with no expiry gains none. '
-            'Then the lockout: the revoked parent\'s keyfile is refused '
-            'AT0027 while a sibling\'s still authenticates, which is what '
-            'makes it attributable to the settlement. Every comparison is '
-            'between two values the ATSERVER produced, never against this '
-            'process\'s clock',
-        clauses: [
-          'its own expiry untouched',
-          'settles nothing',
-        ],
-      );
       provenIn(
         'tests/at_functional_test/test/pq_advance_ladder_test.dart',
         'one enrollment walks legacy to pqReady to pqActive, and nothing ',

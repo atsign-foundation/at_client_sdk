@@ -1,3 +1,9 @@
+## 4.3.1
+
+- fix: `executeVerb` given a builder type it has no way to send throws an
+  `AtLookUpException` with code `AT0022` naming the type, where it threw
+  `AT0014`, "Request timed out".
+
 ## 4.3.0
 
 - fix: a command sent while a reply nobody has read is still queued closes

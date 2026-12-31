@@ -8,14 +8,20 @@ import 'package:at_client/src/crypto/backends/crypto_backends.dart'
     show aesGcm256Decrypt, aesGcm256Encrypt;
 import 'package:at_client/src/client/request_options.dart'
     show GetRequestOptions;
-import 'package:at_client/src/crypto/crypto.dart';
+import 'package:at_client/src/crypto/crypto_seam.dart';
+import 'package:at_client/src/crypto/nskey/ck_manager.dart';
+import 'package:at_client/src/crypto/nskey/content_key.dart';
+import 'package:at_client/src/crypto/nskey/nskey_resolver.dart';
+import 'package:at_client/src/crypto/read_as_shared.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show
         ckConveyanceKey,
         ckSiblingCopyKey,
         requireRecordKid,
         requireRecordNamespace,
-        ownerAddressedCkConveyanceKey;
+        ownerAddressedCkConveyanceKey,
+        nskeyCryptoProviderId,
+        symmetricAesGcmCryptoProviderId;
 import 'package:at_client/src/signing/envelope_signature.dart' show quotedClaim;
 import 'package:at_commons/at_commons.dart';
 import 'package:at_client/src/util/swallowed_error.dart';
@@ -357,13 +363,19 @@ class SymmetricAesGcmProvider
   /// under**, after the one name: both locally, then both remotely.
   ///
   /// **Each first where the client's preference routes a read, which is local
-  /// storage by default, then from the atServer.** The remote leg is not an
+  /// storage by default, then from the atServer**, unless
+  /// [CryptoContext.keepKeyLookupsLocal] is true. The remote leg is not an
   /// optimisation: a value delivered remote-only — which every notification is
   /// — cites a conveyance its sender wrote remote-first, so the record is on
   /// the atServer before the value arrives and may not reach local storage
   /// until sync gets round to it. `NotificationServiceImpl` **drops** a
   /// notification it cannot transform and never re-delivers it, so a
   /// local-only read here is not a slow path, it is a lost value.
+  ///
+  /// **Where it is true, local storage alone is read**, whatever the
+  /// preference. Another atSign's record that is not a cached copy is then not
+  /// asked for at all, since a get of it is a lookup on an atServer whatever
+  /// its options say.
   ///
   /// A record that is nowhere is not an error and yields null. A record that
   /// *is* there and will not open is re-thrown from either leg — a failed AEAD,
@@ -379,15 +391,19 @@ class SymmetricAesGcmProvider
   ) async {
     final conveyance = openableConveyanceKeyFor(
         value, ckKid, namespace, context.atClient.getCurrentAtSign());
+    final localOnly = context.keepKeyLookupsLocal;
+    final legs = localOnly ? const [false] : const [false, true];
 
     /// Returns true when the record was read and opened. A read that finds
     /// nothing returns false; a record that will not open still throws.
     Future<bool> read(AtKey conveyance, {required bool remote}) async {
+      // NOTE: naming no routing leaves the read to the client's preference.
+      final followsPreference = !remote && !localOnly;
       try {
         await context.atClient.get(conveyance,
-            getRequestOptions: remote
-                ? (GetRequestOptions()..useRemoteAtServer = true)
-                : null);
+            getRequestOptions: followsPreference
+                ? null
+                : (GetRequestOptions()..useRemoteAtServer = remote));
         return true;
       } on AtDecryptionException {
         rethrow;
@@ -424,7 +440,7 @@ class SymmetricAesGcmProvider
         ..sharedBy = conveyance.sharedBy
         ..sharedWith = sharedWith
         ..metadata = (Metadata()..isCached = true);
-      for (final remote in const [false, true]) {
+      for (final remote in legs) {
         if (await read(cachedCopy, remote: remote)) {
           final hit = cache.get(owner, namespace, ckKid);
           if (hit != null) return hit;
@@ -434,11 +450,12 @@ class SymmetricAesGcmProvider
 
     final ownerAddressed =
         ownerAddressedCkConveyanceKey(value, ckKid, namespace);
-    for (final remote in const [false, true]) {
-      for (final record in [
-        conveyance,
-        if (ownerAddressed != null) ownerAddressed
-      ]) {
+    final records = [conveyance, if (ownerAddressed != null) ownerAddressed]
+        .where((record) =>
+            !localOnly ||
+            isSameAtsign(record.sharedBy, context.atClient.getCurrentAtSign()));
+    for (final remote in legs) {
+      for (final record in records) {
         if (await read(record, remote: remote)) {
           final hit = cache.get(owner, namespace, ckKid);
           if (hit != null) return hit;
@@ -459,35 +476,20 @@ class SymmetricAesGcmProvider
   /// as the atServer serves it.
   ///
   /// Throws [AtDecryptionException] when [ckKid] or [ckNs], as [value] names
-  /// them, cannot form an atKey.
+  /// them, cannot form an atKey, and [InvalidAtSignException] when [value]
+  /// names no recipient and a sharer that is not an atSign.
   static AtKey openableConveyanceKeyFor(
       AtKey value, String ckKid, String ckNs, String? me) {
     requireRecordKid(ckKid, 'ckKid');
     requireRecordNamespace(ckNs, 'ckNs');
-    final sharedWith = value.sharedWith;
-    final sharedBy = value.sharedBy;
-    if (me != null &&
-        (sharedWith == null || sharedWith.isEmpty) &&
-        sharedBy != null &&
-        sharedBy.isNotEmpty &&
-        sharedBy.toAtsign() != me.toAtsign()) {
-      return conveyanceKeyFor(
-          AtKey()
-            ..key = value.key
-            ..namespace = value.namespace
-            ..sharedBy = sharedBy
-            ..sharedWith = me,
-          ckKid,
-          ckNs);
-    }
+    final read = asReadBy(value, me);
     final sharedOut = me != null &&
-        value.sharedBy == me &&
-        sharedWith != null &&
-        sharedWith.isNotEmpty &&
-        sharedWith != me;
+        isSameAtsign(read.sharedBy, me) &&
+        read.sharedWith.isNotNullOrEmpty &&
+        !isSameAtsign(read.sharedWith, me);
     return sharedOut
         ? ckSiblingCopyKey(sender: me, ckKid: ckKid, ckNs: ckNs)
-        : conveyanceKeyFor(value, ckKid, ckNs);
+        : conveyanceKeyFor(read, ckKid, ckNs);
   }
 
   /// The CK cache's scope: whose nskey the CK was conveyed under. On an inbound

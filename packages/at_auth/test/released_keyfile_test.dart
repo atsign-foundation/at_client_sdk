@@ -131,12 +131,37 @@ void main() {
               File('$path${FileAtKeysIo.legacyShapeBackupSuffix}')
                   .readAsBytesSync(),
               original,
-              reason: 'the .pre-v1 copy holds the 3.2.0 document byte for '
+              reason: 'the .pre-pq copy holds the 3.2.0 document byte for '
                   'byte');
         }
       });
     });
   }
+
+  test('A flat keyfile with a .pre-v1 copy beside it gets no second copy',
+      () async {
+    final path = copyOf('3.2.0', 'alice_key');
+    final earlierCopy = File('$path.pre-v1')
+      ..writeAsBytesSync(utf8.encode('{"an":"earlier copy"}'));
+    final copied = earlierCopy.readAsBytesSync();
+    final io = FileAtKeysIo(filePath: (_) => path);
+
+    await io.update(atsign.toAtsign(), (keys) {
+      keys.addKey(symmetricKey('typed', enrollmentId: keys.enrollmentId!));
+      return true;
+    });
+
+    expect(
+        jsonDecode(File(path).readAsStringSync()),
+        allOf(isA<Map>(), containsPair('version', 1)),
+        reason: 'the update filed typed key material, the transition that '
+            'writes a copy');
+    expect(File('$path${FileAtKeysIo.legacyShapeBackupSuffix}').existsSync(),
+        isFalse,
+        reason: 'no .pre-pq copy is written');
+    expect(earlierCopy.readAsBytesSync(), copied,
+        reason: 'the .pre-v1 copy is unchanged');
+  });
 
   group(
       'A keyfile the previous published at_auth wrote still reads and '

@@ -44,6 +44,9 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
   /// must be converted to unicode string before storing.
   dynamic value;
 
+  /// [AtConstants.updateMeta] makes this a metadata-only update, which
+  /// [buildCommand] writes as [buildCommandForMeta] does, unless [isJson] is
+  /// true: it then builds the JSON update, value included.
   String? operation;
 
   bool isJson = false;
@@ -59,11 +62,30 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
   /// metadata (including `:isEncrypted:false`) as before.
   bool omitMetadata = false;
 
+  /// What the update expects of the record it writes. Null sends no
+  /// condition, and [UpdateExpect.none] expects that there is no record.
+  ///
+  /// Only an atServer checks it, and only one whose `info` features list
+  /// [InfoFeature.updateExpect]: send it to no other.
+  ///
+  /// When it is set, [buildCommand] with [isJson] or for a metadata-only
+  /// update, and [buildCommandForMeta], throw [StateError]: neither form takes
+  /// it.
+  UpdateExpect? expect;
+
   @override
   String buildCommand() {
+    if (operation == AtConstants.updateMeta && !isJson) {
+      return buildCommandForMeta();
+    }
     String atKeyName = buildKey();
     var noCommitFragment = noCommit ? ':nc' : '';
+    var expectFragment =
+        expect == null ? '' : ':expect:${expect!.version ?? 'none'}';
     if (isJson) {
+      if (expect != null) {
+        throw StateError('update:json takes no expect');
+      }
       var updateParams = UpdateParams()
         ..atKey = atKeyName
         ..value = value
@@ -76,8 +98,8 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
     } else {
       var metadataFragment =
           omitMetadata ? '' : atKey.metadata.toAtProtocolFragment();
-      var command =
-          'update$noCommitFragment$metadataFragment:$atKeyName $value\n';
+      var command = 'update$noCommitFragment$expectFragment'
+          '$metadataFragment:$atKeyName $value\n';
       return command;
     }
   }
@@ -93,6 +115,9 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
   }
 
   String buildCommandForMeta() {
+    if (expect != null) {
+      throw StateError('update:meta takes no expect');
+    }
     String atKeyName = buildKey();
     var metadataFragment = atKey.metadata.toAtProtocolFragment();
     var noCommitFragment = noCommit ? ':nc' : '';
@@ -100,6 +125,13 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
     return command;
   }
 
+  /// Reads an `update` or `update:meta` [command] into a builder.
+  ///
+  /// Gives null for a command that carries `expect`. To read one, take the
+  /// token out with [VerbUtil.parseUpdateExpect], pass the command it
+  /// returns, and set [expect] on the builder returned.
+  ///
+  /// Throws [IllegalArgumentException] for leading or trailing whitespace.
   static UpdateVerbBuilder? getBuilder(String command) {
     if (command != command.trim()) {
       throw IllegalArgumentException(
@@ -248,6 +280,7 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
           atKey.metadata.availableAt == other.atKey.metadata.availableAt &&
           noCommit == other.noCommit &&
           omitMetadata == other.omitMetadata &&
+          expect == other.expect &&
           atKey.metadata.dataSignature == other.atKey.metadata.dataSignature &&
           atKey.metadata.sharedKeyStatus ==
               other.atKey.metadata.sharedKeyStatus &&
@@ -287,6 +320,7 @@ class UpdateVerbBuilder extends AbstractVerbBuilder {
       atKey.metadata.availableAt.hashCode ^
       noCommit.hashCode ^
       omitMetadata.hashCode ^
+      expect.hashCode ^
       atKey.metadata.dataSignature.hashCode ^
       atKey.metadata.sharedKeyStatus.hashCode ^
       atKey.metadata.sharedKeyEnc.hashCode ^

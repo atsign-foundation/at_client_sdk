@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import '../test_utils/mocks.dart';
+import '../test_utils/recorded_logs.dart';
 
 class _MockNotificationService extends Mock implements NotificationService {}
 
@@ -25,9 +26,10 @@ class _Callbacks implements AtRpcCallbacks {
 /// A responder with the request mutex on handles a request only when it is
 /// the one responder of its atSign to take that request's lock.
 void main() {
-  AtSignLogger.root_level = 'shout';
+  final logs = RecordedLogs();
 
   setUpAll(() {
+    logs.installOn();
     registerFallbackValue(NotificationParams());
     registerFallbackValue(FakeUpdateVerbBuilder());
   });
@@ -38,7 +40,9 @@ void main() {
   /// A responder for @alice whose atServer answers a lock create with
   /// [onCreate], recording every command it is sent.
   AtRpc responder(
-      {bool enableRequestMutex = true, Future<String> Function()? onCreate}) {
+      {bool enableRequestMutex = true,
+      bool allowAll = false,
+      Future<String> Function()? onCreate}) {
     final atClient = MockAtClient();
     final remote = MockRemoteSecondary();
     final notifications = _MockNotificationService();
@@ -71,17 +75,25 @@ void main() {
         domainNameSpace: 'mutex',
         callbacks: callbacks,
         allowList: {'@bob'.toAtsign()},
+        allowAll: allowAll,
         isClient: false,
         isServer: true,
         enableRequestMutex: enableRequestMutex);
   }
 
-  AtNotification requestFromBob(int id) => AtNotification.empty()
+  AtNotification requestFrom(String from, int id) => AtNotification.empty()
     ..id = 'n-$id'
-    ..key = '@alice:request.$id.mutex.__rpcs.testing@bob'
-    ..from = '@bob'
+    ..key = '@alice:request.$id.mutex.__rpcs.testing$from'
+    ..from = from
     ..to = '@alice'
     ..value = jsonEncode(AtRpcReq(reqId: id, payload: {'q': 1}).toJson());
+
+  AtNotification requestFromBob(int id) => requestFrom('@bob', id);
+
+  /// What was logged at warning or above.
+  Iterable<String> warningOrAbove() => logs.records
+      .where((r) => const {'WARNING', 'SEVERE', 'SHOUT'}.contains(r.level))
+      .map((r) => r.message);
 
   test(
       'a request is handled once its mutex is taken, by a create that '
@@ -123,5 +135,67 @@ void main() {
 
     expect(commands, isEmpty);
     expect(callbacks.handled, 1);
+  });
+
+  group('Given a responder with the request mutex on', () {
+    setUp(logs.records.clear);
+
+    test(
+        'when it takes a request\'s mutex and handles it, then it names the '
+        'asker at info and logs nothing at warning or above', () async {
+      await responder().handleRequestNotification(requestFromBob(46));
+
+      expect(callbacks.handled, 1);
+      expect(
+          logs.at('INFO'),
+          contains('😎 Will handle request from @bob; acquired mutex '
+              '46.session_mutexes.mutex.__rpcs.testing@alice'));
+      expect(warningOrAbove(), isEmpty);
+    });
+
+    test(
+        'when another responder holds the mutex, then it names the asker at '
+        'info and logs nothing at warning or above', () async {
+      await responder(
+              onCreate: () async => throw IllegalStateException(
+                  'Immutable records may not be updated'))
+          .handleRequestNotification(requestFromBob(47));
+
+      expect(callbacks.handled, 0);
+      expect(logs.at('INFO'), [
+        'Will not handle request from @bob; could not acquire mutex '
+            '47.session_mutexes.mutex.__rpcs.testing@alice'
+      ]);
+      expect(warningOrAbove(), isEmpty);
+    });
+
+    test(
+        'when the client stops while it takes the mutex, then the warning '
+        'names the asker', () async {
+      await responder(
+              onCreate: () async =>
+                  throw StoppedException('the client stopped'))
+          .handleRequestNotification(requestFromBob(48));
+
+      expect(callbacks.handled, 0);
+      expect(logs.at('WARNING'),
+          ['Not handling request from @bob: the client stopped']);
+    });
+
+    test(
+        'and allowAll, when a request comes from an Atsign not on the '
+        'allowList, then it says so at info and logs nothing at warning or '
+        'above', () async {
+      await responder(allowAll: true)
+          .handleRequestNotification(requestFrom('@carol', 49));
+
+      expect(callbacks.handled, 1);
+      expect(
+          logs.at('INFO'),
+          contains('Will handle request from atSign @carol which is not on '
+              'allowList (but allowAll is true) : '
+              '@alice:request.49.mutex.__rpcs.testing@carol'));
+      expect(warningOrAbove(), isEmpty);
+    });
   });
 }
