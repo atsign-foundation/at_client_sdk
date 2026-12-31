@@ -582,8 +582,7 @@ void main() {
             'same way and reuses its content key');
 
     final restarted = clientOf('e3-eid', grants, inMemory(holds: false));
-    final second =
-        await put(restarted, 'y.list.todos$_alice', sealTo: 'todos');
+    final second = await put(restarted, 'y.list.todos$_alice', sealTo: 'todos');
     final secondCk = stamped(second)['ckKid'] as String;
 
     expect(secondCk, isNot(firstCk),

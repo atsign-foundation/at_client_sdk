@@ -677,9 +677,7 @@ void main() {
         ..metadata.namespaceAware = false,
       value: id);
 
-  test(
-      'A notify whose content key record cannot be written throws what its '
-      'status ask meets', () async {
+  test('The push fails', () async {
     final (client, service) = await afterLocalFirstPut(connect(alice));
     final record = await queuedRecord(client);
     server.offline = true;
@@ -690,20 +688,17 @@ void main() {
             same(statusFailure),
             isA<AtConnectException>().having((e) => e.message, 'message',
                 'notify:status could not reach the atServer: offline'))),
-        reason: 'A notify whose content key record cannot be written throws '
-            "what its status ask meets: notify throws the error its ask for "
-            "the notification's status meets");
+        reason: 'The push fails: the notify, which still asks the atServer '
+            "for the notification's status, throws the error that ask meets");
     expect(notifies, isEmpty,
-        reason: 'A notify whose content key record cannot be written throws '
-            'what its status ask meets: the notification is not sent');
+        reason: 'The push fails: the notification is not sent');
     expect(statusAsks, hasLength(1),
         reason: 'the premise: notify went on to ask for the status of a '
             'notification it never sent');
     expect(
         await client.getLocalSecondary()!.readSyncQueueEntry(record), isNotNull,
-        reason: 'A notify whose content key record cannot be written throws '
-            "what its status ask meets: the key's record is still waiting "
-            "in E1's sync queue");
+        reason: "The push fails: the key's record is still waiting in E1's "
+            'sync queue');
     expect(conveyanceUpdates(), isEmpty);
 
     server.offline = false;
