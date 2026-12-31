@@ -14,14 +14,14 @@ to update the Markdown file, and start the
 [pull request](https://help.github.com/articles/about-pull-requests/) process.
 Use the preview tab in GitHub to make sure that it is properly
 formatted before committing. Please use conventional commits and follow the semantic PR format as documented 
-[here](https://github.com/atsign-foundation/.github/blob/trunk/atGitHub.md#semantic-prs).
+[here](https://github.com/atsign-foundation/.github/blob/trunk/docs/atGitHub.md#semantic-prs).
 A pull request will cause integration tests to run automatically, so please review
 the results of the pipeline and correct any mistakes that are reported.
 
 If you plan to contribute often or have a larger change to make, it is best to
 setup an environment for contribution, which is what the rest of these guidelines
 describe. The atsign-foundation GitHub organization's conventions and configurations are documented
-[here](https://github.com/atsign-foundation/.github/blob/trunk/atGitHub.md).
+[here](https://github.com/atsign-foundation/.github/blob/trunk/docs/atGitHub.md).
 
 ## Development Environment Setup
 

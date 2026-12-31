@@ -20,7 +20,7 @@ There are three options to get started using this package.
 
 ### 1. Quick start - generate a skeleton app with at_app
 This package includes a working sample application in the
-[Example](https://github.com/atsign-foundation/at_widgets/tree/trunk/packages/at_events_flutter/example) directory that you can use to create a personalized copy using ```at_app create``` in four commands.
+[Example](https://github.com/atsign-foundation/at_client_sdk/tree/trunk/packages/at_events_flutter/example) directory that you can use to create a personalized copy using ```at_app create``` in four commands.
 
 ```sh
 $ flutter pub global activate at_app 

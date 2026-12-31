@@ -28,7 +28,7 @@ and you can learn more about how it works by reading this [overview](https://ats
 There are three options to get started using this package.
 
 ### 1. Quick start - generate a skeleton app with at_app
-This package includes a working sample application in the [Example](https://github.com/atsign-foundation/at_widgets/tree/trunk/at_location_flutter/example) directory that you can use to create a personalized
+This package includes a working sample application in the [Example](https://github.com/atsign-foundation/at_client_sdk/tree/trunk/packages/at_location_flutter/example) directory that you can use to create a personalized
 copy using ```at_app create``` in four commands.
 
 ```sh
