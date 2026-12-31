@@ -9,6 +9,7 @@ import 'package:at_client/src/crypto/encrypted_send_metadata.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show currentCkPointerRecordName;
 import 'package:at_client/src/crypto/nskey/start_up_seeding.dart';
+import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_client/src/service/sync_service_impl.dart';
 import 'package:at_client/src/storage/memory/memory_at_key_value_store.dart';
 import 'package:at_client/src/sync/at_sync_queue.dart';
@@ -20,6 +21,7 @@ import 'package:at_persistence_secondary_server/at_persistence_secondary_server.
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import 'support/notify_rig.dart' show IdleMonitor;
 import 'test_utils/memory_sync_queue.dart';
 import 'test_utils/mocks.dart';
 import 'test_utils/no_keys.dart';
@@ -602,6 +604,146 @@ void main() {
         expect(server.records.keys, isNot(contains('y.todos@alice')));
       });
     }
+  });
+
+  /// What the ask for a notification's status meets while the atServer
+  /// cannot be reached.
+  final statusFailure = AtConnectException('notify:status could not reach '
+      'the atServer: offline');
+
+  /// Every `notify:` command the atServer was sent.
+  late List<String> notifies;
+
+  /// Every `notify:status` the atServer was asked.
+  late List<String> statusAsks;
+
+  /// A real client for alice over [c], its local-first put of x.todos@alice
+  /// done, with a notification service whose atServer, while
+  /// [_AtServer.offline], fails every `notify:` and `notify:status`.
+  Future<(AtClientImpl, NotificationServiceImpl)> afterLocalFirstPut(
+      _Client c) async {
+    notifies = [];
+    statusAsks = [];
+    final client = await realClient(c);
+    final remote = client.getRemoteSecondary() as MockRemoteSecondary;
+    when(() => remote.executeVerb(any())).thenAnswer((inv) async {
+      final builder = inv.positionalArguments.first;
+      if (builder is UpdateVerbBuilder) {
+        await server.update(builder);
+        return 'data:1';
+      }
+      if (builder is NotifyVerbBuilder) {
+        notifies.add(builder.buildCommand());
+        if (server.offline) throw AtConnectException('offline');
+        return 'data:${builder.id}';
+      }
+      if (builder is NotifyStatusVerbBuilder) {
+        statusAsks.add(builder.buildCommand());
+        if (server.offline) throw statusFailure;
+        return 'data:delivered';
+      }
+      throw AtKeyNotFoundException('no answer for ${builder.runtimeType}');
+    });
+    when(() => remote.executeCommand(any(), auth: any(named: 'auth')))
+        .thenAnswer((inv) async {
+      final command = inv.positionalArguments.first as String;
+      if (!command.startsWith('notify:')) {
+        throw StateError('no atServer answer for $command');
+      }
+      notifies.add(command);
+      if (server.offline) throw AtConnectException('offline');
+      return 'data:1';
+    });
+    final finder = MockSecondaryAddressFinder();
+    when(() => finder.findSecondary(any()))
+        .thenAnswer((_) async => SecondaryAddress('127.0.0.1', 1));
+    final service = await NotificationServiceImpl.create(client,
+        monitor: IdleMonitor(),
+        secondaryAddressFinder: finder) as NotificationServiceImpl;
+    addTearDown(service.stop);
+    await client.put(own('x'), 'x');
+    return (client, service);
+  }
+
+  /// The record of the content key x.todos@alice was written under, waiting
+  /// in [client]'s sync queue.
+  Future<String> queuedRecord(AtClientImpl client) async =>
+      (await client.getLocalSecondary()!.peekSyncQueue())
+          .singleWhere((name) => name.contains('.__ck.'));
+
+  NotificationParams toAlice(String id) => NotificationParams.forUpdate(
+      own(id)
+        ..sharedWith = alice
+        ..metadata.namespaceAware = false,
+      value: id);
+
+  test('The push fails', () async {
+    final (client, service) = await afterLocalFirstPut(connect(alice));
+    final record = await queuedRecord(client);
+    server.offline = true;
+
+    await expectLater(
+        service.notify(toAlice('y')),
+        throwsA(allOf(
+            same(statusFailure),
+            isA<AtConnectException>().having((e) => e.message, 'message',
+                'notify:status could not reach the atServer: offline'))),
+        reason: 'The push fails: the notify, which still asks the atServer '
+            "for the notification's status, throws the error that ask meets");
+    expect(notifies, isEmpty,
+        reason: 'The push fails: the notification is not sent');
+    expect(statusAsks, hasLength(1),
+        reason: 'the premise: notify went on to ask for the status of a '
+            'notification it never sent');
+    expect(
+        await client.getLocalSecondary()!.readSyncQueueEntry(record), isNotNull,
+        reason: "The push fails: the key's record is still waiting in E1's "
+            'sync queue');
+    expect(conveyanceUpdates(), isEmpty);
+
+    server.offline = false;
+    final sent = await service.notify(toAlice('v'));
+    expect(sent.notificationStatusEnum, NotificationStatusEnum.delivered,
+        reason: 'the control: once the atServer is reached the same notify '
+            'goes out');
+    expect(notifies, hasLength(1),
+        reason: 'the control: the instrument sees a notify: that is sent');
+  });
+
+  test(
+      "send throws that the content key's record could not be written, and "
+      'sends nothing', () async {
+    final (client, service) = await afterLocalFirstPut(connect(alice));
+    final record = await queuedRecord(client);
+    server.offline = true;
+
+    await expectLater(
+        service.send(
+            to: alice.toAtsign(), idAndNamespace: 'y.todos', body: 'y'),
+        throwsA(isA<AtClientException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+                startsWith('The record of the content key this write cites '
+                    'could not be written to the atServer, so the write was '
+                    'not sent'),
+                contains('offline')))),
+        reason: "send throws that the content key's record could not be "
+            'written, and sends nothing: send throws an AtClientException '
+            "saying the content key's record could not be written");
+    expect(notifies, isEmpty,
+        reason: "send throws that the content key's record could not be "
+            'written, and sends nothing: the notification is not sent');
+    expect(statusAsks, isEmpty, reason: 'send asks for no status');
+    expect(
+        await client.getLocalSecondary()!.readSyncQueueEntry(record), isNotNull,
+        reason: "the key's record is still waiting in E1's sync queue");
+
+    server.offline = false;
+    await service.send(
+        to: alice.toAtsign(), idAndNamespace: 'v.todos', body: 'v');
+    expect(notifies, hasLength(1),
+        reason: 'the control: the instrument sees a notify: that is sent');
   });
 
   test(

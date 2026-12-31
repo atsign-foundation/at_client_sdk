@@ -55,6 +55,12 @@ Feature: Post-quantum writes carry a marker older at_client releases skip
     When alice's client puts @bob:x.todos@alice sealed post-quantum
     Then the record carries the public key hash post-quantum-not-legacy with the algorithm sha512
 
+  Scenario: A post-quantum put with the default routing carries the marker
+    Given alice at pqActive, with the default local-first routing
+    When alice's client puts a value shared with bob
+    Then the record in its local storage carries the marker as its public key hash
+    And the update that sync sends to the atServer carries it too
+
   Scenario: A content key's conveyance carries the marker
     When alice's client files a content key for bob at todos
     Then the conveyance record carries the public key hash post-quantum-not-legacy with the algorithm sha512

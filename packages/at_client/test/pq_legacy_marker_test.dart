@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:at_chops/at_chops.dart';
@@ -6,6 +7,7 @@ import 'package:at_client/memory.dart';
 import 'package:at_client/src/client/pq_startup_gates.dart' show PqStartupGates;
 import 'package:at_client/src/manager/monitor.dart' show Monitor;
 import 'package:at_client/src/service/notification_service_impl.dart';
+import 'package:at_client/src/service/sync_service_impl.dart';
 import 'package:at_client/src/transformer/request_transformer/notify_request_transformer.dart';
 import 'package:at_client/src/transformer/response_transformer/notification_response_transformer.dart';
 import 'package:at_commons/at_builders.dart';
@@ -303,6 +305,90 @@ void main() {
         reason: 'the premise: the record was sealed post-quantum');
     expect(command, contains(_marker),
         reason: 'A post-quantum put carries the marker');
+  });
+
+  /// Every command [client]'s sync pushes to the atServer, once one for
+  /// [name] is among them: a real sync service over the client's local
+  /// storage and sync queue, whose atServer accepts every batch entry.
+  Future<List<String>> pushedBySync(AtClient client, String name) async {
+    final remote = MockRemoteSecondary();
+    // NOTE: the commit id each round reads, the same on both sides, so the
+    // round pushes the queue and pulls nothing.
+    when(() => remote.executeVerb(any()))
+        .thenAnswer((_) async => 'data:[{"value":"7"}]');
+    final commands = <String>[];
+    final reached = Completer<void>();
+    when(() => remote.executeCommand(any(that: startsWith('batch:')),
+        auth: any(named: 'auth'))).thenAnswer((inv) async {
+      final entries = jsonDecode((inv.positionalArguments.first as String)
+          .trim()
+          .substring('batch:'.length)) as List;
+      commands.addAll([for (final e in entries) e['command'] as String]);
+      if (!reached.isCompleted && commands.any((c) => c.contains(':$name '))) {
+        reached.complete();
+      }
+      return 'data:${jsonEncode([
+            for (final e in entries)
+              {
+                'id': e['id'],
+                'response': {'data': '7'}
+              }
+          ])}';
+    });
+    final owner = MockAtClient(posture: PqPosture.pqActive);
+    when(() => owner.getCurrentAtSign()).thenReturn(_alice);
+    when(() => owner.enrollmentId).thenReturn(null);
+    when(() => owner.getLocalSecondary())
+        .thenReturn(client.getLocalSecondary());
+    when(() => owner.get(any()))
+        .thenAnswer((_) async => AtValue()..value = '7');
+    final notifications = MockNotificationService();
+    when(() => notifications.subscribe(
+            regex: any(named: 'regex'),
+            shouldDecrypt: any(named: 'shouldDecrypt')))
+        .thenAnswer((_) => const Stream<AtNotification>.empty());
+    when(() => owner.notificationService).thenReturn(notifications);
+    final sync = await SyncServiceImpl.create(owner,
+        remoteSecondary: remote, warmStartSync: false) as SyncServiceImpl;
+    addTearDown(sync.close);
+
+    sync.sync();
+    await reached.future.timeout(const Duration(seconds: 10));
+    return commands;
+  }
+
+  test('A post-quantum put with the default routing carries the marker',
+      () async {
+    final server = _AliceServer(bobsRsa.atPublicKey.publicKey);
+    final client = await alice(server, providers: await background());
+    const name = '$_bob:x.$_namespace$_alice';
+
+    await client.put(toBob(), 'memo');
+
+    expect(server.updates.where((c) => c.contains(':$name ')), isEmpty,
+        reason: 'the premise: the put went to local storage, not to the '
+            'atServer');
+    final stored = await client.getLocalSecondary()!.keyStore!.getMeta(name);
+    expect(stored?.appMetadata?.providerId, 'at/symmetric/AES/GCM',
+        reason: 'the premise: the record was sealed post-quantum');
+    expect(stored?.pubKeyHash?.hash, 'post-quantum-not-legacy',
+        reason: 'A post-quantum put with the default routing carries the '
+            'marker: the record in its local storage carries the marker as '
+            'its public key hash');
+    expect(stored?.pubKeyHash?.hashingAlgo, 'sha512',
+        reason: 'A post-quantum put with the default routing carries the '
+            'marker: under the algorithm sha512');
+
+    final pushed = await pushedBySync(client, name);
+
+    final update = pushed.singleWhere((c) => c.contains(':$name '),
+        orElse: () => fail('no single sync update of $name in $pushed'));
+    expect(update, startsWith('update:'),
+        reason: 'the premise: sync sends the record as an update');
+    expect(update, contains(_marker),
+        reason: 'A post-quantum put with the default routing carries the '
+            'marker: the update that sync sends to the atServer carries it '
+            'too');
   });
 
   test("A content key's conveyance carries the marker", () async {

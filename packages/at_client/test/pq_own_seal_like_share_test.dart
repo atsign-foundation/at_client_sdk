@@ -544,6 +544,75 @@ void main() {
             'to, so the refusal above is the verification and nothing else');
   });
 
+  test('An own write whose content key the enrollment may not file is refused',
+      () async {
+    final reader = clientOf('r-eid', {'todos': 'r'}, inMemory(holds: true));
+
+    await expectLater(
+        put(reader, 'x.todos$_alice'),
+        throwsA(isA<ContentKeyFilingRefusedException>()
+            .having((e) => e.recipient, 'recipient', _alice)
+            .having((e) => e.namespace, 'namespace', 'todos')),
+        reason: 'An own write whose content key the enrollment may not file '
+            'is refused: the put throws ContentKeyFilingRefusedException');
+    expect(server.written, isEmpty,
+        reason: 'An own write whose content key the enrollment may not file '
+            'is refused: nothing is written to the atServer');
+
+    await put(startE1(), 'y.todos$_alice');
+    expect(server.written, isNotEmpty,
+        reason: 'the control: the same write by an enrollment granted todos '
+            'rw reaches the atServer, and the instrument sees it');
+  });
+
+  test(
+      'A narrow writer without the private cuts a new key after a restart, '
+      'and a deleting rotation removes only the current one', () async {
+    const grants = {'list.todos': 'rw'};
+    final writer = clientOf('e3-eid', grants, inMemory(holds: false));
+    final first = await put(writer, 'x.list.todos$_alice', sealTo: 'todos');
+    final firstCk = stamped(first)['ckKid'] as String;
+    expect(about(conveyanceOf(first, 'list.todos'))['ns'], 'todos',
+        reason: "the premise: x is sealed to alice's key at todos, and its "
+            'content key filed at list.todos');
+
+    final again = await put(writer, 'w.list.todos$_alice', sealTo: 'todos');
+    expect(stamped(again)['ckKid'], firstCk,
+        reason: 'the control: the same client, without a restart, puts the '
+            'same way and reuses its content key');
+
+    final restarted = clientOf('e3-eid', grants, inMemory(holds: false));
+    final second = await put(restarted, 'y.list.todos$_alice', sealTo: 'todos');
+    final secondCk = stamped(second)['ckKid'] as String;
+
+    expect(secondCk, isNot(firstCk),
+        reason: 'A narrow writer without the private cuts a new key after a '
+            'restart: the second put is sealed under a new content key');
+    for (final ck in [firstCk, secondCk]) {
+      expect(server.records.keys, contains('$ck.__ck.list.todos$_alice'),
+          reason: 'the premise: the record of each content key is on the '
+              'atServer before the rotation');
+    }
+
+    await restarted.data.ckManager!.rotateContentKey(
+        restarted.context, AtKey.fromString('z.list.todos$_alice'),
+        deleteSuperseded: true);
+
+    final afterRestart = '$secondCk.__ck.list.todos$_alice';
+    expect(server.deleted, contains(afterRestart),
+        reason: 'A narrow writer without the private cuts a new key after a '
+            'restart, and a deleting rotation removes only the current one: '
+            'the record of the content key E3 used after its restart is '
+            'deleted');
+    expect(server.records.keys, isNot(contains(afterRestart)),
+        reason: 'and the atServer no longer holds it');
+    expect(server.records.keys, contains('$firstCk.__ck.list.todos$_alice'),
+        reason: 'A narrow writer without the private cuts a new key after a '
+            'restart, and a deleting rotation removes only the current one: '
+            'the record of the content key it used before its restart stays '
+            'on the atServer');
+  });
+
   group('Beyond the scenarios', () {
     /// A ring holding alice's [keys], each seeded at its namespace.
     NskeyKeyRing Function(MockAtClient) holding(Map<String, XWingKeyPair> keys,
