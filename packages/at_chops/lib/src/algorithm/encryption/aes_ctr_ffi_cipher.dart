@@ -152,12 +152,12 @@ final class AesCtrFfiCipher {
   /// native output buffer instead of copying it — no per-chunk allocation.
   ///
   /// **The returned view is valid only until the next call to [update] or
-  /// [updateView] on this instance.** That call may reuse or grow `outBuf`,
-  /// so anything holding the view past it is reading freed or overwritten
-  /// memory. The one sanctioned consumer is a synchronous `Socket.add`,
-  /// which copies the bytes before this method can be called again; do not
-  /// store the view, pass it across an `await`, or hand it to anything
-  /// asynchronous. Everything else should use [update].
+  /// [updateView] on this instance, or to [dispose].** Those may overwrite or
+  /// free `outBuf`, so anything holding the view past them is reading freed or
+  /// overwritten memory. `Socket.add` does not copy its argument: it keeps the
+  /// list until the bytes are written, so copy the view before handing it to a
+  /// socket, or use [update]. Do not store the view, pass it across an
+  /// `await`, or hand it to anything asynchronous.
   Uint8List updateView(Uint8List input) {
     if (_state.released) {
       throw StateError('AesCtrFfiCipher.updateView called after dispose');
@@ -231,8 +231,7 @@ final class _NativeState {
 
   /// Chunks arriving off a socket are bounded well under [_minCapacity], so
   /// growing geometrically (and never below it) means the first growth is
-  /// normally the last: later chunks all fit the buffer [updateView] already
-  /// handed a view into, so that view never dangles in practice.
+  /// normally the last.
   static const int _minCapacity = 256 * 1024;
 
   void ensureCapacity(int length) {
