@@ -318,7 +318,9 @@ void main() {
   });
 
   test('UC-G1.13 · self-only', () async {
-    final mine = await enrol('g113-self');
+    // NOTE: rsa2048, because the update below installs an RSA key.
+    final mine = await enrol('g113-self',
+        keyExchangeMode: EnrollmentKeyExchangeMode.legacy);
     final other = await enrol('g113-other');
 
     final fresh = freshApkamPair();
