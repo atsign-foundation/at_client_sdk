@@ -20,6 +20,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import 'test_utils/mocks.dart';
+import 'test_utils/recorded_logs.dart';
 
 class Post {
   final String title;
@@ -44,7 +45,10 @@ class Reply {
 }
 
 void main() {
+  final logs = RecordedLogs();
+
   setUpAll(() {
+    logs.installOn();
     registerFallbackValue(FakeAtKey());
     AtCollection.registerFactory<Post>(Post.fromJson, typeTag: 'Post');
     AtCollection.registerFactory<Comment>(
@@ -64,6 +68,7 @@ void main() {
   late Map<String, Map<String, dynamic>> seed;
 
   setUp(() {
+    logs.records.clear();
     atClient = MockAtClient();
     notifStream = StreamController<AtNotification>.broadcast();
     seed = {};
@@ -474,6 +479,357 @@ void main() {
       await pump();
       expect(snapshots.last, isEmpty);
       await sub.cancel();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  /// Catalogue:
+  /// features/at_client/collection_watch_sub_unopenable_parent.feature
+  group('a parent whose sub-collection cannot be opened', () {
+    // Long enough that `comments.<id>.posts.app_1.my_apps` passes 128
+    // characters, and holding a character that reorders a log line.
+    final longId = 'b\u202e${'b' * 110}';
+
+    /// Parents `a`, [longId] (shared by @bob) and `c`, which list in that
+    /// order; `a` and `c` have one comment each.
+    void seedParents() {
+      seedPost('a', 'first');
+      seed['cached:$selfAtSignStr:$longId.$namespace@bob'] = {
+        'type': 'Post',
+        'obj': {'title': 'second'},
+      };
+      seedPost('c', 'third');
+      seedComment('a', 'ca', 'on a');
+      seedComment('c', 'cc', 'on c');
+    }
+
+    /// Listens to [watch] in a guarded zone, so that an error nothing catches
+    /// lands in [uncaught].
+    StreamSubscription<R> listenGuarded<R>(
+      Stream<R> Function() watch, {
+      required List<R> snapshots,
+      required List<Object> streamErrors,
+      required List<Object> uncaught,
+    }) {
+      late StreamSubscription<R> sub;
+      runZonedGuarded(() {
+        sub = watch().listen(snapshots.add, onError: streamErrors.add);
+      }, (e, _) => uncaught.add(e));
+      return sub;
+    }
+
+    Stream<List<WithChildren<Post, Comment>>> withSub() =>
+        buildPosts().query().watchWithSub<Comment>(
+              subName: 'comments',
+              subDefaultExpiration: const Duration(days: 7),
+              subFromJson: Comment.fromJson,
+              subTypeTag: 'Comment',
+            );
+
+    void notifyPost(String id, String operation) {
+      notifStream.add(AtNotification(
+        'nid-$operation-$id',
+        '$selfAtSignStr:$id.$namespace$selfAtSignStr',
+        selfAtSignStr,
+        selfAtSignStr,
+        DateTime.now().millisecondsSinceEpoch,
+        'key',
+        false,
+        operation: operation,
+      ));
+    }
+
+    test(
+        'watchWithSub lists a parent whose sub-collection cannot be opened, '
+        'with no children', () async {
+      seedParents();
+      final snapshots = <List<WithChildren<Post, Comment>>>[];
+      final streamErrors = <Object>[];
+      final uncaught = <Object>[];
+      final sub = listenGuarded(withSub,
+          snapshots: snapshots, streamErrors: streamErrors, uncaught: uncaught);
+      await pump();
+
+      expect([
+        for (final r in snapshots.last)
+          [
+            r.parent.id,
+            [for (final c in r.children) c.id],
+          ],
+      ], [
+        [
+          'a',
+          ['ca'],
+        ],
+        [longId, <String>[]],
+        [
+          'c',
+          ['cc'],
+        ],
+      ]);
+      expect(streamErrors, isEmpty);
+      expect(uncaught, isEmpty);
+      await sub.cancel();
+    });
+
+    test(
+        'watchWithTree lists a parent whose sub-collection cannot be opened, '
+        'with no children', () async {
+      seedParents();
+      final snapshots = <List<TreeNode<Post>>>[];
+      final streamErrors = <Object>[];
+      final uncaught = <Object>[];
+      final sub = listenGuarded(
+          () => buildPosts().query().watchWithTree([
+                SubSpec<Comment>(
+                  subName: 'comments',
+                  subDefaultExpiration: const Duration(days: 7),
+                  subFromJson: Comment.fromJson,
+                  subTypeTag: 'Comment',
+                ),
+              ]),
+          snapshots: snapshots,
+          streamErrors: streamErrors,
+          uncaught: uncaught);
+      await pump();
+
+      expect([
+        for (final n in snapshots.last)
+          [
+            n.parent.id,
+            n.branches['comments']?.map((c) => c.parent.id).toList(),
+          ],
+      ], [
+        [
+          'a',
+          ['ca'],
+        ],
+        [longId, <String>[]],
+        [
+          'c',
+          ['cc'],
+        ],
+      ]);
+      expect(streamErrors, isEmpty);
+      expect(uncaught, isEmpty);
+      await sub.cancel();
+    });
+
+    test(
+        'A parent whose sub-collection cannot be opened is named in one warning',
+        () async {
+      seedParents();
+      final snapshots = <List<WithChildren<Post, Comment>>>[];
+      final sub = listenGuarded(withSub,
+          snapshots: snapshots, streamErrors: [], uncaught: []);
+      await pump();
+      final parentSets = <List<String>>[];
+      void recordParents() =>
+          parentSets.add([for (final r in snapshots.last) r.parent.id]);
+      recordParents();
+
+      seedPost('d', 'fourth');
+      notifyPost('d', 'update');
+      await pump();
+      recordParents();
+      seed.remove('d.$namespace$selfAtSignStr');
+      notifyPost('d', 'delete');
+      await pump();
+      recordParents();
+
+      expect(
+        logs.at('WARNING'),
+        [
+          allOf(
+            contains('"@bob"'),
+            contains(r'"b\u202e' 'bbbbbbbbbb'),
+            isNot(contains('\u202e')),
+          ),
+        ],
+      );
+      expect(parentSets, [
+        ['a', longId, 'c'],
+        ['a', longId, 'c', 'd'],
+        ['a', longId, 'c'],
+      ]);
+      await sub.cancel();
+    });
+
+    /// The parents of [rows], each with the ids of its children.
+    List<List<Object>> rowsOf(List<WithChildren<Post, Comment>> rows) => [
+          for (final r in rows)
+            [
+              r.parent.id,
+              [for (final c in r.children) c.id],
+            ],
+        ];
+
+    test('A parent that leaves and returns is opened again', () async {
+      final ownLongId = 'b' * 112;
+      seedPost('a', 'first');
+      seedComment('a', 'ca', 'on a');
+      seedPost(ownLongId, 'second');
+      final snapshots = <List<WithChildren<Post, Comment>>>[];
+      final sub = listenGuarded(withSub,
+          snapshots: snapshots, streamErrors: [], uncaught: []);
+      await pump();
+      expect(logs.at('WARNING'), hasLength(1));
+
+      seed.remove('$ownLongId.$namespace$selfAtSignStr');
+      notifyPost(ownLongId, 'delete');
+      await pump();
+      expect(rowsOf(snapshots.last), [
+        [
+          'a',
+          ['ca'],
+        ],
+      ]);
+
+      seedPost(ownLongId, 'second');
+      notifyPost(ownLongId, 'update');
+      await pump();
+
+      expect(rowsOf(snapshots.last), [
+        [
+          'a',
+          ['ca'],
+        ],
+        [ownLongId, <String>[]],
+      ]);
+      expect(logs.at('WARNING'), hasLength(2));
+      expect(logs.at('WARNING').last, contains('"bbbbbbbbbb'));
+      await sub.cancel();
+    });
+
+    test(
+        'a sub-collection namespace of 128 characters is opened, and one of 129 '
+        'is not', () async {
+      // `comments.<id>.posts.app_1.my_apps` is 29 characters longer than <id>.
+      final at128 = 'a' * 99;
+      final at129 = 'b' * 100;
+      expect('comments.$at128.$namespace', hasLength(128));
+      seedPost(at128, 'first');
+      seedComment(at128, 'ca', 'on a');
+      seedPost(at129, 'second');
+      final snapshots = <List<WithChildren<Post, Comment>>>[];
+      final uncaught = <Object>[];
+      final sub = listenGuarded(withSub,
+          snapshots: snapshots, streamErrors: [], uncaught: uncaught);
+      await pump();
+
+      expect(rowsOf(snapshots.last), [
+        [
+          at128,
+          ['ca'],
+        ],
+        [at129, <String>[]],
+      ]);
+      expect(uncaught, isEmpty);
+      expect(logs.at('WARNING'), [contains('"bbbbbbbbbb')]);
+      await sub.cancel();
+    });
+
+    test(
+        'watchWithTree lists a parent with the sub-collections that can be '
+        'opened, and one warning names the others', () async {
+      // `c.<id>.posts.app_1.my_apps` is 125 characters, and the same under
+      // `likes` is 129.
+      final id = 'p' * 103;
+      seedPost(id, 'first');
+      seed['x.c.$id.$namespace$selfAtSignStr'] = {
+        'type': 'Comment',
+        'obj': {'body': 'on p'},
+        'parents': [
+          {'owner': selfAtSignStr},
+        ],
+      };
+      SubSpec<Comment> spec(String subName) => SubSpec<Comment>(
+            subName: subName,
+            subDefaultExpiration: const Duration(days: 7),
+            subFromJson: Comment.fromJson,
+            subTypeTag: 'Comment',
+          );
+      final snapshots = <List<TreeNode<Post>>>[];
+      final uncaught = <Object>[];
+      final sub = listenGuarded(
+          () => buildPosts()
+              .query()
+              .watchWithTree([spec('comments'), spec('c'), spec('likes')]),
+          snapshots: snapshots,
+          streamErrors: [],
+          uncaught: uncaught);
+      await pump();
+
+      final node = snapshots.last.single;
+      expect({
+        for (final b in node.branches.entries)
+          b.key: [for (final c in b.value) c.parent.id],
+      }, {
+        'comments': <String>[],
+        'c': ['x'],
+        'likes': <String>[],
+      });
+      expect(uncaught, isEmpty);
+      expect(logs.at('WARNING'), [
+        allOf(contains('sub-collections "comments", "likes"'),
+            isNot(contains('"c"'))),
+      ]);
+      await sub.cancel();
+    });
+
+    test(
+        'A mistake in declaring a sub-collection is not reported as a parent '
+        'that cannot be opened', () async {
+      Future<void> expectUncaught(
+          String parentId, String subName, String why, String reason,
+          {String? subTypeTag = 'Comment'}) async {
+        seed.clear();
+        seedPost(parentId, 'only');
+        logs.records.clear();
+        final posts = buildPosts().query();
+        final watches = <String, Stream<Object> Function()>{
+          'watchWithSub': () => posts.watchWithSub<Comment>(
+                subName: subName,
+                subDefaultExpiration: const Duration(days: 7),
+                subFromJson: Comment.fromJson,
+                subTypeTag: subTypeTag,
+              ),
+          'watchWithTree': () => posts.watchWithTree([
+                SubSpec<Comment>(
+                  subName: subName,
+                  subDefaultExpiration: const Duration(days: 7),
+                  subFromJson: Comment.fromJson,
+                  subTypeTag: subTypeTag,
+                ),
+              ]),
+        };
+        for (final watch in watches.entries) {
+          final streamErrors = <Object>[];
+          final uncaught = <Object>[];
+          final sub = listenGuarded(watch.value,
+              snapshots: [], streamErrors: streamErrors, uncaught: uncaught);
+          await pump();
+          expect(
+              uncaught,
+              [
+                isA<ArgumentError>()
+                    .having((e) => '${e.message}', 'message', contains(why)),
+              ],
+              reason: '${watch.key}: $reason');
+          expect(streamErrors, isEmpty, reason: '${watch.key}: $reason');
+          expect(logs.at('WARNING'), isEmpty, reason: '${watch.key}: $reason');
+          await sub.cancel();
+        }
+      }
+
+      // A parent too long for any sub-collection still reports the name.
+      final tooLong = 'b' * 112;
+      await expectUncaught(tooLong, 'my.comments',
+          'whitespace or a control character', 'a name with a dot');
+      await expectUncaught(tooLong, '__rr', 'is reserved', 'the reserved name');
+      await expectUncaught(
+          'a', 'comments', 'typeTag', 'a subFromJson with no subTypeTag',
+          subTypeTag: null);
     });
   });
 }

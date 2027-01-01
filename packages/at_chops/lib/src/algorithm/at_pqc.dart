@@ -3,6 +3,10 @@ import 'dart:typed_data';
 
 import 'package:at_chops/src/algorithm/at_algorithm.dart';
 import 'package:at_chops/src/algorithm/at_iv.dart';
+import 'package:at_chops/src/algorithm/encryption/aead_algorithm.dart';
+import 'package:at_chops/src/algorithm/encryption/aead_algorithm_order.dart';
+import 'package:at_chops/src/algorithm/encryption/aead_record_cipher_select.dart';
+import 'package:at_chops/src/algorithm/encryption/aead_record_sealer.dart';
 import 'package:at_chops/src/algorithm/encryption/aes.dart';
 import 'package:at_chops/src/algorithm/encryption/aes_ctr_ffi_algo.dart';
 import 'package:at_chops/src/algorithm/encryption/aes_ctr_ffi_cipher.dart';
@@ -11,6 +15,7 @@ import 'package:at_chops/src/algorithm/encryption/aes_gcm_ffi_algo.dart';
 import 'package:at_chops/src/algorithm/encryption/x_wing_ffi.dart';
 import 'package:at_chops/src/algorithm/encryption/x_wing_pure_dart.dart';
 import 'package:at_chops/src/algorithm/ffi/openssl_loader.dart';
+import 'package:at_chops/src/algorithm/ffi/openssl_version.dart';
 import 'package:at_chops/src/algorithm/signing/ml_dsa_65_ffi.dart';
 import 'package:at_chops/src/algorithm/signing/ml_dsa_65_pure_dart.dart';
 import 'package:at_chops/src/key/impl/aes_key.dart';
@@ -93,4 +98,73 @@ abstract final class AtPqc {
   static AesCtrFfiCipher? aesCtrStreamCipher(
           AESKey key, InitialisationVector iv) =>
       _aesCtrSupported ? AesCtrFfiCipher.fromLib(_lib!, key, iv) : null;
+
+  static final Map<AeadAlgorithm, bool> _aeadServedByOpenSsl =
+      Map<AeadAlgorithm, bool>.unmodifiable(<AeadAlgorithm, bool>{
+    for (final AeadAlgorithm a in AeadAlgorithm.values)
+      a: _lib != null && libCryptoServesAeadAlgorithm(_lib!, a),
+  });
+
+  /// Every [AeadAlgorithm] once, ordered by how fast this process expects
+  /// [aeadRecordSealer] and [aeadRecordOpener] to run it, fastest first.
+  ///
+  /// The expectation comes from which backend, OpenSSL or pure Dart, serves
+  /// each algorithm here and from the CPU capabilities libcrypto reports for
+  /// itself (an `OPENSSL_armcap` or `OPENSSL_ia32cap` override included). It
+  /// is fixed for the life of the process and is not a measurement: another
+  /// host may order them differently.
+  ///
+  /// With OpenSSL the order is about speed only. Where pure Dart runs both,
+  /// ChaCha20-Poly1305 comes first and is the better choice for
+  /// security too, since pure-Dart AES-256-GCM takes time that depends on the
+  /// key.
+  static final List<AeadAlgorithm> aeadAlgorithmsFastestFirst =
+      aeadAlgorithmsFastestFirstFor(
+          aesGcmOverOpenSsl: _aeadServedByOpenSsl[AeadAlgorithm.aes256Gcm]!,
+          chacha20Poly1305OverOpenSsl:
+              _aeadServedByOpenSsl[AeadAlgorithm.chacha20Poly1305]!,
+          aesGcmHardware: _lib != null &&
+              cpuInfoReportsAesGcmHardware(libCryptoCpuInfo(_lib!) ?? ''));
+
+  /// An [AeadRecordSealer] for [algorithm] from a copy of [secret] and [iv]:
+  /// OpenSSL when libcrypto supports [algorithm], else pure Dart. Never null;
+  /// both backends produce the same records. The caller must `dispose()` the
+  /// sealer.
+  ///
+  /// [secret] must be 32 uniformly random bytes, fresh for every connection and
+  /// every direction: never one secret for both directions, never reused after
+  /// a reconnect, never a password or a raw shared secret. [iv] is 12 bytes,
+  /// need not be secret, and must be the same at both ends.
+  ///
+  /// Throws [ArgumentError] for a [secret] or [iv] of any other length, and,
+  /// when OpenSSL cannot set up the cipher, `AtEncryptionException` or
+  /// [StateError].
+  static AeadRecordSealer aeadRecordSealer(AeadAlgorithm algorithm,
+          {required Uint8List secret, required Uint8List iv}) =>
+      aeadRecordSealerWith(
+          (Uint8List key) => aeadRecordCipherFor(_lib, algorithm, key,
+              servedByOpenSsl: _aeadServedByOpenSsl[algorithm]!),
+          secret: secret,
+          iv: iv);
+
+  /// An [AeadRecordOpener] for [algorithm] from a copy of [secret] and [iv],
+  /// its backend chosen as [aeadRecordSealer] chooses. The caller must
+  /// `dispose()` the opener.
+  ///
+  /// [secret] must be 32 uniformly random bytes, fresh for every connection and
+  /// every direction: never one secret for both directions, never reused after
+  /// a reconnect, never a password or a raw shared secret. [iv] is 12 bytes,
+  /// need not be secret, and must be the same at both ends. See
+  /// [AeadRecordOpener] for what an opener cannot notice.
+  ///
+  /// Throws [ArgumentError] for a [secret] or [iv] of any other length, and,
+  /// when OpenSSL cannot set up the cipher, `AtEncryptionException` or
+  /// [StateError].
+  static AeadRecordOpener aeadRecordOpener(AeadAlgorithm algorithm,
+          {required Uint8List secret, required Uint8List iv}) =>
+      aeadRecordOpenerWith(
+          (Uint8List key) => aeadRecordCipherFor(_lib, algorithm, key,
+              servedByOpenSsl: _aeadServedByOpenSsl[algorithm]!),
+          secret: secret,
+          iv: iv);
 }

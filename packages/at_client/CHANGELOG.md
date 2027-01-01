@@ -2,6 +2,12 @@
 
 - docs: `Enrollments.fetch` throws a `KeyNotFoundException` for an enrollment
   the atServer does not hold. Its dartdoc said it answered null.
+- fix: `readBy` of an item too long to carry read receipts, and
+  `wasMarkedReadByMe` of such an item another Atsign owns, throw on every
+  call.
+- fix: `watchWithSub` and `watchWithTree` carry on past a parent whose
+  sub-collection cannot be opened because its namespace would be too long; that
+  parent is listed with no children and a warning names it.
 - fix: **Behaviour change** a `get` with `useRemoteAtServer` set to false that
   local storage answers no longer asks an atServer for the value's keys; it
   throws when a key is not held locally. Legacy-encrypted values are unaffected.
