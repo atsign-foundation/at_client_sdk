@@ -16,14 +16,14 @@ const Duration retryDelay = Duration(seconds: 3);
 const String proxyHost = 'vip.ve.atsign.zone';
 final int proxyPort = virtualenvProxyPort;
 
-/// A pre-provisioned atSign, used only for a stateless `from:`.
+/// A pre-provisioned atSign, for a `from:` and a read of a public record.
 ///
-/// **Not one of the atSigns under test.** This suite deliberately runs without
-/// pkamLoad because its tests need atSigns that are NOT yet onboarded, and
-/// touching one here would be the fixture consuming the very state a test is
-/// about to create. `@sitaram🛠` ships in the image with a signing public key
-/// already installed — which `lookup:signing_publickey` below reads, and which
-/// `lookup:publickey` would not, that being state only pkamLoad creates.
+/// **Not the atSign under test**, which is sent a stateless `from:` and nothing
+/// more: this suite deliberately runs without pkamLoad because its tests need
+/// an atSign that is NOT yet onboarded. `@sitaram🛠` ships in the image with a
+/// signing public key already installed — which `lookup:signing_publickey`
+/// below reads, and which `lookup:publickey` would not, that being state only
+/// pkamLoad creates.
 const String probeAtSign = '@sitaram🛠';
 
 const int serveMaxTries = 40;
@@ -44,7 +44,9 @@ const Duration serveRetryDelay = Duration(seconds: 3);
 /// It probes the PROXY rather than the atServer directly, because the proxy is
 /// the path this suite uses and it has its own upstream to bring up: a check
 /// that talked to port 64 could pass while the bridge was still unusable.
-Future<bool> proxyServesSecondary() async {
+///
+/// With [read] false only the `from:` is sent, and its challenge is the answer.
+Future<bool> proxyServesSecondary(String atSign, {bool read = true}) async {
   for (int attempt = 1; attempt <= serveMaxTries; attempt++) {
     SecureSocket? socket;
     try {
@@ -56,17 +58,19 @@ Future<bool> proxyServesSecondary() async {
       // `from:` opens the bridge to the secondary — the half a bare TCP
       // connect to the proxy does not exercise, since the proxy answers
       // anything that is not a `from:` with its own address and closes.
-      socket.write('from:$probeAtSign\n');
+      socket.write('from:$atSign\n');
       await Future<void>.delayed(const Duration(seconds: 2));
       // And a real read over that bridge, so "the atServer answers" is proven
       // rather than "a socket opened".
-      socket.write('lookup:signing_publickey$probeAtSign\n');
-      await Future<void>.delayed(const Duration(seconds: 2));
+      if (read) {
+        socket.write('lookup:signing_publickey$atSign\n');
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
 
       await done.cancel();
       final text = responses.toString();
       if (text.contains('data:') && !text.contains('data:null')) {
-        print('✓ the proxy carried a lookup to $probeAtSign and back');
+        print('✓ the proxy carried a request to $atSign and back');
         return true;
       }
       print('attempt $attempt of $serveMaxTries: the proxy is listening but '
@@ -79,12 +83,17 @@ Future<bool> proxyServesSecondary() async {
     }
     if (attempt < serveMaxTries) await Future.delayed(serveRetryDelay);
   }
-  print('✗ the proxy never carried a request to $probeAtSign. The containers '
+  print('✗ the proxy never carried a request to $atSign. The containers '
       'are up, so this is the atServer or the bridge still starting — or a '
       'proxy that cannot reach the virtualenv atDirectory. Do NOT read a test '
       'failure after this as a product failure.');
   return false;
 }
+
+/// Whether the proxy serves [probeAtSign] and the atSign under test.
+Future<bool> proxyIsReady() async =>
+    await proxyServesSecondary(probeAtSign) &&
+    await proxyServesSecondary(atSignUnderTest, read: false);
 
 Future<bool> checkDockerContainers() async {
   for (int attempt = 1; attempt <= maxRetries; attempt++) {
@@ -171,7 +180,7 @@ void main(List<String> arguments) async {
   // Containers first: it fails in seconds with a clear message when compose
   // never came up, which the slower probe below would only report as a
   // timeout.
-  bool isReady = await checkDockerContainers() && await proxyServesSecondary();
+  bool isReady = await checkDockerContainers() && await proxyIsReady();
 
   if (isReady) {
     print('✓ Docker containers are ready and the proxy is serving');
@@ -195,7 +204,7 @@ void main(List<String> arguments) async {
         print('Rechecking Docker readiness...');
         bool recheckReady = await checkDockerContainers();
 
-        if (recheckReady && await proxyServesSecondary()) {
+        if (recheckReady && await proxyIsReady()) {
           print('✓ Docker containers are now ready and the proxy is serving');
           exit(0);
         } else {
