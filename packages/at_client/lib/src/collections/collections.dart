@@ -5299,6 +5299,9 @@ final class CItem<T> {
   Future<Set<Atsign>> get readBy async {
     await _readersLoadMutex.protect(() async {
       if (_readers != null) return;
+      // NOTE: opened before anything is kept, so a receipt collection that
+      // cannot be opened throws on every call.
+      final rr = _collection.readReceiptsFor(this);
       // Subscribe BEFORE the fetch so events arriving during the I/O
       // are not lost. Initialise the set synchronously so the listener
       // has somewhere to append.
@@ -5322,7 +5325,6 @@ final class CItem<T> {
       // missing one reader is far preferable to crashing every read
       // path that touches the cache (including ownership checks via
       // `wasMarkedReadByMe`).
-      final rr = _collection.readReceiptsFor(this);
       final tolerant = rr.getItemsAsStream().handleError((Object e) {
         _collection._logger.warning('readBy: skipping __rr decode error: $e');
       }, test: (e) => e is CItemReadException);
