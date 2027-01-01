@@ -2338,9 +2338,8 @@ class AtClientImpl implements AtClient {
 
   /// Rebuilds everything `_init` derives from the enrollment id, after it has
   /// changed. The old connection is closed explicitly: left open it stays
-  /// authenticated as the superseded enrollment, for good when that
-  /// enrollment is fully privileged, and until its next command once the
-  /// atServer has revoked a scoped one.
+  /// authenticated as the superseded enrollment, which the atServer leaves
+  /// approved.
   Future<void> _rederiveFromEnrollment(
       {required String? previousEnrollmentId}) async {
     await _resolveSigningAlgoFromKeyMaterial();
