@@ -203,6 +203,9 @@ final class EVP_CIPHER_CTX extends Opaque {}
 typedef EvpAes256GcmNative = Pointer<EVP_CIPHER> Function();
 typedef EvpAes256GcmDart = Pointer<EVP_CIPHER> Function();
 
+typedef EvpChacha20Poly1305Native = Pointer<EVP_CIPHER> Function();
+typedef EvpChacha20Poly1305Dart = Pointer<EVP_CIPHER> Function();
+
 typedef EvpAes128CtrNative = Pointer<EVP_CIPHER> Function();
 typedef EvpAes128CtrDart = Pointer<EVP_CIPHER> Function();
 
@@ -291,7 +294,8 @@ typedef EvpCipherCtxCtrlNative = Int32 Function(
 typedef EvpCipherCtxCtrlDart = int Function(
     Pointer<EVP_CIPHER_CTX>, int, int, Pointer<Void>);
 
-// EVP_CIPHER_CTX_ctrl type values used for GCM
+// EVP_CIPHER_CTX_ctrl type values used for GCM. The two tag controls are the
+// ones every AEAD takes (EVP_CTRL_AEAD_*).
 const int evpCtrlGcmSetIvlen = 0x9;
 const int evpCtrlGcmGetTag = 0x10;
 const int evpCtrlGcmSetTag = 0x11;
