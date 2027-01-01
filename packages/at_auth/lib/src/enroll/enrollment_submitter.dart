@@ -463,19 +463,18 @@ class EnrollmentSubmitter {
   /// read held, or already hold the new enrollment's, when there is nothing
   /// left to file.
   ///
-  /// A failed filing changes nothing on the atServer: the enrollment stays
-  /// approved, and the [AtEnrollmentException] names it. It is unusable without
-  /// its private key, and revocable. A rerun returns it when the store kept its
-  /// keys, and requests another when it did not.
+  /// A failed filing, or a crash between the approval and the filing, changes
+  /// nothing more on the atServer: the enrollment stays approved, and a failed
+  /// filing's [AtEnrollmentException] names it. Start the client again before
+  /// revoking it. A rerun returns that enrollment when the store kept its
+  /// keys, and then nothing more is needed; only a client that runs as a
+  /// different enrollment leaves it unused and safe to revoke.
   ///
   /// Idempotent per keyfile: when the keyfile already holds an active
   /// ML-DSA-65 signing material under some enrollment id, that enrollment is
   /// returned and nothing is minted or submitted. Otherwise the keyfile is
   /// written back unchanged first, and one that cannot be written, or holds no
-  /// authentication keypair, is refused before anything is sent. A crash after
-  /// the request lands but before the keyfile is written leaves an orphan
-  /// approved enrollment server-side whose private nobody holds — unusable and
-  /// revocable, and a rerun spawns a fresh enrollment.
+  /// authentication keypair, is refused before anything is sent.
   Future<AtEnrollmentResponse> _handleSelfEnrollmentRequest(
       AtSelfEnrollmentRequest request, AtLookUp atLookUp) async {
     if (request.namespaces.isEmpty) {
@@ -710,8 +709,9 @@ class EnrollmentSubmitter {
       } catch (e) {
         throw AtEnrollmentException('the self-enrollment was approved, but '
             'the keys for ${request.atSign} could not be written ($e). The '
-            'enrollment $newEnrollmentId stays approved; a store that failed '
-            'after being given its keys may have stored them.');
+            'enrollment $newEnrollmentId stays approved: start again, and '
+            'revoke it only if the client then runs as a different '
+            'enrollment.');
       }
 
       return AtEnrollmentResponse(newEnrollmentId, enrollStatus,

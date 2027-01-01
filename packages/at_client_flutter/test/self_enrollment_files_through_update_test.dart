@@ -80,7 +80,7 @@ void main() {
       });
 
   /// An atServer that has [addNamespaceKey] run before it approves the
-  /// self-enrollment's request, and confirms a revoke.
+  /// self-enrollment's request, and answers no other command.
   _MockAtLookUp answeringAfterAnotherWriter() {
     final lookUp = _MockAtLookUp();
     when(
@@ -90,9 +90,6 @@ void main() {
       if (command.startsWith('enroll:request:')) {
         await addNamespaceKey();
         return 'data:{"enrollmentId":"new-123","status":"approved"}';
-      }
-      if (command.startsWith('enroll:revoke:')) {
-        return 'data:{"enrollmentId":"new-123","status":"revoked"}';
       }
       throw StateError('the mocked atServer has no answer for: $command');
     });

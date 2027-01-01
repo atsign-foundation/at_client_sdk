@@ -21,9 +21,11 @@ Feature: A self-enrollment files its keys through update
   Denial of service: a writer that removes the keyfile meanwhile makes the
   self-enrollment fail; such a writer could remove the keyfile at any other
   time too. A failed filing changes nothing on the atServer: the enrollment
-  stays approved and the error names it, so that an enrollment holding
-  __manage can revoke it. Each failed filing leaves one such enrollment, and
-  nobody can use it without its private key.
+  stays approved, nobody can use it without its private key, and the error
+  names it. Start the client again first: if it then runs as that
+  enrollment, the keys were stored and nothing more is needed; only if it
+  runs as a different enrollment is the named one unused, and safe to revoke
+  from an enrollment holding __manage.
   Forgery and impersonation: the connection authenticates as the keyfile's
   enrollment, and the filing checks that the keys still hold the
   authentication keypair read before the request: a keyfile replaced
@@ -77,6 +79,13 @@ Feature: A self-enrollment files its keys through update
     When a self-enrollment is approved by the atServer
     Then the second run returns false
     And the self-enrollment succeeds with the new enrollment's keys and no revoke is sent
+
+  Scenario: A self-enrollment run again after its keys were stored returns that enrollment
+    # packages/at_auth/test/at_self_enrollment_test.dart
+    Given a keys store whose update stores the change's result and then throws
+    When the self-enrollment is approved by the atServer, fails, and is run again
+    Then the second run returns the first run's enrollment with its keys
+    And one enrollment request was sent in all, and no revoke
 
   Scenario: A key another writer adds to the keychain while a self-enrollment waits on the atServer is kept
     # packages/at_client_flutter/test/self_enrollment_files_through_update_test.dart

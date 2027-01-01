@@ -11,8 +11,8 @@ Feature: Instances of a program that share a keyfile retrofit it one at a time
   connection.
   DoS: a lock whose holder died is stale after two minutes, and a waiter waits
   for it at most thirty seconds.
-  Forgery and impersonation: no instance leaves an approved enrollment whose
-  private key nobody holds.
+  Forgery and impersonation: an instance whose filing fails leaves the
+  enrollment it created approved, and its error names it.
 
   Scenario: Instances of a program sharing a keyfile retrofit it one at a time
     Given an atSign's keyfile whose credential is an RSA key, opened through CliKeys.fileFor by two instances of a program

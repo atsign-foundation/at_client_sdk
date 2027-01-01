@@ -1063,6 +1063,37 @@ void main() {
       }
       expect(revokesIn(sent), isEmpty);
     });
+
+    test(
+        'A self-enrollment run again after its keys were stored returns that '
+        'enrollment', () async {
+      final keysIo = _ThrowsAfterStoringKeysIo();
+      final session = await sessionOn(keysIo);
+      final sent = <String>[];
+      final lookUp = answeringAfter(() async {}, sent);
+
+      await expectLater(
+          () => AtEnrollmentImpl().submit(requestFor(session), lookUp),
+          throwsA(isA<AtEnrollmentException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('_ThrownAfterStoring'),
+                  contains('enrollment new-123 stays approved')))));
+      final rerun =
+          await AtEnrollmentImpl().submit(requestFor(session), lookUp);
+
+      expect(sent, hasLength(1),
+          reason: 'one request in all, and no revoke is sent');
+      final params = jsonDecode(sent.single.substring('enroll:request:'.length))
+          as Map<String, dynamic>;
+      expect(rerun.enrollmentId, 'new-123');
+      expect(rerun.enrollStatus, EnrollmentStatus.approved);
+      // ignore: deprecated_member_use_from_same_package
+      final returned = rerun.atAuthKeys!;
+      expect(returned.keysForEnrollment('new-123'), hasLength(2));
+      expect(returned.authenticationKeyPairFor('new-123')?.publicKey,
+          params['apkamPublicKey']);
+    });
   });
 
   group(
@@ -1219,6 +1250,28 @@ class _RunsAgainAfterStoringKeysIo extends InMemoryAtKeysIo {
       await flush(atsign, copy);
     }
   }
+}
+
+/// An in-memory keyfile whose [update] stores a change that adds keys, then
+/// throws.
+class _ThrowsAfterStoringKeysIo extends InMemoryAtKeysIo {
+  // ignore: invalid_use_of_visible_for_testing_member
+  _ThrowsAfterStoringKeysIo();
+
+  @override
+  Future<void> update(
+      Atsign atsign, FutureOr<bool> Function(AtKeys keys) mutate) async {
+    final stored = (await read(atsign.toString()))..atsign ??= atsign;
+    final copy = AtKeys.fromJson(stored.toJson());
+    if (!await mutate(copy)) return;
+    await flush(atsign, copy);
+    if (copy.keys.length > stored.keys.length) throw _ThrownAfterStoring();
+  }
+}
+
+class _ThrownAfterStoring implements Exception {
+  @override
+  String toString() => '_ThrownAfterStoring: the reply was lost';
 }
 
 /// An in-memory keyfile whose [update] runs the change twice, each time on a
