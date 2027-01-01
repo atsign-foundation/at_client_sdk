@@ -45,16 +45,14 @@ final _logger = AtSignLogger('selfRetrofit');
 /// place, which is safe only there, inside `_init`, before the client has
 /// been filed in the instance map or handed to any caller.
 ///
-/// A legacy client that is live is left running: it keeps authenticating
-/// until the new enrollment first does, which is when the atServer revokes
-/// it as superseded (a fully privileged predecessor keeps its life). So a
-/// failure before that point leaves the legacy client fully usable, and
-/// nothing after it does. The new client opens on [storage]. To retrofit
-/// over the legacy client's own store, stop that client first, which releases
-/// its claim on a store the caller supplied without `closedByClient: true`,
-/// then call `forgetPrincipal()` on the store, and pass it here: a store
-/// refuses a client acting for another principal than the one that held it
-/// last, and the retrofit's enrollment is one.
+/// A legacy client that is live is left running, and keeps authenticating
+/// because the atServer leaves the predecessor enrollment approved. The new
+/// client opens on [storage]. To retrofit over the legacy client's own store,
+/// stop that client first, which releases its claim on a store the caller
+/// supplied without `closedByClient: true`, then call `forgetPrincipal()` on
+/// the store, and pass it here: a store refuses a client acting for another
+/// principal than the one that held it last, and the retrofit's enrollment is
+/// one.
 ///
 /// [atLookUp] serves the submission and the client, for a caller that holds
 /// a connection. Between the two its authenticator is cleared and its

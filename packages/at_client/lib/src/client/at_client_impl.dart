@@ -2167,10 +2167,8 @@ class AtClientImpl implements AtClient {
   /// service's own `RemoteSecondary` and the encryption service are all built
   /// from this client's enrollment id *after* `_init` returns, so settling it
   /// first makes every one of them correct by construction. A connection the
-  /// retrofit misses stays authenticated as the predecessor: once the new
-  /// enrollment first authenticates, the atServer revokes a scoped predecessor
-  /// and closes such a connection at its next command, while a fully
-  /// privileged predecessor keeps its life.
+  /// retrofit misses stays authenticated as the predecessor, which the
+  /// atServer leaves approved.
   ///
   /// Nothing is fatal, errors included: a client that cannot retrofit comes up
   /// on the credential it already had and tries again next start.

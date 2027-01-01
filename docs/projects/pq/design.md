@@ -1669,15 +1669,8 @@ approved.
    request states none. A stated term may narrow it but never widen it, and the
    successor never outlives the predecessor's recorded deadline.
 4. **Settlement.** At the successor's first PKAM authentication, the atServer
-   **settles** the predecessor
-   ([`decisions.md` 133](detail/decisions.md#133-a-revocation-follows-approval-and-a-replacement-settles-itself-2026-09-08)):
-   - the predecessor's approval children move onto the successor;
-   - a predecessor that is not fully privileged is **revoked as superseded**, with
-     its own expiry untouched;
-   - a fully privileged predecessor keeps its life;
-   - the successor is stamped `predecessorSettledAt`.
-
-   Nothing is deleted in place, and there is no grace.
+   stamps the successor `predecessorSettledAt` and leaves the predecessor
+   approved, its own expiry untouched, whether it is fully privileged or not.
 5. The new client acquires the signing root and the namespace nskey privates over
    the substrate ([section 2.2](#22-secretstore-push--pull-primitives)). It
    **mints the root in-flow if it is fully privileged and the Atsign publishes
@@ -1690,12 +1683,9 @@ approved.
    for a retrofitted one. A failure in the root step does not fail the retrofit.
 
 **A retrofit is once-off.** The atServer refuses to replace a replacement without
-an approver. Once a successor has authenticated, it refuses a second replacement
-of a predecessor that is not fully privileged; a sibling clone of that keyfile
-enrols over an OTP instead. A fully privileged predecessor can be replaced again,
-for example from a copy of its keyfile on another host. Each successor mints its
-own APKAM keypair, and the atServer refuses an APKAM key another enrollment
-already holds.
+an approver. The predecessor stays approved, so each copy of its keyfile may
+replace it, for example one on another host. Each successor mints its own APKAM
+keypair, and the atServer refuses an APKAM key another enrollment already holds.
 
 **Once per keyfile.** The retrofit is idempotent per keyfile: a keyfile that
 already carries an enrollment of the requested algorithm reuses it and mints
