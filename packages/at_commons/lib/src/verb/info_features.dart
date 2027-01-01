@@ -42,6 +42,13 @@ class InfoFeature {
   /// the record as it was. A client sends `expect` only to an atServer that
   /// lists it.
   static const String updateExpect = 'update.expect';
+
+  /// The gate, by which an atSign's owner decides which other atSigns may
+  /// exchange data with it in each namespace.
+  ///
+  /// A client sends the `gate:` verb, and asks for quarantined notifications,
+  /// only on an atServer that lists it.
+  static const String gate = 'gate';
 }
 
 /// The statuses an atServer gives a feature in its `info` `features`, spelt

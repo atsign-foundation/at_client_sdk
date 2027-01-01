@@ -1,3 +1,11 @@
+## 5.30.0
+
+- feat: three error codes for an exchange an atServer's gate refuses: AT0033
+  `NotAcceptedException`, AT0034 `QuarantineLimitException` and AT0035
+  `QuarantineSizeException`.
+- feat: `InfoFeature.gate` (`gate`), which an atServer that has the gate lists
+  in its `info` features.
+
 ## 5.29.0
 
 - feat: `Metadata.expireAt`, `availableFrom` and `neverExpire` set expiry and
