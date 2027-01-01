@@ -19,8 +19,8 @@ import 'utils/test_keys_dir.dart';
 import 'utils/virtualenv_ports.dart';
 
 /// A retrofit whose keyfile refuses the save after the atServer approved it:
-/// the new enrollment is revoked where the predecessor may revoke, the refusal
-/// is reported where it may not, and the next start retrofits again.
+/// the error names the new enrollment, which stays approved whether or not the
+/// predecessor may revoke it, and the next start retrofits again.
 ///
 /// ⚠️ One-shot, destructive server state: `@kevin🛠` and `@sameeraja🛠` are
 /// this file's alone.
@@ -148,8 +148,8 @@ void main() {
     }
 
     test(
-        'R1: a root predecessor revokes the enrollment it could not save, and '
-        'the next start retrofits', () async {
+        'R1: a root predecessor leaves the enrollment it could not save '
+        'approved, and the next start retrofits', () async {
       await makeLegacyAtSign(rootPredecessor);
       final keyfile = testKeysFile(rootPredecessor);
       await writeLegacyKeyfile(rootPredecessor, keyfile);
@@ -176,13 +176,14 @@ void main() {
       expect(
           failures.single,
           allOf(contains('could not be written'),
-              contains('The enrollment $orphan it created was revoked')),
-          reason: 'R1: the error names the enrollment and says it was revoked');
+              contains('enrollment $orphan stays approved')),
+          reason: 'R1: the error names the enrollment and says it stays '
+              'approved');
       expect(
           recordOf(await rosterAsPrimary(rootPredecessor), orphan!)['approval']
               ['state'],
-          'revoked',
-          reason: 'R1: the atServer holds the unsaved enrollment as revoked');
+          'approved',
+          reason: 'R1: the atServer holds the unsaved enrollment as approved');
       await first.stop();
 
       final second = await openWith(rootPredecessor, settings, keys);
@@ -237,8 +238,8 @@ void main() {
     }
 
     test(
-        'R2: a scoped predecessor reports the revoke it may not make, and the '
-        'next start retrofits', () async {
+        'R2: a scoped predecessor leaves the enrollment it could not save '
+        'approved, and the next start retrofits', () async {
       await activateThroughCli(
           scopedAtSign,
           auth_cli.EnrollerSettings(
@@ -295,17 +296,13 @@ void main() {
       expect(failures, hasLength(1));
       expect(
           failures.single,
-          allOf(
-              contains('could not be written'),
-              contains(
-                  'The enrollment $orphan it created could NOT be revoked'),
-              contains('__manage')),
-          reason:
-              'R2: the error says the revoke was refused, and why it can be');
+          allOf(contains('could not be written'),
+              contains('enrollment $orphan stays approved')),
+          reason: 'R2: the error names the enrollment and says it stays '
+              'approved');
       await first.stop();
       expect((await rosterAsMaster())[orphan], 'approved',
-          reason: 'R2: the enrollment the scoped predecessor could not revoke '
-              'is still approved');
+          reason: 'R2: the atServer holds the unsaved enrollment as approved');
 
       final second = await openWith(scopedAtSign, settings, keys);
 
