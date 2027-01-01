@@ -199,6 +199,12 @@ void main() {
           putRequestOptions: PutRequestOptions()..useRemoteAtServer = true)
       .then((_) {});
 
+  /// The stored `device_info` share as @plant's atServer gives it to
+  /// [reader], whose local storage may not have synced it yet.
+  Future<AtValue> storedDeviceInfo(AtClient reader) =>
+      reader.get(toAlice('device_info'),
+          getRequestOptions: GetRequestOptions()..useRemoteAtServer = true);
+
   Future<AtNotification>? report;
 
   /// pump's first notification of `report` to alice, sealed at dev, as
@@ -291,7 +297,7 @@ void main() {
 
     await pumpClient.stop();
     pumpClient = await start(pumpEnrollment, label: 'restarted');
-    expect((await pumpClient.get(toAlice('device_info'))).value, 'serial 7');
+    expect((await storedDeviceInfo(pumpClient)).value, 'serial 7');
     final result =
         await notifyAlice(pumpClient, toAlice('report'), sealTo: dev);
 
@@ -307,7 +313,7 @@ void main() {
       'opens the first\'s share from the writer\'s copy', () async {
     await deviceInfoStored();
 
-    expect((await pump2Client.get(toAlice('device_info'))).value, 'serial 7');
+    expect((await storedDeviceInfo(pump2Client)).value, 'serial 7');
   });
 
   test(
