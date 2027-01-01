@@ -5,40 +5,19 @@ import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'package:at_chops/at_chops_ffi.dart';
+import 'package:at_chops/src/algorithm/encryption/aead_record_ffi_cipher.dart';
 import 'package:at_chops/src/algorithm/ffi/secret_buffer.dart';
 import 'package:ffi/ffi.dart';
 import 'package:test/test.dart';
 
-/// Wraps [calloc] and records, for each buffer freed, its size and whether
-/// every byte was zero at the moment of the free.
-class _RecordingAllocator implements Allocator {
-  final Map<int, int> _live = {};
-  final List<({int length, bool cleared})> freed = [];
-
-  @override
-  Pointer<T> allocate<T extends NativeType>(int byteCount, {int? alignment}) {
-    final Pointer<T> p = calloc.allocate<T>(byteCount, alignment: alignment);
-    _live[p.address] = byteCount;
-    return p;
-  }
-
-  @override
-  void free(Pointer<NativeType> pointer) {
-    final int length = _live.remove(pointer.address)!;
-    final Uint8List bytes = pointer.cast<Uint8>().asTypedList(length);
-    freed.add((length: length, cleared: bytes.every((b) => b == 0)));
-    calloc.free(pointer);
-  }
-
-  int get liveCount => _live.length;
-}
+import 'recording_allocator.dart';
 
 void main() {
   final DynamicLibrary? lib = tryLoadLibCrypto();
-  late _RecordingAllocator recorder;
+  late RecordingAllocator recorder;
 
   setUp(() {
-    recorder = _RecordingAllocator();
+    recorder = RecordingAllocator();
     secretBufferAllocator = recorder;
   });
 
@@ -71,6 +50,74 @@ void main() {
     buf.asTypedList(4).setAll(0, [1, 2, 3, 4]);
     freeSecret(buf, 4);
     expect(recorder.freed.single, (length: 4, cleared: true));
+  });
+
+  group('AEAD record FFI', () {
+    setUp(() {
+      if (lib == null) fail('libcrypto not available on this host');
+    });
+
+    final Uint8List key =
+        Uint8List.fromList(List<int>.generate(32, (i) => i + 1));
+    final Uint8List nonce = Uint8List(12);
+
+    Uint8List filled(int length) =>
+        Uint8List(length)..fillRange(0, length, 0x5a);
+
+    for (final AeadAlgorithm a in AeadAlgorithm.values) {
+      test('${a.name}: the key and scratch buffers are cleared', () async {
+        late AeadRecordFfiCipher c;
+        expect(
+            await freedDuring(
+                () async => c = AeadRecordFfiCipher.fromLib(lib!, a, key)),
+            [32]);
+        // The second seal outgrows the first pair of scratch buffers.
+        expect(
+            await freedDuring(() async {
+              final Uint8List sealed = c.seal(filled(100), nonce: nonce);
+              c.open(sealed, nonce: nonce);
+              c.seal(filled(1400), nonce: nonce);
+              c.dispose();
+            }),
+            [116, 116, 1416, 1416]);
+      });
+
+      test('${a.name}: a scratch buffer that cannot be allocated leaks nothing',
+          () async {
+        final AeadRecordFfiCipher c =
+            AeadRecordFfiCipher.fromLib(lib!, a, key);
+        addTearDown(c.dispose);
+        recorder.allocationsBeforeFailure = 1;
+        expect(
+            await freedDuring(() async => expect(
+                () => c.seal(filled(100), nonce: nonce), throwsStateError)),
+            [116]);
+        recorder.allocationsBeforeFailure = null;
+        final Uint8List sealed = c.seal(filled(100), nonce: nonce);
+        expect(c.open(sealed, nonce: nonce), filled(100));
+      });
+
+      test('${a.name}: a failed open leaves no plaintext in native scratch', () {
+        final AeadRecordFfiCipher c =
+            AeadRecordFfiCipher.fromLib(lib!, a, key);
+        addTearDown(c.dispose);
+        final Uint8List plain = filled(1400);
+        final Uint8List sealed = c.seal(plain, nonce: nonce);
+        final Uint8List tampered = Uint8List.fromList(sealed)..[0] ^= 1;
+        // All but the byte the tampering changes.
+        bool holdsPlaintext() => recorder.live.any((Uint8List b) =>
+            b.length >= 1400 &&
+            b.sublist(1, 1400).every((int x) => x == 0x5a));
+
+        expect(() => c.open(tampered, nonce: nonce), throwsException);
+        expect(holdsPlaintext(), isFalse,
+            reason: 'unverified plaintext left in a native buffer');
+
+        expect(c.open(sealed, nonce: nonce), plain);
+        expect(holdsPlaintext(), isTrue,
+            reason: 'positive control: open writes plaintext there');
+      });
+    }
   });
 
   group('X25519 FFI', () {
