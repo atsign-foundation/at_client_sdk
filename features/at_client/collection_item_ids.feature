@@ -358,6 +358,14 @@ Feature: AtCollection checks every item id before using it in a key
     When create is called with no id
     Then the returned item's id is 8 characters, each a-z or 0-9
 
+  # Read receipts in a long namespace
+
+  Scenario: readBy and wasMarkedReadByMe of an item too long for read receipts throw on every call
+    Given an item with a 36-character id that @bob shares, in a collection whose namespace is 103 characters long
+    When wasMarkedReadByMe and then readBy are each called twice
+    Then each call throws ArgumentError saying the read-receipt namespace is too long
+    And readBySnapshot is empty
+
   # Upper case
 
   Scenario: Given the id "Todo-1", when create is called, then the item returned has the id "todo-1"

@@ -139,11 +139,11 @@ void main() {
     await notifications.close();
   });
 
-  /// A collection "todos.demo" of @alice, with no read or write recorded.
-  Future<AtCollection<String>> todos() async {
+  /// A collection [ns] of @alice, with no read or write recorded.
+  Future<AtCollection<String>> collectionOf(String ns) async {
     final c = collectionWithInjectedNotifications<String>(
       atClient,
-      namespace,
+      ns,
       const Duration(days: 7),
       notifications: notifications.stream,
     );
@@ -151,6 +151,9 @@ void main() {
     clearInteractions(atClient);
     return c;
   }
+
+  /// A collection "todos.demo" of @alice, with no read or write recorded.
+  Future<AtCollection<String>> todos() => collectionOf(namespace);
 
   void expectNothingWritten() {
     verifyNever(() => atClient.put(any(), any()));
@@ -924,6 +927,29 @@ void main() {
         reason: 'a remoteOnly client makes one lookup, on the atServer');
     expect(localLookups, 0, reason: 'no lookup reached local storage');
     expect(jsonDecode(store['todo-1.$namespace@alice']!.value)['obj'], 'v');
+  });
+
+  // Read receipts in a long namespace
+
+  test(
+      'readBy and wasMarkedReadByMe of an item too long for read receipts throw on every call',
+      () async {
+    final ns = '${'n' * 98}.demo';
+    const id = '123e4567-e89b-12d3-a456-426614174001';
+    final c = await collectionOf(ns);
+    seed('cached:@alice:$id.$ns@bob', 'v');
+    final item = await c.get(id, bob);
+    final tooLong = throwsA(isA<ArgumentError>().having(
+        (e) => '${e.message}', 'message', contains('than the 128 allowed')));
+
+    for (var call = 0; call < 2; call++) {
+      await expectLater(item.wasMarkedReadByMe, tooLong);
+    }
+    for (var call = 0; call < 2; call++) {
+      await expectLater(() => item.readBy, tooLong);
+    }
+
+    expect(item.readBySnapshot, isEmpty);
   });
 
   // Upper case
