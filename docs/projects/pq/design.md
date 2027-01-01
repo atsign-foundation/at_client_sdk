@@ -1046,10 +1046,10 @@ to [ruling 38](detail/decisions.md#38-key-material-self-heals-mint-if-absent-els
   `mintOnboardingKeys`), and a new Atsign publishes its RSA `public:publickey`.
 - **`enroll:approve`** still conveys the encryption private key and the self-encryption key to
   each new enrollment.
-- **A posture move** replaces the enrollment with a new one rather than changing its keys. The
-  atServer revokes the predecessor as superseded once the successor first authenticates, except
-  a fully privileged predecessor, which keeps its life
+- **A posture move** replaces the enrollment with a new one rather than changing its keys
   ([ruling 134](detail/decisions.md#134-a-posture-move-replaces-the-enrollment-so-the-authentication-key-is-never-retained-2026-09-08)).
+  The atServer leaves the predecessor approved, its own expiry untouched, whether it is fully
+  privileged or not.
 
 **D1-D: the `disallowLegacyEncryption` flag.** A field on `AtClientPreference` that states
 "never write with the legacy provider":
@@ -1664,7 +1664,8 @@ approved.
    holds **exactly the predecessor's grants**: a request may omit `namespaces` and
    inherit them, or state them and be refused if they differ in any way
    ([`decisions.md` 128](detail/decisions.md#128-a-retrofits-successor-holds-its-predecessors-grants-and-may-not-choose-them-2026-08-31)).
-   The successor takes the predecessor's place in the approval graph.
+   The successor copies the predecessor's approver, so the two are siblings in the approval
+   graph.
 3. **Expiry.** The successor inherits the predecessor's key-expiry term when the
    request states none. A stated term may narrow it but never widen it, and the
    successor never outlives the predecessor's recorded deadline.
@@ -1701,12 +1702,11 @@ storage is opt-in (`KeychainAtKeysIo` in at_client_flutter). Revocation is per
 enrollment, and each enrollment carries its own `(appName, deviceName)` label for
 administration.
 
-**Legacy retirement.** The **supersession** written at the successor's first
-authentication, plus the existing `enroll:revoke`. There is **no per-APKAM-key
-delete operation**. For a predecessor that is not fully privileged, the
-supersession is what retires the pre-PQ credential, and a copy of the keyfile
-that has not upgraded by then is locked out. Revoking a live PQ enrollment's
-authentication is `enroll:revoke`. Cutting an enrollment out of future data is
+**Legacy retirement** is the existing `enroll:revoke`. There is **no
+per-APKAM-key delete operation**. The predecessor stays approved, so a copy of
+the keyfile that has not upgraded still authenticates until the predecessor is
+revoked. Revoking a live PQ enrollment's authentication is also
+`enroll:revoke`. Cutting an enrollment out of future data is
 nskey-keypair rotation that excludes it
 ([section 1.7](#17-forward-secrecy--rotation-levers-ck-rotation-vs-nskey-keypair-rotation)).
 
@@ -1760,7 +1760,8 @@ approval.
     issuing it.
   - It refuses one that would leave the Atsign without a permanent fully
     privileged enrollment.
-  - A retrofit's successor inherits its predecessor's place in the graph.
+  - A retrofit's successor is its predecessor's sibling in the graph, not its
+    descendant.
 - **Legacy material stays in the keyfile.** The retrofit files the successor's
   keys in the keyfile that already holds the legacy encryption keypair and
   self-encryption key, never a fresh file, and sends no
@@ -1775,8 +1776,8 @@ approval.
 - **No cap on the predecessor, and no grace.** A predecessor is settled once, at
   its successor's first authentication (step 4)
   ([`decisions.md` 133](detail/decisions.md#133-a-revocation-follows-approval-and-a-replacement-settles-itself-2026-09-08)).
-  A connection still open as a revoked predecessor is closed at its next command,
-  and a copy of its keyfile is refused when it authenticates.
+  The predecessor stays approved, so a connection still open as it stays
+  authenticated, and a copy of its keyfile still authenticates.
 - **For a retrofitted enrollment the start-time pull is the normal path, not a
   backstop.** No approver conveys anything to it. Delivery is store-and-forward in
   both directions, so "heals when each device next runs" is a question of
@@ -2915,9 +2916,8 @@ move **replaces** the enrollment: a credential whose posture wants a stronger
 authentication algorithm retrofits into a new enrollment that owns a client
 data signing key from birth
 ([ruling 134](detail/decisions.md#134-a-posture-move-replaces-the-enrollment-so-the-authentication-key-is-never-retained-2026-09-08)).
-A fully privileged predecessor keeps its `_apsk` where verifiers read it; a
-non-root predecessor's moves to `.r.__e` when its successor first
-authenticates, and what it signed is then refused with that reason
+The predecessor stays approved and keeps its `_apsk` where verifiers read it
+until it is revoked, when what it signed is refused with that reason
 ([ruling 144.3](detail/decisions.md#1443-every-move-of-_apsk-stands-and-verification-tells-the-locations-apart)).
 Naming an algorithm this build produces no envelope signature for is refused at
 construction rather than skipped. The reasoning for each of those is in
