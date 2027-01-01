@@ -46,9 +46,15 @@ class InfoFeature {
   /// The gate, by which an atSign's owner decides which other atSigns may
   /// exchange data with it in each namespace.
   ///
-  /// A client sends the `gate:` verb, and asks for quarantined notifications,
-  /// only on an atServer that lists it.
+  /// A client sends the `gate:` verb only to an atServer that lists it.
   static const String gate = 'gate';
+
+  /// The gate's open namespaces, where an atSign not yet admitted may reach
+  /// the owner under limits, and is quarantined.
+  ///
+  /// A client opens a namespace, denies an atSign in one, or asks for
+  /// quarantined notifications only on an atServer that lists it.
+  static const String gateQuarantine = 'gate.quarantine';
 }
 
 /// The statuses an atServer gives a feature in its `info` `features`, spelt

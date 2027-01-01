@@ -12,6 +12,7 @@ void main() {
     expect(InfoFeature.notifyAll, 'notify.all');
     expect(InfoFeature.notifyText, 'notify.text');
     expect(InfoFeature.gate, 'gate');
+    expect(InfoFeature.gateQuarantine, 'gate.quarantine');
     expect(InfoFeature.otpList, 'otp.list');
     expect(InfoFeature.otpDelete, 'otp.delete');
     expect(InfoFeatureStatus.preview, 'Preview');

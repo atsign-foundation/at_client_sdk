@@ -3,8 +3,9 @@
 - feat: three error codes for an exchange an atServer's gate refuses: AT0033
   `NotAcceptedException`, AT0034 `QuarantineLimitException` and AT0035
   `QuarantineSizeException`.
-- feat: `InfoFeature.gate` (`gate`), which an atServer that has the gate lists
-  in its `info` features.
+- feat: `InfoFeature.gate` (`gate`) and `InfoFeature.gateQuarantine`
+  (`gate.quarantine`), which an atServer that has the gate, and its open
+  namespaces, lists in its `info` features.
 
 ## 5.29.0
 
