@@ -22,6 +22,9 @@
 - fix: of two `buildAtClient` calls for one Atsign and enrollment started
   together on different storages, one now throws a `StateError`; both used to
   return a client.
+- feat: a notification an atServer's gate refuses is reported once and not sent
+  again. `AtNotifyErrorReplyException.isRefusedForGood` is true for AT0033, and
+  a `refused` final status calls `onError`.
 
 ## 4.8.0
 
