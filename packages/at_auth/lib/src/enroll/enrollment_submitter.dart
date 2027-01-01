@@ -451,7 +451,8 @@ class EnrollmentSubmitter {
   /// `fileRetrofitSerializer` covers a `FileAtKeysIo`. There the critical
   /// section spans the whole check → mint → submit → persist sequence, so two
   /// processes sharing one keyfile cannot both mint. Elsewhere both may send
-  /// a request, and the second to file is refused and revokes its enrollment.
+  /// a request, and the second to file is refused and its enrollment stays
+  /// approved.
   ///
   /// The new enrollment's keys are filed through the store's
   /// [WrittenAtKeysIo.update], on a fresh read, so material another writer
@@ -459,17 +460,21 @@ class EnrollmentSubmitter {
   /// written again. The request to the atServer stays outside that update,
   /// since an update may run its change more than once. The filing is refused
   /// unless the fresh keys still hold the authentication keypair the first
-  /// read held, and a refused filing revokes the new enrollment.
+  /// read held, or already hold the new enrollment's, when there is nothing
+  /// left to file.
+  ///
+  /// A failed filing changes nothing on the atServer: the enrollment stays
+  /// approved, and the [AtEnrollmentException] names it. It is unusable without
+  /// its private key, and revocable. A rerun returns it when the store kept its
+  /// keys, and requests another when it did not.
   ///
   /// Idempotent per keyfile: when the keyfile already holds an active
   /// ML-DSA-65 signing material under some enrollment id, that enrollment is
   /// returned and nothing is minted or submitted. Otherwise the keyfile is
   /// written back unchanged first, and one that cannot be written, or holds no
-  /// authentication keypair, is refused before anything is sent; one that
-  /// refuses the filing after approval has the new enrollment revoked, best
-  /// effort. A crash after the request lands but before the keyfile is
-  /// written leaves an orphan approved
-  /// enrollment server-side whose private nobody holds — unusable and
+  /// authentication keypair, is refused before anything is sent. A crash after
+  /// the request lands but before the keyfile is written leaves an orphan
+  /// approved enrollment server-side whose private nobody holds — unusable and
   /// revocable, and a rerun spawns a fresh enrollment.
   Future<AtEnrollmentResponse> _handleSelfEnrollmentRequest(
       AtSelfEnrollmentRequest request, AtLookUp atLookUp) async {
@@ -666,8 +671,13 @@ class EnrollmentSubmitter {
       AtKeys? filed;
       try {
         await keysIo.update(request.atSign.toAtsign(), (keys) {
-          // NOTE: update may run this again on a fresh read; only the last
-          // run counts.
+          // NOTE: update may run this again on a fresh read, which may
+          // already hold what an earlier run filed.
+          if (keys.authenticationKeyPairFor(newEnrollmentId)?.publicKey ==
+              apkamPublic) {
+            filed = keys;
+            return false;
+          }
           // NOTE: the keys filed into must hold the authentication keypair
           // the first read held.
           final keyPair = _authenticationKeyPairOf(keys);
@@ -698,24 +708,10 @@ class EnrollmentSubmitter {
               'running its change, so nothing was filed');
         }
       } catch (e) {
-        // NOTE: an approved enrollment whose keys were not saved is revoked;
-        // revoking needs `__manage`, which a scoped parent may not hold.
-        var cleanup = 'The enrollment $newEnrollmentId it created was '
-            'revoked.';
-        try {
-          await _approver.revoke(
-              EnrollmentRequestDecision.revoked(
-                  newEnrollmentId, request.atSign),
-              atLookUp);
-        } catch (revokeError) {
-          cleanup = 'The enrollment $newEnrollmentId it created could NOT be '
-              'revoked ($revokeError); revoking needs __manage, which the '
-              'enrollment this connection authenticated as may not hold. It '
-              'stays approved, and no keyfile holds its private key.';
-        }
         throw AtEnrollmentException('the self-enrollment was approved, but '
-            'the keyfile for ${request.atSign} could not be written ($e). '
-            '$cleanup');
+            'the keys for ${request.atSign} could not be written ($e). The '
+            'enrollment $newEnrollmentId stays approved; a store that failed '
+            'after being given its keys may have stored them.');
       }
 
       return AtEnrollmentResponse(newEnrollmentId, enrollStatus,

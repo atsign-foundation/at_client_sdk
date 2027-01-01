@@ -51,6 +51,16 @@ void main() {
     );
   }
 
+  /// A session on [keysIo], which is given @alice's legacy keys.
+  Future<AtAuthSession> sessionOn(InMemoryAtKeysIo keysIo) async {
+    await keysIo.write(atSign, legacyKeys());
+    return AtAuthSession(
+        atSign: atSign,
+        rootDomain: const AtRootDomain('127.0.0.1', 1),
+        atKeysIo: keysIo,
+        enrollmentId: 'legacy-1');
+  }
+
   AtSelfEnrollmentRequest requestFor(AtAuthSession session) =>
       AtSelfEnrollmentRequest(
           session: session,
@@ -717,19 +727,13 @@ void main() {
       );
     }
 
-    /// Approves every request, answers a revoke with [revokeAnswer], and
-    /// records every command it is sent.
-    MockAtLookUp recordingLookUp(List<String> sent,
-        {String revokeAnswer =
-            'data:{"enrollmentId":"new-123","status":"revoked"}'}) {
+    /// Approves every request, and records every command it is sent.
+    MockAtLookUp recordingLookUp(List<String> sent) {
       final mock = MockAtLookUp();
       when(() => mock.executeCommand(any(), auth: any(named: 'auth')))
           .thenAnswer((invocation) async {
-        final command = invocation.positionalArguments.first as String;
-        sent.add(command);
-        return command.startsWith('enroll:revoke:')
-            ? revokeAnswer
-            : approvedResponse;
+        sent.add(invocation.positionalArguments.first as String);
+        return approvedResponse;
       });
       return mock;
     }
@@ -756,66 +760,6 @@ void main() {
               contains('no self-enrollment was requested')));
     });
 
-    test(
-        'a keyfile that refuses the save after approval has the new '
-        'enrollment revoked', () async {
-      final (_, session) = await sessionRefusingWrites(from: 2);
-      final sent = <String>[];
-
-      Object? thrown;
-      try {
-        await AtEnrollmentImpl()
-            .submit(requestFor(session), recordingLookUp(sent));
-      } catch (e) {
-        thrown = e;
-      }
-
-      final revokes = sent.where((c) => c.startsWith('enroll:revoke:'));
-      expect(revokes, hasLength(1),
-          reason: 'an approved enrollment whose keys were not saved is '
-              'revoked over the same connection');
-      // FROZEN: the same command at_client's `client.enrollments.revoke`
-      // sends without force; the atServer parses this.
-      expect(revokes.single, 'enroll:revoke:{"enrollmentId":"new-123"}\n',
-          reason: 'it revokes the id the atServer returned, and only that');
-      expect(sent.indexWhere((c) => c.startsWith('enroll:request:')),
-          lessThan(sent.indexOf(revokes.single)));
-      expect(
-          thrown,
-          isA<AtEnrollmentException>().having(
-              (e) => e.message,
-              'message',
-              allOf(contains('could not be written'),
-                  contains('new-123 it created was revoked'))),
-          reason: 'the error names the enrollment and says it was revoked');
-    });
-
-    test('a revoke the atServer refuses is reported in the error', () async {
-      final (_, session) = await sessionRefusingWrites(from: 2);
-      final sent = <String>[];
-      const refusal = 'error:AT0009-UnAuthorized Exception: Failed to revoke '
-          'enrollment id: new-123. Client is not authorized for namespaces '
-          'in the enrollment request';
-
-      Object? thrown;
-      try {
-        await AtEnrollmentImpl().submit(
-            requestFor(session), recordingLookUp(sent, revokeAnswer: refusal));
-      } catch (e) {
-        thrown = e;
-      }
-
-      expect(
-          thrown,
-          isA<AtEnrollmentException>().having(
-              (e) => e.message,
-              'message',
-              allOf(contains('new-123 it created could NOT be revoked'),
-                  contains('AT0009'), contains('__manage'))),
-          reason: 'a revoke that fails is reported with the atServer\'s '
-              'answer, rather than implying the atServer was left clean');
-    });
-
     test('a keyfile that takes writes saves and returns the new enrollment',
         () async {
       final (keysIo, session) = await sessionRefusingWrites(from: 1 << 30);
@@ -830,8 +774,7 @@ void main() {
           (await keysIo.read(atSign)).keysForEnrollment('new-123'), isNotEmpty,
           reason: 'the new enrollment\'s material is in the keyfile');
       expect(sent, hasLength(1),
-          reason: 'one request and nothing else: no cleanup runs when the '
-              'keyfile takes the write');
+          reason: 'one request and nothing else');
       expect(sent.single, startsWith('enroll:request:'));
     });
   });
@@ -950,19 +893,19 @@ void main() {
 
       expect(File(keyfile).existsSync(), isFalse,
           reason: 'a keyfile removed meanwhile stays removed');
-      expect(revokesIn(sent), ['enroll:revoke:{"enrollmentId":"new-123"}\n']);
+      expect(revokesIn(sent), isEmpty);
       expect(
           thrown,
           isA<AtEnrollmentException>().having(
               (e) => e.message,
               'message',
               allOf(contains('could not be written'),
-                  contains('new-123 it created was revoked'))));
+                  contains('enrollment new-123 stays approved'))));
     });
 
     test(
         'A second live enrollment filed while a self-enrollment waits is '
-        'refused and revoked', () async {
+        'refused', () async {
       final keyfile = await keyfileOnDisk();
       final sent = <String>[];
       expect(
@@ -994,7 +937,7 @@ void main() {
               CryptographicMaterialRole.privateAuthentication),
           isNotNull);
       expect(after.keysForEnrollment('new-123'), isEmpty);
-      expect(revokesIn(sent), ['enroll:revoke:{"enrollmentId":"new-123"}\n']);
+      expect(revokesIn(sent), isEmpty);
       expect(
           thrown,
           isA<AtEnrollmentException>().having(
@@ -1003,7 +946,8 @@ void main() {
               allOf(
                   contains('could not be written'),
                   contains('no longer hold the authentication keypair they '
-                      'held before the request'))));
+                      'held before the request'),
+                  contains('enrollment new-123 stays approved'))));
     });
 
     test(
@@ -1051,7 +995,7 @@ void main() {
               ?.privateKey,
           replacementPrivate,
           reason: "the keyfile holds the replacement's credential");
-      expect(revokesIn(sent), ['enroll:revoke:{"enrollmentId":"new-123"}\n']);
+      expect(revokesIn(sent), isEmpty);
       expect(
           thrown,
           isA<AtEnrollmentException>().having(
@@ -1061,7 +1005,63 @@ void main() {
                   contains('could not be written'),
                   contains('no longer hold the authentication keypair they '
                       'held before the request'),
-                  contains('new-123 it created was revoked'))));
+                  contains('enrollment new-123 stays approved'))));
+    });
+
+    test(
+        'A self-enrollment whose keys cannot be written leaves the new '
+        'enrollment approved', () async {
+      final session = await sessionOn(_RefusingWritesKeysIo(refusingFrom: 2));
+      final sent = <String>[];
+
+      Object? thrown;
+      try {
+        await AtEnrollmentImpl()
+            .submit(requestFor(session), answeringAfter(() async {}, sent));
+      } catch (e) {
+        thrown = e;
+      }
+
+      expect(sent, hasLength(1),
+          reason: 'one request and nothing else: no revoke is sent');
+      expect(sent.single, startsWith('enroll:request:'));
+      expect(
+          thrown,
+          isA<AtEnrollmentException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                  contains('the self-enrollment was approved'),
+                  contains('_WriteRefused'),
+                  contains('enrollment new-123 stays approved'))));
+    });
+
+    test(
+        'A store that runs the change again after its first write was kept is '
+        'not refused', () async {
+      final keysIo = _RunsAgainAfterStoringKeysIo();
+      final session = await sessionOn(keysIo);
+      final sent = <String>[];
+
+      final response = await AtEnrollmentImpl()
+          .submit(requestFor(session), answeringAfter(() async {}, sent));
+
+      expect(keysIo.answers, [true, true, true, false],
+          reason: 'the write check answers true twice; the filing answers '
+              'true, then false once it finds its keys stored');
+      expect(response.enrollmentId, 'new-123');
+      expect(response.enrollStatus, EnrollmentStatus.approved);
+      final params = jsonDecode(sent.single.substring('enroll:request:'.length))
+          as Map<String, dynamic>;
+      // ignore: deprecated_member_use_from_same_package
+      final returned = response.atAuthKeys!;
+      for (final keys in [returned, await keysIo.read(atSign)]) {
+        expect(keys.keysForEnrollment('new-123'), hasLength(2),
+            reason: 'one copy of each half of the keypair');
+        expect(keys.authenticationKeyPairFor('new-123')?.publicKey,
+            params['apkamPublicKey']);
+      }
+      expect(revokesIn(sent), isEmpty);
     });
   });
 
@@ -1157,8 +1157,8 @@ void main() {
 
   group('Given a store whose update returns without running the change', () {
     test(
-        'when a self-enrollment files its keys, then it revokes the '
-        'enrollment it created and throws AtEnrollmentException', () async {
+        'when a self-enrollment files its keys, then no revoke is sent and '
+        'it throws AtEnrollmentException', () async {
       final keysIo = _NeverRunsTheChangeKeysIo();
       await keysIo.write(atSign, legacyKeys());
       final sent = <String>[];
@@ -1176,14 +1176,14 @@ void main() {
         thrown = e;
       }
 
-      expect(revokesIn(sent), ['enroll:revoke:{"enrollmentId":"new-123"}\n']);
+      expect(revokesIn(sent), isEmpty);
       expect(
           thrown,
           isA<AtEnrollmentException>().having(
               (e) => e.message,
               'message',
               allOf(contains('could not be written'),
-                  contains('new-123 it created was revoked'))));
+                  contains('enrollment new-123 stays approved'))));
     });
   });
 }
@@ -1196,6 +1196,29 @@ class _NeverRunsTheChangeKeysIo extends InMemoryAtKeysIo {
   @override
   Future<void> update(
       Atsign atsign, FutureOr<bool> Function(AtKeys keys) mutate) async {}
+}
+
+/// An in-memory keyfile whose [update] stores what the change left, then runs
+/// the change again on a fresh copy of what it stored.
+class _RunsAgainAfterStoringKeysIo extends InMemoryAtKeysIo {
+  /// What each run of a change answered, in order.
+  final List<bool> answers = [];
+
+  // ignore: invalid_use_of_visible_for_testing_member
+  _RunsAgainAfterStoringKeysIo();
+
+  @override
+  Future<void> update(
+      Atsign atsign, FutureOr<bool> Function(AtKeys keys) mutate) async {
+    for (var run = 0; run < 2; run++) {
+      final stored = (await read(atsign.toString()))..atsign ??= atsign;
+      final copy = AtKeys.fromJson(stored.toJson());
+      final changed = await mutate(copy);
+      answers.add(changed);
+      if (!changed) return;
+      await flush(atsign, copy);
+    }
+  }
 }
 
 /// An in-memory keyfile whose [update] runs the change twice, each time on a
