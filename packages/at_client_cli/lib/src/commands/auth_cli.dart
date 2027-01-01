@@ -1239,6 +1239,13 @@ String _listNamespaces(Map<String, String> namespaces, {String? quote}) =>
             '${clipForMessage(e.value, quote: quote)}')
         .join(',');
 
+/// The namespaces [request] asks for and the access to each, sorted by name.
+Map<String, String> _namespacesAskedBy(Enrollment request) {
+  final asked = request.namespace ?? const <String, dynamic>{};
+  final names = asked.keys.toList()..sort();
+  return {for (final name in names) name: '${asked[name]}'};
+}
+
 /// What `enroll` says of live keys recorded under other names than it was
 /// asked for: the names the keyfile records, and the two ways on. The
 /// atServer refuses a new request for an app and device that are already
@@ -1785,6 +1792,7 @@ Future<({int approved, EnrollmentConveyanceException? problem})>
     stdout.writeln('Approving enrollmentId $shownId'
         ' with appName "${clipForMessage('${er.appName}', quote: '"')}"'
         ' and deviceName "${clipForMessage('${er.deviceName}', quote: '"')}"');
+    stdout.writeln('Namespaces: ${_listNamespaces(_namespacesAskedBy(er))}');
     if (warnsOfLegacyExchange && _atLegacyKeyExchange(er)) {
       stderr.writeln('Warning: $shownId asks at the legacy key exchange, so '
           'approving it conveys none of ${atClient.getCurrentAtSign()}\'s '
@@ -1903,10 +1911,17 @@ Future<int> autoApprove(ArgResults ar, AtClient atClient) async {
     String deviceName = er['deviceName'];
     if ((appRegex?.hasMatch(appName) ?? true) &&
         (deviceRegex?.hasMatch(deviceName) ?? true)) {
+      final request = await atClient.enrollments.fetch(eId);
+      if (request == null) {
+        stderr.writeln('Enrollment ID $shownId not found');
+        return;
+      }
       // request matched, let's approve it
       stdout.writeln('Approving enrollment request'
           ' which matched the regex filters'
           ' (app: "$arx" and device: "$drx" respectively)');
+      stdout.writeln(
+          'Namespaces: ${_listNamespaces(_namespacesAskedBy(request))}');
 
       // NOTE: approving is also when this atSign's secrets are sealed to the
       // new device's key package, which is why it goes through the client.

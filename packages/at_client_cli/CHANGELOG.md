@@ -1,5 +1,7 @@
 ## 1.4.1
 
+- feat: `at_activate approve` and `auto` print the namespaces a request asks
+  for before approving it.
 - fix: `at_activate auto` approves one request at a time, so requests that
   arrive together no longer take it past its `--limit`. An approval the
   atServer made counts towards the limit when its key package does not verify.

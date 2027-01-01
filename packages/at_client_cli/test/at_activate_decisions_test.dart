@@ -1,5 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:at_chops/at_chops.dart';
+import 'package:at_client_cli/at_client_cli.dart';
+import 'package:at_client_cli/src/commands/auth_cli.dart' show autoApprove;
 import 'package:at_commons/at_builders.dart';
 import 'package:at_lookup/at_lookup.dart';
 import 'package:mocktail/mocktail.dart';
@@ -9,8 +13,15 @@ import 'at_activate_rig.dart';
 import 'fake_terminal.dart';
 import 'lifecycle_rig.dart';
 
+class _MockNotificationService extends Mock implements NotificationService {}
+
 /// An enrollment as the atServer holds it.
-typedef _Enrollment = ({String app, String device, String status});
+typedef _Enrollment = ({
+  String app,
+  String device,
+  String status,
+  Map<String, String> namespaces
+});
 
 /// The commands that decide one enrollment: its name, the status it acts on
 /// and the word it says once done.
@@ -39,11 +50,14 @@ const _refusals = {
 };
 
 /// `at_activate deny`, `revoke`, `unrevoke` and `delete` send the decision
-/// for the enrollments they name, and report one the atServer refuses.
+/// for the enrollments they name, and report one the atServer refuses;
+/// `approve` and `auto` show the namespaces of the requests they approve.
 ///
 /// Catalogue: features/at_client_cli/at_activate_decisions.feature
+/// Catalogue: features/at_client_cli/at_activate_namespaces.feature
 ///
-/// A run is in this process, through `wrappedMain`, over a mocked atServer
+/// A run is in this process, through `wrappedMain`, or for `auto` through
+/// `autoApprove` on a client handed its notifications, over a mocked atServer
 /// that records what it is sent.
 void main() {
   final dir = ActivateDirectory('decisions_');
@@ -173,11 +187,148 @@ void main() {
     ]);
     expect(run_.code, 0, reason: run_.err);
   });
+
+  /// Runs `at_activate auto` with [options] on [keys] over [server] as it
+  /// announces each of [arriving], until it ends, and hands back what it
+  /// printed.
+  Future<({String out, String err})> auto(
+      String keys, ActivateServer server, List<String> arriving,
+      [List<String> options = const []]) async {
+    final notifications = _MockNotificationService();
+    when(() => notifications.subscribe(
+            regex: any(named: 'regex'),
+            shouldDecrypt: any(named: 'shouldDecrypt')))
+        .thenAnswer((_) => Stream.fromIterable(arriving.map(_announcing)));
+    final args = AuthCliArgs().createAutoApproveCommandParser().parse([
+      ...commandArgs('auto', keys).skip(1),
+      '--arx', 'wavi', '--drx', 'phone', //
+      ...options,
+    ]);
+    final out = CapturedOutput();
+    final err = CapturedOutput();
+    await IOOverrides.runZoned(() async {
+      final client = await Atsign(approvingAtSign).open(
+          keys: FileAtKeysIo(filePath: (_) => keys),
+          preference: AtClientPreference()
+            ..rootDomain = '127.0.0.1'
+            ..rootPort = 1,
+          storage: InMemoryAtClientStorage(
+              atSign: approvingAtSign, closedByClient: true),
+          atLookUp: server.lookUp,
+          lookUps: loopbackLookUps(),
+          secondaryAddressFinder:
+              CacheableSecondaryAddressFinder('127.0.0.1', 1),
+          serviceFactory: ServiceFactoryWithNoOpSyncService());
+      client.notificationService = notifications;
+      await autoApprove(args, client);
+    }, stdout: () => out, stderr: () => err);
+    return (out: out.text, err: err.text);
+  }
+
+  group('at_activate shows the namespaces it approves', () {
+    late String keys;
+    late List<String> shownBefore;
+
+    /// An atServer holding [held] as requests `e1`, `e2` and so on, which
+    /// [keys] can approve, and which adds to [shownBefore] what stdout held
+    /// as each approval was sent.
+    Future<ActivateServer> showing(List<Map<String, String>> held) async {
+      keys = await keyfile();
+      shownBefore = [];
+      final stored =
+          await FileAtKeysIo(filePath: (_) => keys).read(approvingAtSign);
+      return _server({
+        for (final (i, namespaces) in held.indexed)
+          'e${i + 1}': _enrollment('pending', namespaces: namespaces),
+      },
+          wrappingTo: stored.encryptionKeyPair!.atPublicKey.publicKey,
+          onApprove: () => shownBefore.add((stdout as CapturedOutput).text));
+    }
+
+    test(
+        'auto_approve shows the namespaces a matching request asks for before '
+        'approving it', () async {
+      final server = await showing([
+        {'wavi': 'rw', 'buzz': 'r'}
+      ]);
+
+      final run_ = await auto(keys, server, ['e1']);
+
+      expect(shownBefore, [contains('Namespaces: buzz:r,wavi:rw\n')],
+          reason: run_.err);
+      expect(_decided(server), ['approve e1']);
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test(
+        "approve with name patterns shows each matching request's namespaces "
+        'before approving it', () async {
+      final server = await showing([
+        {'wavi': 'rw', 'buzz': 'r'},
+        {'*': 'rw', '__manage': 'r'},
+      ]);
+
+      final run_ = await run(
+          commandArgs('approve', keys, ['--arx', 'wavi', '--drx', 'phone']),
+          server);
+
+      expect(
+          shownBefore,
+          [
+            allOf(contains('Namespaces: buzz:r,wavi:rw\n'),
+                isNot(contains('__manage'))),
+            contains('Namespaces: *:rw,__manage:r\n'),
+          ],
+          reason: run_.err);
+      expect(_decided(server), ['approve e1', 'approve e2']);
+      expect(run_.code, 0, reason: run_.err);
+    });
+
+    test(
+        'auto_approve reports a matching request the atServer no longer '
+        'holds, and goes on listening', () async {
+      final server = await showing([
+        {'wavi': 'rw'}
+      ]);
+
+      final run_ = await auto(keys, server, ['gone', 'e1']);
+
+      expect(LineSplitter.split(run_.err),
+          contains(contains('gone.new.enrollments.__manage')));
+      expect(_decided(server), ['approve e1']);
+    }, timeout: const Timeout(Duration(seconds: 20)));
+  });
 }
 
 _Enrollment _enrollment(String status,
-        {String app = 'wavi', String device = 'phone'}) =>
-    (app: app, device: device, status: status);
+        {String app = 'wavi',
+        String device = 'phone',
+        Map<String, String>? namespaces}) =>
+    (
+      app: app,
+      device: device,
+      status: status,
+      namespaces: namespaces ?? {app: 'rw'}
+    );
+
+/// The notification by which [approvingAtSign]'s atServer announces the
+/// request [id].
+AtNotification _announcing(String id) => AtNotification(
+    'n-$id',
+    '$id.new.enrollments.__manage$approvingAtSign',
+    approvingAtSign,
+    approvingAtSign,
+    DateTime.now().millisecondsSinceEpoch,
+    'key',
+    false)
+  ..value = jsonEncode({'appName': 'wavi', 'deviceName': 'phone'});
+
+/// Each decision [server] was sent, as `approve e1`.
+List<String> _decided(ActivateServer server) => [
+      for (final command in _decisionsSent(server))
+        if (jsonDecode(command.substring(command.indexOf('{')))
+            case {'enrollmentId': final String id})
+          '${command.split(':')[1]} $id'
+    ];
 
 /// Every `enroll:` command [server] was sent other than the two that read,
 /// `enroll:fetch` and `enroll:list`.
@@ -196,16 +347,26 @@ String _notHeld(String id) =>
 
 /// An atServer holding [held], keyed by enrollment id, that answers AT0015
 /// for any other id and throws [refusal] for a decision when one is given.
+/// Each request wraps a symmetric key to [wrappingTo], and [onApprove] is
+/// called as an approval is sent.
 ActivateServer _server(Map<String, _Enrollment> held,
-    {AtLookUpException? refusal}) {
+    {AtLookUpException? refusal,
+    String? wrappingTo,
+    void Function()? onApprove}) {
   final lookUp = lookUpAnswering(() async => true);
   final sent = <String>[];
+  final wrappedKey = wrappingTo == null
+      ? null
+      : base64Encode((RsaEncryptionAlgo()
+            ..atPublicKey = AtPublicKey.fromString(wrappingTo))
+          .encrypt(utf8.encode(AESKey.generate(32).key)));
 
   Map<String, Object> record(_Enrollment enrollment) => {
         'appName': enrollment.app,
         'deviceName': enrollment.device,
-        'namespace': {enrollment.app: 'rw'},
+        'namespace': enrollment.namespaces,
         'status': enrollment.status,
+        if (wrappedKey != null) 'encryptedAPKAMSymmetricKey': wrappedKey,
       };
 
   Future<String> answer(String command) async {
@@ -216,9 +377,11 @@ ActivateServer _server(Map<String, _Enrollment> held,
               '$key.new.enrollments.__manage$approvingAtSign': record(value),
           })}';
     }
-    final verb = RegExp(r'^enroll:(fetch|deny|revoke|unrevoke|delete):(.*)$',
-            multiLine: true)
-        .firstMatch(command);
+    if (command.startsWith('scan')) return 'data:[]';
+    final verb =
+        RegExp(r'^enroll:(fetch|approve|deny|revoke|unrevoke|delete):(.*)$',
+                multiLine: true)
+            .firstMatch(command);
     if (verb == null) {
       throw StateError('the mocked atServer has no answer for: $command');
     }
@@ -231,7 +394,9 @@ ActivateServer _server(Map<String, _Enrollment> held,
       return 'data:${jsonEncode(record(enrollment))}';
     }
     if (refusal != null) throw refusal;
+    if (verb[1] == 'approve') onApprove?.call();
     final decided = const {
+      'approve': 'approved',
       'deny': 'denied',
       'revoke': 'revoked',
       'unrevoke': 'approved',
