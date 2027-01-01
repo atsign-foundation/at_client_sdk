@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
@@ -15,7 +14,6 @@ import 'package:at_functional_test/src/sync_service.dart';
 import 'package:at_utils/at_utils_io.dart' show StdErrLoggingHandler;
 import 'package:test/test.dart';
 import 'package:uuid/uuid.dart';
-import 'package:version/version.dart';
 
 import 'test_utils.dart';
 
@@ -351,7 +349,8 @@ Future<void> updateOrDeleteKey(AtKey atKey, int randomValueForOperation,
   }
 }
 
-Future<dynamic> _getServerCommitEntries(String regex) async {
+Future<Map<String, ServerCommitEntry>> _getServerCommitEntries(
+    String regex) async {
   // An in-memory store: this client only reads the atServer's commit log,
   // so nothing it holds needs to outlive it. The client that was current is
   // stopped first, as a switch always has, and this one takes its place.
@@ -371,20 +370,7 @@ Future<dynamic> _getServerCommitEntries(String regex) async {
       namespace: namespace,
       storage: InMemoryAtClientStorage(
           atSign: currentAtSign, closedByClient: true)));
-  var infoResponse = await atClientManager.atClient
-      .getRemoteSecondary()
-      ?.executeCommand('info:brief\n');
-  infoResponse = infoResponse?.replaceAll('data:', '');
-  var serverVersion = await jsonDecode(infoResponse!)['version'];
-  if (Version.parse(serverVersion.split('+')[0]) >= Version(3, 0, 32)) {
-    var serverCommitLogResponse = await atClientManager.atClient
-        .getRemoteSecondary()
-        ?.executeCommand('stats:15:$regex\n', auth: true);
-    var serverCommitLogMap = jsonDecode(
-        jsonDecode(serverCommitLogResponse!.replaceAll('data:', ''))[0]
-            ['value']);
-    return serverCommitLogMap;
-  }
+  return TestUtils.serverCommitEntries(atClientManager.atClient, regex);
 }
 
 // Commit-log-free convergence: read each test key's DECRYPTED value from
@@ -421,20 +407,18 @@ Future<Map<String, String?>> _getLocalValues(List<String> atKeyList,
 ///    `clientId-atKey` string); only equality matters.
 /// 2. **Server agreement** — the presence/absence of each key on the
 ///    clients matches the server's final state, derived from its commit
-///    log (`serverCommitLogMap[fullKey] == [commitId, opSymbol]`; a `-`
-///    op means the key's last write was a delete, so it's absent).
+///    log: a last operation of `-` is a delete, so the key is absent.
 bool assertConvergence(
     List<String> atKeyList,
-    serverCommitLogMap,
+    Map<String, ServerCommitEntry> serverCommitLogMap,
     Map<String, String?> clientOneValues,
     Map<String, String?> clientTwoValues) {
   // Short key-names the server reports as present (final op is not delete).
   final serverPresent = <String>{};
-  (serverCommitLogMap as Map).forEach((fullKey, entry) {
-    final shortKey = AtKey.fromString(fullKey as String).key;
+  serverCommitLogMap.forEach((fullKey, entry) {
+    final shortKey = AtKey.fromString(fullKey).key;
     if (!atKeyList.contains(shortKey)) return;
-    final opSymbol = (entry as List)[1];
-    if (opSymbol != '-') serverPresent.add(shortKey);
+    if (entry.operation != '-') serverPresent.add(shortKey);
   });
 
   var converged = true;

@@ -16,7 +16,7 @@ import 'package:at_client/src/crypto/nskey/nskey_records.dart'
     show nskeyMintLockKey;
 import 'package:at_client/src/service/notification_service_impl.dart';
 import 'package:at_commons/at_builders.dart'
-    show DeleteVerbBuilder, LLookupVerbBuilder;
+    show DeleteVerbBuilder, LLookupVerbBuilder, ScanVerbBuilder;
 
 import 'package:at_demo_data/at_demo_data.dart';
 import 'package:test/test.dart';
@@ -180,6 +180,9 @@ Future<void> awaitMonitorListening(NotificationServiceImpl notifications,
     await sub.cancel();
   }
 }
+
+/// A key's latest entry in an atServer's commit log.
+typedef ServerCommitEntry = ({int? commitId, String operation});
 
 class TestUtils {
   static AtSignLogger logger = AtSignLogger(' TestUtils ');
@@ -474,6 +477,27 @@ class TestUtils {
   static String formatCommand(String command) {
     if (!command.contains('\n')) return '$command\n';
     return command;
+  }
+
+  /// The latest entry the atServer's commit log holds for each key matching
+  /// [regex], by full key name. A deleted key's operation is `-`.
+  static Future<Map<String, ServerCommitEntry>> serverCommitEntries(
+      AtClient client, String regex) async {
+    final command = (ScanVerbBuilder()
+          ..commitLog = true
+          ..regex = regex)
+        .buildCommand();
+    final response =
+        await client.getRemoteSecondary()!.executeCommand(command, auth: true);
+    final entries =
+        jsonDecode(response!.replaceFirst(RegExp('^data:'), '')) as List;
+    return {
+      for (final entry in entries.cast<Map<String, dynamic>>())
+        entry['atKey'] as String: (
+          commitId: entry['commitId'] as int?,
+          operation: entry['operation'] as String,
+        ),
+    };
   }
 
   static Future<String?> executeCommandAndParse(AtClient? client, command,
