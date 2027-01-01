@@ -196,7 +196,7 @@ abstract class NotificationService {
   /// content key names, no key under an algorithm this client seals to, the
   /// namespace it seals to has no key, its enrollment may not file the content
   /// key, or its sealed value is longer than [AtClientPreference.maxDataSize],
-  /// or one the atServer answers with AT0009, AT0003 or AT0401, is not polled
+  /// or one the atServer answers with AT0009, AT0003, AT0401 or AT0033, is not polled
   /// for, whatever these two flags say: it was never sent, or the atServer
   /// refused it before storing it, so there is no status to ask for. A notify
   /// whose recipient the atDirectory does not know, or could not be asked
@@ -213,11 +213,12 @@ abstract class NotificationService {
   /// onSuccess is called when the notification has been delivered to the recipient's secondary successfully.
   ///
   /// onError is called when the notification could not be delivered: sending it failed; its final status is
-  /// `undelivered`, `expired` or `errored`, or the atServer no longer holds it; or notify stopped asking for its final
+  /// `undelivered`, `expired`, `errored` or `refused`, or the atServer no longer holds it; or notify stopped asking for its final
   /// status, because the status was not known when the poll stopped, the service was stopped, or the ask failed while
   /// nobody awaited the poll. A failed send already reported to onError is not reported again for any of those. For
   /// `expired`, `errored` or a notification the atServer no longer holds, the result onError is given carries no
-  /// exception. A status the atServer answers that notify does not know ends the poll with a warning, and neither
+  /// exception; for `refused`, by which the atServer says a gate refused it at delivery, the exception says so.
+  /// A status the atServer answers that notify does not know ends the poll with a warning, and neither
   /// is called. onSuccess and onError are each called once at most. What either throws synchronously reaches the
   /// caller when it waits for the final status ([waitForFinalDeliveryStatus] true), and is otherwise logged; an
   /// onError that throws for a failed send reaches the caller either way.
@@ -476,7 +477,7 @@ class NotificationResult {
 /// reply's text.
 class AtNotifyErrorReplyException extends AtClientException {
   /// The codes [isRefusedForGood] is true for.
-  static const Set<String> _refusedForGoodCodes = {'AT0009'};
+  static const Set<String> _refusedForGoodCodes = {'AT0009', 'AT0033'};
 
   /// The code the reply names, or null for one built without a code.
   final String? errorCode;
@@ -486,8 +487,9 @@ class AtNotifyErrorReplyException extends AtClientException {
       : super.message();
 
   /// Whether the same notify, sent again unchanged, is refused again unless
-  /// the enrollment's grants change: true for AT0009, a notify the atServer
-  /// does not authorise.
+  /// the enrollment's grants or the gate's rules change: true for AT0009, a
+  /// notify the atServer does not authorise, and AT0033, one its gate does not
+  /// let through to that recipient.
   bool get isRefusedForGood => _refusedForGoodCodes.contains(errorCode);
 }
 

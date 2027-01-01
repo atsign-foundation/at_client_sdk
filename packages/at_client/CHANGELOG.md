@@ -1,5 +1,11 @@
 ## 4.9.0
 
+- fix: `readBy` of an item too long to carry read receipts, and
+  `wasMarkedReadByMe` of such an item another Atsign owns, throw on every
+  call.
+- fix: `watchWithSub` and `watchWithTree` carry on past a parent whose
+  sub-collection cannot be opened because its namespace would be too long; that
+  parent is listed with no children and a warning names it.
 - fix: **Behaviour change** a `get` with `useRemoteAtServer` set to false that
   local storage answers no longer asks an atServer for the value's keys; it
   throws when a key is not held locally. Legacy-encrypted values are unaffected.
@@ -22,6 +28,9 @@
 - fix: of two `buildAtClient` calls for one Atsign and enrollment started
   together on different storages, one now throws a `StateError`; both used to
   return a client.
+- feat: a notification an atServer's gate refuses is reported once and not sent
+  again. `AtNotifyErrorReplyException.isRefusedForGood` is true for AT0033, and
+  a `refused` final status calls `onError`.
 
 ## 4.8.0
 

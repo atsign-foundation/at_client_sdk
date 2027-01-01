@@ -1182,6 +1182,13 @@ class NotificationServiceImpl extends NotificationService {
         notificationResult.thrown = null;
         _callBack(onFailure, notificationResult, awaited);
         break;
+      case 'refused':
+        notificationResult.atClientException = AtClientException(
+            error_codes['AtClientException'],
+            'The notification was not delivered: a gate refused it');
+        notificationResult.thrown = null;
+        _callBack(onFailure, notificationResult, awaited);
+        break;
       case 'expired':
       case 'errored':
       case 'null':

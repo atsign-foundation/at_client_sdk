@@ -1,5 +1,9 @@
 import 'dart:io';
 
+import 'package:at_demo_data/at_demo_data.dart'
+    show allAtsigns, apkamAtsigns;
+import 'package:at_lookup/at_lookup_io.dart'
+    show CacheableSecondaryAddressFinder;
 import 'package:test/test.dart';
 
 import 'check_test_env.dart';
@@ -41,4 +45,36 @@ void main() {
         reason: 'the atServer answered but holds no signing public key for '
             '$atsign, which the image is meant to ship');
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('every demo Atsign can be reached', () async {
+    final finder =
+        CacheableSecondaryAddressFinder(rootServer, virtualenvRootPort);
+    final deadline = DateTime.now().add(const Duration(minutes: 2));
+    // NOTE: allAtsigns also lists 'anonymous', which is no atSign.
+    for (final demo in [...allAtsigns, ...apkamAtsigns]) {
+      if (demo.startsWith('@')) await _reach(finder, demo, deadline);
+    }
+  }, timeout: const Timeout(Duration(minutes: 3)));
+}
+
+/// Returns once the atDirectory lists [atSign] and its atServer accepts a
+/// connection, and fails the test, naming [atSign], if [deadline] passes first.
+Future<void> _reach(CacheableSecondaryAddressFinder finder, String atSign,
+    DateTime deadline) async {
+  while (true) {
+    try {
+      final address = await finder.findSecondary(atSign,
+          timeout: const Duration(seconds: 5));
+      final socket = await SecureSocket.connect(address.host, address.port,
+          timeout: const Duration(seconds: 5));
+      socket.destroy();
+      return;
+    } on Exception catch (e) {
+      if (DateTime.now().isAfter(deadline)) {
+        fail('$atSign could not be reached within 2 minutes, so the '
+            'virtualenv is not up. Last error: $e');
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+  }
 }
