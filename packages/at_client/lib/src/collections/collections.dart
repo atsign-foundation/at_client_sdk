@@ -420,6 +420,9 @@ interface class AtCollection<T> {
     return '$out...';
   }
 
+  /// The most characters a composed sub-collection namespace can have.
+  static const int _maxComposedNsLength = 128;
+
   /// A new item's id, after folding to lower case.
   static final RegExp _newIdPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$');
 
@@ -2203,12 +2206,11 @@ interface class AtCollection<T> {
     if (_refusesKeyName(subName)) {
       throw _IdArgumentError(subName, 'subName', _keyNameRule);
     }
-    final composedNs = '$subName.${parent.id}.$namespace';
-    const int maxComposedNsLength = 128;
-    if (composedNs.length > maxComposedNsLength) {
+    final composedNs = _composedNs(subName, parent);
+    if (composedNs.length > _maxComposedNsLength) {
       throw ArgumentError(
         'Composed sub-collection namespace "$composedNs" is '
-        '${composedNs.length} chars, more than the $maxComposedNsLength '
+        '${composedNs.length} chars, more than the $_maxComposedNsLength '
         'allowed. A cached key is at most 255 chars; "cached:", ":" and two '
         'atSigns of up to 56 chars each take 120, leaving 135 for the item '
         'id, a "." and the namespace. Use a shorter subName or a shallower '
@@ -2271,6 +2273,33 @@ interface class AtCollection<T> {
       unawaited(sub._cascadeFromParentDelete());
     });
     return sub;
+  }
+
+  /// The namespace of the sub-collection [subName] on [parent].
+  String _composedNs(String subName, CItem<T> parent) =>
+      '$subName.${parent.id}.$namespace';
+
+  /// Whether [folded] is a name a sub-collection can be opened under.
+  bool _isSubName(String folded) =>
+      folded != _rr && !_refusesStructure(folded) && !_refusesKeyName(folded);
+
+  /// Whether the namespace of the sub-collection [subName] on [parent] would be
+  /// too long. False for a [subName] no parent could take, so that opening it
+  /// reports the name.
+  bool _isTooLongFor(CItem<T> parent, String subName) {
+    final folded = subName.toLowerCase();
+    return _isSubName(folded) &&
+        _composedNs(folded, parent).length > _maxComposedNsLength;
+  }
+
+  /// Warns that [parent] is listed with no children from [subNames].
+  void _warnUnopenedSubs(CItem<T> parent, List<String> subNames) {
+    _logger.warning('Listed item id ${_forLog(parent.id)} owned by '
+        '${_forLog('${parent.owner}')} in ${_forLog(namespace)} with no '
+        'children from sub-collection${subNames.length == 1 ? '' : 's'} '
+        '${subNames.map(_forLog).join(', ')}: '
+        '<subName>.<parentId>.<namespace> would be longer than '
+        '$_maxComposedNsLength characters');
   }
 
   Future<void> _cascadeFromParentDelete() async {
@@ -4044,6 +4073,10 @@ final class Query<T> {
   /// This is a first-class terminal — implemented here rather than
   /// re-invented by every consumer. The children are the
   /// sub-collection's full default view.
+  ///
+  /// A parent on which the sub-collection's namespace would be longer than 128
+  /// characters is listed with no children and a warning names it. A parent
+  /// which leaves and returns is tried, and warned about, again.
   Stream<List<WithChildren<T, U>>> watchWithSub<U>({
     required String subName,
     required Duration subDefaultExpiration,
@@ -4054,6 +4087,8 @@ final class Query<T> {
     // under which a CItem is globally unique.
     final childLatest = <String, List<CItem<U>>>{};
     final childSubs = <String, StreamSubscription<List<CItem<U>>>>{};
+    // Parents on which the sub-collection's namespace would be too long.
+    final refused = <String>{};
     List<CItem<T>> latestParents = const [];
     late final StreamController<List<WithChildren<T, U>>> ctrl;
     StreamSubscription<List<CItem<T>>>? parentSub;
@@ -4074,6 +4109,7 @@ final class Query<T> {
     Future<void> onParents(List<CItem<T>> parents) async {
       latestParents = parents;
       final currentKeys = parents.map(keyOf).toSet();
+      refused.retainAll(currentKeys);
       // Cancel subs for parents that left the result set.
       final leavers =
           childSubs.keys.where((k) => !currentKeys.contains(k)).toList();
@@ -4090,13 +4126,18 @@ final class Query<T> {
       bool openedNewSub = false;
       for (final p in parents) {
         final k = keyOf(p);
-        if (childSubs.containsKey(k)) continue;
+        if (childSubs.containsKey(k) || refused.contains(k)) continue;
         // Use the private internal entry point so we can thread the
         // parent collection's injected notification stream (if any)
         // through to the child sub-collection — required for tests
         // that drive both parent and child events from a single
         // controller. Production callers see only the public
         // [subCollection] verb, which has no notifications: param.
+        if (_collection._isTooLongFor(p, subName)) {
+          refused.add(k);
+          _collection._warnUnopenedSubs(p, [subName]);
+          continue;
+        }
         final sub = _collection._subCollectionInternal<U>(
           parent: p,
           subName: subName,
@@ -4183,6 +4224,11 @@ final class Query<T> {
   ///
   /// The returned stream is single-subscription. Wrap with
   /// [Stream.asBroadcastStream] for multi-listener UIs.
+  ///
+  /// A parent on which a sub-collection's namespace would be longer than 128
+  /// characters is listed with no children under that `subName`, and a warning
+  /// names the parent. A parent which leaves and returns is tried, and warned
+  /// about, again.
   Stream<List<TreeNode<T>>> watchWithTree(List<SubSpec<dynamic>> subSpecs) {
     // Per-parent state, keyed by `<owner>:<id>`:
     //   childSubs[parentKey][subName] = stream subscription on that
@@ -4233,7 +4279,13 @@ final class Query<T> {
         if (childSubs.containsKey(k)) continue;
         childSubs[k] = {};
         childLatest[k] = {};
+        final unopened = <String>[];
         for (final spec in subSpecs) {
+          if (_collection._isTooLongFor(p, spec.subName)) {
+            childLatest[k]![spec.subName] = const [];
+            unopened.add(spec.subName);
+            continue;
+          }
           // Use SubSpec._openOnForTest<T>(...) so this spec's own U
           // survives the loop iteration over List<SubSpec<dynamic>> —
           // without it Dart would erase U to dynamic and the
@@ -4255,6 +4307,7 @@ final class Query<T> {
             },
           );
         }
+        if (unopened.isNotEmpty) _collection._warnUnopenedSubs(p, unopened);
       }
       emit();
     }
@@ -5246,6 +5299,9 @@ final class CItem<T> {
   Future<Set<Atsign>> get readBy async {
     await _readersLoadMutex.protect(() async {
       if (_readers != null) return;
+      // NOTE: opened before anything is kept, so a receipt collection that
+      // cannot be opened throws on every call.
+      final rr = _collection.readReceiptsFor(this);
       // Subscribe BEFORE the fetch so events arriving during the I/O
       // are not lost. Initialise the set synchronously so the listener
       // has somewhere to append.
@@ -5269,7 +5325,6 @@ final class CItem<T> {
       // missing one reader is far preferable to crashing every read
       // path that touches the cache (including ownership checks via
       // `wasMarkedReadByMe`).
-      final rr = _collection.readReceiptsFor(this);
       final tolerant = rr.getItemsAsStream().handleError((Object e) {
         _collection._logger.warning('readBy: skipping __rr decode error: $e');
       }, test: (e) => e is CItemReadException);

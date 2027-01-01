@@ -2394,6 +2394,7 @@ one over every file a `provenIn` citation names.
 | `packages/at_client/test/at_client_impl_test.dart` | the era axis — a postured client writing PQ by default (UC-C1.1). |
 | `packages/at_client/test/lifecycle/authenticates_as_test.dart` | which enrollment each keyfile shape authenticates as — the flat stored id, a retrofit's successor, or `primary` for a keyfile naming none — after one PKAM as it and nothing built (UC-G1.1). |
 | `packages/at_client/test/lifecycle/enroll_test.dart` | the production submitter, `Atsign.enroll`, choosing the request shape from the posture: under `pqActive` the captured `enroll:request` carries a key package and no RSA-wrapped symmetric key, where `legacy` sends the wrapped-key shape. Cited by **UC-C1.4**. |
+| `packages/at_client/test/enroll/retrofit_identity_test.dart` | the posture choosing the algorithm an argless retrofit asks for (UC-C1.5). |
 | `packages/at_auth/test/at_self_enrollment_test.dart` | a retrofit leaving one active auth key and touching nothing legacy (UC-G1.2). |
 | `tests/at_functional_test/test/pkam_record_authoritative_test.dart` | the cross-cutting invariant that ML-DSA APKAM auth is record-authoritative. |
 | `packages/at_client/test/pq_client_bootstrap_test.dart` | the PQ startup itself, and cited by nothing: the step order, what a `stop()` between steps halts, that an abandoned startup says so at WARNING naming what it skipped, that a gated-off step is skipped rather than waited on, and the enrollment snapshot's grant handling. |
@@ -2936,7 +2937,7 @@ on failure.
   `PqPosture.pqActive`.
 - **When:** `selfRetrofit` runs with no `signingAlgo` argument.
 - **Then:** the minted enrollment is ML-DSA, and under the legacy posture the same
-  argless call mints RSA. What tells them apart is the **authentication algorithm
+  argless call asks for RSA. What tells them apart is the **authentication algorithm
   the resulting client resolves from its keyfile** — `selfRetrofit` reads
   `signingAlgo ?? preference.authenticationKeyAlgorithm`, and the posture is what
   supplies that preference when nothing else does, so a run that named no
