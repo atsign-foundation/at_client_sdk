@@ -1,5 +1,10 @@
 import 'dart:io';
 
+import 'package:at_demo_data/at_demo_data.dart' show allAtsigns;
+
+/// The atSign this pack onboards, which the readiness check waits for.
+final String atSignUnderTest = allAtsigns[31];
+
 /// The virtualenv's atDirectory port, 64 unless `VIRTUALENV_BASE_PORT` is set.
 ///
 /// Every site naming `vip.ve.atsign.zone` must also set this: the preference
