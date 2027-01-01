@@ -2393,6 +2393,10 @@ void main() {
     ]);
     final rpc = await askedAliceAndCarol();
 
+    // NOTE: each refused request logs one warning, and nothing here reads
+    // them, so the thousand stay out of the run's output.
+    AtRpc.logger.level = 'shout';
+    addTearDown(() => AtRpc.logger.level = 'warning');
     final thrown = [
       for (var id = 100; id < 1100; id++) await sendCaught(rpc, id),
     ];
