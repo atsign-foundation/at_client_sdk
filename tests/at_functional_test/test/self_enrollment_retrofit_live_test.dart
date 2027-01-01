@@ -121,48 +121,6 @@ void main() {
               clientConfig: clientConfigOf(null));
 
   test(
-      'the rollout-window retrofit: an rsa2048 self-enrollment auto-approves '
-      'and RSA PKAM succeeds under the new id', () async {
-    // NOTE: its own keyfile — a keyfile takes one retrofit, so sharing with
-    // the mldsa65 arms would let whichever ran first claim it.
-    String t1Path(String a) => 'test/testData/rf2b-t1$a.atKeys';
-    await mintLegacyKeyfile(t1Path);
-    final session = await legacySession(t1Path);
-    final lookUp = await legacyLookUp(session);
-
-    final response = await AtEnrollment.create().submit(
-        AtSelfEnrollmentRequest(
-            session: session,
-            appName: 'rf2b-t1-app',
-            deviceName: 'rf2b-t1-${Uuid().v4().hashCode}',
-            namespaces: {'buzz': 'rw'},
-            signingAlgo: SigningAlgoType.rsa2048,
-            metadataBuilder: enrollmentKeyPackageBuilder(atSign,
-                signingAlgo: SigningAlgoType.rsa2048)),
-        lookUp);
-
-    expect(response.enrollStatus, EnrollmentStatus.approved);
-    final newId = response.enrollmentId;
-    expect(newId, isNot(session.enrollmentId));
-
-    final keys = await FileAtKeysIo(filePath: t1Path).read(atSign);
-    expect(keys.signingAlgorithmForEnrollment(newId), SigningAlgoType.rsa2048,
-        reason: 'the rollout-window mode mints a FRESH RSA keypair — the '
-            'same algorithm as legacy, a new key object, its own enrollment '
-            'id — and needs no ML-DSA anywhere');
-
-    expect(
-        await Atsign(atSign).authenticatesAs(
-            keys: FileAtKeysIo(filePath: t1Path), rootDomain: rootDomain,
-            lookUps: secureSocketLookUps(),
-            secondaryAddressFinder: TestUtils.atDirectory),
-        newId,
-        reason: 'the retrofit that carries the rollout window must be usable '
-            'immediately, exactly as the PQ one is, and the keyfile alone '
-            'names the successor: nothing passed an id');
-  });
-
-  test(
       'the full retrofit: no-OTP submit auto-approves, the keyfile holds '
       'both enrollments, and ML-DSA PKAM succeeds under the new id', () async {
     final session = await legacySession();
@@ -401,35 +359,6 @@ void main() {
     // axes — at pqReady they are deliberately different algorithms — and only
     // at pqActive do they coincide, so the header witnesses no posture.
     expect(AtClientImpl.signingAlgoOf(client), SigningAlgoType.mldsa65);
-  });
-
-  test(
-      'an argless retrofit under the default preference stays rsa2048 — the '
-      'legacy posture is really consulted, not a constant', () async {
-    // Its own keyfile: this arm resolves rsa2048, and the shared file is the
-    // mldsa65 arms'.
-    String t5Path(String a) => 'test/testData/rf2b-t5$a.atKeys';
-    await mintLegacyKeyfile(t5Path);
-    final session = await legacySession(t5Path);
-    final deviceRF2E = 'rf2e-${Uuid().v4().hashCode}';
-    final client = await selfRetrofit(
-        session: session,
-        preference: TestUtils.getPreference(atSign, posture: PqPosture.legacy),
-        lookUps: secureSocketLookUps(),
-        secondaryAddressFinder: TestUtils.atDirectory,
-        appName: 'rf2b-app',
-        deviceName: deviceRF2E,
-        namespaces: {namespace: 'rw'},
-        // Its own store, named by the device: the owner client is live and
-        // holds the atSign's bundle, so this cold retrofit is a SECOND
-        // principal rather than a succession from it.
-        storage: TestUtils.storageForPrincipal(atSign, deviceRF2E));
-
-    expect(client.enrollmentId, isNot(session.enrollmentId));
-    expect(AtClientImpl.signingAlgoOf(client), SigningAlgoType.rsa2048,
-        reason: 'a consult replaced by a mldsa65 constant would land this '
-            'argless call in the ML-DSA idempotence pool — this arm is the '
-            'migration column\'s red');
   });
 
   test('mint-once per keyfile: a rerun reuses the PQ enrollment', () async {

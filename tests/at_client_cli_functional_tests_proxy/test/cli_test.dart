@@ -28,8 +28,7 @@ void main() {
     late List<String> filesToCleanup;
 
     setUpAll(() async {
-      const int atSignIndex = 31;
-      atSign = allAtsigns[atSignIndex];
+      atSign = atSignUnderTest;
       masterKeyFile = '${atSign}_master_${_uuid.v4()}_key.atKeys';
       deviceName = _uuid.v4();
       enrollmentKeyFile = '${atSign}_enrolled_${deviceName}_key.atKeys';

@@ -1,6 +1,11 @@
 import 'dart:ffi';
 
+import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart';
+
+/// `OPENSSL_CPU_INFO`, the `OpenSSL_version` selector for the CPU capability
+/// string.
+const int _openSslCpuInfo = 9;
 
 /// OpenSSL 3.5.1 as `OpenSSL_version_num` encodes it: `0xMNN00PP0`.
 const int _openSsl3_5_1 = 0x30500010;
@@ -21,5 +26,18 @@ bool libCryptoVersionSupportsMlKem768(DynamicLibrary lib) {
     return openSslVersionSupportsMlKem768(versionNum());
   } catch (_) {
     return false;
+  }
+}
+
+/// [lib]'s `OpenSSL_version(OPENSSL_CPU_INFO)` string, the CPU capabilities
+/// libcrypto dispatches on, or `null` if [lib] cannot give it.
+String? libCryptoCpuInfo(DynamicLibrary lib) {
+  try {
+    final openSslVersion = lib.lookupFunction<Pointer<Utf8> Function(Int),
+        Pointer<Utf8> Function(int)>('OpenSSL_version');
+    final Pointer<Utf8> info = openSslVersion(_openSslCpuInfo);
+    return info == nullptr ? null : info.toDartString();
+  } catch (_) {
+    return null;
   }
 }

@@ -5,6 +5,10 @@ export 'src/algorithm/at_algorithm.dart';
 export 'src/algorithm/at_iv.dart';
 export 'src/algorithm/default_hashing_algo.dart';
 export 'src/algorithm/default_signing_algo.dart';
+export 'src/algorithm/encryption/aead_algorithm.dart';
+export 'src/algorithm/encryption/aead_record_sealer.dart'
+    show AeadRecordSealer, AeadRecordOpener;
+export 'src/algorithm/encryption/aead_record_spec.dart';
 export 'src/algorithm/encryption/aes.dart';
 export 'src/algorithm/encryption/aes_gcm.dart';
 export 'src/algorithm/encryption/chacha20_poly1305.dart';

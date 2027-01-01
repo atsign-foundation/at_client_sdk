@@ -448,7 +448,8 @@ void main() {
       'UC-G3.29 · an enroll:update cannot make a client data signing key the '
       'authentication key, and installs one listed alone with no link',
       () async {
-    final b = await enrol('rotate-onto-signing', approver: rootHolder.client);
+    final b = await enrol('rotate-onto-signing',
+        approver: rootHolder.client, posture: PqPosture.pqActive);
     final signing = (await b.client.atKeysIo!.read(atSign))
         .signingKeysFor(b.enrollmentId)
         .single;
@@ -462,7 +463,7 @@ void main() {
                 enrollmentId: b.enrollmentId,
                 apkamPublicKey: signing.publicKey,
                 apkamPrivateKey: signing.privateKey,
-                signingAlgo: SigningAlgoType.rsa2048),
+                signingAlgo: signing.algorithm),
             b.client.getRemoteSecondary()!.atLookUp),
         throwsA(predicate((e) =>
             '$e'.contains('AT0022') &&
