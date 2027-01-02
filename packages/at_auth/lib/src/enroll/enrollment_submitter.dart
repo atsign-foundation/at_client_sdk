@@ -259,9 +259,11 @@ class EnrollmentSubmitter {
         : await mint.checkApkamKeyPair(
             atEnrollmentRequest.signingAlgo, suppliedRaw);
     // NOTE: under the algorithm the CALLER named. Minting RSA-2048 regardless
-    // hands an Atsign whose deployment has moved to post-quantum an
+    // hands an atSign whose deployment has moved to post-quantum an
     // RSA-authenticating enrollment, which the client retrofits away on its
-    // first start — leaving that enrollment behind, still approved.
+    // first start — leaving that enrollment behind, revoked when its
+    // replacement first authenticates if it is scoped, and live for good if
+    // it is fully privileged.
     final apkam =
         supplied ?? await _mintApkamKeyPair(atEnrollmentRequest.signingAlgo);
 
