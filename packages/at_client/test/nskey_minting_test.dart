@@ -49,6 +49,26 @@ class _ShortLeaseLock extends MintLock {
       mint(lease = ServerMutexLease(lockKey, DateTime.now().add(length)));
 }
 
+/// Holds a verification once it has been asked for.
+class _HeldVerifier implements AdvertisedKeyVerifier {
+  _HeldVerifier(this._inner);
+
+  final AdvertisedKeyVerifier _inner;
+  ({Completer<void> taken, Completer<void> release})? _hold;
+
+  ({Completer<void> taken, Completer<void> release}) holdNext() =>
+      _hold = (taken: Completer<void>(), release: Completer<void>());
+
+  @override
+  Future<NskeyAdvertisement> verify(String owner, String payload) async {
+    final hold = _hold;
+    _hold = null;
+    hold?.taken.complete();
+    await hold?.release.future;
+    return _inner.verify(owner, payload);
+  }
+}
+
 /// Minting a namespace key: the interlock between an atSign's own
 /// enrollments, and the ordering that stops a key being published before
 /// anyone can open it.
@@ -199,6 +219,29 @@ void main() {
     await io.write(atSign, AtKeys());
     return NskeyPrivateFiling(keysIo: io, atSign: atSign);
   }
+
+  test('a read that began before a rotation published does not undo it',
+      () async {
+    final c = client();
+    final verifier = _HeldVerifier(ApkamSignedAdvertisedKeys(c.client));
+    final ring = PublishedNskeyKeyRing(c.client,
+        verifier: verifier, privateFiling: await filing());
+    final old = await ring.mintAndPublish(namespace);
+    late final Future<NskeyAdvertisement?> read;
+    late final Completer<void> release;
+
+    final rotated = await ring.rotate(namespace, conveyFirst: (_) async {
+      final hold = verifier.holdNext();
+      read = ring.publishedAdvertisement(atSign, namespace);
+      await hold.taken.future;
+      release = hold.release;
+    });
+    release.complete();
+
+    expect((await read)?.nskeyKid, old.nskeyKid, reason: 'the premise');
+    expect((await ring.currentPublic(atSign, namespace))?.nskeyKid,
+        rotated.rotated.nskeyKid);
+  });
 
   test('the advertisement is published to the atServer, never by a local put',
       () async {

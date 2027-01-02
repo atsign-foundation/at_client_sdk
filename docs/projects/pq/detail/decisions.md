@@ -14797,8 +14797,9 @@ every mint, rotation and add sends is asserted raw in
 `PublishedNskeyKeyRing.currentPublic` and `_getLocalThenRemote`: a not-found
 answers none and drops the cached generation, and any other failure serves the
 cached one within the grace or throws, which is what stops the resolver's walk.
-143.3 is built in the ring's cache, its `ownChanges` listener and `_mint`'s
-local filing; 143.6 in `_fileFetched` and `LocalSecondary.putIfAbsent`. 143.7
+143.3 is built in the ring's cache, `OwnAdvertisementChecks`, its `ownChanges`
+listener and `_fileOwn`; 143.6 in `_fileFetched` and
+`LocalSecondary.putIfAbsent`. 143.7
 is documented in the at_client README.
 
 ### 143.1 The advertisement carries no ttr
@@ -14857,6 +14858,21 @@ changed advertisement is verified as before, and a peer's always is. The cost:
 a signing enrollment revoked since the first check is not re-checked until the
 advertisement changes, which a revocation that rotates does.
 
+⚠️ **AMENDED 2027-01-02 by gkc:** the client starts from local storage's copy, so
+that a write needs no network, and then uses the key the atServer last answered
+with, which does not depend on sync. This replaces the re-read of local storage
+every 15 minutes, and as soon as sync pulled a changed copy. The client asks the
+atServer in the background when it first uses the key, when the local copy
+changes, when the private half of a new generation arrives, and every 15 minutes
+after that. Of two reads, the one asked for last decides. The answer is filed
+locally for the next start. The first write after a start waits
+while the saved copy's signature is checked, and can still seal to the
+generation local storage held; after that a write waits for the atServer only
+when there is no copy that verifies. Each answer is verified, unchanged
+bytes included; unchanged bytes whose signer has been revoked since stay in use,
+as the amendment above has it, and a changed advertisement that does not verify
+refuses the next write.
+
 ### 143.4 A peer's advertisement stays in memory
 
 No durable copy of a peer's advertisement: a restarted client needs the network
@@ -14887,6 +14903,11 @@ has landed: an atomic put-if-absent in the local keystore, added if the keystore
 lacks one. Otherwise a sync landing a newer generation between the local miss
 and the filing could be overwritten with the older one, and 143.3's local-first
 re-read would then seal to it.
+
+⚠️ **AMENDED 2027-01-02 by gkc:** this holds for the copy fetched when local
+storage has none. What the atServer answers when it is asked which generation is
+current replaces a copy sync has landed, as 143.3 says; if sync had landed a
+newer one meanwhile, its change has the atServer asked again.
 
 ⚠️ **AMENDED 2026-09-30 by gkc, while it was built:** the put-if-absent is
 `LocalSecondary.putIfAbsent`, not a new keystore operation. The keystore is
@@ -15475,10 +15496,9 @@ succeeds. Triggering on the private alone seals the
 fresh copy to the old generation, which the ring still advertises until sync lands the
 new one.
 
-**Not built.** The grill's answer also had `privatesFiled` force a re-read of the own
-advertisement. It would change nothing: the re-read goes to local storage first, which
-holds the old advertisement until sync lands the new one, and `ownChanges` already
-re-reads at that moment.
+**`privatesFiled` has the own advertisement read again.** The grill's answer had this.
+**Amended 2027-01-02:** the re-read is of the atServer, so that it does not depend on sync
+([143.3](#1433-a-clients-own-advertisement-refreshes-like-a-peers-and-on-sync)).
 
 **Out of scope.** gkc: "At this time, we must assume atServers are trustworthy." Which
 generation a sender seals to rests on the advertisements its atServer serves, on either

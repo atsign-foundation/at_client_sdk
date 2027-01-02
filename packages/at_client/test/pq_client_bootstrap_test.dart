@@ -352,6 +352,19 @@ void main() {
       await startup;
     });
 
+    test('stop() ends the following of its own namespace key', () async {
+      final changes = StreamController<DataEvent>.broadcast();
+      addTearDown(changes.close);
+      when(() => client.dataEvents).thenAnswer((_) => changes.stream);
+      final bootstrap = build();
+      await bootstrap.ring.currentPublic('@bootstrap🛠', 'app_1.my_apps');
+      expect(changes.hasListener, isTrue, reason: 'the premise');
+
+      bootstrap.stop();
+
+      expect(changes.hasListener, isFalse);
+    });
+
     test('stop() between steps halts the startup', () async {
       // Parks the first step: hydration reads the keyfile, so the read's
       // future is this test's hold on the sequence.

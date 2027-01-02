@@ -692,9 +692,23 @@ the advertised kid with the one its current CK was conveyed under. A mismatch cu
   client always reads it from the owner's atServer rather than from a copy its own atServer
   holds
   ([ruling 145](detail/decisions.md#145-a-readers-atserver-caches-no-public-record-without-a-ttr-2026-09-30)).
-- **The owner's own advertisement** is read local-first, which sync keeps current, through the
-  same cache, and is re-read early whenever sync lands a change to it. Bytes already verified
-  are not verified again, so the owner's writes need no network while nothing has changed. The
+- **The owner's own advertisement** starts from local storage's copy, and then the client uses
+  the key the atServer last answered with. It asks when it first uses the key, when local
+  storage's copy changes, when a new key's private half arrives (it is sent before the key is
+  published), and every 15 minutes from then on, whether or not it writes
+  (`OwnAdvertisementChecks`). It saves the answer over the local copy, so this holds for a
+  client that does not sync.
+  - **No answer.** The key in use stays in use, and the client asks again, at most a minute
+    apart, for as long as it runs. A key whose private half arrived is looked for until it is
+    published, for at most 15 minutes, the longest a mint lock lasts.
+  - **A replacement it cannot use.** When the key it replaced is in use and the new one does not
+    verify, or names no algorithm this build has, the next write is refused until the atServer
+    has one that can be used. Unchanged bytes stay in use when their signer is revoked later.
+  - **Waiting.** The first write after a start waits while the signature of the saved copy is
+    checked against the signer's `_apsk`, and can still use the key the client saved. After that
+    a write waits for the atServer only when there is no copy that verifies.
+
+  The
   privates Alice's clients hold come from the substrate
   ([section 2](#2-subsystem-b--the-secret-sharing-substrate)).
 
@@ -714,8 +728,8 @@ advertisement bytes it verified (`VerifiedAdvertisementRecord`):
   client holds now. When the atServer answers, the atServer decides.
 
 What this leaves open is a copy of local storage restored from before a rotation whose key
-never reached the client: it is accepted until sync pulls the current advertisement, as an
-online start already accepts it until then. A client restarted without its atServer trusts the
+never reached the client: it is accepted until the client reaches its atServer, which an
+online start asks at its first use of the key. A client restarted without its atServer trusts the
 last advertisement it verified online, however long ago; the next start that reaches its
 atServer checks it again.
 
@@ -3347,7 +3361,7 @@ of these records, that only matters if some other writer gives one a `ttr`
 | What | Where | Keyed by | Lifetime | Why |
 | --- | --- | --- | --- | --- |
 | A peer's advertisement | `PublishedNskeyKeyRing._remote`, in memory only | owner + namespace | 15 minutes from fetch (`advertisementTtl`). A re-fetch that fails with anything but not-found serves it for 15 more (`advertisementStaleGrace`), then throws. A not-found drops it at once | Withdrawn keys stop at once, and a blip does not stop writes ([143.2](detail/decisions.md#1432-a-not-found-is-final-any-other-failure-gets-the-grace), [143.4](detail/decisions.md#1434-a-peers-advertisement-stays-in-memory)) |
-| This client's own advertisement | `PublishedNskeyKeyRing._remote`, re-read local-first; a copy fetched from the atServer is filed with `LocalSecondary.putIfAbsent` | owner + namespace | As a peer's, and expired early when `dataEvents` report the local copy changed. Bytes already verified are not verified again | A sibling's rotation reaches a running client ([143.3](detail/decisions.md#1433-a-clients-own-advertisement-refreshes-like-a-peers-and-on-sync), [143.6](detail/decisions.md#1436-the-own-advertisement-filing-is-explicit-and-only-if-absent)) |
+| This client's own advertisement | `PublishedNskeyKeyRing._remote`, started from local storage's copy and replaced by the atServer's answers, each saved locally; a copy fetched on a local miss is filed with `LocalSecondary.putIfAbsent` | owner + folded namespace | The session, out of reach of the atServer included. The atServer is asked at the first use, when `dataEvents` report the local copy changed, when a new key's private half arrives, and every 15 minutes; the read asked for last decides | A sibling's rotation reaches a running client, with sync or without ([143.3](detail/decisions.md#1433-a-clients-own-advertisement-refreshes-like-a-peers-and-on-sync), [143.6](detail/decisions.md#1436-the-own-advertisement-filing-is-explicit-and-only-if-absent)) |
 | Own advertisement bytes verified online | `PublishedNskeyKeyRing._verifiedOnline`, and the `local:__nskeyverified` record | owner + folded namespace; the record by enrollment + namespace | The session; the record until a later verification replaces it | An offline start accepts only bytes it verified before ([143.3](detail/decisions.md#1433-a-clients-own-advertisement-refreshes-like-a-peers-and-on-sync)) |
 | Namespace levels with no advertisement | `NskeyResolver._missedAt` | owner + namespace | 15 minutes (`missMemory`) | Only a not-found counts as a miss ([143.5](detail/decisions.md#1435-only-a-not-found-lets-the-resolver-walk-up)) |
 | Levels a share found empty | `NskeyResolver._shareMissedAt` | owner + level | 30 seconds (`shareMissMemory`) | A share seals to the most specific key its recipient advertises ([161](detail/decisions.md#161-a-share-is-sealed-to-the-most-specific-key-its-recipient-advertises-2026-11-02)) |

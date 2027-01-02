@@ -22,6 +22,7 @@ import 'package:at_client/src/client/server_mutex.dart'
 import 'package:at_client/src/crypto/nskey/mint_lock.dart';
 import 'package:at_client/src/crypto/nskey/nskey_records.dart';
 import 'package:at_client/src/crypto/nskey/nskey_private_filing.dart';
+import 'package:at_client/src/crypto/nskey/own_advertisement_checks.dart';
 import 'package:at_client/src/crypto/nskey/verified_advertisement_record.dart';
 import 'package:at_client/src/lifecycle/at_connection.dart'
     show classifyConnectionFailure;
@@ -290,11 +291,16 @@ class PublishedNskeyKeyRing
   /// has said the record is gone.
   final Duration advertisementStaleGrace;
 
-  /// [ownChanges], when given, is where the ring hears that local storage's
-  /// copy of this client's own advertisement changed — sync landing a
-  /// sibling's rotation — so it re-reads at once rather than when
-  /// [advertisementTtl] runs out. It is listened to from the first read of an
-  /// own advertisement, so a client that never reads one subscribes to nothing.
+  /// [ownChanges], when given, makes this ring follow its own Atsign's key:
+  /// it starts from local storage's copy, and then uses the key the atServer
+  /// last answered with. It asks when it first uses an own advertisement,
+  /// when local storage's copy changes, which [ownChanges] tells it, when the
+  /// private half of a new key is filed, and each [advertisementTtl] until
+  /// [stopFollowing]. An answer is saved in local storage for the next start.
+  ///
+  /// The first read waits while the saved copy's signature is checked, and a
+  /// later one only when there is no copy that verifies. A new key that does not verify, or that this build cannot use,
+  /// ends the use of the one it replaced.
   ///
   /// [askOnReadMiss] false makes a miss on an own private touch nothing but
   /// local storage: no advertisement read, no fetch and no ask.
@@ -321,6 +327,12 @@ class PublishedNskeyKeyRing
         _askOnReadMiss = askOnReadMiss,
         _signer = AtClientEnvelopeSigner(_atClient) {
     _privateFiling = privateFiling ?? _filingFor(_atClient, this);
+    // NOTE: from the start, not from the first read of an advertisement:
+    // filing a private reads the advertisement too, before the new one is
+    // published, and that answer would otherwise stand.
+    if (ownChanges != null) {
+      _announcements = _privateFiling?.privatesFiled.listen(_checkAnnounced);
+    }
   }
 
   final Stream<DataEvent> Function()? _ownChanges;
@@ -489,15 +501,12 @@ class PublishedNskeyKeyRing
 
   StreamSubscription<FiledNskeyPrivate>? _filingsSubscription;
 
-  static String _foldedScope(String owner, String namespace) =>
-      _scope(owner, namespace.toLowerCase());
-
   /// Records that [payload], this atSign's advertisement for [namespace], was
   /// verified online in this session, and records it again whenever a
   /// namespace key is filed for [namespace] later in the session.
   Future<void> _rememberVerified(
       String owner, String namespace, String payload) async {
-    _verifiedOnline[_foldedScope(owner, namespace)] = payload;
+    _verifiedOnline[_scope(owner, namespace)] = payload;
     _filingsSubscription ??=
         privateFiling?.privatesFiled.listen(_rememberAfterFiling);
     await _verifiedRecord.remember(namespace, payload);
@@ -506,7 +515,7 @@ class PublishedNskeyKeyRing
   /// Records again the advertisement verified online in this session for the
   /// namespace [filed] names, so the record names the key just filed.
   Future<void> _rememberAfterFiling(FiledNskeyPrivate filed) async {
-    final payload = _verifiedOnline[_foldedScope(filed.owner, filed.namespace)];
+    final payload = _verifiedOnline[_scope(filed.owner, filed.namespace)];
     if (payload == null) return;
     try {
       await _verifiedRecord.remember(filed.namespace, payload);
@@ -517,37 +526,72 @@ class PublishedNskeyKeyRing
 
   StreamSubscription<DataEvent>? _ownChangesSubscription;
 
-  /// Starts expiring this client's own cached advertisements whenever local
-  /// storage's copy changes.
-  void _listenForOwnChanges() {
-    final changes = _ownChanges;
-    if (changes == null || _ownChangesSubscription != null) return;
-    _ownChangesSubscription = changes().listen(_expireOwnOnChange);
+  StreamSubscription<FiledNskeyPrivate>? _announcements;
+
+  /// When to ask the atServer about an own advertisement.
+  late final OwnAdvertisementChecks _checks =
+      OwnAdvertisementChecks((namespace) async {
+    try {
+      final answer = await publishedAdvertisement(
+          _atClient.getCurrentAtSign()!, namespace);
+      return {for (final key in answer?.keys ?? const <PackageKey>[]) key.kid};
+    } on _UnusableAdvertisementException {
+      return const {};
+    }
+  }, refresh: advertisementTtl);
+
+  /// Numbers this ring's reads of own advertisements from the atServer as they
+  /// are asked for, and its publishes of them once they are out.
+  int _ownAsked = 0;
+
+  /// The number of the read or publish that decided each own advertisement;
+  /// none where only local storage has been read.
+  final Map<String, int> _ownAnswered = {};
+
+  /// Starts listening for changes to this client's own advertisements.
+  void _followOwn() {
+    if (_stoppedFollowing) return;
+    _ownChangesSubscription ??= _ownChanges!().listen(_checkChangedOwn);
   }
 
-  /// Marks the cached advertisement [event] names as due for a re-read,
-  /// keeping its bytes so an unchanged copy is not verified again.
-  void _expireOwnOnChange(DataEvent event) {
+  bool _stoppedFollowing = false;
+
+  /// Looks for the own key whose private half was [filed], unless it is the
+  /// one in use.
+  void _checkAnnounced(FiledNskeyPrivate filed) {
+    if (!_isOwn(filed.owner)) return;
+    final inUse = _remote[_scope(filed.owner, filed.namespace)];
+    if (inUse?.advertisement.entryWithKid(filed.nskeyKid) != null) return;
+    _checks.announced(filed.namespace, filed.nskeyKid);
+  }
+
+  /// Ends what following this client's own advertisements started.
+  @internal
+  void stopFollowing() {
+    _stoppedFollowing = true;
+    _checks.stop();
+    unawaited(_ownChangesSubscription?.cancel());
+    unawaited(_announcements?.cancel());
+  }
+
+  /// Asks about the own advertisement [event] names, if this ring uses it.
+  void _checkChangedOwn(DataEvent event) {
     final changed = event.key.toString().toLowerCase();
     for (final scope in _remote.keys.toList()) {
       final bar = scope.indexOf('|');
       final owner = scope.substring(0, bar);
       if (!_isOwn(owner)) continue;
-      final name = nskeyAdvertisementKey(owner, scope.substring(bar + 1))
-          .toString()
-          .toLowerCase();
-      if (name != changed) continue;
-      final cached = _remote[scope]!;
-      _remote[scope] = (
-        advertisement: cached.advertisement,
-        fetchedAt: DateTime.fromMillisecondsSinceEpoch(0),
-        payload: cached.payload,
-      );
+      final namespace = scope.substring(bar + 1);
+      final name =
+          nskeyAdvertisementKey(owner, namespace).toString().toLowerCase();
+      if (name == changed) _checks.mayHaveChanged(namespace);
     }
   }
 
+  /// What names a key in this ring: its owner and namespace, each in the form
+  /// it is compared in.
   static String _scope(String owner, String namespace) =>
-      '${owner.toAtsign()}|$namespace';
+      '${owner.toAtsign()}|${namespace.toLowerCase()}';
 
   /// Whether [atSign] is this client's own, compared in canonical form.
   bool _isOwn(String? atSign) {
@@ -990,7 +1034,8 @@ class PublishedNskeyKeyRing
     await _atClient.getRemoteSecondary()!.executeVerb(UpdateVerbBuilder()
       ..atKey = advertisementKey
       ..value = payload);
-    await _fileMinted(advertisementKey, payload);
+    _ownAnswered[_scope(owner, namespace)] = ++_ownAsked;
+    await _fileOwn(advertisementKey, payload);
 
     _remote[_scope(owner, namespace)] = (
       advertisement: advertisement,
@@ -1024,14 +1069,18 @@ class PublishedNskeyKeyRing
   Future<NskeyAdvertisement?> currentPublic(
       String owner, String namespace) async {
     final isOwn = _isOwn(owner);
-    if (isOwn) _listenForOwnChanges();
+    final follows = isOwn && _ownChanges != null;
+    if (follows) _followOwn();
 
     final scope = _scope(owner, namespace);
     final cached = _remote[scope];
     if (cached != null &&
-        DateTime.now().difference(cached.fetchedAt) < advertisementTtl) {
+        (follows ||
+            DateTime.now().difference(cached.fetchedAt) < advertisementTtl)) {
+      if (follows) _checks.inUse(namespace);
       return cached.advertisement;
     }
+    final answeredBefore = _ownAnswered[scope];
 
     final String? payload;
     try {
@@ -1045,26 +1094,35 @@ class PublishedNskeyKeyRing
       if (stale != null) return stale;
       rethrow;
     }
-    if (payload == null) {
-      _remote.remove(scope);
-      return null;
-    }
 
     // NOTE: verifying fetches the signer's _apsk from the atServer. Unchanged
     // bytes are not verified again, and an own advertisement this client
     // recorded verifying stands when the atServer is out of reach; without
     // both, a client offline past the TTL, or started offline, cannot write
     // its own data.
-    final advertisement = isOwn && cached?.payload == payload
-        ? cached!.advertisement
-        : isOwn
-            ? await _verifyOwn(owner, namespace, payload)
-            : await verifier.verify(owner, payload);
+    final advertisement = payload == null
+        ? null
+        : isOwn && cached?.payload == payload
+            ? cached!.advertisement
+            : isOwn
+                ? await _verifyOwn(owner, namespace, payload)
+                : await verifier.verify(owner, payload);
+    // NOTE: what the atServer answered while local storage was read stands.
+    if (follows && _ownAnswered[scope] != answeredBefore) {
+      final answered = _remote[scope];
+      if (answered != null) return answered.advertisement;
+      if (payload != null) return currentPublic(owner, namespace);
+    }
+    if (payload == null || advertisement == null) {
+      _remote.remove(scope);
+      return null;
+    }
     _remote[scope] = (
       advertisement: advertisement,
       fetchedAt: DateTime.now(),
       payload: payload,
     );
+    if (follows) _checks.inUse(namespace);
     return advertisement;
   }
 
@@ -1231,9 +1289,17 @@ class PublishedNskeyKeyRing
     try {
       advertisement = await verifier.verify(owner, payload);
     } on AtException catch (e) {
-      if (classifyConnectionFailure(e)?.isOffline != true) rethrow;
+      if (classifyConnectionFailure(e)?.isOffline != true) {
+        // NOTE: a saved copy outlives the enrollment that signed it, so the
+        // atServer may hold a later one that verifies.
+        final published = _ownChanges == null
+            ? null
+            : await publishedAdvertisement(owner, namespace);
+        if (published == null) rethrow;
+        return published;
+      }
       if (await _verifiedRecord.vouchesFor(namespace, payload)) {
-        _verifiedOnline.remove(_foldedScope(owner, namespace));
+        _verifiedOnline.remove(_scope(owner, namespace));
         return _advertisementIn(payload);
       }
       e.message = 'could not verify ${nskeyAdvertisementKey(owner, namespace)}'
@@ -1242,7 +1308,9 @@ class PublishedNskeyKeyRing
           '${e.message}';
       rethrow;
     }
-    await _rememberVerified(owner, namespace, payload);
+    final answered =
+        _ownChanges != null && _remote.containsKey(_scope(owner, namespace));
+    if (!answered) await _rememberVerified(owner, namespace, payload);
     return advertisement;
   }
 
@@ -1252,16 +1320,18 @@ class PublishedNskeyKeyRing
       NskeyAdvertisement.fromPayload(
           SignedEnvelope.fromJson(jsonDecode(payload) as Map).payload);
 
-  /// Files an advertisement this ring just published into local storage, so a
-  /// local-first re-read finds it rather than the generation local storage
-  /// held before.
+  /// Files this client's own advertisement, which this ring just published or
+  /// the atServer just answered with [metadata], into local storage in place of
+  /// the generation held there before.
   ///
   /// `cameFromServer: true` keeps the write out of the client→server sync
   /// queue: a queued entry carries only the key's *name*, so a drain landing
   /// later would push whatever local storage held by then back over the
-  /// published generation. A failure is logged, since the advertisement is
-  /// published and sync brings local storage the same copy.
-  Future<void> _fileMinted(AtKey advertisementKey, String payload) async {
+  /// published generation. A failure is logged, since the advertisement is in
+  /// use and the next start asks the atServer again.
+  Future<void> _fileOwn(AtKey advertisementKey, String payload,
+      {Metadata? metadata}) async {
+    if (metadata != null) advertisementKey.metadata = metadata;
     try {
       await _atClient.getLocalSecondary()?.executeVerb(
           UpdateVerbBuilder()
@@ -1271,9 +1341,9 @@ class PublishedNskeyKeyRing
     } on StoppedException {
       rethrow;
     } on Object catch (e) {
-      _logger.warning('Published $advertisementKey but could not file it '
-          'locally, so local storage holds the previous generation until sync '
-          'pulls this one: $e');
+      _logger.warning('Could not file $advertisementKey locally, so local '
+          'storage holds the previous generation until sync pulls this one or '
+          'the next start asks for it: $e');
     }
   }
 
@@ -1400,47 +1470,87 @@ class PublishedNskeyKeyRing
   /// none: the error it failed verification with.
   Future<({_PublishedRecord? record, Object? unverified})> _readPublished(
       String owner, String namespace) async {
-    final AtValue value;
+    final asked = _isOwn(owner) ? ++_ownAsked : 0;
+    final advertisementKey = nskeyAdvertisementKey(owner, namespace);
+    AtValue? value;
     try {
-      value = await _atClient.get(
-        nskeyAdvertisementKey(owner, namespace),
-        getRequestOptions: GetRequestOptions()..useRemoteAtServer = true,
-      );
+      value = await _atClient.get(advertisementKey,
+          getRequestOptions: GetRequestOptions()..useRemoteAtServer = true);
     } on KeyNotFoundException {
-      return (record: null, unverified: null);
+      value = null;
     } on AtKeyNotFoundException {
+      value = null;
+    }
+    final payload = value?.value as String?;
+    if (payload == null) {
+      _endUse(owner, namespace, asked);
       return (record: null, unverified: null);
     }
-    if (value.value == null) return (record: null, unverified: null);
+    final metadata = value?.metadata;
 
     final NskeyAdvertisement advertisement;
     try {
-      advertisement = await verifier.verify(owner, value.value as String);
+      advertisement = await verifier.verify(owner, payload);
     } on Object catch (e) {
-      if (!_isOwn(owner) || !_replaceableOwnAdvertisement(e)) {
+      final unusable = e is _UnusableAdvertisementException;
+      if (!_isOwn(owner) || !(unusable || _replaceableOwnAdvertisement(e))) {
         rethrow;
       }
-      _logger.warning(
-          'Our own advertisement at ${nskeyAdvertisementKey(owner, namespace)} '
+      if (payload != _remote[_scope(owner, namespace)]?.payload &&
+          _endUse(owner, namespace, asked)) {
+        await _fileOwn(advertisementKey, payload, metadata: metadata);
+      }
+      if (unusable) rethrow;
+      _logger.warning('Our own advertisement at $advertisementKey '
           'does not verify ($e) — treating it as unpublished so a mint can '
           'replace it');
       return (record: null, unverified: e);
     }
+    final answer = (
+      record: (advertisement: advertisement, updatedAt: metadata?.updatedAt),
+      unverified: null
+    );
+    if (_isOwn(owner)) {
+      final scope = _scope(owner, namespace);
+      // NOTE: a read asked for earlier may be answered later, with a key that
+      // has been replaced since.
+      if (asked < (_ownAnswered[scope] ?? 0)) return answer;
+      _ownAnswered[scope] = asked;
+    }
+    final before = _remote[_scope(owner, namespace)];
     _remote[_scope(owner, namespace)] = (
       advertisement: advertisement,
       fetchedAt: DateTime.now(),
-      payload: value.value as String,
+      payload: payload,
     );
     if (_isOwn(owner)) {
-      await _rememberVerified(owner, namespace, value.value as String);
+      final replaced = before?.advertisement.nskeyKid;
+      if (replaced != null && replaced != advertisement.nskeyKid) {
+        _logger.info('Writing to $owner:$namespace under the key '
+            '${advertisement.nskeyKid}, which replaced $replaced');
+      }
+      if (_ownChanges != null && before?.payload != payload) {
+        await _fileOwn(advertisementKey, payload, metadata: metadata);
+      }
+      await _rememberVerified(owner, namespace, payload);
     }
-    return (
-      record: (
-        advertisement: advertisement,
-        updatedAt: value.metadata?.updatedAt
-      ),
-      unverified: null
-    );
+    return answer;
+  }
+
+  /// Ends the use of an own advertisement this ring follows, when the atServer
+  /// answered read [asked] with none it can use; false when this ring follows
+  /// none there, or a later read has decided. The next read of it starts from
+  /// local storage again.
+  bool _endUse(String owner, String namespace, int asked) {
+    final scope = _scope(owner, namespace);
+    if (_ownChanges == null ||
+        !_isOwn(owner) ||
+        asked < (_ownAnswered[scope] ?? 0)) {
+      return false;
+    }
+    _ownAnswered[scope] = asked;
+    _remote.remove(scope);
+    return true;
   }
 
   /// A miss on an own generation fetches this enrollment's conveyance records
