@@ -212,6 +212,7 @@ class PqClientBootstrap {
     sharing.stop();
     startUpSeeding.stop();
     ring.startUpAsked();
+    ring.stopFollowing();
   }
 
   /// Whether the `seedNamespaceKeys` step will seed anything.

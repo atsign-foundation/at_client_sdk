@@ -31,6 +31,9 @@
 - feat: a notification an atServer's gate refuses is reported once and not sent
   again. `AtNotifyErrorReplyException.isRefusedForGood` is true for AT0033, and
   a `refused` final status calls `onError`.
+- fix: a client follows its Atsign's current namespace key whether or not it
+  syncs. It asks its atServer when it starts using the key, when a new one
+  arrives, and every 15 minutes.
 
 ## 4.8.0
 

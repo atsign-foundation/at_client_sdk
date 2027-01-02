@@ -642,14 +642,17 @@ void main() {
           PublishedNskeyKeyRing(c.atClient, ownChanges: () => changes.stream);
 
       await ring.currentPublic(alice, namespace);
+      // The first use of a saved copy asks the atServer once.
+      await pumpEventQueue();
+      final before = c.fetches.length;
       changes
         ..add(DataUpdated(nskeyAdvertisementKey(alice, 'other.my_apps')))
         ..add(DataUpdated(nskeyAdvertisementKey(bob, namespace)))
         ..add(DataUpdated(AtKey.fromString('public:phone.$namespace$alice')));
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
       await ring.currentPublic(alice, namespace);
 
-      expect(c.fetches, hasLength(1));
+      expect(c.fetches, hasLength(before));
     });
   });
 
