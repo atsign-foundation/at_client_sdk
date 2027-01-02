@@ -20,7 +20,7 @@ typedef _Enrollment = ({
   String app,
   String device,
   String status,
-  Map<String, String> namespaces
+  Map<String, String>? namespaces
 });
 
 /// The commands that decide one enrollment: its name, the status it acts on
@@ -51,7 +51,7 @@ const _refusals = {
 
 /// `at_activate deny`, `revoke`, `unrevoke` and `delete` send the decision
 /// for the enrollments they name, and report one the atServer refuses;
-/// `approve` and `auto` show the namespaces of the requests they approve.
+/// `approve` and `auto` show, and can limit, the namespaces they approve.
 ///
 /// Catalogue: features/at_client_cli/at_activate_decisions.feature
 /// Catalogue: features/at_client_cli/at_activate_namespaces.feature
@@ -221,25 +221,31 @@ void main() {
           serviceFactory: ServiceFactoryWithNoOpSyncService());
       client.notificationService = notifications;
       await autoApprove(args, client);
+      await client.stop();
     }, stdout: () => out, stderr: () => err);
     return (out: out.text, err: err.text);
   }
 
-  group('at_activate shows the namespaces it approves', () {
+  group('at_activate shows, and can limit, the namespaces it approves', () {
     late String keys;
     late List<String> shownBefore;
+    setUp(() async => keys = await keyfile());
 
     /// An atServer holding [held] as requests `e1`, `e2` and so on, which
     /// [keys] can approve, and which adds to [shownBefore] what stdout held
     /// as each approval was sent.
-    Future<ActivateServer> showing(List<Map<String, String>> held) async {
-      keys = await keyfile();
+    Future<ActivateServer> showing(List<Map<String, String>?> held) async {
       shownBefore = [];
       final stored =
           await FileAtKeysIo(filePath: (_) => keys).read(approvingAtSign);
       return _server({
         for (final (i, namespaces) in held.indexed)
-          'e${i + 1}': _enrollment('pending', namespaces: namespaces),
+          'e${i + 1}': (
+            app: 'wavi',
+            device: 'phone',
+            status: 'pending',
+            namespaces: namespaces
+          ),
       },
           wrappingTo: stored.encryptionKeyPair!.atPublicKey.publicKey,
           onApprove: () => shownBefore.add((stdout as CapturedOutput).text));
@@ -296,19 +302,349 @@ void main() {
           contains(contains('gone.new.enrollments.__manage')));
       expect(_decided(server), ['approve e1']);
     }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('a request within the list is approved', () async {
+      final server = await showing([
+        {'wavi': 'r', 'buzz': 'r'}
+      ]);
+
+      final run_ = await auto(
+          keys, server, ['e1'], ['--namespaces', 'wavi:rw,buzz:r']);
+
+      expect(_decided(server), ['approve e1'], reason: run_.err);
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('a request asking for a namespace outside the list is passed over',
+        () async {
+      final server = await showing([
+        {'wavi': 'rw', 'notes': 'rw'},
+        {'wavi': 'rw'},
+      ]);
+
+      final run_ = await auto(
+          keys, server, ['e1', 'e2'], ['--namespaces', 'wavi:rw,buzz:r']);
+
+      expect(LineSplitter.split(run_.err),
+          contains('Not approving e1: notes:rw is not in --namespaces'));
+      expect(_decided(server), ['approve e2'],
+          reason: 'e1 is neither approved nor denied, and with a limit of 1 '
+              'the run goes on to e2');
+      expect(run_.out, contains('Approved 1 requests - limit was 1 - done.'));
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('a request asking for more access than listed is passed over',
+        () async {
+      final server = await showing([
+        {'buzz': 'rw'},
+        {'buzz': 'r'},
+      ]);
+
+      final run_ = await auto(
+          keys, server, ['e1', 'e2'], ['--namespaces', 'wavi:rw,buzz:r']);
+
+      expect(LineSplitter.split(run_.err),
+          contains('Not approving e1: buzz:rw is more than --namespaces '
+              'allows'));
+      expect(_decided(server), ['approve e2']);
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test(
+        'every namespace, and managing enrollments, pass only when the list '
+        'names them', () async {
+      const held = [
+        {'*': 'rw'},
+        {'__manage': 'rw'},
+        {'wavi': 'rw'},
+      ];
+      final narrow = await showing(held);
+
+      final narrowRun = await auto(
+          keys, narrow, ['e1', 'e2', 'e3'], ['--namespaces', 'wavi:rw']);
+
+      expect(
+          LineSplitter.split(narrowRun.err),
+          containsAll([
+            'Not approving e1: *:rw is not in --namespaces',
+            'Not approving e2: __manage:rw is not in --namespaces',
+          ]));
+      expect(_decided(narrow), ['approve e3']);
+
+      final wide = await showing(held);
+
+      final wideRun =
+          await auto(keys, wide, ['e2', 'e1'], ['--namespaces', '*:rw']);
+
+      expect(LineSplitter.split(wideRun.err),
+          contains('Not approving e2: __manage:rw is not in --namespaces'));
+      expect(_decided(wide), ['approve e1']);
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('a list that cannot be read is refused before anything is sent',
+        () async {
+      final server = await showing([
+        {'wavi': 'rw'}
+      ]);
+      Future<(int, String)> refusalOf(String command, List<String> args) async {
+        final run_ = await run(
+            commandArgs(command, keys, [...args, '--namespaces', 'wavi']),
+            server);
+        final said = 'Argument error for command $command: ';
+        return (
+          run_.code,
+          LineSplitter.split(run_.err)
+              .firstWhere((line) => line.startsWith(said), orElse: () => '')
+              .replaceFirst(said, '')
+        );
+      }
+
+      final enroll =
+          await refusalOf('enroll', ['--app', 'wavi', '--device', 'phone']);
+      expect(enroll.$2, contains('names no access'), reason: 'the control');
+
+      for (final command in ['auto', 'approve']) {
+        expect(
+            await refusalOf(command, ['--arx', 'wavi', '--drx', 'phone']),
+            enroll);
+      }
+      expect(server.sent, isEmpty);
+      verifyNever(server.lookUp.pkamAuthenticate);
+    });
+
+    test(
+        'without the option, a matching request is approved whatever it asks '
+        'for', () async {
+      final server = await showing([
+        {'*': 'rw'}
+      ]);
+
+      final run_ = await auto(keys, server, ['e1']);
+
+      expect(shownBefore, [contains('Namespaces: *:rw\n')], reason: run_.err);
+      expect(_decided(server), ['approve e1']);
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test(
+        'approve -i exits 1 when --namespaces passes over the request it '
+        'names, where name patterns leave the exit code 0', () async {
+      for (final (held, why) in <(Map<String, String>?, String)>[
+        (
+          {'notes': 'r', 'wavi': 'r'},
+          'notes:r is not in --namespaces'
+        ),
+        ({'wavi': 'rw'}, 'wavi:rw is more than --namespaces allows'),
+        (null, 'it names no namespaces'),
+      ]) {
+        final server = await showing([
+          held,
+          {'wavi': 'r'},
+        ]);
+        Future<ActivateRun> approving(List<String> selecting) => run(
+            commandArgs(
+                'approve', keys, [...selecting, '--namespaces', 'wavi:r']),
+            server);
+
+        final byId = await approving(['-i', 'e1']);
+
+        expect(
+            LineSplitter.split(byId.err).where((line) => line.isNotEmpty),
+            ['Connecting ... Connected', 'Not approving e1: $why']);
+        expect(byId.code, 1, reason: byId.err);
+        expect(_decided(server), isEmpty);
+
+        final byPattern = await approving(['--arx', 'wavi']);
+
+        expect(LineSplitter.split(byPattern.err),
+            contains('Not approving e1: $why'));
+        expect(byPattern.code, 0, reason: byPattern.err);
+        expect(_decided(server), ['approve e2']);
+      }
+      final server = await showing([
+        {'notes': 'r'}
+      ]);
+
+      final session = await run(commandArgs('interactive', keys), server,
+          input: 'approve -i e1 --namespaces wavi:r\nexit\n', terminal: true);
+
+      expect(session.err, contains('e1 was not approved'));
+      expect(session.code, 1, reason: session.err);
+    });
+
+    test('auto --approve-existing keeps to the list', () async {
+      final server = await showing([
+        {'notes': 'rw'},
+        {'wavi': 'rw'},
+      ]);
+
+      await auto(keys, server, [],
+          ['--approve-existing', '--namespaces', 'wavi:rw']);
+
+      expect(_decided(server), ['approve e2']);
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('a namespace is compared with the list lowercased', () async {
+      final server = await showing([
+        {'__MANAGE': 'r'},
+        {'WAVI': 'rw'},
+      ]);
+
+      await auto(keys, server, ['e1', 'e2'], ['--namespaces', '*:r,wAvi:rw']);
+
+      expect(_decided(server), ['approve e2']);
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('any entry of the list that covers a namespace is enough', () async {
+      for (final list in ['*:rw,notes:r', 'notes:r,*:rw']) {
+        final server = await showing([
+          {'notes': 'rw'},
+          {'*': 'rw'},
+          {'__manage': 'rw'},
+        ]);
+
+        final run_ = await run(
+            commandArgs(
+                'approve', keys, ['--arx', 'wavi', '--namespaces', list]),
+            server);
+
+        expect(_decided(server), ['approve e1', 'approve e2'],
+            reason: '$list: ${run_.err}');
+        expect(LineSplitter.split(run_.err),
+            contains('Not approving e3: __manage:rw is not in --namespaces'));
+      }
+      for (final list in ['notes:rw,Notes:r', 'notes:r,Notes:rw']) {
+        final server = await showing([
+          {'notes': 'rw'}
+        ]);
+
+        await run(
+            commandArgs('approve', keys, ['-i', 'e1', '--namespaces', list]),
+            server);
+
+        expect(_decided(server), ['approve e1'], reason: list);
+      }
+    });
+
+    test('a name in the list matches that namespace exactly', () async {
+      final server = await showing([
+        {'data.wavi': 'rw'},
+        {'data.wavi': 'r'},
+        {'wavi': 'r'},
+      ]);
+
+      final run_ = await run(
+          commandArgs(
+              'approve', keys, ['--arx', 'wavi', '--namespaces', 'wavi:r']),
+          server);
+
+      expect(
+          LineSplitter.split(run_.err),
+          containsAll([
+            'Not approving e1: data.wavi:rw is not in --namespaces',
+            'Not approving e2: data.wavi:r is not in --namespaces',
+          ]));
+      expect(_decided(server), ['approve e3']);
+    });
+
+    test(
+        'approve and auto refuse a list giving an access other than r or rw, '
+        'before anything is sent', () async {
+      final server = await showing([
+        {'wavi': 'rw'}
+      ]);
+      for (final command in ['approve', 'auto']) {
+        for (final item in ['wavi:RW', 'wavi:wr', 'wavi:w']) {
+          final run_ = await run(
+              commandArgs(command, keys, [
+                '--arx', 'wavi', '--drx', 'phone', //
+                '--namespaces', 'buzz:r,$item',
+              ]),
+              server);
+
+          expect(
+              run_.err,
+              contains('Argument error for command $command: --namespaces item '
+                  '"$item" gives an access other than r or rw'));
+          expect(run_.code, isNot(0));
+        }
+      }
+      expect(server.sent, isEmpty);
+      verifyNever(server.lookUp.pkamAuthenticate);
+    });
+
+    test('enroll sends the access --namespaces gives as it is typed',
+        () async {
+      for (final access in ['RW', 'wr']) {
+        final server =
+            approvingAtServer(decide: (_) async => true, wrapped: []);
+
+        final run_ = await runAtActivate(
+            commandArgs('enroll', '${dir.path}/$access.atKeys', [
+              '-s', 'ABC123', '-p', 'wavi', '-d', 'phone', //
+              '-n', 'wavi:$access',
+            ]),
+            atLookUp: server.lookUp);
+
+        expect(server.sent,
+            contains(stringContainsInOrder(['enroll:request', '"$access"'])),
+            reason: run_.err);
+      }
+    });
+
+    test('a request that names no namespaces is not within any list',
+        () async {
+      for (final named in [null, <String, String>{}]) {
+        final server = await showing([
+          named,
+          {'wavi': 'r'},
+        ]);
+
+        final run_ =
+            await auto(keys, server, ['e1', 'e2'], ['--namespaces', '*:rw']);
+
+        expect(LineSplitter.split(run_.err),
+            contains('Not approving e1: it names no namespaces'));
+        expect(_decided(server), ['approve e2']);
+      }
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test(
+        'without the option, a request that names no namespaces is sent for '
+        'approval', () async {
+      final server = await showing([null]);
+
+      await auto(keys, server, ['e1']);
+
+      expect(_decided(server), ['approve e1']);
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test('approve and auto take -n for --namespaces, as enroll does', () {
+      final args = AuthCliArgs();
+      for (final parser in [
+        args.createEnrollCommandParser(),
+        args.createApproveCommandParser(),
+        args.createAutoApproveCommandParser(),
+      ]) {
+        expect(parser.findByAbbreviation('n')?.name, 'namespaces');
+      }
+    });
+
+    test('a list a session line cannot read does not fail the session',
+        () async {
+      final server = await showing([]);
+
+      final run_ = await run(commandArgs('interactive', keys), server,
+          input: 'approve --arx wavi --namespaces wavi\nexit\n',
+          terminal: true);
+
+      expect(run_.err,
+          contains('Argument error for command approve: --namespaces item'));
+      expect(run_.code, 0, reason: run_.err);
+    });
   });
 }
 
 _Enrollment _enrollment(String status,
-        {String app = 'wavi',
-        String device = 'phone',
-        Map<String, String>? namespaces}) =>
-    (
-      app: app,
-      device: device,
-      status: status,
-      namespaces: namespaces ?? {app: 'rw'}
-    );
+        {String app = 'wavi', String device = 'phone'}) =>
+    (app: app, device: device, status: status, namespaces: {app: 'rw'});
 
 /// The notification by which [approvingAtSign]'s atServer announces the
 /// request [id].
@@ -364,7 +700,8 @@ ActivateServer _server(Map<String, _Enrollment> held,
   Map<String, Object> record(_Enrollment enrollment) => {
         'appName': enrollment.app,
         'deviceName': enrollment.device,
-        'namespace': enrollment.namespaces,
+        if (enrollment.namespaces case final namespaces?)
+          'namespace': namespaces,
         'status': enrollment.status,
         if (wrappedKey != null) 'encryptedAPKAMSymmetricKey': wrappedKey,
       };

@@ -391,9 +391,13 @@ Future<int> wrappedMain(List<String> arguments,
             commandArgResults, await openForCommand(waitForPqStartup: false));
 
       case AuthCliCommand.approve:
+        // NOTE: a list that cannot be read is refused before connecting.
+        _namespacesAllowedIn(commandArgResults);
         await approve(commandArgResults, await openForCommand());
 
       case AuthCliCommand.auto:
+        // NOTE: a list that cannot be read is refused before connecting.
+        _namespacesAllowedIn(commandArgResults);
         await autoApprove(commandArgResults, await openForCommand());
 
       case AuthCliCommand.deny:
@@ -445,6 +449,8 @@ Future<int> wrappedMain(List<String> arguments,
     return 1;
   } on _RunAgain catch (e) {
     return reportRunAgain(e)!;
+  } on _NotApproved {
+    return 1;
   } on AtKeysUnusableException catch (e) {
     reportKeysProblem(e,
         absentHint: e.cause == AtKeysUnusableCause.absent
@@ -934,33 +940,38 @@ Future<bool> enroll(ArgResults argResults,
 /// The namespaces and access `--namespaces` names in [list], a comma-separated
 /// list of `namespace:access`.
 ///
-/// Throws [ArgumentError] naming an item that names no namespace or no
-/// access, or has more than one colon, or saying one is empty.
-Map<String, String> _namespacesIn(String list) {
+/// Throws [UsageMistake] naming an item that names no namespace or no
+/// access, or has more than one colon, or saying one is empty; and, when
+/// [checkAccess], naming one whose access is neither `r` nor `rw`.
+Map<String, String> _namespacesIn(String list, {bool checkAccess = false}) {
   final namespaces = <String, String>{};
   for (final item in list.split(',')) {
     if (item.trim().isEmpty) {
-      throw ArgumentError('--${AuthCliArgs.argNameNamespaceAccessList} has an '
+      throw UsageMistake('--${AuthCliArgs.argNameNamespaceAccessList} has an '
           'empty item; give each item as namespace:access');
     }
     final parts = item.split(':');
     final shown = clipForMessage(item.trim(), quote: '"');
     if (parts.length > 2) {
-      throw ArgumentError('--${AuthCliArgs.argNameNamespaceAccessList} item '
+      throw UsageMistake('--${AuthCliArgs.argNameNamespaceAccessList} item '
           '"$shown" has more than one colon; give each item as '
           'namespace:access');
     }
     final namespace = parts[0].replaceAll('"', '').trim();
     final access = parts.length == 2 ? parts[1].replaceAll('"', '').trim() : '';
     if (namespace.isEmpty) {
-      throw ArgumentError('--${AuthCliArgs.argNameNamespaceAccessList} item '
+      throw UsageMistake('--${AuthCliArgs.argNameNamespaceAccessList} item '
           '"$shown" names no namespace; give each item as namespace:access');
     }
     if (access.isEmpty) {
       final named = clipForMessage(namespace, quote: '"');
-      throw ArgumentError('--${AuthCliArgs.argNameNamespaceAccessList} item '
+      throw UsageMistake('--${AuthCliArgs.argNameNamespaceAccessList} item '
           '"$shown" names no access; give each item as namespace:access, '
           'such as $named:rw');
+    }
+    if (checkAccess && access != 'r' && access != 'rw') {
+      throw UsageMistake('--${AuthCliArgs.argNameNamespaceAccessList} item '
+          '"$shown" gives an access other than r or rw');
     }
     namespaces[namespace] = access;
   }
@@ -1244,6 +1255,56 @@ Map<String, String> _namespacesAskedBy(Enrollment request) {
   final asked = request.namespace ?? const <String, dynamic>{};
   final names = asked.keys.toList()..sort();
   return {for (final name in names) name: '${asked[name]}'};
+}
+
+/// The list `--namespaces` gives `approve` or `auto` in [ar], its names
+/// lowercased and one listed twice at its wider access, or null when it is not
+/// given.
+///
+/// Throws [UsageMistake] for a list [_namespacesIn] refuses.
+Map<String, String>? _namespacesAllowedIn(ArgResults ar) {
+  final String? list = ar[AuthCliArgs.argNameNamespaceAccessList];
+  if (list == null) return null;
+  final allowed = <String, String>{};
+  for (final item in list.split(',')) {
+    for (final MapEntry(:key, :value)
+        in _namespacesIn(item, checkAccess: true).entries) {
+      allowed.update(key.toLowerCase(), (held) => held == 'rw' ? held : value,
+          ifAbsent: () => value);
+    }
+  }
+  return allowed;
+}
+
+/// Whether [request] names namespaces and asks for nothing beyond [allowed],
+/// or [allowed] is null; if not, says on stderr why.
+///
+/// A name in [allowed] covers that namespace exactly, and `*` every namespace
+/// but `__manage`; any entry that covers one is enough.
+bool _isWithin(Map<String, String>? allowed, Enrollment request) {
+  if (allowed == null) return true;
+  const option = '--${AuthCliArgs.argNameNamespaceAccessList}';
+  final asks = _namespacesAskedBy(request);
+  final beyond = <String>[if (asks.isEmpty) 'it names no namespaces'];
+  for (final MapEntry(key: name, value: access) in asks.entries) {
+    final namespace = name.toLowerCase();
+    final covering = [
+      allowed[namespace],
+      if (namespace != EnrollmentConstants.enrollManageNamespace)
+        allowed[EnrollmentConstants.allNamespaces],
+    ].nonNulls;
+    if (covering.any((a) => access == a || (access == 'r' && a == 'rw'))) {
+      continue;
+    }
+    final asked = _listNamespaces({name: access});
+    beyond.add(covering.isEmpty
+        ? '$asked is not in $option'
+        : '$asked is more than $option allows');
+  }
+  if (beyond.isEmpty) return true;
+  stderr.writeln('Not approving ${clipForMessage(request.enrollmentId!)}: '
+      '${beyond.join(', ')}');
+  return false;
 }
 
 /// What `enroll` says of live keys recorded under other names than it was
@@ -1755,21 +1816,44 @@ Future<List<Enrollment>> _fetchOrListAndFilter(
 }
 
 /// `at_activate approve`: approves each pending request the arguments name
-/// and returns how many the atServer approved. A request whose key package
-/// does not verify is reported and counted, the rest are still approved, and
-/// the first such problem is thrown once all have been.
+/// and returns how many the atServer approved. A request asking for more than
+/// `--namespaces` allows is reported and left pending, and throws when `-i`
+/// named it. A request whose key package does not verify is reported and
+/// counted, the rest are still approved, and the first such problem is thrown
+/// once all have been.
 Future<int> approve(ArgResults ar, AtClient atClient) async {
-  final (:approved, :problem) = await _approveMatching(ar, atClient);
+  final (:approved, :passedOver, :problem) =
+      await _approveMatching(ar, atClient);
   if (problem != null) throw problem;
+  final String? eId = ar[AuthCliArgs.argNameEnrollmentId];
+  if (eId != null && passedOver) {
+    throw _NotApproved('${clipForMessage(eId)} was not approved');
+  }
   return approved;
 }
 
-/// Approves the pending requests [ar] names, up to [limit] of them, and
-/// returns how many the atServer approved with the first problem a client
-/// reported after one of those approvals, which is counted.
-Future<({int approved, EnrollmentConveyanceException? problem})>
+/// The request `approve -i` named was passed over.
+class _NotApproved extends AtException {
+  _NotApproved(super.message);
+
+  @override
+  String toString() => message;
+}
+
+/// Approves the pending requests [ar] names and its `--namespaces` allows, up
+/// to [limit] of them, and returns how many the atServer approved, whether any
+/// was passed over, and the first problem a client reported after one of those
+/// approvals, which is counted.
+Future<
+        ({
+          int approved,
+          bool passedOver,
+          EnrollmentConveyanceException? problem
+        })>
     _approveMatching(ArgResults ar, AtClient atClient, {int? limit}) async {
+  final allowed = _namespacesAllowedIn(ar);
   int approved = 0;
+  bool passedOver = false;
   EnrollmentConveyanceException? problem;
   final toApprove = await _fetchOrListAndFilter(
     atClient,
@@ -1781,12 +1865,16 @@ Future<({int approved, EnrollmentConveyanceException? problem})>
 
   if (toApprove.isEmpty) {
     stderr.writeln('No matching enrollment(s) found');
-    return (approved: approved, problem: problem);
+    return (approved: approved, passedOver: passedOver, problem: problem);
   }
   final warnsOfLegacyExchange = toApprove.any(_atLegacyKeyExchange) &&
       await _publishesNamespaceKey(atClient);
   // Iterate through the requests, approve each one
   for (final er in toApprove) {
+    if (!_isWithin(allowed, er)) {
+      passedOver = true;
+      continue;
+    }
     final eId = er.enrollmentId!;
     final shownId = clipForMessage(eId);
     stdout.writeln('Approving enrollmentId $shownId'
@@ -1824,7 +1912,7 @@ Future<({int approved, EnrollmentConveyanceException? problem})>
 
     if (limit != null && approved >= limit) break;
   }
-  return (approved: approved, problem: problem);
+  return (approved: approved, passedOver: passedOver, problem: problem);
 }
 
 /// Whether [request] was made at the legacy key exchange: it carries a
@@ -1850,6 +1938,7 @@ Future<bool> _publishesNamespaceKey(AtClient atClient) async {
 }
 
 Future<int> autoApprove(ArgResults ar, AtClient atClient) async {
+  final allowed = _namespacesAllowedIn(ar);
   int approved = 0;
   int limit = int.parse(ar[AuthCliArgs.argNameLimit]);
   String? arx = ar[AuthCliArgs.argNameAppNameRegex];
@@ -1916,6 +2005,7 @@ Future<int> autoApprove(ArgResults ar, AtClient atClient) async {
         stderr.writeln('Enrollment ID $shownId not found');
         return;
       }
+      if (!_isWithin(allowed, request)) return;
       // request matched, let's approve it
       stdout.writeln('Approving enrollment request'
           ' which matched the regex filters'
