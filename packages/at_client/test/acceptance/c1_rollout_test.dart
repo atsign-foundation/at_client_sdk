@@ -116,7 +116,7 @@ void main() {
     // GIVEN a legacy atSign and a preference carrying PqPosture.pqActive.
     // WHEN  selfRetrofit runs with no signingAlgo argument.
     // THEN  the minted enrollment is ML-DSA — under the legacy posture the
-    //       same call mints RSA, which is what tells the two apart live.
+    //       same call asks for RSA, which is what tells the two apart.
     provenIn(
         'tests/at_functional_test/test/self_enrollment_retrofit_live_test.dart',
         'the pqActive posture decides an argless retrofit',
@@ -129,12 +129,11 @@ void main() {
         clauses: [
           'the minted enrollment is ML-DSA',
         ]);
-    provenIn(
-        'tests/at_functional_test/test/self_enrollment_retrofit_live_test.dart',
-        'an argless retrofit under the default preference stays rsa2048',
+    provenIn('packages/at_client/test/enroll/retrofit_identity_test.dart',
+        'a request naming no algorithm asks for the one its posture names',
         proves: 'the legacy half of the same clause, which is what makes the '
             'first half mean something: the identical argless call under the '
-            'legacy posture resolves rsa2048. A consult replaced by a '
+            'legacy posture asks for rsa2048. A consult replaced by a '
             'constant passes the ML-DSA arm and fails this one',
         clauses: [
           'the minted enrollment is ML-DSA',

@@ -93,7 +93,6 @@ echo "*** Checking docker readiness" && dart run check_docker_readiness.dart
 # answers - state only pkamLoad creates - so in a suite that runs without
 # pkamLoad it can never pass: it hangs for its full five-minute timeout and
 # then fails, which reads as a broken environment.
-echo "*** Waiting 10s for the atSigns to come up" && sleep 10
 
 echo "*** Clearing client test storage"
 rm -rf test/hive

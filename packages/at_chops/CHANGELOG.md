@@ -1,3 +1,14 @@
+## 3.12.0
+
+- feat: `AeadRecordSealer` and `AeadRecordOpener` encrypt the records of one
+  direction of a connection with AES-256-GCM or ChaCha20-Poly1305, and refuse a
+  record that was changed, repeated or out of order. Get them from `AtPqc`,
+  which uses OpenSSL where it can.
+- feat: `AtPqc.aeadAlgorithmsFastestFirst` lists the two ciphers, the one
+  expected to be faster on this host first.
+- docs: a view from `AesCtrFfiCipher.updateView` must be copied before it goes
+  to a socket.
+
 ## 3.11.0
 
 - feat: `tryLoadLibCrypto` finds the OpenSSL that `openssl3` bundles, when your

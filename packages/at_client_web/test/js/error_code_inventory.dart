@@ -184,6 +184,9 @@ final exceptionInventory = <({Object error, String code})>[
   (error: InvalidSyntaxException(inventorySentinel), code: 'internal'),
   (error: InvalidRequestException(inventorySentinel), code: 'internal'),
   (error: IllegalStateException(inventorySentinel), code: 'internal'),
+  (error: NotAcceptedException(inventorySentinel), code: 'internal'),
+  (error: QuarantineLimitException(inventorySentinel), code: 'internal'),
+  (error: QuarantineSizeException(inventorySentinel), code: 'internal'),
   (
     error: UpdateExpectationNotMetException(inventorySentinel),
     code: 'internal'

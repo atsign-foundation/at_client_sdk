@@ -9,7 +9,7 @@ Feature: A notify the atServer answers with an error reports the reply's code
   AtKeyNotFoundException it was before, and its isRefusedForGood says whether
   sending the same notify again could be answered differently. Its message is
   the atServer's text, as before. The atServer did not take a notify it
-  refuses with AT0009, AT0003 or AT0401, and a notify this client refuses was
+  refuses with AT0009, AT0003, AT0401 or AT0033, and a notify this client refuses was
   never sent, whether its validation refuses it, its posture refuses the
   legacy send, its crypto provider is not registered, the crypto provider its
   caller named cannot handle the key, the recipient advertises no key under an

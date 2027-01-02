@@ -123,6 +123,16 @@ bool libCryptoSupportsAesCtr(DynamicLibrary lib) {
   return _libCryptoSupportsCipher(lib, 'AES-256-CTR');
 }
 
+/// Returns `true` when [lib] can fetch a usable ChaCha20-Poly1305 cipher.
+///
+/// Uses the same `EVP_CIPHER_fetch` probe as [libCryptoSupportsAesGcm], so a
+/// build without ChaCha20 or a provider that disables it makes
+/// [AtPqc.aeadRecordSealer] and [AtPqc.aeadRecordOpener] choose the pure-Dart
+/// backend.
+bool libCryptoSupportsChaCha20Poly1305(DynamicLibrary lib) {
+  return _libCryptoSupportsCipher(lib, 'ChaCha20-Poly1305');
+}
+
 bool _libCryptoSupportsAlgorithm(DynamicLibrary lib, String algorithmName) {
   try {
     final ctxNewFromName = lib.lookupFunction<

@@ -98,13 +98,16 @@ void main() {
     return (lookUp: lookUp, sent: sent);
   }
 
-  AtClientPreference preference() => AtClientPreference()
-    ..rootDomain = InternetAddress.loopbackIPv4.address
-    ..rootPort = 1
-    ..namespace = 'lifecycle';
+  AtClientPreference preference([PqPosture posture = PqPosture.legacy]) =>
+      AtClientPreference(posture: posture)
+        ..rootDomain = InternetAddress.loopbackIPv4.address
+        ..rootPort = 1
+        ..namespace = 'lifecycle';
 
   Future<AtAuthSession> retrofit(WrittenAtKeysIo keys, MockAtLookupImpl lookUp,
-          {String? namespace = 'lifecycle'}) =>
+          {String? namespace = 'lifecycle',
+          PqPosture posture = PqPosture.legacy,
+          SigningAlgoType? signingAlgo = SigningAlgoType.mldsa65}) =>
       retrofitIdentity(
           session: AtAuthSession(
               atSign: atSign,
@@ -113,13 +116,13 @@ void main() {
               namespace: namespace,
               enrollmentId: legacyId),
           atLookUp: lookUp,
-          preference: preference(),
+          preference: preference(posture),
           lookUps: loopbackLookUps(),
           secondaryAddressFinder: MockSecondaryAddressFinder(),
           appName: 'wavi',
           deviceName: 'laptop',
           namespaces: const {'*': 'rw', '__manage': 'rw'},
-          signingAlgo: SigningAlgoType.mldsa65);
+          signingAlgo: signingAlgo);
 
   test(
       'files the new enrollment, names it on the session, and does not '
@@ -151,6 +154,22 @@ void main() {
         allOf(contains('"appName":"wavi"'), contains('"deviceName":"laptop"'),
             contains('"signingAlgo":"mldsa65"')));
     verifyNever(() => server.lookUp.pkamAuthenticate());
+  });
+
+  test('a request naming no algorithm asks for the one its posture names',
+      () async {
+    for (final (posture, algo) in [
+      (PqPosture.legacy, 'rsa2048'),
+      (PqPosture.pqReady, 'mldsa65'),
+      (PqPosture.pqActive, 'mldsa65'),
+    ]) {
+      final server = atServer();
+      await retrofit(
+          InMemoryAtKeysIo.holding(atSign, legacyKeys()), server.lookUp,
+          posture: posture, signingAlgo: null);
+      expect(server.sent.where((c) => c.startsWith('enroll:')).single,
+          contains('"signingAlgo":"$algo"'));
+    }
   });
 
   test('the client\'s namespace fills a session that names none', () async {

@@ -5,6 +5,7 @@ data signing, key agreement, and hashing that can be leveraged by client applica
 
 - Asymmetric encryption/decryption using RSA-2048 and RSA-4096
 - Symmetric encryption/decryption using AES-128, AES-192, and AES-256 (CTR and GCM modes) — pure-Dart and OpenSSL FFI backends
+- Long-lived authenticated record encryption for a connection (AES-256-GCM, ChaCha20-Poly1305) — pure-Dart and OpenSSL FFI backends
 - Digest signing and verification for PKAM authentication (RSA, ECC secp256r1, Ed25519)
 - Data signing and verification for public data in the Atsign Protocol
 - Post-quantum digital signatures: ML-DSA-65 (FIPS 204) — pure-Dart and OpenSSL FFI backends
@@ -234,6 +235,43 @@ final (ciphertext: ct, sharedSecret: ss1) = await AtPqc.xWing.encapsulate(xwKp.p
 final ss2 = await AtPqc.xWing.decapsulate(xwKp.privateKeyBytes, ct);
 // ss1 == ss2
 ```
+
+### Authenticated records for a connection
+
+`AeadRecordSealer` and `AeadRecordOpener` protect one direction of one
+connection, so each end of a two-way connection holds a sealer for what it sends
+and an opener for what it receives, from two secrets. A record that was changed,
+repeated, skipped or out of order is refused, and after one refusal the opener
+opens nothing more. They number the records and change the key every 65,536
+records themselves.
+
+```dart
+import 'package:at_chops/at_chops_ffi.dart';
+
+// One end. The other end's opener takes sendSecret and sendIv, and its sealer
+// takes receiveSecret and receiveIv. Each secret is 32 uniformly random bytes,
+// new for this connection; each IV is 12 bytes and need not be secret.
+final algorithm = AtPqc.aeadAlgorithmsFastestFirst.first;
+final sealer =
+    AtPqc.aeadRecordSealer(algorithm, secret: sendSecret, iv: sendIv);
+final opener =
+    AtPqc.aeadRecordOpener(algorithm, secret: receiveSecret, iv: receiveIv);
+
+final record = sealer.seal(plaintext); // goes to the other end
+final opened = opener.open(received); // throws AtDecryptionException if altered
+
+sealer.dispose();
+opener.dispose();
+```
+
+The opener cannot notice records cut from the end, so send an authenticated last
+record and treat an end without it as an attack. Never use one secret for both
+directions or again after a reconnect, and never a password or a raw shared
+secret. Build one sealer per secret: two from the same secret repeat every key,
+and with the same IV every nonce. Both ends must use the same algorithm, so
+agree it between them; `aeadAlgorithmsFastestFirst` gives this host's
+preference. How a record's length travels is yours to define. `AeadRecordSpec`
+gives what another implementation must match.
 
 ### X25519 (Diffie–Hellman, pure-Dart)
 
