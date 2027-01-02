@@ -747,7 +747,8 @@ class AuthCliArgs {
       argNameAppNameRegex,
       abbr: argAbbrAppNameRegex,
       help: 'Filter requests via regular expression on app name'
-          ' (case-insensitive)',
+          ' (case-insensitive). It matches any part of the name; ^name\$'
+          ' matches only the whole name.',
       mandatory: mandatory,
     );
   }
@@ -757,7 +758,8 @@ class AuthCliArgs {
       argNameDeviceNameRegex,
       abbr: argAbbrDeviceNameRegex,
       help: 'Filter requests via regular expression on device name'
-          ' (case-insensitive)',
+          ' (case-insensitive). It matches any part of the name; ^name\$'
+          ' matches only the whole name.',
       mandatory: mandatory,
     );
   }
@@ -776,6 +778,20 @@ class AuthCliArgs {
     );
   }
 
+  void _addAllowedNamespacesOption(ArgParser p) {
+    p.addOption(
+      argNameNamespaceAccessList,
+      abbr: 'n',
+      help: 'Approve only requests asking for nothing beyond this'
+          ' comma-separated list of name:access pairs, access r or rw, e.g.'
+          ' "buzz:rw,contacts:r". A name in the list matches that namespace'
+          ' exactly. * covers every namespace except __manage, which the list'
+          ' must name. Without it, a request is approved whatever it asks'
+          ' for.',
+      mandatory: false,
+    );
+  }
+
   /// auth approve
   @visibleForTesting
   ArgParser createApproveCommandParser() {
@@ -783,6 +799,7 @@ class AuthCliArgs {
     _addEnrollmentIdOption(p);
     _addAppNameRegexOption(p, mandatory: false);
     _addDeviceNameRegexOption(p, mandatory: false);
+    _addAllowedNamespacesOption(p);
     return p;
   }
 
@@ -793,6 +810,7 @@ class AuthCliArgs {
     _addEnrollmentIdOption(p, hide: true);
     _addAppNameRegexOption(p, mandatory: true);
     _addDeviceNameRegexOption(p, mandatory: true);
+    _addAllowedNamespacesOption(p);
     p.addOption(
       argNameLimit,
       abbr: argAbbrLimit,

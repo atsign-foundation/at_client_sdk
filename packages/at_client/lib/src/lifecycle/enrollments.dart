@@ -162,7 +162,8 @@ class Enrollments {
   Future<ChainResult> anchoring(String enrollmentId) => PqSigningChain(_client)
       .verifyChain(AtClientEnvelopeSigner(_client), enrollmentId);
 
-  /// The atServer's record of [enrollmentId], or null when it holds none.
+  /// The atServer's record of [enrollmentId]. Throws a [KeyNotFoundException]
+  /// when the atServer holds none; null is never returned for that.
   Future<Enrollment?> fetch(String enrollmentId) async {
     final response = await _execute(EnrollVerbBuilder()
       ..operation = EnrollOperationEnum.fetch

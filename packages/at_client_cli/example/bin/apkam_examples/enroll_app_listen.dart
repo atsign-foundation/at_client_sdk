@@ -26,7 +26,12 @@ void main(List<String> args) async {
           preference.rootDomain, preference.rootPort));
 
   await for (final announced in client.enrollments.requests) {
-    final request = await client.enrollments.fetch(announced.enrollmentId!);
+    Enrollment? request;
+    try {
+      request = await client.enrollments.fetch(announced.enrollmentId!);
+    } on KeyNotFoundException {
+      // The atServer no longer holds the request.
+    }
     if (request == null) {
       print('enrollment ${announced.enrollmentId} not found');
       continue;

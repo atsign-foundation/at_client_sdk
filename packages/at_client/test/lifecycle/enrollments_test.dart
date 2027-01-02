@@ -247,11 +247,16 @@ void main() {
     ]);
   });
 
-  test('fetch() answers null for a record the atServer does not hold',
-      () async {
-    when(() => remote.executeVerb(any())).thenAnswer((_) async => 'data:null');
+  test(
+      'Given an atServer that answers key not found for the enrollment id '
+      'nope, when fetch is called with nope, then it throws that '
+      'KeyNotFoundException', () async {
+    // A remote secondary throws the atServer's AT0015 reply as this.
+    final notHeld = KeyNotFoundException(
+        'nope.new.enrollments.__manage$atSign does not exist in keystore');
+    when(() => remote.executeVerb(any())).thenThrow(notHeld);
 
-    expect(await client.enrollments.fetch('nope'), isNull);
+    await expectLater(client.enrollments.fetch('nope'), throwsA(same(notHeld)));
   });
 
   test('a refused enroll verb is thrown, naming the verb', () async {

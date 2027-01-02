@@ -1,5 +1,7 @@
 ## 4.9.0
 
+- docs: `Enrollments.fetch` throws a `KeyNotFoundException` for an enrollment
+  the atServer does not hold. Its dartdoc said it answered null.
 - fix: `readBy` of an item too long to carry read receipts, and
   `wasMarkedReadByMe` of such an item another Atsign owns, throw on every
   call.

@@ -1883,9 +1883,9 @@ map and be refused rather than obeyed.
   scoped skip) and the two clones reaching distinct enrollment ids; the submit
   half is `tests/at_functional_test/test/self_enrollment_retrofit_live_test.dart`.
   `tests/at_client_cli_functional_tests/test/pq_retrofit_save_refused_test.dart` proves
-  that a retrofit whose keyfile refuses its save after approval revokes the new enrollment
-  where the predecessor may revoke it, reports the refused revoke where it may not, and
-  retrofits again at the next start.
+  that a retrofit whose keyfile refuses its save after approval leaves the new enrollment
+  approved and names it in the error, for a fully privileged predecessor and a scoped one,
+  and retrofits again at the next start.
 
 ## 9. B2 · Legacy retirement & lockout
 
