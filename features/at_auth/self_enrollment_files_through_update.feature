@@ -9,26 +9,31 @@ Feature: A self-enrollment files its keys through update
   Races: another writer's update can land between the self-enrollment's read
   and its filing; the filing runs on what the store holds then, so both
   writes are kept. A live enrollment filed meanwhile refuses this filing,
-  and the self-enrollment revokes the enrollment it created. Two
-  self-enrollments of one keyfile are serialised only where the process sets
-  a retrofit serializer, as at_client_cli does in its auth command and in
-  CliKeys.fileFor, and the keys are a keyfile. Elsewhere both may send a
-  request, and the second to file is refused and revokes its enrollment.
+  and the enrollment the self-enrollment created stays approved and is named
+  in the error. Two self-enrollments of one keyfile are serialised only where
+  the process sets a retrofit serializer, as at_client_cli does in its auth
+  command and in CliKeys.fileFor, and the keys are a keyfile. Elsewhere both
+  may send a request, and the second to file is refused and its enrollment
+  stays approved.
   Replay: nothing the atServer sent is stored for reuse; the enrollment id
   comes from its answer to this request, and a re-run of the change files
-  the same keys, minted once.
+  the same keys, minted once, or finds them there and files nothing.
   Denial of service: a writer that removes the keyfile meanwhile makes the
-  self-enrollment fail and revoke its enrollment; such a writer could
-  remove the keyfile at any other time too. When the connection's
-  enrollment lacks __manage, the revoke fails, and the error says the
-  enrollment stays approved with no keyfile holding its private key, as it
-  already does for a failed write.
+  self-enrollment fail; such a writer could remove the keyfile at any other
+  time too. A failed filing changes nothing on the atServer: the enrollment
+  stays approved, nobody can use it without its private key, and the error
+  names it. Start the client again first: if it then runs as that
+  enrollment, the keys were stored and nothing more is needed; only if it
+  runs as a different enrollment is the named one unused, and safe to revoke
+  from an enrollment holding __manage.
   Forgery and impersonation: the connection authenticates as the keyfile's
   enrollment, and the filing checks that the keys still hold the
   authentication keypair read before the request: a keyfile replaced
-  meanwhile by one holding another credential is refused, and the
-  self-enrollment revokes the enrollment it created. One that already holds
-  a live typed enrollment refuses the filing too.
+  meanwhile by one holding another credential is refused, and the enrollment
+  the self-enrollment created stays approved and is named in the error.
+  Nobody can use it without its private key, which the replacement does not
+  hold. A keyfile that already holds another live typed enrollment refuses
+  the filing too.
 
   Scenario: A key another writer adds while a self-enrollment waits on the atServer is kept
     # packages/at_auth/test/at_self_enrollment_test.dart
@@ -42,24 +47,45 @@ Feature: A self-enrollment files its keys through update
     Given @alice's keyfile on disk, which a self-enrollment has read
     When the keyfile is removed before the atServer answers the self-enrollment's request
     Then no keyfile exists afterwards
-    And the enrollment the self-enrollment created is revoked
-    And it throws AtEnrollmentException saying the keyfile could not be written and that the enrollment it created was revoked
+    And no revoke is sent
+    And it throws AtEnrollmentException saying the keys could not be written and naming the enrollment, which stays approved
 
-  Scenario: A second live enrollment filed while a self-enrollment waits is refused and revoked
+  Scenario: A second live enrollment filed while a self-enrollment waits is refused
     # packages/at_auth/test/at_self_enrollment_test.dart
     Given @alice's keyfile on disk, holding no live typed enrollment, which a self-enrollment has read
     When another writer files a live enrollment into the keyfile before the atServer answers the self-enrollment's request
     Then the keyfile holds the other writer's enrollment and not the new enrollment's keys
-    And the enrollment the self-enrollment created is revoked
-    And it throws AtEnrollmentException saying the keyfile could not be written
+    And no revoke is sent
+    And it throws AtEnrollmentException saying the keys could not be written and naming the enrollment, which stays approved
 
   Scenario: A keyfile replaced by one holding a different credential while a self-enrollment waits on the atServer is not filed into
     # packages/at_auth/test/at_self_enrollment_test.dart
     Given @alice's keyfile on disk, which a self-enrollment has read
     When the keyfile is replaced by one holding a different credential before the atServer answers the self-enrollment's request
     Then the keyfile holds the replacement's credential and not the new enrollment's keys
-    And the enrollment the self-enrollment created is revoked
-    And it throws AtEnrollmentException saying the keyfile could not be written and that the enrollment it created was revoked
+    And no revoke is sent
+    And it throws AtEnrollmentException saying the keys could not be written and naming the enrollment, which stays approved
+
+  Scenario: A self-enrollment whose keys cannot be written leaves the new enrollment approved
+    # packages/at_auth/test/at_self_enrollment_test.dart
+    Given a keys store whose update throws
+    When a self-enrollment is approved by the atServer
+    Then no revoke is sent
+    And it throws AtEnrollmentException naming the enrollment and saying it stays approved
+
+  Scenario: A store that runs the change again after its first write was kept is not refused
+    # packages/at_auth/test/at_self_enrollment_test.dart
+    Given a keys store whose update stores the change's result, then runs the change again on a fresh read
+    When a self-enrollment is approved by the atServer
+    Then the second run returns false
+    And the self-enrollment succeeds with the new enrollment's keys and no revoke is sent
+
+  Scenario: A self-enrollment run again after its keys were stored returns that enrollment
+    # packages/at_auth/test/at_self_enrollment_test.dart
+    Given a keys store whose update stores the change's result and then throws
+    When the self-enrollment is approved by the atServer, fails, and is run again
+    Then the second run returns the first run's enrollment with its keys
+    And one enrollment request was sent in all, and no revoke
 
   Scenario: A key another writer adds to the keychain while a self-enrollment waits on the atServer is kept
     # packages/at_client_flutter/test/self_enrollment_files_through_update_test.dart

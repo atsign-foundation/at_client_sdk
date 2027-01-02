@@ -1,3 +1,9 @@
+## 4.2.2
+
+- fix: a self-enrollment whose keys could not be written after the atServer
+  approved it leaves that enrollment approved and names it in the error. Start
+  again, and revoke it only if the client then runs as a different enrollment.
+
 ## 4.2.1
 
 - fix: requires `at_chops` 3.10.0 or later.

@@ -1694,7 +1694,8 @@ nothing. The sequence runs under `retrofitSerializer` where the process sets
 one. at_client_cli sets `fileRetrofitSerializer`, which takes a cross-process
 lock beside a `FileAtKeysIo`'s keyfile and runs any other store unserialised.
 Elsewhere two processes sharing a keyfile may both send a request, and the
-second to file is refused and revokes its enrollment. The successor's
+second to file is refused. A filing that fails changes nothing on the atServer:
+the new enrollment stays approved, and the error names it. The successor's
 credentials are filed **in the same keyfile**, beside the
 legacy material. Storage ruling (2026-06-24): the copyable `.atKeys` file is the
 default, because it is portable and a reused keyfile does not re-mint. OS keychain
