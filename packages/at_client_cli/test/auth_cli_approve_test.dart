@@ -5,8 +5,10 @@ import 'dart:io';
 import 'package:at_auth/at_auth.dart'
     show AtEnrollmentResponse, EnrollmentRequestDecision;
 import 'package:at_client/at_client.dart';
+import 'package:at_client/src/client/remote_secondary.dart';
 import 'package:at_client_cli/src/commands/auth_cli.dart' as auth_cli;
 import 'package:at_client_cli/src/commands/auth_cli_args.dart';
+import 'package:at_commons/at_builders.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -17,6 +19,10 @@ class _MockAtClient extends Mock implements AtClient {}
 class _MockEnrollmentService extends Mock implements EnrollmentService {}
 
 class _MockNotificationService extends Mock implements NotificationService {}
+
+class _MockRemoteSecondary extends Mock implements RemoteSecondary {}
+
+class _FakeVerbBuilder extends Fake implements VerbBuilder {}
 
 class _FakeListParams extends Fake implements EnrollmentListRequestParam {}
 
@@ -61,7 +67,21 @@ void main() {
   setUpAll(() {
     registerFallbackValue(_FakeListParams());
     registerFallbackValue(_FakeDecision());
+    registerFallbackValue(_FakeVerbBuilder());
   });
+
+  /// Answers the client's `enroll:fetch`, for any id, with a pending request.
+  void answerFetch() {
+    final remote = _MockRemoteSecondary();
+    when(() => client.getRemoteSecondary()).thenReturn(remote);
+    when(() => remote.executeVerb(any())).thenAnswer((_) async =>
+        'data:${jsonEncode({
+              'appName': 'wavi',
+              'deviceName': 'phone',
+              'namespace': {'wavi': 'rw'},
+              'status': 'pending',
+            })}');
+  }
 
   /// Serves B as pending until it is approved, then with [statusAfter] and
   /// [expiresAt], or with no expiresAt at all when that is null.
@@ -74,6 +94,7 @@ void main() {
     approvals = [];
     when(() => client.getCurrentAtSign()).thenReturn('@alice');
     when(() => client.enrollmentService).thenReturn(service);
+    answerFetch();
     when(() => service.fetchEnrollmentRequests(
             enrollmentListParams: any(named: 'enrollmentListParams')))
         .thenAnswer((_) async => [
@@ -354,6 +375,7 @@ void main() {
       started = [];
       when(() => client.getCurrentAtSign()).thenReturn('@alice');
       when(() => client.enrollmentService).thenReturn(service);
+      answerFetch();
       when(() => service.fetchEnrollmentRequests(
               enrollmentListParams: any(named: 'enrollmentListParams')))
           .thenAnswer((_) async => [
