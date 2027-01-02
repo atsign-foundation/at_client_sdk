@@ -26,7 +26,7 @@ Feature: at_activate enroll resumes the request its keyfile already holds
   Scenario Outline: enroll adopts the request its keyfile holds under another app or device name
     Given a keyfile holding a pending enrollment <id> for @alice, filed by app "buzz" on device "phone"
     When at_activate enroll runs for @alice with app "<app>" on device "<device>" on that keyfile
-    Then it sends nothing new, says "Resuming enrollment <id>, filed as buzz on phone", and waits on that request
+    Then it sends nothing new, says "Resuming enrollment <id>, filed as buzz on phone", waits on that request, and says nothing of any option it was given and ignores
 
     Examples:
       | app  | device |
@@ -41,7 +41,7 @@ Feature: at_activate enroll resumes the request its keyfile already holds
   Scenario: enroll that resumes a request filed with other namespaces names them
     Given a keyfile holding a pending enrollment <id> for @alice, filed by app "buzz" on device "phone" with namespaces "buzz:rw"
     When at_activate enroll runs for @alice with app "buzz" on device "phone" and namespaces "sshnp:rw" on that keyfile
-    Then it sends nothing new, says "Resuming enrollment <id>, filed as buzz on phone. Its namespaces are buzz:rw, not sshnp:rw.", and waits on that request
+    Then it sends nothing new, says "Resuming enrollment <id>, filed as buzz on phone. Its namespaces are buzz:rw, not sshnp:rw.", waits on that request, and says nothing of any option it was given and ignores
 
   Scenario: enroll refuses a keyfile recorded for another Atsign
     Given a keyfile holding @alice's pending enrollment

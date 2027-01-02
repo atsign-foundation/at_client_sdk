@@ -112,7 +112,7 @@ Feature: at_activate enroll on a keyfile whose enrollment has already completed
     #   test 'enroll on live keys recorded under other names refuses the keyfile, naming how to go on with either'
     Given a keyfile holding @alice's live keys for enrollment <id>, recorded as app "buzz" on device "phone" with namespaces "buzz:rw", and no pending request
     When at_activate enroll runs for @alice with app "<app>" on device "<device>" and namespaces "<namespaces>" on that keyfile
-    Then it makes no PKAM, sends no enrollment request, says '<path> holds @alice's keys for app "buzz", device "phone", namespaces "buzz:rw". To use them, run again with those values. To enroll as asked, use a new keyfile <ending>', and exits 1
+    Then it makes no PKAM, sends no enrollment request, says '<path> holds @alice's keys for app "buzz", device "phone", namespaces "buzz:rw". To use them, run again with those values. To enroll as asked, use a new keyfile <ending>', says nothing of any option it was given and ignores, and exits 1
 
     Examples:
       | app  | device | namespaces      | ending                     |

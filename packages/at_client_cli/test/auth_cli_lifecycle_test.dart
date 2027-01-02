@@ -227,7 +227,8 @@ void main() {
             AtClientPreference pref, String keysPath, MockAtLookupImpl lookUp,
             {String app = 'wavi',
             String device = 'phone',
-            Map<String, String> namespaces = const {'wavi': 'rw'}}) =>
+            Map<String, String> namespaces = const {'wavi': 'rw'},
+            List<String> ignoredOnLiveKeys = const []}) =>
         enrolDevice(
             atSign: atSign,
             settings: settingsFor(pref, keysPath),
@@ -237,6 +238,7 @@ void main() {
             namespaces: namespaces,
             signingAlgo: SigningAlgoType.rsa2048,
             retryInterval: const Duration(milliseconds: 10),
+            ignoredOnLiveKeys: ignoredOnLiveKeys,
             atLookUp: lookUp);
 
     test(
@@ -449,9 +451,10 @@ void main() {
 
     /// A keyfile holding an undecided request filed as app "buzz" on device
     /// "phone" with namespaces "buzz:rw", whose one enrollment entry [change]
-    /// then rewrites; the run's lookup is returned beside the keyfile path.
-    Future<(String, AtClientPreference, MockAtLookupImpl)> pendingWith(
-        void Function(Map entry) change) async {
+    /// then rewrites; the run's lookup and what it sends the atServer are
+    /// returned beside the keyfile path.
+    Future<(String, AtClientPreference, MockAtLookupImpl, List<String>)>
+        pendingWith(void Function(Map entry) change) async {
       final wrapped = <String>[];
       final keysPath = '${dir.path}/${atSign}_buzz_key.atKeys';
       final keyfile = FileAtKeysIo(filePath: (_) => keysPath);
@@ -476,74 +479,83 @@ void main() {
       change((json['enrollments'] as List).single as Map);
       File(keysPath).deleteSync();
       await keyfile.write(atSign, AtKeys.fromJson(json));
-      return (
-        keysPath,
-        pref,
-        atServer(decide: (_) async => true, wrapped: wrapped).lookUp
-      );
+      // The filing run's `wrapped` carries the symmetric key the request
+      // sealed, which the resumed run's handshake needs; `sent` is the
+      // resumed run's own, so it holds only what that run sent.
+      final resume = atServer(decide: (_) async => true, wrapped: wrapped);
+      return (keysPath, pref, resume.lookUp, resume.sent);
     }
 
     /// What `enrol` prints to stderr when run as [app] on [device] with
-    /// [namespaces] on [keysPath], and the client it opens, stopped.
-    Future<String> resumeSays(
-        (String, AtClientPreference, MockAtLookupImpl) pending,
+    /// [namespaces] on [keysPath], the enrollment the client it opened — and
+    /// stopped — authenticated as, and what the run sent the atServer.
+    Future<({String says, String? enrollmentId, List<String> sent})> resumeSays(
+        (String, AtClientPreference, MockAtLookupImpl, List<String>) pending,
         {String app = 'buzz',
         String device = 'phone',
         Map<String, String> namespaces = const {'sshnp': 'rw'}}) async {
       final err = _Captured();
       final client = await IOOverrides.runZoned(
           () => enrol(pending.$2, pending.$1, pending.$3,
-              app: app, device: device, namespaces: namespaces),
+              app: app,
+              device: device,
+              namespaces: namespaces,
+              // An option was typed, as the CLI would pass it, so a regression
+              // that prints the ignored-option notice here has something to
+              // print.
+              ignoredOnLiveKeys: const ['--expiry']),
           stderr: () => err);
+      final opened = client.enrollmentId;
       await client.stop();
-      return err.text;
+      return (says: err.text, enrollmentId: opened, sent: pending.$4);
     }
 
     test(
-        'enroll shows the namespaces a request was filed with escaped, and '
-        'the ones asked for', () async {
-      final pending = await pendingWith(
-          (entry) => entry['namespaces'] = {'bu\rzz': 'rw'});
-
-      final says = await resumeSays(pending,
-          namespaces: const {'ss\u001bh': 'rw'});
-
-      expect(
-          says,
-          contains('Resuming enrollment $enrollmentId, filed as buzz on '
+        'enroll that resumes a request already in the keyfile says what it '
+        'says and nothing of an option it ignores', () async {
+      // One row per wording the resume branch has: namespaces escaped and
+      // asked for, namespaces only, and nothing of namespaces. Each run was
+      // given an option it ignores, so the notice has something to print.
+      for (final row in [
+        (
+          change: (Map entry) => entry['namespaces'] = {'bu\rzz': 'rw'},
+          namespaces: const {'ss\u001bh': 'rw'},
+          says: contains('Resuming enrollment $enrollmentId, filed as buzz on '
               'phone. Its namespaces are bu\\u000dzz:rw, not '
-              'ss\\u001bh:rw.\n'));
-    });
-
-    test(
-        'enroll that resumes a request recording no app and no device, filed '
-        'with other namespaces, names only the namespaces', () async {
-      final pending = await pendingWith((entry) => entry
-        ..remove('appName')
-        ..remove('deviceName'));
-
-      final says = await resumeSays(pending, namespaces: const {'wavi': 'rw'});
-
-      expect(
-          says,
-          contains('Resuming enrollment $enrollmentId. Its namespaces are '
-              'buzz:rw, not wavi:rw.\n'));
-    });
-
-    test(
-        'enroll that resumes a request recording no namespaces says nothing '
-        'of namespaces', () async {
-      final pending =
-          await pendingWith((entry) => entry.remove('namespaces'));
-
-      final says = await resumeSays(pending);
-
-      expect(
-          says,
-          allOf(
+              'ss\\u001bh:rw.\n')
+        ),
+        (
+          change: (Map entry) => entry
+            ..remove('appName')
+            ..remove('deviceName'),
+          namespaces: const {'wavi': 'rw'},
+          says: contains('Resuming enrollment $enrollmentId. Its namespaces '
+              'are buzz:rw, not wavi:rw.\n')
+        ),
+        (
+          change: (Map entry) => entry.remove('namespaces'),
+          namespaces: const {'sshnp': 'rw'},
+          says: allOf(
               contains('Resuming enrollment $enrollmentId, submitted earlier '
                   'from this keyfile\n'),
-              isNot(contains('Its namespaces'))));
+              isNot(contains('Its namespaces')))
+        ),
+      ]) {
+        // Each row files its own request, so the keyfile a previous row left
+        // must not be what this one enrolls over.
+        final keys = File('${dir.path}/${atSign}_buzz_key.atKeys');
+        if (keys.existsSync()) keys.deleteSync();
+        final pending = await pendingWith(row.change);
+        final resumed = await resumeSays(pending, namespaces: row.namespaces);
+
+        expect(resumed.says, row.says);
+        expect(resumed.sent.where((c) => c.startsWith('enroll:')), isEmpty,
+            reason: 'the wait resumed from the keyfile; no second request');
+        expect(resumed.enrollmentId, enrollmentId,
+            reason: 'the approval of the request it waited on opens the client');
+        expect(resumed.says, isNot(contains('ignored')),
+            reason: 'the resume branch says nothing of options it ignores');
+      }
     });
 
     test(
