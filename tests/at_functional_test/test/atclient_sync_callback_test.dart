@@ -1,7 +1,6 @@
 // ignore_for_file: depend_on_referenced_packages
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:at_client/at_client.dart';
 import 'package:at_commons/at_builders.dart';
@@ -259,13 +258,8 @@ void main() {
 
     expect(syncProgress.syncStatus, SyncStatus.success);
 
-    // Get Commit Entries from server
-    var serverCommitEntries = await AtClientManager.getInstance()
-        .atClient
-        .getRemoteSecondary()
-        ?.executeCommand('stats:15:$uniqueId\n', auth: true);
-    var serverCommitLogMap = jsonDecode(
-        jsonDecode(serverCommitEntries!.replaceAll('data:', ''))[0]['value']);
+    final serverCommitLogMap = await TestUtils.serverCommitEntries(
+        AtClientManager.getInstance().atClient, uniqueId);
 
     // Commit-log-free clients keep no local commit log to cross-check
     // against the server. The push outcome is verified by the server's
@@ -273,9 +267,9 @@ void main() {
     // commitId, and firstKey's final op is delete (wire symbol '-', since
     // it was put then deleted).
     expect(serverCommitLogMap.containsKey(firstAtKey.toString()), true);
-    expect(serverCommitLogMap[firstAtKey.toString()][0], isNotNull);
-    expect(serverCommitLogMap[firstAtKey.toString()][1], '-');
+    expect(serverCommitLogMap[firstAtKey.toString()]!.commitId, isNotNull);
+    expect(serverCommitLogMap[firstAtKey.toString()]!.operation, '-');
     expect(serverCommitLogMap.containsKey(secondAtKey.toString()), true);
-    expect(serverCommitLogMap[secondAtKey.toString()][0], isNotNull);
+    expect(serverCommitLogMap[secondAtKey.toString()]!.commitId, isNotNull);
   });
 }
