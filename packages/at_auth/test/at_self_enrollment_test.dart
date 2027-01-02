@@ -819,9 +819,6 @@ void main() {
         await meanwhile();
         return approvedResponse;
       }
-      if (command.startsWith('enroll:revoke:')) {
-        return 'data:{"enrollmentId":"new-123","status":"revoked"}';
-      }
       throw StateError('the mocked atServer has no answer for: $command');
     });
     return mock;
