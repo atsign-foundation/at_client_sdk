@@ -33,10 +33,10 @@ class NotifyRequestRefusedException extends AtClientException {
 }
 
 /// Whether [failure] is the atServer's reply to a notify it refused before
-/// storing anything: AT0009, AT0003 or AT0401.
+/// storing anything: AT0009, AT0003, AT0401 or AT0033.
 bool isRefusedBeforeStoring(Object? failure) =>
     failure is AtNotifyErrorReplyException &&
-    const {'AT0009', 'AT0003', 'AT0401'}.contains(failure.errorCode);
+    const {'AT0009', 'AT0003', 'AT0401', 'AT0033'}.contains(failure.errorCode);
 
 /// Whether [failure], met sending a notification, is one the same notification
 /// sent again unchanged meets again, unless the client's configuration, its
